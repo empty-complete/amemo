@@ -12,6 +12,7 @@ export function CaptureNav({ onChat }: { onChat: () => void }) {
   const mapEnabled = useCorePlugin("sky.home");
   const { name } = useProfileName();
   const folders = useQuery(q.folders());
+  const initial = Array.from(name)[0]?.toLocaleUpperCase();
   return (
     <nav className="capture-nav" aria-label={t("nav.sections")}>
       <div className="capture-nav__group">
@@ -55,10 +56,10 @@ export function CaptureNav({ onChat }: { onChat: () => void }) {
         className="profile-link"
         type="button"
         onClick={() => settingsWindow.open("profile")}
-        aria-label={t("settings.profile")}
+        aria-label={name ? `${name}, ${t("settings.profile")}` : t("settings.profile")}
       >
-        <span className="profile-initial" aria-hidden="true">
-          {Array.from(name)[0]?.toLocaleUpperCase() || <Icon name="user" />}
+        <span className="profile-initial" aria-hidden="true" data-initial={initial}>
+          {!initial && <Icon name="user" />}
         </span>
         <span>{name || t("settings.profile")}</span>
         <Icon name="chev" />

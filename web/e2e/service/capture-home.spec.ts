@@ -73,12 +73,13 @@ test("the profile personalizes the greeting and related thoughts lead to a real 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(() => localStorage.setItem("amemo.theme", "dark"));
   await page.goto("./");
-  await page.getByRole("button", { name: "Профиль", exact: true }).click();
+  await page.getByRole("button", { name: /Профиль$/u }).click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("textbox", { name: "Как к вам обращаться?" }).fill("Саша");
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(page.getByRole("heading", { name: /, Саша$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Саша, Профиль", exact: true })).toBeVisible();
   const suggestions = page.locator(".thought-suggestions");
   await expect(suggestions.getByRole("link").first()).toBeVisible();
   await expect(page.locator(".keeper-status")).toBeInViewport();

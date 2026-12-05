@@ -316,7 +316,7 @@ kbd {
     grid-template-columns: minmax(0, 1fr);
   }
   .folders {
-    max-height: calc(100dvh - var(--bar-h));
+    max-height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
     border-right: 0;
     border-bottom: 1px solid var(--separator);
   }

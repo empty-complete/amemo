@@ -160,13 +160,19 @@ test("длинное дерево прокручивается между шап
   const nav = page.getByRole("navigation", { name: "Папки" });
   const tree = nav.locator(".ftree");
   const actions = nav.locator(".folders__actions");
+  const statusBar = page.getByRole("contentinfo");
   const resources = nav.getByRole("button", { name: "Раскрыть «Ресурсы»" });
   await expect(resources).toHaveAttribute("aria-expanded", "false");
   for (const height of isMobile ? [800, 540, 360] : [800, 540]) {
     await page.setViewportSize({ width: isMobile ? 412 : 1280, height });
     const footer = await actions.boundingBox();
     if (!footer) throw new Error("нет нижней панели");
-    expect(height - (footer.y + footer.height)).toBeLessThan(32);
+    await expect(statusBar).toBeInViewport({ ratio: 1 });
+    const status = await statusBar.boundingBox();
+    if (!status) throw new Error("нет строки состояния");
+    const gap = status.y - (footer.y + footer.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(32);
     await expect(actions.getByRole("link")).toBeInViewport({ ratio: 1 });
     await expect(actions.getByRole("button")).toBeInViewport({ ratio: 1 });
     const scroll = await tree.evaluate((el) => {
