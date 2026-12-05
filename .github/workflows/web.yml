@@ -95,7 +95,28 @@ jobs:
         run: /tmp/amemo/bin/python tools/check_ui_wheel.py
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      - name: Measure capture, local search and a moving map on isolated databases
+        id: benchmark
+        env:
+          AMEMO_PYTHON: /tmp/amemo/bin/python
+        working-directory: web
+        run: |
+          failed=0
+          for n in 1138 10000; do
+            psql "$AMEMO_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE amemo_bench_$n"
+            bench_dsn="postgresql://test:test@127.0.0.1:5432/amemo_bench_$n"
+            AMEMO_DSN="$bench_dsn" "$AMEMO_PYTHON" ../tools/seed_map_benchmark.py "$n"
+            BENCH_NODES="$n" AMEMO_DSN="$bench_dsn" npx playwright test -c playwright.benchmark.config.ts || failed=1
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: map-benchmark
+          path: web/benchmark-results/
+          if-no-files-found: ignore
       - name: e2e против службы
+        if: ${{ !cancelled() && steps.benchmark.outcome != 'skipped' }}
         working-directory: web
         env:
           AMEMO_PYTHON: /tmp/amemo/bin/python
