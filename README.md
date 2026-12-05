@@ -50,7 +50,7 @@
 > Use **+** beside the microphone to attach files. Choose **Source** to cite a file. You can also save a file on its own.
 > Recent thoughts appear below the composer. As you type, related notes take their place. Open **Memory Map** to explore its links. Ctrl+N opens a new thought from the map. [Home on a phone](docs/assets/readme/en/capture-home-phone.png)
 > Set your greeting name in Profile and connect your own agent under **Vault keeper**.
-> The keeper finds notes, reports vault statistics and suggests groups. The status bar shows its current activity. A separate reviewer can check automated changes.
+> The keeper finds notes, reports vault statistics and suggests groups of related records. Choose **Review group** to inspect the excerpts, then **Create group** to save it. Open the group on the Memory Map from the conversation. The status bar shows its current activity. A separate reviewer can check automated changes.
 > A note’s history lets you compare revisions and restore an earlier one. Small AI wording edits have a separate permission.
 > A saved draft can be retried after a lost response and returns the same record.
 > Background linking publishes a proposed edge after a separate run on a different, identifiable model

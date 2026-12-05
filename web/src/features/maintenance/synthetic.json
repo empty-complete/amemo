@@ -297,7 +297,7 @@
       "label": "The pass finished.",
       "reasons": ["model_unattested"],
       "reason_labels": [
-        "The reviewer's client does not report which model served the run, so its reviews cannot publish. Choose a reviewer whose client reports its model, for example Claude Code with another exact model; proposals wait meanwhile."
+        "Automatic publication needs two different observed models. Choose Codex (OpenAI API) or Claude Code for both roles. Pending proposals remain available."
       ]
     },
     "executors": {
@@ -355,7 +355,7 @@
     "publication": {
       "enabled": false,
       "reason": "model_unattested",
-      "label": "The reviewer's client does not report which model served the run, so its reviews cannot publish. Choose a reviewer whose client reports its model, for example Claude Code with another exact model; proposals wait meanwhile."
+      "label": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) or Claude Code for both roles. Pending proposals remain available."
     }
   },
   "failed": {

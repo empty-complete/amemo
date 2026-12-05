@@ -1,0 +1,185 @@
+// Installed NSIS acceptance on the disposable Windows runner. Playwright attaches to the app's own WebView2.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect as baseExpect, chromium } from "@playwright/test";
+
+const expect = baseExpect.configure({ timeout: 20_000 });
+const exe = process.env.APP_EXE;
+assert.equal(process.platform, "win32");
+assert.ok(exe && process.env.RUNNER_TEMP && process.env.WEBVIEW_REPORT);
+const report = process.env.WEBVIEW_REPORT;
+const root = await mkdtemp(join(process.env.RUNNER_TEMP, "amemo-webview-"));
+const state = join(root, "state");
+const api = "http://127.0.0.1:8767/api/v1";
+const runId = randomUUID();
+const offlineTitle = `Офлайн ${runId}`;
+const offlineText = `${offlineTitle}\n\n  сохранено без службы`;
+await mkdir(report, { recursive: true });
+
+// A fresh debug port for each launch prevents attaching to a WebView2 process still releasing its profile.
+async function installed(port, env, check) {
+  const cdp = `http://127.0.0.1:${port}`;
+  const child = spawn(exe, [], {
+    env: {
+      ...process.env,
+      ...env,
+      AMEMO_STATE: state,
+      WEBVIEW2_USER_DATA_FOLDER: join(root, `profile-${port}`),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --remote-debugging-address=127.0.0.1`,
+    },
+    stdio: "ignore",
+  });
+  let page;
+  try {
+    await expect
+      .poll(
+        async () => {
+          assert.equal(child.exitCode, null, "installed application exited before WebView2 started");
+          const res = await fetch(`${cdp}/json/version`).catch(() => null);
+          return res?.ok ?? false;
+        },
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const browser = await chromium.connectOverCDP(cdp);
+    const ctx = browser.contexts()[0];
+    page = ctx.pages()[0] ?? (await ctx.waitForEvent("page", { timeout: 30_000 }));
+    return await check(page);
+  } catch (error) {
+    if (page && !page.isClosed()) {
+      console.error(`Installed window at ${page.url()}`);
+      await page.screenshot({ path: join(report, `failed-${port}.png`), timeout: 5000 }).catch(() => {});
+    }
+    throw error;
+  } finally {
+    if (child.exitCode === null) {
+      execFileSync(exe, ["--quit"], { timeout: 90_000, windowsHide: true });
+      await expect.poll(() => child.exitCode, { timeout: 60_000 }).toBe(0);
+    }
+  }
+}
+
+async function ready(page) {
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//, { timeout: 150_000 });
+  await expect(page.locator('header[data-app="tauri"]')).toBeVisible();
+  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+}
+
+async function get(page, path) {
+  const response = await page.request.get(`${api}${path}`);
+  assert.ok(response.ok(), `GET ${path}: ${response.status()}`);
+  return response.json();
+}
+
+const keyboard = await installed(19171, {}, async (page) => {
+  await ready(page);
+  const before = await get(page, "/base");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("search").getByRole("combobox")).toBeFocused();
+  await page.keyboard.press("Control+n");
+  await expect(page.locator("textarea[data-home-input]")).toBeFocused();
+  await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]view=map/);
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("search").getByRole("combobox");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Control+n");
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Control+n");
+  const field = sheet.getByRole("textbox");
+  await expect(field).toBeFocused();
+  const first = `Клавиатура ${runId}`;
+  const last = "Second line cafe\u0301";
+  await page.keyboard.insertText(first);
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText(last);
+  await expect(field).toHaveValue(`${first}\n${last}`);
+  await page.screenshot({ path: join(report, "keyboard.png") });
+  const submitting = page.waitForResponse(
+    (r) => r.url() === `${api}/submit` && r.request().method() === "POST",
+  );
+  await page.keyboard.press("Control+Enter");
+  const submitted = await submitting;
+  assert.equal(submitted.status(), 200);
+  const [{ ref }] = (await submitted.json()).records;
+  await expect(sheet).toHaveCount(0);
+  const record = await get(page, `/records/${ref}`);
+  assert.ok(Object.values(record.payload.body).includes(`${first}\n${last}`));
+  assert.match(record.agent, /^person:/);
+  assert.equal((await get(page, "/base")).counts.atoms, before.counts.atoms + 1);
+  return { ref, vault: before.base_id, initialAtoms: before.counts.atoms };
+});
+
+// A copy lets us restore PostgreSQL while the failed window is open. The installed settings stay intact.
+const actualConfig =
+  process.env.AMEMO_CONFIG ?? join(process.env.USERPROFILE, ".config", "amemo", "amemo.toml");
+const original = await readFile(actualConfig, "utf8");
+const faultConfig = join(root, "outage.toml");
+const pgBin = /^pg_bin\s*=.*$/m;
+assert.match(original, pgBin);
+await writeFile(
+  faultConfig,
+  original.replace(pgBin, () => `pg_bin = ${JSON.stringify(join(root, "unavailable-postgres"))}`),
+);
+const outage = { AMEMO_CONFIG: faultConfig };
+const saved = await installed(19172, outage, async (page) => {
+  const panel = page.getByRole("region", { name: "Записать, пока amemo остановлен" });
+  await expect(panel).toBeVisible({ timeout: 150_000 });
+  assert.equal(new URL(page.url()).hostname, "tauri.localhost");
+  const health = await fetch("http://127.0.0.1:8767/health").catch(() => null);
+  assert.ok(!health?.ok, "the service must be unavailable during device capture");
+  await panel.getByRole("textbox").fill(offlineText);
+  await panel.getByRole("button", { name: "Сохранить на устройстве" }).click();
+  await expect(panel.getByRole("status")).toHaveText("Сохранено на устройстве");
+  await expect(panel.getByRole("button", { name: offlineTitle })).toBeVisible();
+  await page.screenshot({ path: join(report, "offline-draft.png") });
+  const dir = join(state, "drafts");
+  const files = (await readdir(dir)).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
+  assert.equal(files.length, 1);
+  const file = join(dir, files[0]);
+  const draft = JSON.parse(await readFile(file, "utf8"));
+  assert.equal(draft.text, offlineText);
+  assert.equal(draft.vault, keyboard.vault);
+  return file;
+});
+assert.equal(JSON.parse(await readFile(saved, "utf8")).text, offlineText);
+
+async function recovered(page) {
+  await ready(page);
+  const base = await get(page, "/base");
+  assert.equal(base.base_id, keyboard.vault);
+  assert.equal(base.counts.atoms, keyboard.initialAtoms + 2);
+  const records = await get(page, "/records?target=atom&limit=200");
+  const matches = records.items.filter((r) => r.label === offlineTitle);
+  assert.equal(matches.length, 1);
+  const record = await get(page, `/records/${matches[0].ref}`);
+  assert.equal(record.payload.body.ru, offlineText);
+  assert.match(record.agent, /^person:/);
+  await assert.rejects(readFile(saved), { code: "ENOENT" });
+  return record.ref;
+}
+const delivered = await installed(19173, outage, async (page) => {
+  const panel = page.getByRole("region", { name: "Записать, пока amemo остановлен" });
+  await expect(panel).toBeVisible({ timeout: 150_000 });
+  await panel.getByRole("button", { name: offlineTitle }).click();
+  await expect(panel.getByRole("textbox")).toHaveValue(offlineText);
+  await writeFile(faultConfig, original);
+  await page.getByRole("button", { name: "Повторить", exact: true }).click();
+  return recovered(page);
+});
+assert.ok(delivered);
+assert.equal(await installed(19174, {}, recovered), delivered);
+await writeFile(
+  join(report, "receipt.json"),
+  JSON.stringify({ runId, keyboard, offline: delivered }, null, 2),
+);
+console.log(
+  `Installed WebView2 accepted keyboard capture ${keyboard.ref} and recovered ${delivered} across two starts.`,
+);

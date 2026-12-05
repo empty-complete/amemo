@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { type Agent, clientName, type Connections, profileOf, useConnections } from "./api";
+import { type Agent, type Connections, clientName, profileOf, useConnections } from "./api";
 import "./chat.css";
 
 function Slot({

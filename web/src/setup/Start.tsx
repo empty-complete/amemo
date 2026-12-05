@@ -92,7 +92,7 @@ export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults
           )}
           {state !== "starting" && (
             <div className="st__actions">
-              <Button className="wz__primary" onPress={() => void run(state === "paused")}>
+              <Button className="wz__primary" onPress={() => void run(true)}>
                 {state === "paused" ? t("start.resume") : t("start.retry")}
               </Button>
             </div>

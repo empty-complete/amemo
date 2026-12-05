@@ -88,6 +88,8 @@ pub async fn open_service(app: &AppHandle, resume: bool) -> Result<(), String> {
     let service = app.state::<App>().service.clone();
     match service.status() {
         Status::Paused if !resume => return Err("paused".into()),
+        // The failure handler navigates to the bundled page. Keep its draft editor mounted until Retry.
+        Status::Failed(message) if !resume => return Err(message),
         Status::Ready | Status::Starting | Status::Updating(_) => {}
         _ => service.start(),
     }

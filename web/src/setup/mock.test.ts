@@ -37,6 +37,7 @@ test("заглушка: экран запуска — пауза, затем «�
   await expect(paused.start(true)).resolves.toBeUndefined();
   const failing = mockBridge(new URLSearchParams("fast=1&start=1&fail=start"));
   await expect(failing.start(false)).rejects.toMatch("PostgreSQL");
-  await expect(failing.start(false)).resolves.toBeUndefined();
+  await expect(failing.start(false)).rejects.toMatch("PostgreSQL");
+  await expect(failing.start(true)).resolves.toBeUndefined();
   expect((await mockBridge(new URLSearchParams("")).defaults()).mode).toBe("setup");
 });
