@@ -250,3 +250,77 @@ def test_codex_api_review_seals_only_authenticated_independent_models(kb, menv, 
     assert out["reviewer"]["model_source"] == ("unknown" if mismatch else "observed")
     assert published(kb) == int(not mismatch)
     assert bool(pending_reasons(kb)) == mismatch
+
+
+@pytest.mark.skipif(not os.environ.get("AMEMO_TEST_OPENCODE_BIN"), reason="pinned OpenCode installed by CI")
+def test_real_opencode_uses_scoped_mcp_tools(kb, menv, monkeypatch):
+    """A synthetic provider asks the published OpenCode CLI to page the real amemo MCP server."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from amemo.agents import opencode
+    from amemo.maintenance import runner
+
+    calls = []
+
+    class Provider(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            if self.path != "/v1/responses":
+                self.send_error(404)
+                return
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            names = [tool.get("name", "") for tool in body.get("tools", [])]
+            returned = any(i.get("type") == "function_call_output" for i in body["input"])
+            calls.append((names, returned))
+            tool = next((name for name in names if name.endswith("amemo_link_changes")), None)
+            if tool and not returned and len(calls) == 1:
+                item = {"type": "function_call", "name": tool, "arguments": '{"limit":2}',
+                        "status": "completed", "id": "fc_fixture", "call_id": "call_fixture"}
+            else:
+                item = {"type": "message", "role": "assistant", "status": "completed", "id": "msg_fixture",
+                        "content": [{"type": "output_text", "text": "DONE", "annotations": []}]}
+            response = {"id": "resp_" + str(len(calls)), "object": "response", "model": "fixture-1"}
+            events = [{"type": "response.created", "response": {**response, "status": "in_progress"}},
+                      {"type": "response.output_item.added", "output_index": 0, "item": {**item, "status": "in_progress"}},
+                      {"type": "response.output_item.done", "output_index": 0, "item": item},
+                      {"type": "response.completed", "response": {**response, "output": [item], "status": "completed",
+                                                                  "usage": {"input_tokens": 10, "output_tokens": 4,
+                                                                            "total_tokens": 14}}}]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for e in events:
+                self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode())
+
+    atom(kb, "Offline OpenCode acceptance note")
+    kb.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id=1")
+    env = {**menv, "PATH": str(Path(os.environ["AMEMO_TEST_OPENCODE_BIN"]).parent) + os.pathsep + menv["PATH"],
+           "AMEMO_MAINTAIN_LINKER": "opencode:fixture/fixture-1", "AMEMO_MAINTAIN_REVIEWER": "",
+           "OPENCODE_DISABLE_MODELS_FETCH": "true", "OPENCODE_DB": ":memory:", "FIXTURE_API_KEY": "fixture-only",
+           "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1", "NO_PROXY": "127.0.0.1"}
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        configure = opencode.environment
+
+        def local_provider(env, cwd, amemo=None):
+            child = configure(env, cwd, amemo)
+            config = json.loads(child["OPENCODE_CONFIG_CONTENT"])
+            config["providers"] = {"fixture": {"models": {"fixture-1": {"name": "Offline fixture"}},
+                "package": "@opencode/ai/providers/openai/responses", "env": ["FIXTURE_API_KEY"],
+                "settings": {"baseURL": f"http://127.0.0.1:{server.server_port}/v1", "transport": "http"}}}
+            child["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+            return child
+
+        monkeypatch.setattr(opencode, "environment", local_provider)
+        monkeypatch.setattr(runner, "TIMEOUT", 90)
+        try:
+            out = runner.run_once(kb, env)
+        finally:
+            server.shutdown()
+            thread.join()
+    assert out["linker"]["state"] == "done", (out, calls)
+    assert out["linker"]["model_source"] == "unknown"
+    assert any(returned for _, returned in calls)
+    assert not any(n in {"shell", "read", "edit"} for names, _ in calls for n in names)

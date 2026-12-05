@@ -231,7 +231,8 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                     # An isolated provider config avoids loading account credentials or other remote services.
                     child_env["CODEX_HOME"] = str(cwd)
                     argv[2:2] = executors.codex_tool_limits(cwd, role.model, "Use only the supplied amemo MCP tools.")
-                    with responses.provider(key, role.model) as (url, observations):
+                    with responses.provider(key, role.model) as (url, token, observations):
+                        child_env[responses.TOKEN_ENV] = token
                         argv[2:2] = responses.provider_args(url)
                         res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
                     if res.state == "done":

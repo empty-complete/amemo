@@ -242,7 +242,7 @@ def completion(client, model, prompt, env):
             if client == "codex-api":
                 from ..maintenance.responses import provider_args
                 child_env["CODEX_HOME"] = str(cwd)
-                cmd[2:2] = provider_args("https://api.openai.com/v1", api_key=True)
+                cmd[2:2] = provider_args("https://api.openai.com/v1", key_env="OPENAI_API_KEY")
         elif client == "opencode":
             from . import opencode
             cmd = opencode.command(model)

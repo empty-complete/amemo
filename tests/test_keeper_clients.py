@@ -49,9 +49,10 @@ def mock_openai(monkeypatch, stream=STREAM):
     monkeypatch.setattr(http.client, "HTTPSConnection", TLS)
 
 
-def request(url):
+def request(url, token):
     body = json.dumps({"model": MODEL, "stream": True}).encode()
-    with urllib.request.urlopen(urllib.request.Request(url + "/responses", data=body), timeout=5) as response:
+    with urllib.request.urlopen(urllib.request.Request(url + "/responses", data=body,
+                                                      headers={"Authorization": "Bearer " + token}), timeout=5) as response:
         return response.read()
 
 
@@ -66,8 +67,8 @@ def request(url):
 ])
 def test_observation_belongs_to_authenticated_per_run_stream(monkeypatch, stream, observed):
     mock_openai(monkeypatch, stream)
-    with responses.provider("fixture-key", MODEL) as (url, observation):
-        request(url)
+    with responses.provider("fixture-key", MODEL) as (url, token, observation):
+        request(url, token)
     ev = observation.evidence(MODEL, EVENTS, "review")
     assert (ev.source == "observed") == observed
     assert (ev.model == MODEL) == observed
@@ -77,10 +78,13 @@ def test_observation_belongs_to_authenticated_per_run_stream(monkeypatch, stream
 
 def test_codex_api_requires_a_unique_complete_exchange_for_every_call(monkeypatch):
     mock_openai(monkeypatch)
-    with responses.provider("fixture-key", MODEL) as (url, observation):
+    with responses.provider("fixture-key", MODEL) as (url, token, observation):
+        with pytest.raises(urllib.error.HTTPError) as unauthenticated:
+            request(url, "another-run")
+        assert unauthenticated.value.code == 403
         assert observation.evidence(MODEL, EVENTS, "review").source == "unknown"
-        assert request(url) == STREAM
-        assert request(url) == STREAM  # same response ID twice
+        assert request(url, token) == STREAM
+        assert request(url, token) == STREAM  # same response ID twice
     assert observation.evidence(MODEL, EVENTS, "review").source == "unknown"
     assert executors.evidence("codex-api", MODEL, STREAM).source == "unknown"
     assert attest.family(MODEL) == "gpt-5.4"
@@ -138,8 +142,17 @@ def test_real_codex_uses_provider_and_reports_success(monkeypatch, tmp_path):
     argv = executors.codex_argv(os.environ["AMEMO_TEST_CODEX_BIN"], model=MODEL, prompt="Reply READY",
                                 amemo=[sys.executable, "-m", "amemo.cli"])
     argv[2:2] = executors.codex_tool_limits(tmp_path, MODEL, "Use only the supplied amemo MCP tools.")
-    with responses.provider("fixture-key", MODEL) as (url, observation):
+    with responses.provider("fixture-key", MODEL) as (url, token, observation):
+        env[responses.TOKEN_ENV] = token
         argv[2:2] = responses.provider_args(url)
         res = executors.spawn(argv, cwd=tmp_path, env=env, timeout=60)
     assert res.state == "done", res.reason
     assert observation.evidence(MODEL, res.stdout, "review").source == "observed"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake executable")
+def test_legacy_opencode_is_reported_incompatible_before_sending_a_prompt(tmp_path):
+    exe = tmp_path / "opencode"
+    exe.write_text(f"#!{sys.executable}\nimport sys\nassert sys.argv[1:] == ['run', '--help']\nprint('--model --format')")
+    exe.chmod(0o755)
+    assert executors.available("opencode", {"PATH": str(tmp_path)}) == "executor_incompatible"

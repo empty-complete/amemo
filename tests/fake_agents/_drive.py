@@ -84,7 +84,9 @@ async def main(client: str, argv: list[str]) -> int:
         assert "OPENAI_API_KEY" not in os.environ
         base = next(a.split("=", 1)[1] for a in argv if a.startswith("model_providers.amemo.base_url="))
         body = json.dumps({"model": requested, "stream": True}).encode()
-        with urllib.request.urlopen(urllib.request.Request(json.loads(base) + "/responses", data=body)) as response:
+        req = urllib.request.Request(json.loads(base) + "/responses", data=body,
+                                     headers={"Authorization": "Bearer " + os.environ["AMEMO_CODEX_RELAY_TOKEN"]})
+        with urllib.request.urlopen(req) as response:
             response.read()
         print(json.dumps({"type": "thread.started", "thread_id": "fixture"}))
         print(json.dumps({"type": "turn.started"}))

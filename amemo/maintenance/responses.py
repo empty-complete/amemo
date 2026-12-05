@@ -17,15 +17,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .attest import ModelEvidence
 
 MAX_BODY = 32 * 1024 * 1024
+TOKEN_ENV = "AMEMO_CODEX_RELAY_TOKEN"
 MAX_LINE = 16 * 1024 * 1024
 
 
-def provider_args(url, *, api_key=False):
+def provider_args(url, *, key_env=TOKEN_ENV):
     settings = ['model_provider="amemo"', 'model_providers.amemo.name="OpenAI Responses"',
                 'model_providers.amemo.base_url=' + json.dumps(url), 'model_providers.amemo.wire_api="responses"',
                 'model_providers.amemo.supports_websockets=false', 'model_providers.amemo.requires_openai_auth=false']
-    if api_key:
-        settings.append('model_providers.amemo.env_key="OPENAI_API_KEY"')
+    settings.append("model_providers.amemo.env_key=" + json.dumps(key_env))
     return [arg for setting in settings for arg in ("-c", setting)]
 
 
@@ -130,7 +130,7 @@ def _stream(upstream, downstream):
 def provider(key, model):
     from .executors import _strict_json
 
-    route = "/" + secrets.token_urlsafe(32)
+    token = secrets.token_urlsafe(32)
     observed = Observations()
 
     class Server(ThreadingHTTPServer):
@@ -143,8 +143,12 @@ def provider(key, model):
             pass
 
         def do_POST(self):
-            if self.path != route + "/responses":
+            if self.path != "/v1/responses":
                 self.send_error(404)
+                return
+            supplied = self.headers.get("Authorization", "").encode("latin-1")
+            if not secrets.compare_digest(supplied, ("Bearer " + token).encode()):
+                self.send_error(403)
                 return
             index = observed.begin()
             started = False
@@ -183,7 +187,7 @@ def provider(key, model):
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         try:
-            yield f"http://127.0.0.1:{server.server_port}{route}", observed
+            yield f"http://127.0.0.1:{server.server_port}/v1", token, observed
         finally:
             server.shutdown()
             thread.join()

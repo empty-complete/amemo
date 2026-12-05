@@ -40,11 +40,13 @@ jobs:
           echo "AMEMO_TEST_PG_SERVER_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
       - run: pip install -e ".[dev]"
       - run: ruff check amemo tests tools
-      - run: pytest -q -p no:cacheprovider -rA | tee pytest.log
-      - name: Verify the Codex provider contract with a pinned CLI and offline Responses fixture
+      - name: Verify pinned keeper CLIs against offline providers and the local MCP server
         run: |
-          npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0
-          AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex" pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success
+          npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0 @opencode/cli@2.4.5
+          export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
+          export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
+          pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
+      - run: pytest -q -p no:cacheprovider -rA | tee pytest.log
       - name: Restore tests ran on PostgreSQL 18
         run: |
           for test in test_dump_restores_records_marks_and_search test_snapshot_restore_opens_the_old_file_version test_verify_restores_into_a_temporary_database_and_searches; do

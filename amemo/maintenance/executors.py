@@ -55,7 +55,10 @@ def _supports(executable, stamp, size, path, client):
     command, flags = (("run", ("--standalone", "--archived", "--format", "--model")) if client == "opencode"
                       else ("exec", ("--json", "--config", "--ephemeral", "--ignore-user-config", "--ignore-rules")))
     try:
-        res = subprocess.run([executable, command, "--help"], env={**os.environ, "PATH": path}, capture_output=True,
+        runtime_names = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "COMSPEC", "TEMP", "TMP",
+                         "LD_LIBRARY_PATH")
+        runtime = {name: os.environ[name] for name in runtime_names if name in os.environ}
+        res = subprocess.run([executable, command, "--help"], env={**runtime, "PATH": path}, capture_output=True,
                              stdin=subprocess.DEVNULL, timeout=5)
         return res.returncode == 0 and all(flag.encode() in res.stdout for flag in flags)
     except (OSError, subprocess.SubprocessError):
