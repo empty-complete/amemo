@@ -64,6 +64,8 @@
     "lead": "amemo becomes the agent's memory: it finds records on a topic and proposes new ones with sources.",
     "claude": "Claude app",
     "claudeNote": "Cowork and Claude Code: the amemo server, skills and hooks. At the end the wizard shows where to upload the plugin.",
+    "opencode": "OpenCode",
+    "opencodeNote": "The amemo MCP server and skills for OpenCode 2.",
     "codex": "Codex",
     "codexNote": "The amemo server and instructions in AGENTS.md.",
     "orca": "Orca IDE",

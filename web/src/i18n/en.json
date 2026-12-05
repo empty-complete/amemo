@@ -29,6 +29,9 @@
     "sources": "Notes consulted",
     "errors": {
       "private_message": "Remove private spans before sending the message to your agent.",
+      "stale_grouping": "A proposed note changed or became unavailable. Ask the keeper for a new grouping.",
+      "not_connected": "These notes are no longer connected. Ask the keeper for a new grouping.",
+      "no_grouping": "This proposal is no longer available in this conversation.",
       "auth_required": "Sign in to the selected client on the service computer and try again.",
       "usage_limit": "This model has reached its limit. Try again later or choose another agent.",
       "model_unavailable": "This model is unavailable. Check its ID in Settings.",
@@ -38,11 +41,24 @@
       "timeout": "The agent took too long to reply. Try sending again."
     },
     "reviewerOptions": "Independent review",
+    "clientUpdate": "Update the client to a version with standalone support (OpenCode 2 or a recent Codex CLI).",
+    "apiKeyRequired": "Set OPENAI_API_KEY in the amemo service environment to use this connection.",
+    "apiBilling": "This connection bills your OpenAI API account.",
+    "unattestedClient": "For automatic publication choose Codex (OpenAI API) or Claude Code for both roles, with two different models.",
     "reviewerHelp": "The reviewer checks proposed changes before publication. Choose a different exact model with verifiable model identity.",
     "defaultHelp": "Existing background profile: {{profile}}. Connect a personal agent to use it in the keeper panel.",
     "tasks": "Vault tasks",
     "statistics": "Vault statistics",
     "organize": "Suggest groupings",
+    "group": {
+      "proposal": "Proposed group",
+      "revision": "revision {{n}}",
+      "review": "Review group",
+      "confirm": "Create a group in your vault with the notes listed above?",
+      "create": "Create group",
+      "created": "Group created.",
+      "open": "Show group on map"
+    },
     "processVault": "Manage background work",
     "counts": {
       "atoms": "Atoms",
@@ -1585,7 +1601,7 @@
       "disabled": "Background linking is turned off.",
       "paused": "Paused by the owner; nothing ran.",
       "same_model": "The proposer and the reviewer use the same model. Choose a reviewer with a different exact model.",
-      "model_unattested": "The reviewer's program does not report which model answered, so its checks cannot publish links. Choose a reviewer whose program reports its model, for example Claude Code with another exact model. Proposals wait meanwhile.",
+      "model_unattested": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) or Claude Code for both roles. Pending proposals remain available.",
       "model_unpinned": "An exact model ID is needed, not an alias such as opus.",
       "executor_unsupported": "This program cannot run background passes. Use Claude Code or Codex.",
       "executor_missing": "The agent program is not installed or not on PATH.",

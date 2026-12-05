@@ -9,6 +9,7 @@ import { renderWithApp } from "../../test/render";
 import { AgentChat } from "./AgentChat";
 import { AgentSettings } from "./AgentSettings";
 import { AgentStatusBar } from "./AgentStatusBar";
+import { GroupingProposal } from "./GroupingProposal";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
@@ -106,4 +107,52 @@ test("shows source links on replies and leaves private history hidden from other
   await renderWithApp(<AgentChat />);
   const link = await screen.findByRole("link", { name: "Seminar" });
   expect(link.getAttribute("href")).toContain(encodeURIComponent(source));
+});
+
+test("the keeper shows the proposed revisions and reports when confirmation finds a changed note", async () => {
+  const user = userEvent.setup();
+  const profile = "codex:gpt-5.5-codex";
+  const sources = ["Workshop", "Experiment"].map((label, n) => ({
+    label,
+    snippet: `Excerpt from ${label}`,
+    revision: n + 4,
+    ref: `atm:${crypto.randomUUID()}`,
+  }));
+  const group = {
+    id: crypto.randomUUID(),
+    name: "Experiments",
+    rationale: "One workshop",
+    members: sources.map(({ ref, revision }) => ({ ref, revision })),
+    molecule_id: null,
+  };
+  const turn = {
+    id: crypto.randomUUID(),
+    question: "Organize",
+    answer: "See [1], [2].",
+    created_at: new Date().toISOString(),
+    sources,
+    grouping: group,
+  };
+  const submitted: unknown[] = [];
+  server.use(
+    http.post(`/api/v1/chat/conversations/linker/turns/${turn.id}/apply`, async ({ request }) => {
+      submitted.push(await request.json());
+      return HttpResponse.json({ code: "stale_grouping" }, { status: 409 });
+    }),
+  );
+  const applied = vi.fn();
+  await renderWithApp(
+    <GroupingProposal turn={turn} group={group} profile={profile} slot="linker" onApplied={applied} />,
+  );
+  expect(screen.getByText("revision 4")).toBeVisible();
+  expect(screen.getByText("revision 5")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Review group" }));
+  expect(screen.getByText("Excerpt from Workshop")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(submitted).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Review group" }));
+  await user.click(screen.getByRole("button", { name: "Create group" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("A proposed note changed");
+  expect(submitted).toEqual([{ profile, proposal_id: group.id, confirm: true }]);
+  expect(applied).not.toHaveBeenCalled();
 });

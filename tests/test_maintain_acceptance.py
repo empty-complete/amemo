@@ -207,3 +207,46 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
         time.sleep(0.1)
     assert published(kb) == 1
     assert {row["model_source"] for row in runs.recent(kb)} == {"observed"}
+
+
+def test_opencode_background_uses_run_scoped_mcp_and_leaves_proposals_pending(kb, menv, pair):
+    kb.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id=1")
+    menv["AMEMO_MAINTAIN_LINKER"] = "opencode:openai/gpt-5.4"
+    out = maintain(menv, "run", "--once")
+    assert out["linker"]["state"] == "done" and out["linker"]["model_source"] == "unknown"
+    assert out["publication"]["reason"] == "model_unattested"
+    assert published(kb) == 0 and pending_reasons(kb)
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_codex_api_review_seals_only_authenticated_independent_models(kb, menv, pair, monkeypatch, mismatch):
+    import http.client
+    from test_keeper_clients import MODEL, STREAM, Upstream
+    from amemo.maintenance import runner
+
+    reviewer = "gpt-5.3-other"
+    env = {**menv, "OPENAI_API_KEY": "fixture-key", "AMEMO_MAINTAIN_LINKER": "codex-api:" + MODEL,
+           "AMEMO_MAINTAIN_REVIEWER": "codex-api:" + reviewer}
+
+    class TLS:
+        def __init__(self, host, timeout):
+            assert host == "api.openai.com"
+
+        def request(self, method, path, body, headers):
+            assert headers["Authorization"] == "Bearer fixture-key"
+            self.model = json.loads(body)["model"]
+
+        def getresponse(self):
+            assert self.model in (MODEL, reviewer)
+            serving = MODEL if mismatch else self.model
+            return Upstream(STREAM.replace(MODEL.encode(), serving.encode()))
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", TLS)
+    out = runner.run_once(kb, env)
+    assert out["linker"]["model_source"] == "observed"
+    assert out["reviewer"]["model_source"] == ("unknown" if mismatch else "observed")
+    assert published(kb) == int(not mismatch)
+    assert bool(pending_reasons(kb)) == mismatch

@@ -304,6 +304,35 @@ def drop_mcp(data: dict) -> dict:
     return data
 
 
+def _opencode_servers(data):
+    mcp = data.get("mcp", {})
+    if not isinstance(mcp, dict):
+        raise InstallError("OpenCode mcp must be an object")
+    servers = mcp.get("servers", {})
+    if not isinstance(servers, dict):
+        raise InstallError("OpenCode mcp.servers must be an object")
+    return servers
+
+
+def _opencode_mcp(data, entry, remove):
+    current = _opencode_servers(data)
+    updated = current.copy()
+    if remove:
+        if SERVER not in updated:
+            return data
+        del updated[SERVER]
+    else:
+        desired = {"type": "local", "command": [entry["command"], *entry["args"]], "environment": entry["env"]}
+        updated[SERVER] = desired
+    mcp = dict(data.get("mcp", {}), servers=updated)
+    if not updated:
+        del mcp["servers"]
+    after = {**data, "mcp": mcp}
+    if not mcp:
+        del after["mcp"]
+    return after
+
+
 def put_hooks(data: dict, handlers: Mapping[str, dict]) -> dict:
     """Хуки amemo: по группе {hooks: [элемент]} на событие из handlers (элементы — hook_handler); прочие события —
     без хуков amemo. Уже стоящая ровно так группа не трогается (порядок чужих хуков не меняется)."""
@@ -549,6 +578,11 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
     mode = 0o644 if project is not None else 0o600
 
     # MCP
+    if lay.opencode_json is not None:
+        change = _json_change(lay.opencode_json, lambda data: _opencode_mcp(data, entry, remove), mode,
+                              removing=remove)
+        if change is not None:
+            report.changes.append(change)
     if lay.mcp_json is not None:
         claude = _claude(env) if lay.use_cli else None
         if claude is not None:
@@ -807,6 +841,9 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
     try:
         if lay.mcp_json is not None:
             entry = (_load_json(lay.mcp_json, _read(lay.mcp_json)).get("mcpServers") or {}).get(SERVER)
+        elif lay.opencode_json is not None:
+            data = _load_json(lay.opencode_json, _read(lay.opencode_json))
+            entry = _opencode_servers(data).get(SERVER)
         elif lay.mcp_toml is not None:
             entry = (_parse_toml(lay.mcp_toml, _read(lay.mcp_toml)).get("mcp_servers") or {}).get(SERVER)
     except (InstallError, AttributeError) as e:
@@ -814,6 +851,9 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
     if isinstance(entry, dict):
         present.append("MCP")
         argv = [entry.get("command") or "", *(entry.get("args") or [])]
+        if lay.opencode_json is not None:
+            command = entry.get("command")
+            argv = command if isinstance(command, list) and command else [""]
         if not isinstance(argv[0], str) or not _runnable(argv, env):
             broken.append(f"MCP server command not found: {argv[0]!r}")
     else:
@@ -881,5 +921,5 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
         return Found(agent, project, "warn", f"{detail}; missing: {', '.join(missing)} — {again}")
     if stale:
         return Found(agent, project, "warn", f"{detail}; skills from another version: {', '.join(stale)} — {again}")
-    check = "claude mcp list" if agent == "claude-code" else "codex mcp list"
+    check = ("claude" if agent == "claude-code" else agent) + " mcp list"
     return Found(agent, project, "ok", f"{detail}. Verify with {check}")

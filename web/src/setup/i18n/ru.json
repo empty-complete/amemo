@@ -64,6 +64,8 @@
     "lead": "amemo станет памятью агента: он найдёт записи по теме и предложит новые с источниками.",
     "claude": "Приложение Claude",
     "claudeNote": "Cowork и Claude Code: сервер amemo, навыки и хуки. В конце мастер покажет, куда загрузить плагин.",
+    "opencode": "OpenCode",
+    "opencodeNote": "MCP-сервер amemo и навыки для OpenCode 2.",
     "codex": "Codex",
     "codexNote": "Сервер amemo и инструкции в AGENTS.md.",
     "orca": "Orca IDE",

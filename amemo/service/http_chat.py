@@ -8,7 +8,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api
+from .. import api, derived
 from ..agents import chat
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
@@ -33,6 +33,8 @@ async def _operate(request, operation):
         return JSONResponse(await _call(request, operation))
     except chat.ChatError as e:
         raise problems.Problem(e.status, e.code, str(e)) from None
+    except derived.DerivedError as e:
+        raise problems.Problem(e.status, e.code, str(e), **e.detail) from None
 
 
 def _activity(request):
@@ -85,5 +87,16 @@ async def conversation(request: Request) -> JSONResponse:
     return await _operate(request, lambda c: operation(c, login, slot, request.query_params.get("profile"), os.environ))
 
 
+async def apply_grouping(request: Request) -> JSONResponse:
+    owner = _owner(request)
+    body = await _body(request)
+    if set(body) != {"profile", "proposal_id", "confirm"} or body["confirm"] is not True:
+        raise problems.Problem(400, "bad_request", "confirm the proposal shown in this conversation")
+    return await _operate(request, lambda c: chat.apply_grouping(
+        c, login=_login(request), owner=owner, slot=request.path_params["slot"], profile=body["profile"],
+        turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ))
+
+
 ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
-          Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST", "DELETE"])]
+          Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST", "DELETE"]),
+          Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

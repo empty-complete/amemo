@@ -10,7 +10,7 @@ export type Lang = "ru" | "en";
 export const OCR_LANGS = ["rus", "eng"] as const;
 export type OcrLang = (typeof OCR_LANGS)[number];
 
-export type AgentId = "claude" | "codex" | "orca";
+export type AgentId = "claude" | "codex" | "opencode" | "orca";
 
 export type OrcaInstall =
   | { status: "installed" }

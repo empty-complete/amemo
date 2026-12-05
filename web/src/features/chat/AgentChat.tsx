@@ -17,9 +17,10 @@ import {
   type Turn,
   useConnections,
 } from "./api";
+import { GroupingProposal } from "./GroupingProposal";
 import "./chat.css";
 
-function Exchange({ turn }: { turn: Turn }) {
+function Exchange({ turn, agent, onApplied }: { turn: Turn; agent: Agent; onApplied: (turn: Turn) => void }) {
   const { t, i18n } = useTranslation();
   return (
     <li className="chat-turn">
@@ -45,6 +46,15 @@ function Exchange({ turn }: { turn: Turn }) {
             </li>
           ))}
         </ol>
+      )}
+      {turn.grouping && (
+        <GroupingProposal
+          turn={turn}
+          group={turn.grouping}
+          slot={agent.slot}
+          profile={profileOf(agent)}
+          onApplied={onApplied}
+        />
       )}
     </li>
   );
@@ -101,6 +111,10 @@ function Thread({
       send.reset();
     },
   });
+  const onApplied = (updated: Turn) =>
+    qc.setQueryData<{ turns: Turn[] }>(key, (old) =>
+      old ? { turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
+    );
   const blocked = send.isPending || clear.isPending || !agent.available || !history.data;
   const submit = (task: KeeperTask = "ask") => {
     const message = task === "ask" ? text : t(`chat.prompt.${task}`);
@@ -122,7 +136,7 @@ function Thread({
         {history.isPending && <p role="status">{t("chat.loading")}</p>}
         <ol className="chat-turns">
           {history.data?.turns.map((turn) => (
-            <Exchange key={turn.id} turn={turn} />
+            <Exchange key={turn.id} turn={turn} agent={agent} onApplied={onApplied} />
           ))}
         </ol>
         {send.isPending && (
@@ -141,7 +155,11 @@ function Thread({
       )}
       {!agent.available && (
         <p role="status">
-          {t("chat.missing", { client: agent.client === "codex" ? "Codex CLI" : "Claude Code" })}
+          {agent.reason === "auth_required"
+            ? t("chat.apiKeyRequired")
+            : agent.reason === "executor_incompatible"
+              ? t("chat.clientUpdate")
+              : t("chat.missing", { client: clientName(agent.client) })}
         </p>
       )}
       <fieldset className="keeper-tools" aria-label={t("chat.tasks")}>

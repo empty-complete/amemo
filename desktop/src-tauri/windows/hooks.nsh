@@ -41,6 +41,8 @@
       Pop $0
       nsExec::Exec '"$INSTDIR\bin\amemo.exe" uninstall codex'
       Pop $0
+      nsExec::Exec '"$INSTDIR\bin\amemo.exe" uninstall opencode'
+      Pop $0
     ${EndIf}
   ${EndIf}
   nsExec::Exec `powershell -NoProfile -NonInteractive -Command "Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -like '$INSTDIR\runtime\*' | Stop-Process -Force"`

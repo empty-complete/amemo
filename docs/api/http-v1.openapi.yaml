@@ -1209,6 +1209,29 @@ paths:
         "200": { description: Empty conversation, content: { application/json: { schema: { $ref: "#/components/schemas/ChatHistory" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/conversations/{slot}/turns/{turn_id}/apply:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+      - { name: turn_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: applyKeeperGrouping
+      summary: Confirm this login's saved proposal and create its molecule with the exact source revisions shown.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [profile, proposal_id, confirm]
+              properties:
+                profile: { type: string }
+                proposal_id: { type: string, format: uuid }
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        "200": { description: Exchange with the resulting molecule ID, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /maintenance:
     get:
       tags: [maintenance]
@@ -1224,7 +1247,7 @@ paths:
       description: >-
         enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed
         registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays
-        paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code or codex) or
+        paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or
         null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy
         default until an owner explicitly configures agent connections; thereafter that role stays disconnected.
         An alias is 400 model_unpinned, another client 400 executor_unsupported.
@@ -2341,7 +2364,7 @@ components:
         kind_or_class: { type: string }
         reason: { $ref: "#/components/schemas/ReviewReason" }
         state: { $ref: "#/components/schemas/ReviewItemState" }
-        details: { type: [object, "null"] }
+        details: { type: [object, "null"], additionalProperties: true }
         created_at: { type: string, format: date-time }
         created_by: { type: string }
         author: { type: [string, "null"] }
@@ -2538,11 +2561,11 @@ components:
       type: object
       required: [client, model, source, available, reason]
       properties:
-        client: { type: string, description: "claude-code | codex" }
+        client: { type: string, description: "claude-code | codex | codex-api | opencode" }
         model: { type: string, description: "Exact model ID passed with --model" }
         source: { type: string, enum: [env, settings, default] }
         available: { type: boolean }
-        reason: { type: [string, "null"], description: "executor_missing | executor_unsupported | model_unpinned | agent_not_connected" }
+        reason: { type: [string, "null"], description: "executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected" }
     MaintenanceRun:
       type: object
       required: [id, role, client, requested_model, observed_model, model_source, evidence_sha256, state, reason, label, started_at, finished_at]
@@ -2582,6 +2605,8 @@ components:
               client: { type: string }
               model: { type: string }
               available: { type: boolean }
+              reason: { type: [string, "null"] }
+              observable: { type: boolean, description: "Supports independent model evidence for maintenance." }
         agents:
           type: array
           items:
@@ -2600,6 +2625,23 @@ components:
         created_at: { type: string, format: date-time }
         question: { type: string }
         answer: { type: string }
+        grouping:
+          type: [object, "null"]
+          required: [id, name, rationale, members, molecule_id]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            rationale: { type: string }
+            members:
+              type: array
+              minItems: 2
+              items:
+                type: object
+                required: [ref, revision]
+                properties:
+                  ref: { type: string }
+                  revision: { type: integer, minimum: 1 }
+            molecule_id: { type: [string, "null"], format: uuid }
         statistics:
           type: [object, "null"]
           required: [atoms, entities, objects, links, review_open, pending_proposals]
@@ -2651,7 +2693,7 @@ components:
           required: [enabled, reason, label]
           properties:
             enabled: { type: boolean }
-            reason: { type: [string, "null"], description: "same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | model_unpinned | agent_not_connected" }
+            reason: { type: [string, "null"], description: "same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected" }
             label: { type: [string, "null"], description: "What the owner can do about it, in English" }
         executors:
           type: object

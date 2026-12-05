@@ -1316,12 +1316,18 @@ def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=Non
     labels = _labels(conn, [item["key"] for item in abouts])
     for item in abouts:
         item["name"] = labels[item["key"]]["label"]
-    return {"items": _review_rows(conn, rows), "next_cursor": following, "counts": counts,
+    return {"items": _review_rows(conn, rows, hide_private_about=not owner), "next_cursor": following, "counts": counts,
             "facets": {"docs": docs, "about": abouts}}
 
 
-def _review_rows(conn, rows):
+def _review_rows(conn, rows, *, hide_private_about=False):
     sources, abouts = _item_context(conn, rows)
+    refs = {ref for related in abouts.values() for ref in related}
+    if hide_private_about and refs:
+        hidden = {ref for ref, in conn.execute(
+            "SELECT 'ent:' || entity_id::text FROM entity_current WHERE 'ent:' || entity_id::text = ANY(%s) "
+            "AND payload #>> '{scope,visibility}' = 'private'", (list(refs),))}
+        abouts = {key: [ref for ref in related if ref not in hidden] for key, related in abouts.items()}
     labels = _labels(conn, [row["ref"] for row in rows] + [ref for refs in abouts.values() for ref in refs])
     return [_review_item(row, labels, sources[row["id"]], abouts[row["id"]]) for row in rows]
 

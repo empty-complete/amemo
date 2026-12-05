@@ -156,7 +156,7 @@ def _spec(value: str) -> str | None:
         raise CliError(f"executor_unsupported: {client!r}; use one of {', '.join(runner.SUPPORTED)}", exit=USAGE,
                        code="executor_unsupported")
     try:
-        attest.pin(model)
+        attest.pin(model, client=client)
     except attest.Unpinned as e:
         raise CliError(f"model_unpinned: {e}", exit=USAGE, code="model_unpinned") from None
     return value

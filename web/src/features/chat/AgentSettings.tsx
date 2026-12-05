@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { type Agent, type Connections, profileOf, useConnections } from "./api";
+import { type Agent, clientName, type Connections, profileOf, useConnections } from "./api";
 import "./chat.css";
 
 function Slot({
@@ -57,7 +57,7 @@ function Slot({
         >
           {connections.clients.map((c) => (
             <option value={c.client} key={c.client}>
-              {c.client === "codex" ? "Codex" : "Claude Code"}
+              {clientName(c.client)}
             </option>
           ))}
         </select>
@@ -74,8 +74,16 @@ function Slot({
       </label>
       {!choice?.available && (
         <small className="muted">
-          {t("chat.missing", { client: client === "codex" ? "Codex CLI" : "Claude Code" })}
+          {choice?.reason === "auth_required"
+            ? t("chat.apiKeyRequired")
+            : choice?.reason === "executor_incompatible"
+              ? t("chat.clientUpdate")
+              : t("chat.missing", { client: clientName(client) })}
         </small>
+      )}
+      {client === "codex-api" && choice?.available && <small className="muted">{t("chat.apiBilling")}</small>}
+      {agent.slot === "reviewer" && choice?.observable === false && (
+        <small className="muted">{t("chat.unattestedClient")}</small>
       )}
       {locked && <small className="muted">{t("chat.managed")}</small>}
       {agent.slot === "linker" && (

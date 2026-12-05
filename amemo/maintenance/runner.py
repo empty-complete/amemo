@@ -19,13 +19,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import attest, runs, scan
-from .executors import skill_prompt
+from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
 
 RULES_VERSION = "2026-12-04"
 TIMEOUT = 20 * 60
-SUPPORTED = ("claude-code", "codex")
-DEFAULT_OBSERVABLE = ("claude-code",)              # clients whose output names the exact serving model
 DEFAULTS = {"linker": "claude-code:claude-opus-5-5", "reviewer": "codex:gpt-5.5-codex"}
+CLIENT_MODELS = {"claude-code": "claude-opus-5-5", "codex": "gpt-5.5-codex",
+                 "codex-api": "gpt-5.4-2026-03-05", "opencode": "openai/gpt-5.4"}
 ENV = {"linker": "AMEMO_MAINTAIN_LINKER", "reviewer": "AMEMO_MAINTAIN_REVIEWER"}
 DROP_ENV = ("AMEMO_AS_MODEL", "AMEMO_RUN_CREDENTIAL", "CLAUDECODE")
 REVIEW_LIMIT = 20
@@ -43,11 +43,11 @@ REASONS = {
     "agent_not_connected": "Connect an agent in Settings to use this role.",
     "disabled": "Background maintenance is turned off.",
     "same_model": "The linker and the reviewer use the same model; choose a reviewer with a different exact model.",
-    "model_unattested": "The reviewer's client does not report which model served the run, so its reviews cannot "
-                        "publish. Choose a reviewer whose client reports its model, for example Claude Code with "
-                        "another exact model; proposals wait meanwhile.",
+    "model_unattested": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) "
+                        "or Claude Code for both roles. Pending proposals remain available.",
     "model_unpinned": "An exact model ID is required, not an alias such as opus.",
-    "executor_unsupported": "This client cannot run background passes; use Claude Code or Codex.",
+    "executor_unsupported": "Select an installed keeper client in Settings.",
+    "executor_incompatible": "Update this client to a version with the required standalone protocol.",
     "executor_missing": "The agent client is not installed or not on PATH.",
     "reviewer_unavailable": "No reviewer ran; proposals wait for the next pass.",
     "model_unavailable": "The model was unavailable; the next pass will try again.",
@@ -125,7 +125,7 @@ def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str
             problem = "executor_unsupported"
         else:
             try:
-                attest.pin(model)
+                attest.pin(model, client=client)
             except attest.Unpinned:
                 problem = "model_unpinned"
         if problem is None:
@@ -142,8 +142,10 @@ def publication(roles: dict[str, Role], *, executors=None) -> dict:
     if linker.problem == "agent_not_connected":
         return {"enabled": False, "reason": "agent_not_connected"}
     for r in (linker, reviewer):
-        if r.problem in ("executor_unsupported", "model_unpinned"):
+        if r.problem in ("executor_unsupported", "executor_incompatible", "model_unpinned"):
             return {"enabled": False, "reason": r.problem}
+    if "auth_required" in (linker.problem, reviewer.problem):
+        return {"enabled": False, "reason": "auth_required"}
     if linker.problem == "executor_missing":
         return {"enabled": False, "reason": "executor_missing"}
     if reviewer.problem == "agent_not_connected":
@@ -183,6 +185,9 @@ def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo:
         cfg.write_text(json.dumps({"mcpServers": {"amemo": {"type": "stdio", "command": amemo[0],
                                                             "args": [*amemo[1:], "mcp"]}}}), encoding="utf-8")
         return executors.claude_argv("claude", model=model, prompt=prompt, mcp_config=cfg)
+    if client == "opencode":
+        from ..agents import opencode
+        return opencode.command(model, prompt)
     return executors.codex_argv("codex", model=model, prompt=prompt, amemo=amemo)
 
 
@@ -214,10 +219,27 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             prompt = skill_prompt(skill, prompt)
             secret = runs.issue_credential(conn, run)
             with tempfile.TemporaryDirectory(prefix="amemo-run-") as d:
-                res = spawn(_argv(executors, role.client, role.model, prompt, Path(d), amemo),
-                            env=_child_env(env, role.role, secret), timeout=TIMEOUT, cwd=Path(d))
+                cwd = Path(d)
+                argv = _argv(executors, role.client, role.model, prompt, cwd, amemo)
+                child_env = _child_env(env, role.role, secret)
+                if role.client == "opencode":
+                    from ..agents import opencode
+                    child_env = opencode.environment(child_env, cwd, amemo)
+                if role.client == "codex-api":
+                    from . import responses
+                    key = child_env.pop("OPENAI_API_KEY")
+                    # An isolated provider config avoids loading account credentials or other remote services.
+                    child_env["CODEX_HOME"] = str(cwd)
+                    argv[2:2] = executors.codex_tool_limits(cwd, role.model, "Use only the supplied amemo MCP tools.")
+                    with responses.provider(key, role.model) as (url, observations):
+                        argv[2:2] = responses.provider_args(url)
+                        res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+                    if res.state == "done":
+                        evidence = observations.evidence(role.model, res.stdout, str(run))
+                else:
+                    res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
             state, reason = res.state, res.reason
-            if res.state == "done":
+            if res.state == "done" and evidence is None:
                 evidence = executors.evidence(role.client, role.model, res.stdout or "", run_id=str(run))
     finally:
         if evidence is not None:

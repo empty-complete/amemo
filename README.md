@@ -730,9 +730,10 @@ Add → Upload plugin**. Claude can't add a plugin to your account from the comm
 
 **Explore notes in the conversation.** Ask “Find my notes about the seminar and show me the atoms you
 opened.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, `amemo_explore`
-opens an inline panel with the assistant’s reads for that question in completion order. Select a note
-to read its pinned revision, follow a current link, or search for another atom. The panel lists your own
-clicks separately. A text-only host receives the same ordered references and revisions.
+opens an inline panel showing recent atoms opened by the assistant in this conversation or MCP session.
+The panel follows new reads while it is open. Select a note to keep reading its pinned revision while the
+list updates, follow a current link, or search for another atom. Your clicks appear under “Opened by you.”
+A text-only host receives the ordered references and revisions at the time of the call.
 
 - **Local Claude Cowork.** Install the Cowork zip above, enable amemo and enable interactive connectors in
   the Claude app. Choose a session that can run this machine’s local MCP server. The host decides whether to
@@ -742,14 +743,19 @@ clicks separately. A text-only host receives the same ordered references and rev
   with authentication supported by the host. For the tunnel’s stdio command, use `amemo mcp --agent model:chatgpt`.
   A shared amemo service uses static bearer tokens. ChatGPT’s authenticated public-endpoint flow needs a
   separate OAuth integration. Select amemo in a conversation and ask to explore. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Authentication](https://developers.openai.com/plugins/build/auth)
-- **What is shared.** The panel uses `amemo_browse` for searches and individual reads. It excludes
-  private or inactive notes and checks visibility again when opening an old revision. The host receives
-  the displayed note contents. Read receipts from `amemo_browse` and `amemo_get` identify opened revisions
-  within the originating session. Recent receipts live in server memory and expire on restart or eviction.
+- **What is shared.** Successful atom opens with `amemo_browse(ref=…)` and `amemo_get` enter the assistant’s
+  trail in completion order. Search hits and suggested neighbors enter the trail when opened. The visible
+  panel polls amemo through the host and rechecks access to pinned revisions. It excludes private and
+  inactive notes. The host receives the displayed contents.
+- **Scope and retention.** The panel shows up to 20 recent read batches. ChatGPT supplies a conversation ID.
+  Other hosts can use a dedicated MCP session or stdio connection. A stateless HTTP host that supplies no
+  conversation ID can display specific reads with `amemo_explore(read_ids=[…])`. Their identifiers and the
+  live trail expire on server restart or eviction. [ChatGPT tool-call metadata](https://developers.openai.com/plugins/reference)
 
 The integration test loads the advertised `_meta.ui.resourceUri` in a sandboxed browser frame and forwards
-its navigation requests to amemo over MCP. Rendering inside a signed-in Claude or ChatGPT account still
-requires an account-level check.
+its navigation and activity requests to amemo over MCP. To check a signed-in host, ask it to open the
+explorer, then ask it to read another atom in the same conversation. The existing panel should gain that
+atom under “Opened by the assistant.” Open a link yourself and check that it appears under “Opened by you.”
 
 **Scheduling `amemo-verify`.** The semantic reviewer is an agent run on a schedule of your choice, for example
 every night with cron:
@@ -791,8 +797,19 @@ amemo maintain now                         # one pass right away
 amemo maintain status                      # last pass, executors, why publication is off, pending proposals
 ```
 
-The default pair is Claude Code (`claude-opus-5-5`) linking and Codex reviewing. Codex does not report which model
-served a run, so with it proposals wait; choose a Claude Code reviewer with another exact model to publish. A pass
+In Settings → Agents, OpenCode 2 can serve as the keeper. Enter the provider and model as shown by OpenCode,
+for example `openai/gpt-5.4`. Chat runs in an archived, standalone OpenCode session with tools disabled.
+Background proposals use only the amemo MCP tools. To connect an interactive OpenCode installation, run
+`amemo install opencode` globally or with `--project DIR`. [OpenCode CLI](https://opencode.ai/docs/cli)
+
+Automatic publication requires two different observed models. Choose **Codex (OpenAI API)** or **Claude Code**
+for each role. For Codex API, set `OPENAI_API_KEY` in the amemo service or scheduled runner environment and
+use an exact provider snapshot such as `codex-api:gpt-5.4-2026-03-05`. This connection bills that API account.
+amemo checks the serving model on every completed HTTPS response before it seals the run. The ordinary Codex
+connection uses the CLI sign-in and OpenCode uses its configured provider. Their CLI streams omit serving model
+evidence, so proposals from those connections wait. [Codex custom provider](https://github.com/openai/codex/tree/rust-v0.174.0/codex-rs/responses-api-proxy)
+
+A pass
 that is skipped, interrupted or does not read every changed note keeps its checkpoint, and the next pass reads the
 whole interval again. Installing or removing the schedule is idempotent and never changes the on/off and pause switches.
 

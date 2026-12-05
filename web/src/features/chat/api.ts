@@ -13,8 +13,13 @@ export type Turn = components["schemas"]["ChatTurn"];
 export type KeeperTask = "ask" | "statistics" | "organize";
 export const keeperOf = (connections?: Connections) =>
   connections?.agents.find((a) => a.slot === "linker" && a.connected);
-export const clientName = (client: string) =>
-  client === "codex" ? "Codex" : client === "claude-code" ? "Claude Code" : client;
+const clientNames: Record<string, string> = {
+  codex: "Codex",
+  "codex-api": "Codex (OpenAI API)",
+  "claude-code": "Claude Code",
+  opencode: "OpenCode",
+};
+export const clientName = (client: string) => clientNames[client] ?? client;
 
 export function useConnections() {
   const identity = useSyncExternalStore(auth.subscribe, auth.generation, auth.generation);

@@ -387,6 +387,31 @@ def _members(conn, molecule_id: uuid.UUID) -> list[uuid.UUID]:
                                        "AND removed_at IS NULL ORDER BY atom_id", (molecule_id,))]
 
 
+def molecule_edges(conn, ids: list[uuid.UUID]) -> list:
+    """Active links and split provenance that can connect these particular atoms in a molecule."""
+    return conn.execute(
+        "SELECT src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
+        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) "
+        "UNION SELECT c.atom_id, d.atom_id FROM atom_current c JOIN atom_derived d ON d.revision_id = c.id "
+        "WHERE c.atom_id = ANY(%(ids)s::uuid[]) AND d.atom_id = ANY(%(ids)s::uuid[])",
+        {"rels": list(CONNECTING), "ids": ids}).fetchall()
+
+
+def unconnected_members(ids, edges) -> list:
+    """Members unreachable from the first using only edges inside the selected group."""
+    near = {a: set() for a in ids}
+    for a, b in edges:
+        if a in near and b in near:
+            near[a].add(b)
+            near[b].add(a)
+    seen, todo = {ids[0]}, deque([ids[0]])
+    while todo:
+        for b in near[todo.popleft()] - seen:
+            seen.add(b)
+            todo.append(b)
+    return [a for a in ids if a not in seen]
+
+
 def _check_members(conn, ids: list[uuid.UUID]) -> None:
     """At least two distinct active atoms, connected among themselves by active links or split provenance."""
     if len(ids) < 2:
@@ -399,22 +424,7 @@ def _check_members(conn, ids: list[uuid.UUID]) -> None:
             raise NotFound("no_atom", f"{_ref(atom_id)}: no such atom")
         if rows[atom_id] in INACTIVE:
             raise Conflict("member_inactive", f"{_ref(atom_id)} is {rows[atom_id]}: it cannot be grouped")
-    edges = conn.execute(
-        "SELECT src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
-        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) "
-        "UNION SELECT c.atom_id, d.atom_id FROM atom_current c JOIN atom_derived d ON d.revision_id = c.id "
-        "WHERE c.atom_id = ANY(%(ids)s::uuid[]) AND d.atom_id = ANY(%(ids)s::uuid[])",
-        {"rels": list(CONNECTING), "ids": ids}).fetchall()
-    near: dict[uuid.UUID, set] = {a: set() for a in ids}
-    for a, b in edges:
-        near[a].add(b)
-        near[b].add(a)
-    seen, todo = {ids[0]}, deque([ids[0]])
-    while todo:
-        for b in near[todo.popleft()] - seen:
-            seen.add(b)
-            todo.append(b)
-    lost = [_ref(a) for a in ids if a not in seen]
+    lost = [_ref(a) for a in unconnected_members(ids, molecule_edges(conn, ids))]
     if lost:
         raise Conflict("not_connected", "the atoms are not connected among themselves: link them first — a "
                                         "molecule groups connected thoughts, it does not connect them",

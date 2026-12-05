@@ -16,6 +16,10 @@ from mcp.client.stdio import stdio_client
 
 
 def _server(argv):
+    if "--standalone" in argv:
+        cfg = json.loads(os.environ["OPENCODE_CONFIG_CONTENT"])
+        command = cfg["mcp"]["servers"]["amemo"]["command"]
+        return command[0], command[1:]
     if "--mcp-config" in argv:
         cfg = json.loads(open(argv[argv.index("--mcp-config") + 1], encoding="utf-8").read())["mcpServers"]["amemo"]
         return cfg["command"], cfg.get("args", [])
@@ -37,6 +41,9 @@ def _data(result):
 
 
 async def main(client: str, argv: list[str]) -> int:
+    if "--help" in argv:
+        print("--json --config --ephemeral --ignore-user-config --ignore-rules --standalone --archived --format --model")
+        return 0
     script = json.loads(os.environ.get("AMEMO_FAKE_SCRIPT", "[]"))
     log = os.environ.get("AMEMO_STUB_LOG")
     command, args = _server(argv)
@@ -72,7 +79,19 @@ async def main(client: str, argv: list[str]) -> int:
             f.write(json.dumps({"client": client, "results": results}) + "\n")
     requested = argv[argv.index("--model") + 1] if "--model" in argv else argv[argv.index("-m") + 1]
     model = os.environ.get("AMEMO_FAKE_MODEL", requested)
-    if client == "claude":
+    if 'model_provider="amemo"' in argv:
+        import urllib.request
+        assert "OPENAI_API_KEY" not in os.environ
+        base = next(a.split("=", 1)[1] for a in argv if a.startswith("model_providers.amemo.base_url="))
+        body = json.dumps({"model": requested, "stream": True}).encode()
+        with urllib.request.urlopen(urllib.request.Request(json.loads(base) + "/responses", data=body)) as response:
+            response.read()
+        print(json.dumps({"type": "thread.started", "thread_id": "fixture"}))
+        print(json.dumps({"type": "turn.started"}))
+        print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}))
+    elif client == "opencode":
+        print(json.dumps({"type": "text", "part": {"text": "ready"}}))
+    elif client == "claude":
         print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "terminal_reason": "completed",
                           "result": "ok",
                           "modelUsage": {model: {"inputTokens": 1, "canonicalModel": model}} if model else {}}))

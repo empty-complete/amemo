@@ -29,8 +29,8 @@ def register(sub, shared) -> None:
                              ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
         p = add(sub, shared, name, help_, run)
-        p.add_argument("target", metavar="AGENT", choices=("claude-code", "codex", "cowork"),
-                       help="claude-code, codex or cowork (plugin ZIP for Claude Cowork)")
+        p.add_argument("target", metavar="AGENT", choices=("claude-code", "codex", "opencode", "cowork"),
+                       help="claude-code, codex, opencode or cowork (plugin ZIP for Claude Cowork)")
         p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
                        help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")

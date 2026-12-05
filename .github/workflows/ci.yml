@@ -41,6 +41,10 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check amemo tests tools
       - run: pytest -q -p no:cacheprovider -rA | tee pytest.log
+      - name: Verify the Codex provider contract with a pinned CLI and offline Responses fixture
+        run: |
+          npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0
+          AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex" pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success
       - name: Restore tests ran on PostgreSQL 18
         run: |
           for test in test_dump_restores_records_marks_and_search test_snapshot_restore_opens_the_old_file_version test_verify_restores_into_a_temporary_database_and_searches; do

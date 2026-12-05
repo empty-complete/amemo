@@ -1,7 +1,7 @@
 """Своя установка amemo без Docker и без прав администратора: setup и pg (amemo/localpg.py).
 
 `amemo setup --pg-bin DIR [--data DIR] [--docs DIR] [--lang ru|en] [--port N] [--embed [--embed-models DIR]]
-[--ocr ЯЗЫКИ] [--agents claude-code,codex,cowork] [--plugin-out FILE] [--no-auto-update] [--progress]` — всё, что делает установщик (спецификация приложения
+[--ocr ЯЗЫКИ] [--agents claude-code,codex,opencode,cowork] [--plugin-out FILE] [--no-auto-update] [--progress]` — всё, что делает установщик (спецификация приложения
 для Windows, D1), одной командой без вопросов:
 1. кластер PostgreSQL в <data>/pg (initdb: роль amemo со случайным паролем, UTF8, только localhost, первый свободный
    порт от 5436), если его ещё нет;
@@ -40,7 +40,7 @@ from ...portable import O_BINARY, home
 from ..errors import ENV, USAGE, CliError
 from . import add, group
 
-AGENTS = ("claude-code", "codex", "cowork")
+AGENTS = ("claude-code", "codex", "opencode", "cowork")
 OVERRIDES = ("AMEMO_DSN", "AMEMO_DATA", "AMEMO_STATE", "AMEMO_BACKUPS", "AMEMO_PG_DATA")
 
 
@@ -56,7 +56,7 @@ def register(sub, shared) -> None:
     p.add_argument("--embed-models", metavar="DIR", type=Path,
                    help="use local model files in fastembed cache layout to skip the download")
     p.add_argument("--ocr", metavar="LANGUAGES", help="enable comma-separated Tesseract languages (person agents only)")
-    p.add_argument("--agents", metavar="LIST", help="comma-separated agents to connect: claude-code,codex,cowork")
+    p.add_argument("--agents", metavar="LIST", help="comma-separated agents to connect: claude-code,codex,opencode,cowork")
     p.add_argument("--plugin-out", metavar="FILE", type=Path,
                    help="output path for the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
     p.add_argument("--no-auto-update", action="store_true",

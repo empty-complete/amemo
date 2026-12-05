@@ -42,6 +42,7 @@ pub struct Defaults {
 struct Agents {
     claude: bool,
     codex: bool,
+    opencode: bool,
     orca: bool,
 }
 
@@ -132,7 +133,7 @@ pub fn setup_defaults(app: AppHandle, state: State<'_, crate::App>) -> Defaults 
         lang: lang(),
         data_dir: data_dir.to_string_lossy().into_owned(),
         docs_dir: dirs::document_dir().map(|d| d.to_string_lossy().into_owned()),
-        agents: Agents { claude, codex, orca: crate::orca::cli().is_some() },
+        agents: Agents { claude, codex, opencode: on_path(&["opencode.exe", "opencode.cmd"]), orca: crate::orca::cli().is_some() },
         version: version(&app),
         mode: if done { "start" } else { "setup" },
     }
@@ -336,6 +337,7 @@ fn run_setup(paths: &Paths, runtime: &Path, model: &Path, choices: &Choices, emi
         match agent.as_str() {
             "claude" => agents.extend(["claude-code", "cowork"]),
             "codex" => agents.push("codex"),
+            "opencode" => agents.push("opencode"),
             _ => {}
         }
     }

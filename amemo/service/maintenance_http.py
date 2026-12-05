@@ -90,7 +90,7 @@ def _spec(value):
         raise problems.Problem(400, "executor_unsupported", f"client {client!r}: use one of "
                                f"{', '.join(runner.SUPPORTED)}")
     try:
-        attest.pin(model)
+        attest.pin(model, client=client)
     except attest.Unpinned as e:
         raise problems.Problem(400, "model_unpinned", str(e)) from None
     return value

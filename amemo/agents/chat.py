@@ -1,4 +1,4 @@
-"""Private, read-only conversations with the vault owner's connected agent clients."""
+"""Private keeper conversations and owner-confirmed grouping of cited notes."""
 from __future__ import annotations
 
 import json
@@ -15,12 +15,13 @@ from psycopg.types.json import Jsonb
 
 from .. import api, lang, private
 from ..maintenance import attest, executors, runner, runs
+from . import grouping
 
 SLOTS = ("linker", "reviewer")
 HISTORY_LIMIT = 40
 ANSWER_LIMIT = 16_000
 TIMEOUT = 90
-TURN_FIELDS = "client_key, question, answer, sources, created_at, statistics, task"
+TURN_FIELDS = "client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule"
 KEEPER = ("You are the owner's vault keeper for amemo. Help find the owner's thoughts, connect related notes, "
           "suggest useful ways to organize them, and explain the vault's statistics. Answer in the user's language. "
           "Keep the owner's words distinct from your suggestions. You can read only the excerpts or totals supplied "
@@ -108,8 +109,8 @@ def connections(conn, env, *, login=None, activity=None):
     return {
         "activity": _activity(conn, keeper, state, interactive),
         "enabled": state["enabled"], "paused": state["paused"],
-        "clients": [{"client": c, "available": executors.available(c, env) is None,
-                     "model": next(v.split(":", 1)[1] for v in runner.DEFAULTS.values() if v.startswith(c + ":"))}
+        "clients": [{"client": c, "available": (reason := executors.available(c, env)) is None,
+                     "model": runner.CLIENT_MODELS[c], "reason": reason, "observable": c in executors.OBSERVABLE}
                     for c in executors.SUPPORTED],
         "agents": agents,
     }
@@ -127,7 +128,7 @@ def configure(conn, slot, spec, env):
         if client not in executors.SUPPORTED:
             raise ChatError(400, "executor_unsupported", "unknown agent client")
         try:
-            attest.pin(model)
+            attest.pin(model, client=client)
         except attest.Unpinned as e:
             raise ChatError(400, "model_unpinned", "enter the exact model ID") from e
     conn.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id = 1")
@@ -159,8 +160,11 @@ def _recent(conn, login, slot, profile, limit):
 
 
 def _turn(row):
+    group = row[7]
+    if group:
+        group = {**group, "molecule_id": str(row[8]) if row[8] else None}
     return {"id": str(row[0]), "question": row[1], "answer": row[2], "sources": row[3], "created_at": row[4].isoformat(),
-            "statistics": row[5]}
+            "statistics": row[5], "grouping": group}
 
 
 def history(conn, login, slot, profile, env):
@@ -176,73 +180,86 @@ def clear(conn, login, slot, profile, env):
     return {"turns": []}
 
 
+def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, env):
+    with conn.transaction():
+        # Pin the active connection and serialize duplicate confirmations or a concurrent delete of this turn.
+        conn.execute("SELECT id FROM maintenance_state WHERE id=1 FOR SHARE")
+        _profile(conn, slot, profile, env)
+        row = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn "
+                           "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s FOR UPDATE",
+                           (login, slot, profile, turn_id)).fetchone()
+        if not row or not row[7] or row[7]["id"] != proposal_id:
+            raise ChatError(404, "no_grouping", "this conversation has no such proposal")
+        if row[8]:
+            return _turn(row)
+        molecule = grouping.create(conn, row[7], owner)
+        row = conn.execute("UPDATE agent_chat_turn SET applied_molecule=%s "
+                           f"WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s RETURNING {TURN_FIELDS}",
+                           (molecule["id"], login, slot, profile, turn_id)).fetchone()
+        return _turn(row)
+
+
 def _search(conn, query, owner, provider):
     hits = api.search(conn, query, agent=owner, owner=owner, target="atom", limit=20, provider=provider)["items"]
-    if not hits:
-        return []
-    # Exclude whole private notes, including their titles. Check the exact revision used by retrieval.
-    rows = conn.execute("SELECT r.atom_id::text, r.n, r.payload FROM atom_revision r JOIN atom a ON a.id=r.atom_id "
-                        "JOIN unnest(%s::uuid[], %s::int[]) AS wanted(id,n) ON wanted.id=r.atom_id AND wanted.n=r.n "
-                        "JOIN atom_current curr ON curr.atom_id=a.id WHERE a.status IN ('draft','needs_review','auto_verified','verified') "
-                        "AND coalesce(curr.payload->'scope'->>'visibility','') <> 'private' "
-                        "AND coalesce(r.payload->'scope'->>'visibility','') <> 'private'",
-                        ([h["ref"][4:] for h in hits], [h["revision"] for h in hits])).fetchall()
-    visible = {(ref, n) for ref, n, payload in rows if not private.marked(json.dumps(payload, ensure_ascii=False))}
+    visible = grouping.visible_pins(conn, [h["ref"] for h in hits])
     return [{"ref": h["ref"], "revision": h["revision"], "label": private.strip(h["label"] or h["ref"])[:220],
              "snippet": private.strip(h["snippet"] or "")[:600]} for h in hits
-            if (h["ref"][4:], h["revision"]) in visible][:6]
+            if visible.get(h["ref"]) == h["revision"]][:6]
 
 
-def _client_env(env, client):
+def _client_env(env, client, model=""):
     # Keep the installed client's sign-in and OS runtime. Vault DSNs, service tokens and other providers' keys
     # are not part of this child's environment.
     names = {"PATH", "HOME", "USER", "LOGNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR",
              "PATHEXT", "COMSPEC", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
              "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE",
              "NODE_EXTRA_CA_CERTS", "LD_LIBRARY_PATH"}
-    names.update({"CODEX_HOME", "OPENAI_API_KEY"} if client == "codex" else
-                 {"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"})
+    if client in ("codex", "codex-api"):
+        names.update({"CODEX_HOME", "OPENAI_API_KEY"})
+    elif client == "opencode":
+        keys = {"opencode": ("OPENCODE_API_KEY",), "openai": ("OPENAI_API_KEY",),
+                "anthropic": ("ANTHROPIC_API_KEY",), "google": ("GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY"),
+                "openrouter": ("OPENROUTER_API_KEY",), "groq": ("GROQ_API_KEY",), "deepseek": ("DEEPSEEK_API_KEY",)}
+        names.update(keys.get(model.partition("/")[0], ()))
+    else:
+        names.update({"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"})
     return {k: v for k, v in env.items() if k.upper() in names}
 
 
 def _codex_command(cwd, model, answer):
-    # A coding model's bundled definition opts into patch, shell and sometimes REPL tools. For memory
-    # conversations the exact requested model gets a text-only definition and no access to the user's workspace.
-    catalog = cwd / "models.json"
-    catalog.write_text(json.dumps({"models": [{
-        "slug": model, "display_name": model, "description": "Vault keeper", "base_instructions": KEEPER,
-        "supported_reasoning_levels": [], "support_verbosity": False, "shell_type": "disabled",
-        "apply_patch_tool_type": None, "experimental_supported_tools": [], "node_repl_disabled": True,
-        "supports_search_tool": False, "input_modalities": ["text"], "supported_in_api": True,
-        "priority": 1, "visibility": "list", "truncation_policy": {"mode": "tokens", "limit": 16000},
-    }]}), encoding="utf-8")
     cmd = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
            "--sandbox", "read-only", "--model", model, "--output-last-message", str(answer)]
-    for feature in ("shell_tool", "unified_exec", "shell_snapshot", "code_mode", "code_mode_host",
-                    "multi_agent", "multi_agent_v2", "goals", "plugins", "apps", "hooks", "view_image", "image_generation"):
-        cmd.extend(("--disable", feature))
-    return cmd + ["--enable", "skip_host_skill_discovery", "-c", 'approval_policy="never"',
-                  "-c", 'web_search="disabled"', "-c", "mcp_servers={}", "-c", "project_doc_max_bytes=0",
-                  "-c", "model_catalog_json=" + json.dumps(str(catalog)), "--", "-"]
+    return cmd + executors.codex_tool_limits(cwd, model, KEEPER) + ["-c", "mcp_servers={}", "--", "-"]
 
 
 def completion(client, model, prompt, env):
     with tempfile.TemporaryDirectory(prefix="amemo-chat-") as tmp:
         cwd = Path(tmp)
         out = cwd / "answer.txt"
-        if client == "codex":
+        child_env = _client_env(env, client, model)
+        if client in ("codex", "codex-api"):
             cmd = _codex_command(cwd, model, out)
+            if client == "codex-api":
+                from ..maintenance.responses import provider_args
+                child_env["CODEX_HOME"] = str(cwd)
+                cmd[2:2] = provider_args("https://api.openai.com/v1", api_key=True)
+        elif client == "opencode":
+            from . import opencode
+            cmd = opencode.command(model)
+            child_env = opencode.environment(child_env, cwd)
         else:
             cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
                    "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config",
                    "--mcp-config", '{"mcpServers":{}}', "--tools", ""]
-        result = executors.spawn(cmd, env=_client_env(env, client), timeout=TIMEOUT, cwd=cwd, input_text=prompt)
+        result = executors.spawn(cmd, env=child_env, timeout=TIMEOUT, cwd=cwd, input_text=prompt)
         if result.state != "done":
             raise ChatError(503, result.reason or "client_error", "the agent could not complete its reply")
         try:
-            if client == "codex":
+            if client in ("codex", "codex-api"):
                 with out.open(encoding="utf-8") as file:
                     answer = file.read(ANSWER_LIMIT + 1)
+            elif client == "opencode":
+                answer = opencode.answer(result.stdout)
             else:
                 answer = json.loads(result.stdout)["result"]
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -266,7 +283,7 @@ def _recent_sources(conn):
                         "ORDER BY c.recorded_at DESC, c.atom_id LIMIT 24").fetchall()
     sources = []
     for atom_id, revision, payload in rows:
-        if private.marked(json.dumps(payload, ensure_ascii=False)):
+        if private.marked_fields(payload):
             continue
         label = lang.pick(payload.get("label"), lang.current())
         snippet = lang.pick(payload.get("body"), lang.current()) or lang.pick(payload.get("summary_plain"), lang.current())
@@ -275,6 +292,17 @@ def _recent_sources(conn):
         if len(sources) == 6:
             break
     return sources
+
+
+def _reply_object(reply):
+    # Some local clients wrap a JSON-only response in a Markdown fence.
+    lines = reply.strip().splitlines()
+    if len(lines) > 2 and lines[0].lower() in ("```json", "```") and lines[-1] == "```":
+        reply = "\n".join(lines[1:-1])
+    try:
+        return json.loads(reply)
+    except (ValueError, RecursionError):
+        return None
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile):
@@ -288,16 +316,13 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         reply = ask('For a note lookup return only {"search":"short keywords in the notes’ language"}. '
                     'For counts or vault health return {"action":"statistics"}. For organizing recent notes return '
                     '{"action":"organize"}. Otherwise respond directly without inventing evidence.')
-        try:
-            choice = json.loads(reply)
-        except ValueError:
-            choice = None
+        choice = _reply_object(reply)
         if isinstance(choice, dict) and isinstance(choice.get("search"), str) and choice["search"].strip():
             query = private.strip(choice["search"]).strip()[:400]
         elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize"):
             task = choice["action"]
         else:
-            return reply, [], None
+            return reply, [], None, None
     if task == "statistics":
         stage("statistics")
         totals = _statistics(conn)
@@ -306,20 +331,30 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "atoms and entities count all statuses, links counts active links, objects counts stored files, "
                     "review_open counts open review items, pending_proposals counts pending linking and enrichment "
                     "proposals. Use only these figures. You have no evidence of trends over time.")
-        return reply, [], totals
+        return reply, [], totals, None
     if task == "organize":
         stage("organizing")
         sources = _recent_sources(conn)
-        instruction = ("Suggest concrete groupings, links, or clarification questions using the recent excerpts. "
-                       "Mark each suggestion as a proposal. Prioritize a small number of useful connections.")
-    else:
-        stage("searching")
-        sources = _search(conn, query, owner, search_provider() if search_provider else None) if query else []
-        instruction = "Answer the question using the matching vault excerpts."
+        payload["search_results"] = sources
+        edges = grouping.source_edges(conn, sources)
+        payload["connected_pairs"] = edges
+        reply = ask('Return a JSON object with "answer" (plain text with citations [1], [2], etc.) and "grouping". '
+                    'Propose one useful named group using {"name":"…","rationale":"…","members":[1,2]} where '
+                    'members are distinct one-based excerpt numbers, connected within the group by connected_pairs. '
+                    'If no such group is useful, set grouping to null and explain or ask a clarification question.')
+        result = _reply_object(reply)
+        if result is None:
+            return reply, sources, None, None
+        if not isinstance(result, dict) or not isinstance(result.get("answer"), str):
+            raise ChatError(503, "client_error", "the keeper did not return an explanation")
+        return result["answer"], sources, None, grouping.proposal(result.get("grouping"), sources, edges)
+    stage("searching")
+    sources = _search(conn, query, owner, search_provider() if search_provider else None) if query else []
     payload["search_results"] = sources
-    reply = ask(instruction + " Cite excerpts as [1], [2] in list order. If no note supports a suggestion or "
+    reply = ask("Answer the question using the matching vault excerpts. Cite excerpts as [1], [2] in list order. "
+                "If no note supports a suggestion or "
                 "answer, say so. Reply with plain text.")
-    return reply, sources, None
+    return reply, sources, None, None
 
 
 def respond(conn, *, login, owner, slot, profile, key, question, env=None, search_provider=None, complete=completion,
@@ -349,21 +384,25 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
         if not agent["available"]:
             raise ChatError(503, agent["reason"] or "executor_missing", "the selected agent is unavailable")
         turns = _recent(conn, login, slot, profile, 6)
-        payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in turns],
+        pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
+        payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in turns
+                               if all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])],
                    "question": question}
         tracker = activity.track((login, slot, profile)) if activity else nullcontext(lambda _stage: None)
         def check_profile():
             _profile(conn, slot, profile, env)
 
         with tracker as stage:
-            answer, sources, statistics = _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage,
-                                                 check_profile)
+            answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider,
+                                                        complete, stage, check_profile)
             answer = private.strip(answer).strip()
-            if not answer:
+            if not answer or "\x00" in answer or any(0xD800 <= ord(c) <= 0xDFFF for c in answer):
                 raise ChatError(503, "client_error", "the agent did not return a visible answer")
             check_profile()
-            row = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,statistics,task) "
-                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
+            row = conn.execute("INSERT INTO agent_chat_turn "
+                               "(login,slot,profile,client_key,question,answer,sources,statistics,task,grouping) "
+                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
                                (login, slot, profile, key, question, answer, Jsonb(sources),
-                                Jsonb(statistics) if statistics is not None else None, task)).fetchone()
+                                Jsonb(statistics) if statistics is not None else None, task,
+                                Jsonb(group) if group else None)).fetchone()
             return _turn(row)

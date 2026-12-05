@@ -14,7 +14,11 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner):
             SELECT ri.id, ri.created_at, ri.reason = ANY(%(model)s) AS model,
                    coalesce(src.object_id::text, CASE ri.target WHEN 'entity' THEN 'ent' ELSE '-' END) AS doc,
                    CASE ri.target WHEN 'entity' THEN jsonb_build_array('ent:' || ri.record_id::text)
-                        ELSE coalesce(ar.payload->'about','[]'::jsonb) END AS about
+                        ELSE CASE WHEN %(owner)s THEN coalesce(ar.payload->'about','[]'::jsonb)
+                             ELSE coalesce((SELECT jsonb_agg(a.ref) FROM jsonb_array_elements_text(ar.payload->'about') a(ref)
+                                 WHERE NOT EXISTS (SELECT FROM entity_current hidden
+                                     WHERE 'ent:' || hidden.entity_id::text = a.ref
+                                       AND hidden.payload #>> '{scope,visibility}' = 'private')), '[]'::jsonb) END END AS about
             FROM review_item ri
             LEFT JOIN atom_revision ar ON ar.id = ri.atom_revision_id
             LEFT JOIN entity_revision er ON er.id = ri.entity_revision_id

@@ -3,8 +3,7 @@
 Sources (plan docs/superpowers/plans/2026-12-04-amemo-linking-agents.md §2.1):
 
 * ``observed`` — amemo started the client process itself with an exact ``--model``, the process completed, and the
-  client's structured output names that same exact ID as the only model that served the run
-  (``executors.evidence``). This is not a provider signature: the ID still reaches amemo through the client CLI.
+  either Claude Code's structured usage or every authenticated Codex API response identifies that same model.
 * ``claimed`` — any self-report: ``AMEMO_AS_MODEL``, ``X-Amemo-Agent``, ``--agent``, note text, an interactive
   session. It is stored for display and never publishes.
 * ``unknown`` — everything else, including a run whose output names no model, several models or another model.
@@ -24,7 +23,7 @@ PUBLISHABLE_SOURCES = frozenset({"observed"})
 # An exact model ID: lowercase, ends in a version component. Aliases (opus, sonnet, latest, default) fail.
 EXACT = re.compile(r"[a-z0-9][a-z0-9._-]*-[0-9][a-z0-9._-]*")
 _CONTEXT = re.compile(r"\[[0-9a-z]+\]$")              # claude-opus-5-5[1m]: same model, larger context window
-_SNAPSHOT = re.compile(r"-(?:20[0-9]{6})$")           # claude-opus-5-5-20261101: dated snapshot of one model
+_SNAPSHOT = re.compile(r"-(?:20[0-9]{2}(?:[0-9]{4}|-[0-9]{2}-[0-9]{2}))$")           # claude-opus-5-5-20261101: dated snapshot of one model
 
 
 class Unpinned(ValueError):
@@ -54,8 +53,16 @@ class Verdict:
     detail: str | None = None
 
 
-def pin(model) -> str:
+def pin(model, *, client=None) -> str:
     """Return an exact model ID unchanged, or raise Unpinned for an alias, an empty value or a context variant."""
+    if client == "opencode" and isinstance(model, str):
+        provider, sep, version = model.partition("/")
+        name = version.rsplit("/", 1)[-1]
+        if (sep and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", provider)
+                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*", version)
+                and re.search(r"[0-9]", name) and not name.lower().endswith("-latest")):
+            return model
+        raise Unpinned("OpenCode needs provider/exact-model, for example openai/gpt-5.5")
     if not isinstance(model, str) or not EXACT.fullmatch(model):
         raise Unpinned(f"model {model!r}: an exact model ID is required (for example claude-opus-5-5), not an alias")
     return model

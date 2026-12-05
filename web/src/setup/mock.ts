@@ -42,7 +42,7 @@ export function mockBridge(params: URLSearchParams): Bridge {
         dataDir:
           params.get("nonansi") === "1" ? "C:\\Users\\Анна\\amemo-data" : "C:\\Users\\anna\\amemo-data",
         docsDir: "C:\\Users\\anna\\Documents",
-        agents: { claude: true, codex: false, orca: params.get("orca") === "1" },
+        agents: { claude: true, codex: false, opencode: false, orca: params.get("orca") === "1" },
         version: "0.1.0a2",
         mode: params.get("start") ? "start" : "setup",
       };
@@ -121,7 +121,7 @@ export function mockBridge(params: URLSearchParams): Bridge {
       paused = false;
       if (freeze === "start") return new Promise(() => {});
       await wait(600);
-      if (fail === "start" && !startFailed) {
+      if (fail === "start" && (!startFailed || !resume)) {
         startFailed = true;
         throw "PostgreSQL amemo не запустился: pg_ctl: could not start server\nЖурнал — C:\\Users\\anna\\amemo-data\\pg\\log";
       }

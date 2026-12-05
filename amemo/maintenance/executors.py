@@ -1,9 +1,9 @@
 """Headless agent clients for the background pass: argv, availability, spawn, and model evidence.
 
-Only Claude Code can attest a model. Its ``--output-format json`` result names the model(s) that served the run as
+Claude Code can attest a model. Its ``--output-format json`` result names the model(s) that served the run as
 the keys of the top-level ``modelUsage`` (real capture: tests/fixtures/linking/claude_print_result.json). ``codex exec
---json`` emits no event that carries a model ID (real capture: codex_exec_events.jsonl), so Codex runs always get
-model source ``unknown`` and are never the attested side of a publication.
+--json`` emits no event that carries a model ID (real capture: codex_exec_events.jsonl), so ordinary Codex sign-in runs have
+unknown model identity. The separate Codex API connection observes provider responses in responses.py.
 
 Nothing here touches the database or writes logs. Client output is returned only on success, so the caller can hash
 and parse it; failures carry a fixed reason code. ``Result`` never shows its output in ``repr``. Credentials reach a
@@ -21,13 +21,14 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 
 from .attest import ModelEvidence, Unpinned, pin
 
-SUPPORTED = ("claude-code", "codex")
-OBSERVABLE = ("claude-code",)                    # clients whose structured output names the serving model
-EXECUTABLES = {"claude-code": "claude", "codex": "codex"}
+SUPPORTED = ("claude-code", "codex", "codex-api", "opencode")
+OBSERVABLE = ("claude-code", "codex-api")                    # clients whose structured output names the serving model
+EXECUTABLES = {"claude-code": "claude", "codex": "codex", "codex-api": "codex", "opencode": "opencode"}
 UNSUPPORTED = {"cowork": "Cowork runs the local MCP server only in an interactive Claude-app session",
                "claude-code-cloud": "cloud routines cannot reach the local database"}
 SKILLS = ("amemo-link", "amemo-link-review")
@@ -48,12 +49,38 @@ class Result:
 
 # ---------- availability and argv ----------
 
+@lru_cache(maxsize=32)
+def _supports(executable, stamp, size, path, client):
+    # Help is local. The binary stat invalidates a previous result after an upgrade.
+    command, flags = (("run", ("--standalone", "--archived", "--format", "--model")) if client == "opencode"
+                      else ("exec", ("--json", "--config", "--ephemeral", "--ignore-user-config", "--ignore-rules")))
+    try:
+        res = subprocess.run([executable, command, "--help"], env={**os.environ, "PATH": path}, capture_output=True,
+                             stdin=subprocess.DEVNULL, timeout=5)
+        return res.returncode == 0 and all(flag.encode() in res.stdout for flag in flags)
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def available(client: str, env: dict | None = None) -> str | None:
-    """None when the client's executable is on PATH of ``env`` (os.environ when None). Never spawns anything."""
+    """Check the executable, required credentials and supported headless command-line options."""
     if client not in SUPPORTED:
         return "executor_unsupported"
-    path = (os.environ if env is None else env).get("PATH") or os.defpath
-    return None if shutil.which(EXECUTABLES[client], path=path) else "executor_missing"
+    env = os.environ if env is None else env
+    path = env.get("PATH") or os.defpath
+    executable = shutil.which(EXECUTABLES[client], path=path)
+    if not executable:
+        return "executor_missing"
+    if client == "codex-api" and not env.get("OPENAI_API_KEY", "").strip():
+        return "auth_required"
+    if client in ("codex-api", "opencode"):
+        try:
+            st = os.stat(executable)
+        except OSError:
+            return "executor_missing"
+        if not _supports(executable, st.st_mtime_ns, st.st_size, path, client):
+            return "executor_incompatible"
+    return None
 
 
 def skill_prompt(skill: str, task: str) -> str:
@@ -78,6 +105,25 @@ def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path) -> li
             "--tools", "",
             "--allowedTools", "mcp__amemo__*",
             "--", prompt]
+
+
+def codex_tool_limits(cwd, model, instructions):
+    """Apply the same shell-free, tool-limited catalog to interactive and API-backed maintenance turns."""
+    catalog = cwd / "models.json"
+    catalog.write_text(json.dumps({"models": [{
+        "slug": model, "display_name": model, "description": "Vault keeper", "base_instructions": instructions,
+        "supported_reasoning_levels": [], "support_verbosity": False, "shell_type": "disabled",
+        "apply_patch_tool_type": None, "experimental_supported_tools": [], "node_repl_disabled": True,
+        "supports_search_tool": False, "input_modalities": ["text"], "supported_in_api": True,
+        "priority": 1, "visibility": "list", "truncation_policy": {"mode": "tokens", "limit": 16000},
+    }]}), encoding="utf-8")
+    cmd = []
+    for feature in ("shell_tool", "unified_exec", "shell_snapshot", "code_mode", "code_mode_host",
+                    "multi_agent", "multi_agent_v2", "goals", "plugins", "apps", "hooks", "view_image", "image_generation"):
+        cmd.extend(("--disable", feature))
+    return cmd + ["--enable", "skip_host_skill_discovery", "-c", 'approval_policy="never"',
+                  "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0",
+                  "-c", "model_catalog_json=" + json.dumps(str(catalog))]
 
 
 def codex_argv(codex: str, *, model: str, prompt: str, amemo: list[str]) -> list[str]:
@@ -157,10 +203,10 @@ def evidence(client: str, requested, stdout, *, run_id: str | None = None) -> Mo
                              models=models, reason=reason)
 
     try:
-        pin(requested)
+        pin(requested, client=client)
     except Unpinned:
         return unknown("model_unpinned")
-    if client not in OBSERVABLE:
+    if client != "claude-code":  # Codex API observations are collected at the provider boundary.
         return unknown("no_model")
     if text is None:
         return unknown("malformed_output")

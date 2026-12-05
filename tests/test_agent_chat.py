@@ -32,7 +32,11 @@ def client(serve, tmp_path, monkeypatch):
         "prompt=sys.stdin.read()\nassert not any('widget' in s for s in args)\n"
         "assert 'TOP-SECRET' not in prompt\n"
         "payload=json.loads(prompt.split('\\n', 1)[1])\n"
-        "if 'search_results' in payload:\n"
+        "if 'connected_pairs' in payload:\n"
+        " assert len(payload['search_results'])==2 and payload['connected_pairs']==[[1,2]]\n"
+        " answer=json.dumps({'answer':'Consider these notes [1], [2].', 'grouping':"
+        "{'name':'Workshop','rationale':'Two parts of one experiment','members':[1,2]}})\n"
+        "elif 'search_results' in payload:\n"
         " assert len(payload['search_results'])==1 and 'widget' in payload['search_results'][0]['label']\n"
         " answer = 'Found your widget [1].'\n"
         "elif payload['question']=='Again?':\n"
@@ -92,6 +96,89 @@ def test_only_owner_and_current_profile_can_invoke_an_agent(client):
     assert client.post(SLOT, json={**msg, "profile": PROFILE, "message": "a <private>x"}).json()["code"] == "private_message"
     assert client.put(AGENTS, json={**body, "profile": None}).json()["agents"][0]["connected"] is False
     assert client.post(SLOT, json={**msg, "profile": PROFILE}).json()["code"] == "agent_not_connected"
+
+
+@pytest.fixture
+def proposed_group(client, pg):
+    from test_derived import link, note
+
+    start(client)
+    a = note(pg, "thought", "Plan an experiment.")
+    b = note(pg, "result", "Write up the result.")
+    note(pg, "secret", "TOP-SECRET", scope={"visibility": "private"})
+    note(pg, "marked", "A public title with a <\n private>TOP-SECRET tail.")
+    link(pg, "see_also", a, b)
+    msg = {"client_key": str(uuid.uuid4()), "message": "Suggest a grouping.", "profile": PROFILE, "task": "organize"}
+    reply = client.post(SLOT, json=msg)
+    assert reply.status_code == 200, reply.text
+    turn = reply.json()
+    group = turn["grouping"]
+    assert group["molecule_id"] is None and group["name"] == "Workshop"
+    assert {m["ref"]: m["revision"] for m in group["members"]} == {a: 1, b: 1}
+    assert client.post(SLOT, json=msg).json() == turn
+    return turn, SLOT + "/turns/" + turn["id"] + "/apply", {"profile": PROFILE, "proposal_id": group["id"], "confirm": True}
+
+
+def test_grouping_is_owner_confirmed_with_exact_saved_members_and_an_idempotent_receipt(client, pg, proposed_group):
+    turn, url, body = proposed_group
+    for bad_body in [{**body, "confirm": False}, {**body, "confirm": 1}, {**body, "members": []}]:
+        assert client.post(url, json=bad_body).status_code == 400
+    assert client.post(url, json={**body, "proposal_id": str(uuid.uuid4())}).status_code == 404
+    assert client.post(url, json={**body, "profile": "codex:another"}).json()["code"] == "agent_changed"
+    with pytest.raises(chat.ChatError, match="no such proposal"):
+        chat.apply_grouping(pg, login="different-login", owner="person:ann", slot="linker", profile=PROFILE,
+                            turn_id=turn["id"], proposal_id=body["proposal_id"], env=os.environ)
+    assert pg.execute("SELECT count(*) FROM molecule").fetchone()[0] == 0
+    created = client.post(url, json=body)
+    assert created.status_code == 200, created.text
+    mid = created.json()["grouping"]["molecule_id"]
+    molecule = client.get(V1 + "/molecules/" + mid).json()
+    assert molecule["version"] == 1 and molecule["name"] == "Workshop"
+    assert {m["ref"] for m in molecule["members"]} == {m["ref"] for m in turn["grouping"]["members"]}
+    assert client.post(url, json=body).json() == created.json()
+    assert client.get(SLOT, params={"profile": PROFILE}).json()["turns"] == [created.json()]
+    assert pg.execute("SELECT count(*) FROM molecule_event").fetchone()[0] == 1
+    client.delete(SLOT, params={"profile": PROFILE})
+    assert client.post(url, json=body).status_code == 404
+    assert client.get(V1 + "/molecules/" + mid).status_code == 200
+    client.cookies.clear()
+    assert client.post(url, json=body).status_code == 403
+
+
+@pytest.mark.parametrize("change", ["edit", "private", "deprecate", "unlink"])
+def test_grouping_refuses_stale_private_or_disconnected_members(client, pg, proposed_group, change):
+    from test_derived import current
+
+    turn, url, body = proposed_group
+    ref = turn["grouping"]["members"][0]["ref"]
+    aid = uuid.UUID(ref[4:])
+    if change == "unlink":
+        cs = pg.execute("SELECT changeset_id FROM link WHERE retired_at IS NULL").fetchone()[0]
+        assert client.post(f"{V1}/changesets/{cs}/revert", json={}).status_code == 200
+        expected = "not_connected"
+    else:
+        expected = "stale_grouping"
+        if change == "deprecate":
+            records.set_status(pg, "atom", aid, "deprecated", agent="person:ann")
+        else:
+            payload = current(pg, ref)[1]
+            if change == "edit":
+                payload["body"] = {"en": "Revised experiment."}
+            else:
+                payload["scope"] = {"visibility": "private"}
+            records.commit(pg, [Item("atom", payload, record_id=aid)], agent="person:ann")
+    response = client.post(url, json=body)
+    assert response.status_code == 409 and response.json()["code"] == expected, response.text
+    assert pg.execute("SELECT count(*) FROM molecule").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("members", [[1, 3], [1, 1], [True, 2], [1, 4], ["1", 2], ["atm:invented", 2]])
+def test_grouping_discards_unconnected_duplicate_or_invented_citations(members):
+    from amemo.agents import grouping
+
+    sources = [{"ref": "atm:" + str(uuid.uuid4()), "revision": 7} for _ in range(3)]
+    assert grouping.proposal({"name": "Topic", "rationale": "Shared work", "members": members},
+                             sources, [(1, 2), (2, 3)]) is None
 
 
 def test_private_conversation_separate_by_login_and_connection(client, pg):

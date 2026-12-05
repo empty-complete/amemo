@@ -64,6 +64,22 @@
 .chat-sources a {
   color: var(--accent);
 }
+.chat-group {
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.7rem;
+}
+.chat-group h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.chat-group small {
+  color: var(--muted);
+}
+.chat-group blockquote {
+  margin: 0.3rem 0 0.7rem;
+  white-space: pre-wrap;
+}
 .chat-compose {
   align-items: end;
 }

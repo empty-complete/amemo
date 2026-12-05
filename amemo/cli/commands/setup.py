@@ -429,8 +429,8 @@ def _check_agents(ctx, args, check) -> None:
             name = f"агент {agent}" + (f" (проект {where})" if where is not None else "")
             check(check_id, result.status, result.detail, names=(name, label))
     if not found:
-        check("agents", "warn", "no amemo installation found for Claude Code or Codex — run amemo install claude-code "
-                                "or amemo install codex. For a project, add --project DIR")
+        check("agents", "warn", "no amemo installation found for Claude Code, Codex or OpenCode — run amemo install claude-code, "
+                                "amemo install codex or amemo install opencode. For a project, add --project DIR")
 
 
 def _check_service(ctx, settings, check) -> None:

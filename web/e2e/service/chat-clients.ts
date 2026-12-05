@@ -16,10 +16,15 @@ if (process.env.AMEMO_RUN_CREDENTIAL) {
   process.exit(run.status ?? 1);
 }
 const input = fs.readFileSync(0, "utf8");
-const { question, history, search_results, statistics } = JSON.parse(input.slice(input.indexOf("\\n") + 1));
+const { question, history, search_results, statistics, connected_pairs } = JSON.parse(input.slice(input.indexOf("\\n") + 1));
 if (statistics) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,1400);
 const answer = statistics ? "Снимок готов."
-  : search_results && question.startsWith("Как можно сгруппировать") ? "Предложение о группировке [1]"
+  : connected_pairs ? JSON.stringify({
+      answer: "Предложение о группировке",
+      grouping: connected_pairs.length ? {
+        name: "Подготовка инструмента", rationale: "Место хранения и проверка инструмента", members: connected_pairs[0]
+      } : null
+    })
   : search_results ? "Нашёл: " + search_results[0].label + " [1]"
   : question === "Обсудим дальше?" ? "Предыдущий ответ: " + history.at(-1).assistant
   : question === "Второй агент?" ? "Отдельный разговор: " + history.length

@@ -1004,6 +1004,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/conversations/{slot}/turns/{turn_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm this login's saved proposal and create its molecule with the exact source revisions shown. */
+        post: operations["applyKeeperGrouping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/maintenance": {
         parameters: {
             query?: never;
@@ -1015,7 +1035,7 @@ export interface paths {
         get: operations["getMaintenance"];
         /**
          * Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access
-         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code or codex) or null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
+         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
          */
         put: operations["putMaintenance"];
         post?: never;
@@ -2069,7 +2089,9 @@ export interface components {
             kind_or_class?: string;
             reason: components["schemas"]["ReviewReason"];
             state: components["schemas"]["ReviewItemState"];
-            details?: Record<string, never> | null;
+            details?: {
+                [key: string]: unknown;
+            } | null;
             /** Format: date-time */
             created_at: string;
             created_by?: string;
@@ -2303,14 +2325,14 @@ export interface components {
             kind?: string;
         };
         MaintenanceExecutor: {
-            /** @description claude-code | codex */
+            /** @description claude-code | codex | codex-api | opencode */
             client: string;
             /** @description Exact model ID passed with --model */
             model: string;
             /** @enum {string} */
             source: "env" | "settings" | "default";
             available: boolean;
-            /** @description executor_missing | executor_unsupported | model_unpinned | agent_not_connected */
+            /** @description executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
             reason: string | null;
         };
         MaintenanceRun: {
@@ -2351,6 +2373,9 @@ export interface components {
                 client: string;
                 model: string;
                 available: boolean;
+                reason?: string | null;
+                /** @description Supports independent model evidence for maintenance. */
+                observable?: boolean;
             }[];
             agents: (components["schemas"]["MaintenanceExecutor"] & {
                 slot: components["schemas"]["ChatSlot"];
@@ -2364,6 +2389,18 @@ export interface components {
             created_at: string;
             question: string;
             answer: string;
+            grouping?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                rationale: string;
+                members: {
+                    ref: string;
+                    revision: number;
+                }[];
+                /** Format: uuid */
+                molecule_id: string | null;
+            } | null;
             statistics?: {
                 atoms: number;
                 entities: number;
@@ -2409,7 +2446,7 @@ export interface components {
             } | null;
             publication: {
                 enabled: boolean;
-                /** @description same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | model_unpinned | agent_not_connected */
+                /** @description same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
                 reason: string | null;
                 /** @description What the owner can do about it, in English */
                 label: string | null;
@@ -4867,6 +4904,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyKeeperGrouping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    profile: string;
+                    /** Format: uuid */
+                    proposal_id: string;
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Exchange with the resulting molecule ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTurn"];
                 };
             };
             default: components["responses"]["Problem"];

@@ -293,7 +293,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   } else if (step === "agents") {
     body = (
       <ul className="wz__list">
-        {(["claude", "codex", "orca"] as const).map((a) => (
+        {(["claude", "codex", "opencode", "orca"] as const).map((a) => (
           <li key={a} className="wz__row">
             <input
               id={`agent-${a}`}

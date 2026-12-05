@@ -44,8 +44,42 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await input.fill("Обсудим дальше?");
   await input.press("Enter");
   await expect(panel).toContainText("Предыдущий ответ: Нашёл:");
+  const companion = await page.request.post("/api/v1/submit", {
+    data: {
+      proposals: [
+        {
+          target: "atom",
+          payload: {
+            ref: "@check",
+            kind: "note",
+            basis: "author",
+            label: { ru: "Проверка инструмента" },
+            body: { ru: "Перед уроком проверить настройку." },
+            summary_plain: { ru: "Проверка перед уроком" },
+          },
+        },
+      ],
+      links: [{ rel: "see_also", src: ref, dst: "@check" }],
+    },
+  });
+  expect(companion.status(), await companion.text()).toBe(200);
+  const savedCompanion = await companion.json();
   await panel.getByRole("button", { name: "Предложить группы" }).click();
   await expect(panel).toContainText("Предложение о группировке");
+  const proposal = panel.getByRole("region", { name: "Предложенная группа" });
+  await expect(proposal.getByRole("link", { name: "Проверка инструмента" })).toBeVisible();
+  await proposal.getByRole("button", { name: "Рассмотреть группу" }).click();
+  await proposal.getByRole("button", { name: "Отмена" }).click();
+  await expect(proposal.getByText("Группа создана.")).toHaveCount(0);
+  await proposal.getByRole("button", { name: "Рассмотреть группу" }).click();
+  await proposal.getByRole("button", { name: "Создать группу" }).click();
+  const open = proposal.getByRole("link", { name: "Показать группу на карте" });
+  await expect(open).toBeVisible();
+  const mid = new URL((await open.getAttribute("href")) ?? "", page.url()).searchParams.get("molecule");
+  const molecule = await (await page.request.get(`/api/v1/molecules/${mid}`)).json();
+  expect(molecule.members.map((m: { ref: string }) => m.ref).sort()).toEqual(
+    [ref, savedCompanion.records[0].ref].sort(),
+  );
   const base = await (await page.request.get("/api/v1/base")).json();
   await panel.getByRole("button", { name: "Статистика хранилища" }).click();
   await expect(bar).toContainText("Изучает статистику");
@@ -70,5 +104,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   for (const slot of ["linker", "reviewer"]) {
     await page.request.put("/api/v1/chat/agents", { data: { slot, profile: null } });
   }
+  await page.request.post(`/api/v1/molecules/${mid}/dissolve`, { data: { version: 1, reason: "E2E" } });
+  await page.request.post(`/api/v1/changesets/${savedCompanion.changeset_id}/revert`, { data: {} });
   await page.request.post(`/api/v1/changesets/${saved.changeset_id}/revert`, { data: {} });
 });

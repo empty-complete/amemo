@@ -55,6 +55,7 @@ class Layout:
     format: str
     project: Path | None
     mcp_json: Path | None = None    # JSON с mcpServers (Claude Code)
+    opencode_json: Path | None = None
     mcp_toml: Path | None = None    # config.toml с [mcp_servers.amemo] (Codex)
     hooks_json: Path | None = None  # settings.json (Claude Code) или hooks.json (Codex)
     hook_events: tuple[str, ...] = ()
@@ -65,7 +66,7 @@ class Layout:
     notes: tuple[str, ...] = ()     # объявления этой установки (автовыбор, ограничения формата)
 
 
-AGENTS = ("claude-code", "codex")
+AGENTS = ("claude-code", "codex", "opencode")
 
 
 def _home(env: Mapping[str, str]) -> Path:
@@ -98,6 +99,13 @@ def layout(agent: str, env: Mapping[str, str], project: Path | None = None, *,
                       hooks_json=base / "settings.json",
                       hook_events=("SessionStart", "UserPromptSubmit", "PreCompact", "Stop"),
                       skills=base / "skills", use_cli=True, hook_form=form, notes=notes)
+    if agent == "opencode":
+        base = (Path(env["OPENCODE_CONFIG_DIR"]) if env.get("OPENCODE_CONFIG_DIR") else
+                Path(env.get("XDG_CONFIG_HOME") or home / ".config") / "opencode")
+        if project is not None:
+            base = project / ".opencode"
+        return Layout(agent, "opencode", "opencode/2", project, opencode_json=base / "opencode.json",
+                      skills=base / "skills")
     if agent == "codex":
         events = ("SessionStart", "UserPromptSubmit")
         form = "cmd" if windows else "sh"

@@ -26,3 +26,10 @@ Shaped after the real Claude result. They exercise branches that were not reprod
 assumptions, not captured strings: `synthetic_claude_fallback.json` (two models in `modelUsage`),
 `synthetic_claude_other_model.json`, `synthetic_claude_auth_expired.json`, `synthetic_claude_usage_limit.json`,
 `synthetic_claude_max_turns.json`, `synthetic_claude_injected_text.json` (model JSON inside the reply text).
+
+`synthetic_openai_responses.sse` is a synthetic provider stream for a successful Codex API turn.
+The model is taken solely from the upstream HTTP exchange. `response.completed.response.model`
+names the generated response's model. Disagreement with an OpenAI-Model header fails the check.
+The real Codex CLI test runs against this fixture in CI with a temporary home and a dummy credential.
+[OpenAI Response object](https://platform.openai.com/docs/api-reference/responses/object)
+[Codex stream events](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/codex-api/src/sse/responses.rs)
