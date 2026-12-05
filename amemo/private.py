@@ -24,6 +24,15 @@ def marked(text: str) -> bool:
     return isinstance(text, str) and _TAG.search(text) is not None
 
 
+def marked_fields(value) -> bool:
+    """Detect markers in JSON field names and values before serializing excerpts for an external client."""
+    if isinstance(value, dict):
+        return any(marked(key) or marked_fields(v) for key, v in value.items())
+    if isinstance(value, list):
+        return any(marked_fields(v) for v in value)
+    return marked(value)
+
+
 def strip(text: str) -> str:
     """Текст без частей в <private>…</private>; остальное — как было, пробелы вокруг не сжимаются."""
     if not isinstance(text, str):

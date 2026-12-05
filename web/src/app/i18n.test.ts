@@ -1,0 +1,91 @@
+import { changeLocale, readLocale } from "./i18n";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  history.replaceState(null, "", "/");
+  localStorage.removeItem("amemo.locale");
+  sessionStorage.clear();
+});
+
+test.each(["ru-RU", "fr-FR"])("a fresh profile uses English on %s", (osLanguage) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue(osLanguage);
+  expect(readLocale()).toBe("en");
+  expect(localStorage.getItem("amemo.locale")).toBeNull();
+});
+
+test.each(["ru", "en"] as const)("the saved %s choice is read on the next launch", async (locale) => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("ja-JP");
+  await changeLocale(locale);
+  expect(localStorage.getItem("amemo.locale")).toBe(locale);
+  expect(readLocale()).toBe(locale);
+});
+
+test("an unsupported saved value falls back to English", () => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("ru-RU");
+  localStorage.setItem("amemo.locale", "de");
+  expect(readLocale()).toBe("en");
+});
+
+test("an unreadable profile uses English", () => {
+  vi.spyOn(navigator, "language", "get").mockReturnValue("ru-RU");
+  vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+    throw new DOMException("Storage is blocked", "SecurityError");
+  });
+  expect(readLocale()).toBe("en");
+});
+
+test.each(["ru", "en"] as const)("desktop setup seeds %s for later page loads", (lang) => {
+  vi.stubGlobal("__TAURI__", {});
+  history.replaceState(null, "", `/ui/#setup-lang=${lang}`);
+  expect(readLocale()).toBe(lang);
+  history.replaceState(null, "", "/ui/settings");
+  expect(localStorage.getItem("amemo.locale")).toBeNull();
+  expect(readLocale()).toBe(lang);
+});
+
+test("a later desktop setup choice applies until main Settings has a choice", () => {
+  vi.stubGlobal("__TAURI__", {});
+  history.replaceState(null, "", "/ui/#setup-lang=ru");
+  expect(readLocale()).toBe("ru");
+  history.replaceState(null, "", "/ui/#setup-lang=en");
+  expect(readLocale()).toBe("en");
+});
+
+test.each(["ru", "en"] as const)("an explicit main preference for %s wins on restart", (lang) => {
+  vi.stubGlobal("__TAURI__", {});
+  localStorage.setItem("amemo.locale", lang);
+  history.replaceState(null, "", `/ui/#setup-lang=${lang === "ru" ? "en" : "ru"}`);
+  expect(readLocale()).toBe(lang);
+  expect(localStorage.getItem("amemo.locale")).toBe(lang);
+});
+
+test("a regular browser ignores even a copied desktop launch URL", () => {
+  history.replaceState(null, "", "/ui/#setup-lang=ru");
+  expect(readLocale()).toBe("en");
+  expect(localStorage.getItem("amemo.locale")).toBeNull();
+});
+
+test("a caller without a browser window uses English", () => {
+  vi.stubGlobal("window", undefined);
+  expect(readLocale()).toBe("en");
+});
+
+test("an invalid saved preference and a failed write still allow the setup language", () => {
+  vi.stubGlobal("__TAURI__", {});
+  history.replaceState(null, "", "/ui/#setup-lang=ru");
+  localStorage.setItem("amemo.locale", "unknown");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Storage is full", "QuotaExceededError");
+  });
+  expect(readLocale()).toBe("ru");
+});
+
+test("an unreadable desktop preference still allows the setup language", () => {
+  vi.stubGlobal("__TAURI__", {});
+  history.replaceState(null, "", "/ui/#setup-lang=ru");
+  vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+    throw new DOMException("Storage is blocked", "SecurityError");
+  });
+  expect(readLocale()).toBe("ru");
+});

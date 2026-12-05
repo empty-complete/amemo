@@ -192,7 +192,7 @@ def test_check_picks_highest_release_with_wheel_on_pypi(tmp_path):
     # у 0.1.0a3 нет колеса amemo-web — берётся 0.1.0a2; черновик 0.3.0 не виден
     assert status["latest"] == {"version": "0.1.0a2", "url": f"https://github.com/{updates.REPO}/releases/tag/v0.1.0a2"}
     assert status["state"] == "available" and status["channel"] == "pre" and status["install"] == "pip"
-    assert status["checked_at"] and "служба поставит её сама" in status["message"]
+    assert status["checked_at"] and "the service will install it automatically" in status["message"]
     without_web = make(tmp_path / "plain", github=github, extras=())
     assert without_web.check()["latest"]["version"] == "0.1.0a3"
 
@@ -213,12 +213,25 @@ def test_check_network_error_is_quiet(tmp_path):
     status = updater.check()
     contract.component("UpdateStatus", status)
     assert status["state"] == "idle" and status["latest"] is None and status["checked_at"]
-    assert "проверка не удалась" in status["message"] and "по расписанию" in status["message"]
+    assert "Update check failed" in status["message"] and "next scheduled check" in status["message"]
     github.down = False
     assert updater.check()["state"] == "available"
     github.down = True
     again = updater.check()                    # сбой после удачной проверки — прежняя доступная версия остаётся
     assert again["state"] == "available" and again["latest"]["version"] == NEXT
+    assert f"Version {NEXT} is available" in again["message"] and "api.github.com: нет сети" in again["message"]
+
+
+@pytest.mark.parametrize("old_state, summary", [
+    ("failed", "Update failed."), ("ready", "Update installed."), ("restarting", "Restarting the service."),
+])
+def test_previous_state_without_message_uses_only_recorded_state(tmp_path, old_state, summary):
+    updater = make(tmp_path)
+    updater.root.mkdir()
+    old = {"state": old_state, "latest": {"version": NEXT, "url": None}}
+    updater.path.write_text(json.dumps(old), encoding="utf-8")
+    assert updater.status()["message"] == summary
+    assert saved(updater) == old
 
 
 def test_stable_channel_ignores_prereleases(tmp_path):
@@ -279,7 +292,7 @@ def test_detect_install_kinds(tmp_path):
     # pipx: в своё окружение тем же pip (runpip) — venv и интерпретатор на месте, ==X в метаданные pipx не пишется
     assert found.kind == "pipx" and found.can_install and found.command(NEXT) == [
         "/usr/bin/pipx", "runpip", "amemo", "install", "--disable-pip-version-check", "amemo[web]==0.1.0a2"]
-    assert detect(pipx, which=lambda name: None).reason == "нет команды pipx в PATH"
+    assert detect(pipx, which=lambda name: None).reason == "pipx was not found in PATH"
 
     run = detect(venv(tmp_path, ".cache", "pipx", "0123abcd", marker="pipx_metadata.json"))
     assert run.kind == "pipx" and not run.can_install and "pipx run" in run.reason
@@ -294,9 +307,9 @@ def test_detect_install_kinds(tmp_path):
                                                   "--disable-pip-version-check", "amemo[web]==0.1.0a2"]
     for kind in (found, uv, pip):
         assert not any("index-url" in part for step in kind.steps(NEXT, "/r.txt") for part in step)
-    assert detect(venv(tmp_path, "nopip"), has_pip=False).reason == "в окружении нет pip"
+    assert detect(venv(tmp_path, "nopip"), has_pip=False).reason == "pip is missing from this environment"
     system = venv(tmp_path, "system")
-    assert "не venv" in detect(system, base=system, has_pip=True).reason
+    assert "outside a virtual environment" in detect(system, base=system, has_pip=True).reason
 
 
 def test_steps_install_the_checked_wheels_by_hash_then_dependencies():
@@ -325,7 +338,7 @@ def test_detect_docker_and_sources_never_install(tmp_path):
     editable = detect(prefix, direct={"url": "file:///src/amemo", "dir_info": {"editable": True}})
     assert editable.kind == "source" and not editable.can_install and "git pull" in editable.advice(NEXT)
     wheel = detect(prefix, direct={"url": "file:///tmp/amemo-0.1.0a1-py3-none-any.whl", "archive_info": {}})
-    assert wheel.kind == "source" and "не с PyPI" in wheel.reason and "тем же способом" in wheel.advice(NEXT)
+    assert wheel.kind == "source" and "outside PyPI" in wheel.reason and "same method" in wheel.advice(NEXT)
     outside = updates.detect({}, prefix=str(prefix), dist=Dist(tmp_path / "elsewhere"), dockerenv=str(tmp_path / "x"),
                              extras=())
     assert outside.kind == "source" and "PYTHONPATH" in outside.reason
@@ -336,7 +349,7 @@ def test_detect_read_only_venv(tmp_path):
     prefix = venv(tmp_path, "venv")
     prefix.chmod(0o555)
     try:
-        assert "недоступен на запись" in detect(prefix, has_pip=True).reason
+        assert "is not writable" in detect(prefix, has_pip=True).reason
     finally:
         prefix.chmod(0o755)
 
@@ -349,7 +362,7 @@ def test_install_checks_in_temporary_venv_then_installs_in_place(tmp_path):
     updater.check()
     status = updater.install()
     contract.component("UpdateStatus", status)
-    assert status["state"] == "ready" and "перезапуск, когда служба освободится" in status["message"]
+    assert status["state"] == "ready" and "The service will restart when idle" in status["message"]
     assert pip.events == ["venv", "trial", "check", "install"]
     (venv_cmd, _), (trial_hashed, _), (trial_deps, _), (check, cwd), (hashed, _), (deps, _) = pip.calls
     folder = tmp_path / "state" / "updates" / NEXT
@@ -397,7 +410,7 @@ def test_missing_hashes_on_pypi_postpone(tmp_path):
     updater.check()
     github.wheels.discard(("amemo-web", NEXT))
     status = updater.install()
-    assert status["state"] == "available" and "нет колеса amemo-web" in status["message"]
+    assert status["state"] == "available" and "no wheel for amemo-web" in status["message"]
     assert updater.run.calls == [] and "failed" not in saved(updater)
 
 
@@ -408,7 +421,7 @@ def test_symlinked_folder_is_refused(tmp_path):
     (tmp_path / "elsewhere").mkdir()
     (tmp_path / "state" / "updates" / NEXT).symlink_to(tmp_path / "elsewhere")
     status = updater.install()
-    assert status["state"] == "available" and "символическая ссылка" in status["message"]
+    assert status["state"] == "available" and "symbolic link" in status["message"]
     assert updater.run.calls == [] and (tmp_path / "elsewhere").is_dir()
 
 
@@ -420,7 +433,7 @@ def test_check_waits_for_idle_and_postpones(tmp_path, monkeypatch):
     updater.idle = lambda: False
     updater.check()
     status = updater.install()
-    assert status["state"] == "available" and "не освободилась" in status["message"]
+    assert status["state"] == "available" and "did not become idle" in status["message"]
     assert "check" not in pip.events and slept == [updates.TICK] * 3
     answers = iter([False, True])
     updater.idle = lambda: next(answers)                 # простой наступил — проверка идёт
@@ -433,7 +446,7 @@ def test_failed_check_marks_version_failed_and_keeps_installation(tmp_path):
     updater = make(tmp_path, pip=pip, github=github)
     updater.check()
     status = updater.install()
-    assert status["state"] == "failed" and "проверка новой версии не прошла" in status["message"]
+    assert status["state"] == "failed" and "the new version failed its check" in status["message"]
     assert "install" not in pip.events and saved(updater)["failed"] == [NEXT]
     assert not (tmp_path / "state" / "updates" / NEXT).exists()
     again = updater.check()                             # эта версия больше не пробуется
@@ -450,7 +463,7 @@ def test_check_without_database_is_postponed_not_failed(tmp_path):
     updater = make(tmp_path, pip=pip)
     updater.check()
     status = updater.install()
-    assert status["state"] == "available" and "отложена" in status["message"]
+    assert status["state"] == "available" and "postponed" in status["message"]
     assert "failed" not in saved(updater)
 
 
@@ -459,7 +472,7 @@ def test_check_limited_by_one_transaction_is_not_failed(tmp_path):
     updater = make(tmp_path, pip=pip)
     updater.check()
     status = updater.install()
-    assert status["state"] == "available" and "не поставлено" in status["message"]
+    assert status["state"] == "available" and "was not installed" in status["message"]
     assert "failed" not in saved(updater) and "install" not in pip.events
 
 
@@ -471,14 +484,14 @@ def test_install_failure_rolls_back_to_previous(tmp_path):
     assert pip.events[-2:] == ["install", "rollback"]
     assert pip.calls[-1][0][-1] == "amemo[web]==0.1.0a1"           # откат — тем же путём, по хэшам прежней версии
     assert pip.requirements[-1].startswith(f"amemo==0.1.0a1 --hash=sha256:{digest('amemo', CURRENT)}")
-    assert status["state"] == "failed" and f"прежняя версия {CURRENT} поставлена заново" in status["message"]
+    assert status["state"] == "failed" and f"Reinstalled the previous version ({CURRENT})" in status["message"]
 
 
 def test_rollback_that_fails_says_what_to_do(tmp_path):
     updater = make(tmp_path, pip=Pip(install=1, rollback=1))
     updater.check()
     message = updater.install()["message"]
-    assert f"вернуть {CURRENT} не удалось" in message and "amemo[web]==0.1.0a1" in message
+    assert f"Could not restore {CURRENT}" in message and "amemo[web]==0.1.0a1" in message
 
 
 def test_version_mismatch_after_install_is_failed(tmp_path):
@@ -496,7 +509,7 @@ def test_service_backs_up_right_before_restart(tmp_path):
     updater.idle = lambda: True                          # служба: бэкап — не при установке, а перед execv
     updater.check()
     status = updater.install()
-    assert status["state"] == "ready" and "перед перезапуском бэкап" in status["message"]
+    assert status["state"] == "ready" and "a backup is required before restart" in status["message"]
     assert updater.backups == []
     assert updater.watch(lambda: False) is False and updater.backups == []    # простоя нет — и бэкапа нет
     assert updater.watch(lambda: True) is True
@@ -527,7 +540,7 @@ def test_cli_install_backs_up_right_after_install(tmp_path):
     updater = make(tmp_path, pip=pip)                    # idle не задан — это CLI: перезапуска здесь нет
     updater.check()
     status = updater.install()
-    assert status["state"] == "ready" and len(updater.backups) == 1 and "бэкап: " in status["message"]
+    assert status["state"] == "ready" and len(updater.backups) == 1 and "backup: " in status["message"]
     assert saved(updater)["installed"]["backup"].endswith("copy-1.json")
 
 
@@ -538,7 +551,7 @@ def test_backup_required_when_backup_is_impossible(tmp_path):
     updater.check()
     status = updater.install()
     assert "install" not in pip.events
-    assert status["state"] == "available" and "нужен бэкап: нет pg_dump" in status["message"]
+    assert status["state"] == "available" and "a backup is required: нет pg_dump" in status["message"]
     with pytest.raises(updates.UpdateError) as refused:          # ручное «Обновить сейчас» — тоже после бэкапа
         updater.ready_to_install()
     assert refused.value.code == "backup_required"
@@ -557,7 +570,7 @@ def test_backup_problem_found_before_install(tmp_path):
 def test_new_version_without_web_build_is_failed(tmp_path):
     updater = make(tmp_path, pip=Pip(report={"version": NEXT, "migrations": [], "ui": False}))
     updater.check()
-    assert "сборки веб-интерфейса" in updater.install()["message"]
+    assert "web interface build" in updater.install()["message"]
 
 
 @pytest.mark.parametrize("kind, reason, words", [("docker", "образ Docker", "docker compose"),
@@ -650,16 +663,22 @@ def test_restart_only_when_idle(tmp_path):
     after = make(tmp_path, current=NEXT)          # новый процесс — уже новая версия
     after.startup()
     status = after.status()
-    assert status["state"] == "idle" and status["message"] == f"amemo обновлён до {NEXT}"
+    assert status["state"] == "idle" and status["message"] == f"amemo was updated to {NEXT}"
     assert [e["event"] for e in saved(after)["journal"]][-2:] == ["restart", "restarted"]
 
 
 def test_restart_that_brought_old_version_is_failed_not_looped(tmp_path):
-    updater = ready(tmp_path)
+    backup_dir = tmp_path / "архив"
+    updater = make(tmp_path, pip=Pip(report={"version": NEXT, "migrations": ["0014_next.sql"], "ui": True}),
+                   env={"AMEMO_BACKUPS": str(backup_dir)})
+    updater.idle = lambda: True
+    updater.check()
+    updater.install()
     updater.watch(lambda: True)
     again = make(tmp_path)                         # перезапуск поднял прежнюю версию
     again.startup()
     assert again.status()["state"] == "failed" and again.watch(lambda: True) is False and again.restarts == []
+    assert f"amemo backup restore {backup_dir / 'copy-1.json'}" in again.status()["message"]
 
 
 def test_watch_sees_install_by_another_process(tmp_path):
@@ -702,7 +721,7 @@ def test_failed_execv_is_reported(tmp_path):
 
     updater.execv = broken
     assert updater.watch(lambda: True) is False
-    assert updater.status()["state"] == "failed" and "перезапуск не удался" in updater.status()["message"]
+    assert updater.status()["state"] == "failed" and "Restart failed" in updater.status()["message"]
 
 
 def test_activity_counts_requests_but_not_quiet_paths():
@@ -988,7 +1007,7 @@ def test_check_is_postponed_while_migration_lock_is_held(pg, dsn, tmp_path, caps
 def test_check_without_database_is_temporary(tmp_path, capsys):
     environ = state_env(tmp_path, AMEMO_DSN="postgresql://nobody@127.0.0.1:1/none?connect_timeout=1")
     assert server.main(["--check"], env=environ) == updates.CHECK_TEMPORARY
-    assert "база недоступна" in capsys.readouterr().err
+    assert "database unavailable" in capsys.readouterr().err
 
 
 # --- amemo update ---
@@ -996,7 +1015,8 @@ def test_check_without_database_is_temporary(tmp_path, capsys):
 @pytest.fixture
 def cli_updates(monkeypatch):
     """amemo update с подставным GitHub и pip: вид установки — pip в venv (CLI сам его не узнает в CI)."""
-    github, pip = GitHub([release("v" + FAR)]), Pip(version=FAR, current=amemo.__version__)
+    github = GitHub([release("v" + FAR)], current=amemo.__version__)
+    pip = Pip(version=FAR, current=amemo.__version__)
     monkeypatch.setattr(updates, "http_get", github)
     monkeypatch.setattr(updates, "run_step", pip)
     monkeypatch.setattr(updates, "detect", lambda: updates.Install("pip", ("web",)))
@@ -1010,15 +1030,48 @@ def test_cli_update_check_json_and_text(run, cli_updates, env):
     assert code == 0, err
     status = json.loads(out)
     contract.component("UpdateStatus", status)
+    assert set(status) == {"current", "latest", "channel", "install", "auto", "auto_locked",
+                           "state", "checked_at", "message"}
     assert status["latest"]["version"] == FAR
     code, out, _ = run("update", "check")
-    assert code == 0 and f"доступна {FAR}" in out and "автообновление службы: включено" in out
+    assert code == 0 and f"Available version: {FAR}" in out and "Automatic service updates: on" in out
+    assert status["latest"]["url"] in out and status["message"] in out
+    assert f"Version {FAR} is available" in out and "the service will install it automatically" in out
+    assert f"Last checked: {status['checked_at']}" in out
+
+
+def test_cli_update_check_no_releases(run, cli_updates):
+    cli_updates[0].releases.clear()
+    code, out, err = run("update", "check", "--lang", "ru")
+    assert code == 0 and "State: idle" in out and "Available version:" not in out, err
+    assert "No updates available." in out
+
+
+def test_cli_update_initial_status_and_old_journal(run, cli_updates, env):
+    code, out, err = run("update", "auto", "off", "--lang", "ru")
+    assert code == 0 and "Updates have not been checked yet." in out, err
+    assert not cli_updates[0].calls
+
+    path = Path(env["AMEMO_STATE"]) / "updates.json"
+    detail = "Проверка прервана. Копия: /архив/снимок.json"
+    journal = [{"at": "2026-01-10T11:12:13Z", "event": "check failed", "detail": detail}]
+    old = {"state": "failed", "message": detail, "journal": journal, "failed": [FAR]}
+    path.write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+    code, out, _ = run("update", "check")
+    assert code == 1 and detail in out
+    code, out, _ = run("update", "check", "--json")
+    assert code == 1 and json.loads(out)["message"] == detail
+    assert json.loads(path.read_text(encoding="utf-8"))["journal"] == journal
 
 
 def test_cli_update_check_network_failure_exit_1(run, cli_updates):
     cli_updates[0].down = True
     code, out, _ = run("update", "--json")
-    assert code == 1 and "проверка не удалась" in json.loads(out)["message"]
+    assert code == 1 and "Update check failed" in json.loads(out)["message"]
+    code, out, _ = run("update", "check")
+    assert code == 1 and "Update check failed: api.github.com: нет сети" in out
+    code, _, err = run("update", "install")
+    assert code == 1 and "Update check failed" in err and "api.github.com" in err
 
 
 def test_cli_update_auto_person_only(run, cli_updates, env):
@@ -1038,7 +1091,7 @@ def test_cli_update_install(run, cli_updates, env):
     assert cli_updates[1].calls == []
     code, out, err = run("update", "install")
     assert code == 0, err
-    assert f"ставится {FAR}" in err and "перезапустится сама" in out
+    assert f"Installing {FAR}" in err and "restart when idle" in out and "amemo mcp" in out
     assert cli_updates[1].events == ["venv", "trial", "check", "install"]
     code, out, _ = run("update", "install", "--json")
     assert code == 0 and json.loads(out)["state"] == "ready"
@@ -1054,8 +1107,20 @@ def test_cli_update_install_unsupported_exit_1(run, cli_updates, monkeypatch):
 
 def test_cli_update_install_failed_exit_1(run, cli_updates):
     cli_updates[1].check = 1
-    code, out, _ = run("update", "install", "--json")
+    code, out, _ = run("update", "install")
+    assert code == 1 and "the new version failed its check" in out and "журнал проверки" in out
+    code, out, _ = run("update", "check", "--json")
     assert code == 1 and json.loads(out)["state"] == "failed"
+
+
+def test_cli_update_install_and_rollback_failure_give_recovery_command(run, cli_updates, env):
+    cli_updates[1].install = cli_updates[1].rollback = 1
+    code, out, _ = run("update", "install")
+    assert code == 1 and "State: failed" in out and "In-place installation failed: ERROR: нет места" in out
+    assert f"Could not restore {amemo.__version__}" in out
+    assert updates.Install("pip", ("web",)).advice(amemo.__version__) in out
+    log_entry = json.loads((Path(env["AMEMO_STATE"]) / "updates.json").read_text(encoding="utf-8"))["journal"][-1]
+    assert log_entry["detail"] == "ERROR: нет места\nRollback: 1 откат"
 
 
 # --- amemo mcp после обновления ---
@@ -1152,14 +1217,14 @@ def test_manual_check_at_most_once_a_minute(tmp_path):
 
 def test_ready_to_install_respects_state_and_failed_versions(tmp_path):
     updater = ready(tmp_path / "a")
-    with pytest.raises(updates.UpdateError, match="уже установлена") as refused:
+    with pytest.raises(updates.UpdateError, match="already installed") as refused:
         updater.ready_to_install()
     assert refused.value.code == "no_update"
     other = make(tmp_path / "b")
     other.check()
     with other._changing() as data:
         data["failed"] = [NEXT]
-    with pytest.raises(updates.UpdateError, match="уже не встала"):
+    with pytest.raises(updates.UpdateError, match="previously failed to install"):
         other.ready_to_install()
 
 

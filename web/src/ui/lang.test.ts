@@ -1,4 +1,16 @@
-import { editSlot, hasText, langOf, langString, order, pickText, slotOf, withText } from "./lang";
+import {
+  editSlot,
+  hasText,
+  langOf,
+  langString,
+  order,
+  pickText,
+  slotFor,
+  slotOf,
+  textLang,
+  typedString,
+  withText,
+} from "./lang";
 
 const BOTH = { ru: "Погрешность влажности", en: "Humidity accuracy" };
 
@@ -37,4 +49,17 @@ test("правка — в показанный слот, новое — в яз�
   expect(editSlot({ ru: "" }, "en")).toBe("ru");
   expect(withText(withText({ ru: "Мачта" }, "", "en"), "Опора", "en")).toEqual({ ru: "Опора" });
   expect(langString("Mast", "en-US")).toEqual({ en: "Mast" });
+});
+
+test("textLang: the slot of a typed text comes from its letters; no letters or a tie — the fallback", () => {
+  expect(textLang("Кафе\u0301 у моста", "en")).toBe("ru");
+  expect(textLang("cafe\u0301 by the bridge", "ru")).toBe("en");
+  expect(textLang("Проверить API endpoint", "en")).toBe("ru");
+  expect(textLang("Meeting notes about the deploy, см.", "ru")).toBe("en");
+  expect(textLang("12:30 — 42 🌱", "en")).toBe("en");
+  expect(textLang("12:30 — 42 🌱", "ru")).toBe("ru");
+  expect(textLang("ab вг", "en")).toBe("ru");
+  expect(slotFor({ en: "Mast" }, "Мачта", "ru")).toBe("en");
+  expect(slotFor(null, "Мачта", "en")).toBe("ru");
+  expect(typedString("Garden", "ru")).toEqual({ en: "Garden" });
 });

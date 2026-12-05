@@ -25,6 +25,33 @@ export function skyColors(el: Element): SkyColors {
   };
 }
 
+/** three-forcegraph's color parser accepts sRGB but cannot read our CSS OKLCH tokens. */
+export function skyMaterialColors(colors: SkyColors) {
+  const swatch = document.createElement("canvas");
+  swatch.width = swatch.height = 1;
+  const ctx = swatch.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("Cannot resolve memory map colors without a 2D canvas");
+  const rgba = (css: string, opacity = 1) => {
+    ctx.fillStyle = css;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+  };
+  return {
+    link: rgba(colors.muted, 0.55),
+    dimLink: rgba(colors.muted, 0.1),
+    selectedLink: rgba(colors.ink, 0.75),
+    groupLink: rgba(colors.focus, 0.9),
+    groupNode: rgba(colors.focus),
+    dimNode: rgba(colors.muted),
+    fam: {
+      source: rgba(colors.fam.source),
+      work: rgba(colors.fam.work),
+      object: rgba(colors.fam.object),
+    },
+  };
+}
+
 /** Перечитывает цвета при смене темы: атрибут data-theme у <html> и системная схема. */
 export function useSkyColors(ref: RefObject<Element | null>) {
   const [colors, setColors] = useState<SkyColors | null>(null);

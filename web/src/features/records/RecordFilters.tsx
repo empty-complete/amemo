@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { useDebounced, useSuggest } from "../write/Suggest";
+import { kindChoice, kindCode } from "./kindChoice";
 import { kindLabel } from "./RecordList";
 import "../palette/palette.css";
 
@@ -145,7 +146,7 @@ export function RecordFilters({
   const kinds = useQuery(q.vocab("kind"));
   const classes = useQuery(q.vocab("entity_class"));
   const set = (patch: Partial<RecordFilter>) => onChange({ ...value, ...patch });
-  const kind = value.kind?.[0] ?? "";
+  const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
   const status = value.status?.[0] ?? "";
   return (
     // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
@@ -161,17 +162,19 @@ export function RecordFilters({
         <optgroup label={t("filters.kinds")}>
           {kinds.data?.map((k) => (
             <option key={k.code} value={k.code}>
-              {kindLabel(kinds.data, k.code, i18n.language)}
+              {kindChoice(kinds.data, k.code, i18n.language)}
             </option>
           ))}
         </optgroup>
-        <optgroup label={t("filters.classes")}>
-          {classes.data?.map((k) => (
-            <option key={k.code} value={k.code}>
-              {kindLabel(classes.data, k.code, i18n.language)}
-            </option>
-          ))}
-        </optgroup>
+        {!value.target && (
+          <optgroup label={t("filters.classes")}>
+            {classes.data?.map((k) => (
+              <option key={k.code} value={k.code}>
+                {kindLabel(classes.data, k.code, i18n.language)}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
       <select
         className="fld recfilters__sel"

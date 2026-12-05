@@ -1,0 +1,66 @@
+"""Cursor-based operator queue. Items, totals and filter choices use the same review revisions."""
+from __future__ import annotations
+
+from . import lookup, review
+
+
+def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner):
+    after = lookup._after(cursor)
+    params = {"states": states, "reason": reason, "model": sorted(review.MODEL_REASONS),
+              "doc": doc, "about": about, "query": query, "who": who, "owner": owner,
+              "after": after[0] if after else None, "id": after[1] if after else None, "limit": limit + 1}
+    totals, docs, abouts, ids = conn.execute("""
+        WITH candidates AS (
+            SELECT ri.id, ri.created_at, ri.reason = ANY(%(model)s) AS model,
+                   coalesce(src.object_id::text, CASE ri.target WHEN 'entity' THEN 'ent' ELSE '-' END) AS doc,
+                   CASE ri.target WHEN 'entity' THEN jsonb_build_array('ent:' || ri.record_id::text)
+                        ELSE CASE WHEN %(owner)s THEN coalesce(ar.payload->'about','[]'::jsonb)
+                             ELSE coalesce((SELECT jsonb_agg(a.ref) FROM jsonb_array_elements_text(ar.payload->'about') a(ref)
+                                 WHERE NOT EXISTS (SELECT FROM entity_current hidden
+                                     WHERE 'ent:' || hidden.entity_id::text = a.ref
+                                       AND hidden.payload #>> '{scope,visibility}' = 'private')), '[]'::jsonb) END END AS about
+            FROM review_item ri
+            LEFT JOIN atom_revision ar ON ar.id = ri.atom_revision_id
+            LEFT JOIN entity_revision er ON er.id = ri.entity_revision_id
+            LEFT JOIN atom_current ac ON ac.atom_id = ri.record_id AND ri.target='atom'
+            LEFT JOIN entity_current ec ON ec.entity_id = ri.record_id AND ri.target='entity'
+            LEFT JOIN LATERAL (
+                SELECT s.object_id FROM source s
+                WHERE s.atom_revision_id = ri.atom_revision_id OR s.entity_revision_id = ri.entity_revision_id
+                ORDER BY s.position LIMIT 1
+            ) src ON true
+            WHERE ri.state = ANY(%(states)s) AND (%(reason)s::text IS NULL OR ri.reason=%(reason)s)
+              AND (%(owner)s OR (coalesce(ar.payload,er.payload) #>> '{scope,visibility}') IS DISTINCT FROM 'private'
+                            AND (coalesce(ac.payload,ec.payload) #>> '{scope,visibility}') IS DISTINCT FROM 'private')
+              AND (%(query)s = ''
+                   OR strpos(lower(coalesce(ac.payload,ec.payload,ar.payload,er.payload)->'label'->>'ru'), lower(%(query)s)) > 0
+                   OR strpos(lower(coalesce(ac.payload,ec.payload,ar.payload,er.payload)->'label'->>'en'), lower(%(query)s)) > 0
+                   OR strpos(ri.record_id::text, lower(%(query)s)) > 0)
+        ), scope AS (
+            SELECT *, (%(doc)s::text IS NULL OR doc=%(doc)s) AS doc_match,
+                      (%(about)s::text IS NULL OR about ? %(about)s) AS about_match,
+                      (%(who)s='all' OR model=(%(who)s='model')) AS tab_match
+            FROM candidates
+        ), filtered AS (
+            SELECT * FROM scope WHERE doc_match AND about_match
+        ), documents AS (
+            SELECT doc, count(*) AS n FROM scope WHERE tab_match AND about_match GROUP BY doc
+        ), entities AS (
+            SELECT ref, count(*) AS n FROM scope CROSS JOIN LATERAL
+                (SELECT DISTINCT jsonb_array_elements_text(about) AS ref) a
+            WHERE tab_match AND doc_match GROUP BY ref
+        )
+        SELECT (SELECT jsonb_build_object('person', count(*) FILTER (WHERE NOT model),
+                                          'model', count(*) FILTER (WHERE model),
+                                          'total', count(*) FILTER (WHERE tab_match)) FROM filtered),
+               (SELECT coalesce(jsonb_agg(jsonb_build_object('key',doc,'name',coalesce(o.original_name,o.url,doc),
+                       'count',n) ORDER BY n DESC, doc),'[]') FROM documents LEFT JOIN object o ON o.id::text=doc),
+               (SELECT coalesce(jsonb_agg(jsonb_build_object('key',ref,'count',n) ORDER BY n DESC,ref),'[]') FROM entities),
+               ARRAY(SELECT id FROM filtered WHERE tab_match AND (%(after)s::timestamptz IS NULL
+                     OR (created_at,id) < (%(after)s,%(id)s::uuid)) ORDER BY created_at DESC,id DESC LIMIT %(limit)s)
+        """, params).fetchone()
+    rows = [review._row(r) for r in conn.execute(
+        review._ITEM + " WHERE ri.id = ANY(%s::uuid[]) ORDER BY ri.created_at DESC,ri.id DESC", (ids[:limit],)
+    )] if ids else []
+    next_cursor = lookup._cursor(rows[-1]["created_at"], rows[-1]["id"]) if len(ids) > limit else None
+    return rows, next_cursor, totals, docs, abouts

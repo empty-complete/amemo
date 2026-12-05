@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from "react";
 
-/** Меню на телефоне: папки и разделы прячутся за кнопкой, чтобы первый экран занимала запись. */
+/** Navigation disclosure on the map and in narrow windows. */
 let open = false;
 const subs = new Set<() => void>();
 
 export const menuStore = {
   set(v: boolean) {
     if (open === v) return;
+    if (!v && document.getElementById("folders")?.contains(document.activeElement)) {
+      document.querySelector<HTMLButtonElement>('button[aria-controls="folders"]')?.focus();
+    }
     open = v;
     for (const s of subs) s();
   },

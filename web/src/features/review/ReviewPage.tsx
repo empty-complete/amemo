@@ -1,14 +1,14 @@
 import { Button } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q, REVIEW_LIMIT } from "../../api/queries";
+import { q } from "../../api/queries";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
-import { arrange, facets, filterItems, type Grouping, nextAfter } from "./groups";
+import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
 import { ReviewItemPane } from "./ReviewItem";
 import { aboutEdit, forPerson, REASONS } from "./reasons";
@@ -24,6 +24,7 @@ function inField(el: Element | null) {
 /** Проверка (разд. 5.7): очередь слева, пункт справа, решение внизу; клавиши J K Y N S. */
 export function ReviewPage({
   itemId,
+  query,
   reason,
   state = "open",
   group,
@@ -32,6 +33,7 @@ export function ReviewPage({
   who,
 }: {
   itemId?: string;
+  query?: string;
   reason?: string;
   state?: "open" | "done";
   group?: "source";
@@ -42,43 +44,53 @@ export function ReviewPage({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const list = useQuery(q.reviewItems({ state, reason }));
+  const list = useInfiniteQuery(q.reviewQueue({ state, reason, who, object, about, q: query }));
+  const detail = useQuery({ ...q.reviewItem(itemId ?? ""), enabled: !!itemId });
   const pending = usePendingDecisions();
   const [note, setNote] = useState("");
   const [already, setAlready] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const grouping: Grouping = group === "source" ? "source" : "time";
   const names = useMemo(() => ({ none: t("review.no_source"), entities: t("review.entities") }), [t]);
-  const loaded = list.data ?? [];
-  // ровно предел — значит, пункты есть и дальше: честная строка вместо молча обрезанной очереди
-  const capped = loaded.length >= REVIEW_LIMIT;
-  const live = useMemo(() => loaded.filter((i) => !pending.has(i.id)), [loaded, pending]);
-  const mine = useMemo(() => live.filter((i) => forPerson(i.reason)), [live]);
-  const all = useMemo(
-    () => (who === "model" ? live.filter((i) => !forPerson(i.reason)) : mine),
-    [live, mine, who],
-  );
+  const firstPage = list.data?.pages[0];
+  const loaded = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
+  const items = useMemo(() => loaded.filter((i) => !pending.has(i.id)), [loaded, pending]);
+  const counts = firstPage?.counts;
+  const total = Math.max(0, (counts?.total ?? 0) - (loaded.length - items.length));
   const stats = useQuery({ ...q.reviewStats(7), enabled: state === "open" });
   const verifier = stats.data?.verifier;
-  const facet = useMemo(() => facets(all, names), [all, names]);
-  const items = useMemo(() => filterItems(all, { object, about }), [all, object, about]);
+  const facet = firstPage?.facets ?? { docs: [], about: [] };
   const { ordered, rows } = useMemo(() => {
     // пропущенные — в конец, как раньше; группы и порядок — по выбору
     const rest = [...items.filter((i) => !skipped.has(i.id)), ...items.filter((i) => skipped.has(i.id))];
     return arrange(rest, grouping, names);
   }, [items, skipped, grouping, names]);
-  const current = ordered.find((i) => i.id === itemId) ?? null;
+  const linked = detail.data?.item;
+  const current =
+    ordered.find((i) => i.id === itemId) ??
+    (linked?.id === itemId &&
+    linked &&
+    !pending.has(linked.id) &&
+    (state === "done"
+      ? linked.state === "done"
+      : ["claimed", "queued"].includes(linked.state) && forPerson(linked.reason) === (who !== "model"))
+      ? linked
+      : null);
   const go = useCallback(
     (id: string | null, replace = false) =>
       id
         ? navigate({
             to: "/review/$itemId",
             params: { itemId: id },
-            search: { reason, state, group, object, about, who } as never,
+            search: { q: query, reason, state, group, object, about, who } as never,
             replace,
           })
-        : navigate({ to: "/review", search: { reason, state, group, object, about, who } as never, replace }),
-    [navigate, reason, state, group, object, about, who],
+        : navigate({
+            to: "/review",
+            search: { q: query, reason, state, group, object, about, who } as never,
+            replace,
+          }),
+    [navigate, query, reason, state, group, object, about, who],
   );
   const onAlready = useCallback((who: string) => setAlready(t("review.already", { who })), [t]);
   const decide = useDecision(onAlready);
@@ -137,10 +149,30 @@ export function ReviewPage({
   });
 
   const search = (patch: Record<string, string | undefined>) =>
-    navigate({ to: "/review", search: { reason, state, group, object, about, who, ...patch } as never });
+    navigate({
+      to: "/review",
+      search: { q: query, reason, state, group, object, about, who, ...patch } as never,
+    });
   // фильтры — одной строкой плашек: причина, документ, объект, порядок; «Решённые» — третья вкладка
   const filters = (
     <div className="rfilters">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = new FormData(event.currentTarget).get("q");
+          search({ q: typeof value === "string" ? value.trim() || undefined : undefined });
+        }}
+      >
+        <input
+          key={query ?? ""}
+          defaultValue={query}
+          name="q"
+          type="search"
+          className="fld"
+          aria-label={t("review.find")}
+          placeholder={t("review.find")}
+        />
+      </form>
       <PillSelect
         label={t("review.reason")}
         value={reason ?? ""}
@@ -162,7 +194,7 @@ export function ReviewPage({
           <option value="">{t("review.all_docs")}</option>
           {facet.docs.map((d) => (
             <option key={d.key} value={d.key}>
-              {d.name} · {d.count}
+              {d.key === "-" ? names.none : d.key === "ent" ? names.entities : d.name} · {d.count}
             </option>
           ))}
         </PillSelect>
@@ -197,7 +229,7 @@ export function ReviewPage({
         <ColumnGrip name="--review-w" label={t("review.width")} min={280} max={720} initial={380} />
         <h1 id="review-title" className="review__h">
           {t("review.title")}
-          {list.data && <span className="count">{items.length}</span>}
+          {list.data && <span className="count">{total}</span>}
         </h1>
         <div className="rtabs" role="tablist" aria-label={t("review.tabs")}>
           <button
@@ -205,27 +237,27 @@ export function ReviewPage({
             role="tab"
             aria-selected={state === "open" && who !== "model"}
             className="rtab"
-            onClick={() => navigate({ to: "/review", search: {} as never })}
+            onClick={() => search({ state: "open", who: undefined })}
           >
             {t("review.tab_you")}
-            {state === "open" && <span className="count">{mine.length}</span>}
+            {state === "open" && <span className="count">{counts?.person ?? 0}</span>}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={state === "open" && who === "model"}
             className="rtab"
-            onClick={() => navigate({ to: "/review", search: { who: "model" } as never })}
+            onClick={() => search({ state: "open", who: "model" })}
           >
             {t("review.tab_model")}
-            {state === "open" && <span className="count">{live.length - mine.length}</span>}
+            {state === "open" && <span className="count">{counts?.model ?? 0}</span>}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={state === "done"}
             className="rtab"
-            onClick={() => navigate({ to: "/review", search: { state: "done" } as never })}
+            onClick={() => search({ state: "done", who: undefined })}
           >
             {t("review.done")}
           </button>
@@ -244,7 +276,6 @@ export function ReviewPage({
           </p>
         )}
         {filters}
-        {capped && <p className="muted review__cap">{t("review.first_n", { n: REVIEW_LIMIT })}</p>}
         {list.isPending ? (
           <RegionState state="loading" />
         ) : list.isError ? (
@@ -266,6 +297,16 @@ export function ReviewPage({
           />
         ) : (
           <QueueList rows={rows} grouping={grouping} selected={itemId ?? null} onSelect={(id) => go(id)} />
+        )}
+        {list.hasNextPage && (
+          <button
+            type="button"
+            className="pillbtn"
+            disabled={list.isFetchingNextPage}
+            onClick={() => list.fetchNextPage()}
+          >
+            {t("records.more")}
+          </button>
         )}
         <p className="muted review__keys">{t("review.keys")}</p>
       </section>

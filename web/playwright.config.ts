@@ -1,11 +1,19 @@
 import { defineConfig, devices } from "@playwright/test";
+import { russianProfile } from "./e2e/russian-profile";
+
+const mockAppExclusions = ["**/service/**", "**/linking/**", "**/setup.spec.ts", "**/csp.spec.ts"];
 
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["html", { open: "never" }], ["github"]] : "list",
-  use: { baseURL: "http://127.0.0.1:5173/ui/", trace: "retain-on-failure", locale: "ru-RU" },
+  use: {
+    baseURL: "http://127.0.0.1:5173/ui/",
+    trace: "retain-on-failure",
+    locale: "ru-RU",
+    storageState: russianProfile("http://127.0.0.1:5173"),
+  },
   webServer: [
     {
       command: "npm run dev:mock",
@@ -31,10 +39,10 @@ export default defineConfig({
   projects: [
     {
       name: "desktop",
-      testIgnore: [/csp\.spec/, /service\//, /setup\.spec/],
+      testIgnore: mockAppExclusions,
       use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
     },
-    { name: "phone", testIgnore: [/csp\.spec/, /service\//, /setup\.spec/], use: { ...devices["Pixel 7"] } },
+    { name: "phone", testIgnore: mockAppExclusions, use: { ...devices["Pixel 7"] } },
     {
       name: "setup",
       testMatch: /setup\.spec/,

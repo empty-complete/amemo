@@ -61,13 +61,14 @@ def test_tools_list_matches_spec(env, kb, mode):
         async with connect(env, mode=mode) as client:
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
-        assert len(mcp.TOOLS) == 19
+        assert len(mcp.TOOLS) == 32
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}
         assert hints["amemo_search"] and hints["amemo_get"] and not hints["amemo_submit"] and not hints["amemo_move"]
         idempotent = {t.name for t in tools if t.annotations.idempotent_hint}
-        assert idempotent == {"amemo_move", "amemo_helpful", "amemo_mark_object", "amemo_task_release", "amemo_task_done"}
+        assert idempotent == {"amemo_move", "amemo_helpful", "amemo_mark_object", "amemo_task_release", "amemo_task_done",
+                              "amemo_link_review_release"}
         assert hints["amemo_tasks"] and not hints["amemo_task_claim"] and not hints["amemo_task_done"]
         assert not hints["amemo_task_cancel"]
         mark = next(t for t in tools if t.name == "amemo_mark_object")
@@ -75,6 +76,11 @@ def test_tools_list_matches_spec(env, kb, mode):
         schema = {t.name: t.input_schema for t in tools}
         assert schema["amemo_search"]["required"] == ["query"]
         assert schema["amemo_review_resolve"]["required"] == ["item", "outcome", "confidence"]
+        assert schema["amemo_link_propose"]["required"] == ["rel", "src", "dst", "reason", "rules_version"]
+        assert set(schema["amemo_link_propose"]["properties"]["rel"]["enum"]) == {
+            "answers", "refines", "example_of", "depends_on", "contradicts", "see_also"}
+        assert schema["amemo_link_review_resolve"]["required"] == ["proposal", "verdict", "reason"]
+        assert not hints["amemo_link_review_claim"] and not hints["amemo_link_changes"]   # they record leases/progress
     sync(main)
 
 
@@ -84,7 +90,7 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
             err, found = await call(client, "amemo_search", query="кронштейн")
             assert not err, found
             assert found["retrieval_id"] and found["items"]
-            assert set(found["items"][0]) == {"ref", "label", "kind", "status", "snippet"}
+            assert set(found["items"][0]) == {"ref", "label", "kind", "status", "snippet", "author"}
             ref = next(i["ref"] for i in found["items"] if i["ref"] == base["@bracket"])
 
             err, around = await call(client, "amemo_timeline", ref=ref)
@@ -562,4 +568,186 @@ def test_stdio_subprocess_initialize_and_list_tools(env, base):
                 assert {t.name for t in tools} == set(mcp.TOOLS)
                 err, found = await call(client, "amemo_search", query="анкер М10")
                 assert not err and found["items"]
+    sync(main)
+
+
+# --- graph roles (rules graph-roles/1): the same computed summary and bridge witnesses as /graph/roles ---
+
+def _nine_roles(conn):
+    """A..F, L, O by the owner person:ann, X by a model; triangles ABC and DEF joined through X; G makes ABCG a
+    tight core. Returns letter → atm: ref."""
+    from amemo import records
+    from amemo.records import Item
+
+    def write(key, agent):
+        payload = {"kind": "fact", "key": f"role-{key}", "label": {"ru": f"Роль {key}"},
+                   "summary_plain": {"ru": key}}
+        return f"atm:{records.commit(conn, [Item('atom', payload)], agent=agent).revisions[0].record_id}"
+
+    refs = {"X": write("X", AGENT)} | {k: write(k, PERSON) for k in "ABCDEFLOG"}
+    pairs = ["AB", "BC", "CA", "DE", "EF", "FD", "CX", "XD", "AL", "GA", "GB", "GC"]
+    records.commit(conn, [], [{"rel": "refines", "src": refs[p[0]], "dst": refs[p[1]]} for p in pairs],
+                   agent=PERSON)
+    return refs
+
+
+def test_graph_role_tools_read_the_scoped_summary_and_one_bridge(env, kb):
+    refs = _nine_roles(kb)
+
+    async def main():
+        async with connect(env) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+            assert tools["amemo_graph_roles"].annotations.read_only_hint
+            assert tools["amemo_graph_bridge"].annotations.read_only_hint
+
+            error, summary = await call(client, "amemo_graph_roles")
+            assert not error and summary["rules"] == "graph-roles/1" and summary["scope"] == "all"
+            assert summary["totals"]["tight_core_atoms"] == 4 and summary["totals"]["two_core_atoms"] == 8
+            assert {b["ref"] for b in summary["bridges"]} == {refs["C"], refs["X"]}
+            # one atom's role on the same snapshot, without the whole graph
+            error, one = await call(client, "amemo_graph_roles", ref=refs["A"])
+            assert not error and one["snapshot"] == summary["snapshot"] and one["totals"] == summary["totals"]
+            assert one["node"]["neighbours"] == 4 and one["node"]["stage"] == "tree"
+            assert one["tight_core"]["size"] == 4 and one["bridge"] is None and "nodes" not in one
+
+            error, bridge = await call(client, "amemo_graph_bridge", ref=refs["X"], snapshot=summary["snapshot"])
+            assert not error and bridge["snapshot"] == summary["snapshot"]
+            assert [g["path"] for g in bridge["groups"]] == [[refs["X"], refs["C"]], [refs["X"], refs["D"]]]
+            assert bridge["labels"][refs["C"]] == "Роль C"
+
+            error, body = await call(client, "amemo_graph_bridge", ref=refs["L"])
+            assert error and body["code"] == "not_found"
+            # the owner's scope hides the model's X: no bridge there, and nothing about X leaks
+            error, mine = await call(client, "amemo_graph_roles", scope="mine")
+            assert not error and refs["X"] not in json.dumps(mine)
+            error, body = await call(client, "amemo_graph_bridge", ref=refs["X"], scope="mine")
+            assert error and body["code"] == "not_found"
+            error, body = await call(client, "amemo_graph_roles", scope="theirs")
+            assert error and body["code"] == "bad_request"
+
+            from amemo import records
+            records.commit(kb, [], [{"rel": "answers", "src": refs["B"], "dst": refs["E"]}], agent=PERSON)
+            error, body = await call(client, "amemo_graph_bridge", ref=refs["X"], snapshot=summary["snapshot"])
+            assert error and body["code"] == "snapshot_stale"
+
+    sync(main)
+
+
+def test_atom_explorer_receipts_and_widget_over_read_only_http(http, base, tmp_path):
+    from amemo.service import mcp_explorer
+
+    path = tokens_file(tmp_path, ("read", "model:reader", False))
+    client = http({"AMEMO_TOKENS": str(path)})
+    auth = {"Authorization": "Bearer read"}
+    sid = _open(client, **auth)
+
+    def rpc(method, **params):
+        return client.mcp({"jsonrpc": "2.0", "id": 6, "method": method, "params": params}, session=sid,
+                          **auth).json()["result"]
+
+    def use(name, **args):
+        result = _tool(client, sid, name, args, **auth)
+        assert not result.get("isError"), result
+        assert json.loads(result["content"][0]["text"]) == result["structuredContent"]   # text-only host fallback
+        return result["structuredContent"]
+
+    tools = {t["name"]: t for t in rpc("tools/list")["tools"]}
+    uri = tools["amemo_explore"]["_meta"]["ui"]["resourceUri"]
+    assert uri == mcp_explorer.URI and all(tools[name]["annotations"]["readOnlyHint"]
+                                            for name in ("amemo_browse", "amemo_explore", "amemo_explorer_view"))
+    assert tools["amemo_explorer_view"]["_meta"]["ui"] == {"visibility": ["app"]}
+    assert uri in [r["uri"] for r in rpc("resources/list")["resources"]]
+    resource, = rpc("resources/read", uri=uri)["contents"]
+    assert resource["mimeType"] == "text/html;profile=mcp-app" and "ui/initialize" in resource["text"]
+    assert resource["_meta"]["ui"]["csp"] == {"connectDomains": [], "resourceDomains": []}
+    assert base["@bracket"] not in resource["text"]
+    first, second = base["@bracket"], base["@anchor"]
+    found = use("amemo_browse", query="кронштейн")
+    assert first in [i["ref"] for i in found["hits"]] and "read_id" not in found
+    assert use("amemo_explore")["visits"] == []
+    get = use("amemo_get", refs=[first, base["@node"], second])
+    read = use("amemo_browse", ref=first)
+    assert read["note"]["ref"] == first and read["note"]["body"]
+    assert [(n["ref"], n["rel"]) for n in read["neighbors"]] == [(second, "depends_on")]
+    trail = use("amemo_explore", read_ids=[read["read_id"], get["read_id"], read["read_id"]])
+    assert [v["ref"] for v in trail["visits"]] == [first, second, first]
+    assert trail["note"] == read["note"]
+    other = _open(client, **auth)
+    denied = _tool(client, other, "amemo_explore", {"read_ids": [get["read_id"]]}, **auth)
+    assert denied["isError"] and denied["structuredContent"]["code"] == "not_found"
+    assert _tool(client, other, "amemo_explore", {}, **auth)["structuredContent"]["visits"] == []
+    opened = _tool(client, sid, "amemo_explore", {"read_ids": [read["read_id"]]}, **auth)
+    panel = opened["_meta"]["amemo/explorer"]["panel"]
+    assert panel not in json.dumps(opened["content"]) and opened["structuredContent"]["live"]
+    assert _tool(client, other, "amemo_explorer_view", {"panel": panel}, **auth)["isError"]
+    assert use("amemo_explorer_view", panel=panel, ref=second)["note"]["ref"] == second
+    assert [v["ref"] for v in use("amemo_explorer_view", panel=panel)["visits"]] == [first]
+    use("amemo_get", refs=[second])
+    assert [v["ref"] for v in use("amemo_explorer_view", panel=panel)["visits"]] == [first, second]
+
+
+def test_sessionless_explorer_never_combines_unidentified_conversations(http, base, tmp_path):
+    client = http({"AMEMO_TOKENS": str(tokens_file(tmp_path, ("one", "model:reader", False),
+                                                   ("two", "model:reader", False)))})
+    ref = base["@bracket"]
+
+    def use(name, token="one", chat=None, **args):
+        version = "2026-07-28"
+        meta = {"io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}}
+        if chat:
+            meta["openai/session"] = chat
+        response = client.mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                               "params": {"_meta": meta, "name": name, "arguments": args}},
+                              Authorization=f"Bearer {token}", **{"Mcp-Protocol-Version": version,
+                              "Mcp-Method": "tools/call", "Mcp-Name": name})
+        assert response.status_code == 200, response.text
+        return response.json()["result"]
+
+    use("amemo_get", chat="first", refs=[ref])
+    opened = use("amemo_explore", chat="first")
+    panel = opened["_meta"]["amemo/explorer"]["panel"]
+    assert opened["structuredContent"]["live"] and opened["structuredContent"]["visits"][0]["ref"] == ref
+    for token, chat in (("one", "second"), ("two", "first"), ("one", None)):
+        assert use("amemo_explore", token, chat)["structuredContent"]["visits"] == []
+        assert use("amemo_explorer_view", token, chat, panel=panel)["isError"]
+    receipt = use("amemo_browse", ref=ref)["structuredContent"]["read_id"]
+    initial = use("amemo_explore")["structuredContent"]
+    assert not initial["live"] and initial["visits"] == []
+    assert use("amemo_explore", read_ids=[receipt])["structuredContent"]["visits"][0]["ref"] == ref
+
+
+def test_explorer_hides_private_revisions_in_search_open_links_and_trail(env, kb):
+    from amemo import records
+    from amemo.records import Item
+
+    def note(label, body, **kwargs):
+        return {"kind": "note", "label": {"en": label}, "body": {"en": body}, "basis": "author", **kwargs}
+
+    payloads = [note("violet", "public words"), note("violet hidden", "private", scope={"visibility": "private"}),
+                note("violet marked", "< PRIVATE > do not share"), note("violet old", "later private")]
+    batch = records.commit(kb, [Item("atom", p) for p in payloads], agent=PERSON)
+    refs = [f"atm:{r.record_id}" for r in batch.revisions]
+    records.commit(kb, [], [{"src": refs[0], "dst": ref, "rel": "see_also"} for ref in refs[1:]], agent=PERSON)
+
+    async def main():
+        async with connect(env) as client:
+            ok, before = await call(client, "amemo_browse", ref=refs[-1])
+            assert not ok
+            opened = await client.call_tool("amemo_explore", {})
+            panel = opened.meta["amemo/explorer"]["panel"]
+            assert opened.structured_content["note"]["ref"] == refs[-1]
+            records.commit(kb, [Item("atom", {**payloads[-1], "scope": {"visibility": "private"}},
+                                     record_id=batch.revisions[-1].record_id)], agent=PERSON)
+            err, found = await call(client, "amemo_browse", query="violet")
+            assert not err and [h["ref"] for h in found["hits"]] == [refs[0]]
+            for ref in refs[1:]:
+                err, result = await call(client, "amemo_browse", ref=ref, revision=1)
+                assert err and result["code"] == "not_found"
+            err, read = await call(client, "amemo_browse", ref=refs[0])
+            assert not err and read["neighbors"] == []
+            err, trail = await call(client, "amemo_explore", read_ids=[read["read_id"], before["read_id"]])
+            assert not err and [v["ref"] for v in trail["visits"]] == [refs[0]]
+            assert all(ref not in json.dumps(trail) for ref in refs[1:])
+            err, live = await call(client, "amemo_explorer_view", panel=panel)
+            assert not err and [v["ref"] for v in live["visits"]] == [refs[0]]
     sync(main)

@@ -7,18 +7,25 @@
   overflow: hidden;
 }
 .home {
-  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   min-height: 0;
+  color: var(--sky-ink);
+  background: var(--sky);
 }
-.home > .skywin {
+.home__stage {
+  position: relative;
+  min-height: 0;
+}
+.home__stage > .skywin {
   height: 100%;
 }
 .home .sky {
   border-radius: 0;
 }
 .home--empty {
-  display: grid;
+  grid-template-rows: 1fr;
   place-items: center;
   background: radial-gradient(120% 90% at 30% 20%, var(--sky-2), var(--sky));
 }
@@ -28,49 +35,63 @@
   justify-items: center;
 }
 .home__head {
-  position: absolute;
-  top: var(--s-md);
-  left: var(--s-md);
-  display: grid;
-  gap: var(--s-xs);
-  justify-items: start;
-  max-width: min(560px, 70%);
-  color: var(--sky-ink);
-  pointer-events: none;
-}
-.home__filters,
-.home__scope > *,
-.home__head .navlink {
-  pointer-events: auto;
-}
-/* фильтры неба — строкой компактных плашек под семьями; пустое место строки пропускает щелчок к звёздам */
-.home__scope {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-2xs);
+  align-items: center;
+  gap: var(--s-2xs) var(--s-sm);
+  padding: var(--s-sm) var(--s-md);
+  border-bottom: 1px solid var(--separator);
+  background: var(--sky-2);
 }
-/* плашки фильтров на небе: полупрозрачные, цвета неба */
-.pillsel--sky {
-  background: color-mix(in oklab, var(--sky) 70%, transparent);
+.home__intro {
+  flex: 1 1 15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.home__actions,
+.home__scope,
+.home__current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.home__disclosure[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+.home__current,
+.home__panel {
+  flex-basis: 100%;
+  min-width: 0;
+}
+.home__current {
   color: var(--sky-ink);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
 }
-.pillsel--sky:hover {
-  background: color-mix(in oklab, var(--sky-ink) 12%, var(--sky));
+.home__reset {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.pillsel--sky[data-on] {
-  background: color-mix(in oklab, var(--sky-ink) 22%, var(--sky));
-  color: var(--sky-ink);
+.home__panel:not([hidden]) {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-xs);
+  margin-top: var(--s-2xs);
+  padding: var(--s-sm);
+  border: 1px solid var(--separator);
+  border-radius: var(--r-panel);
+  background: var(--surface);
 }
-.pillsel--sky .pillsel__chev {
-  color: var(--sky-muted);
+.home__label {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 500;
 }
-.pillsel--reset {
-  gap: var(--s-3xs);
-  padding: 0 var(--s-sm);
-  border: 0;
-  font: inherit;
-  font-size: var(--t-meta);
-  cursor: pointer;
+.home__scope,
+.home__filters {
+  max-width: 100%;
 }
 .home__head h1 {
   margin: 0;
@@ -85,7 +106,7 @@
 .home__filters {
   flex-wrap: wrap;
   background: color-mix(in oklab, var(--sky) 70%, transparent);
-  border-radius: 999px;
+  border-radius: var(--radius);
 }
 .home__chip {
   gap: var(--s-2xs);
@@ -127,25 +148,23 @@
   right: var(--s-md);
   width: min(340px, calc(100% - 2 * var(--s-md)));
   margin-top: 44px;
+  max-height: calc(100% - 44px - 2 * var(--s-md));
+  overflow-y: auto;
+  box-shadow: var(--overlay-shadow);
 }
 .home__foot {
-  position: absolute;
-  left: var(--s-md);
-  right: var(--s-md);
-  bottom: var(--s-sm);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-md);
+  gap: var(--s-sm);
+  padding: var(--s-2xs) var(--s-md);
   color: var(--sky-muted);
   font-size: var(--t-meta);
-  pointer-events: none;
 }
-.home__foot .navlink {
-  pointer-events: auto;
-}
-.home__foot .navlink {
+.home__foot .navlink:first-of-type {
   margin-left: auto;
+}
+.home__foot .navlink {
   color: var(--sky-ink);
 }
 .home__foot .navlink:hover {
@@ -154,7 +173,9 @@
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-md);
+  gap: var(--s-2xs) var(--s-md);
+  color: var(--sky-muted);
+  font-size: var(--t-meta);
 }
 .legend li {
   display: inline-flex;
@@ -169,21 +190,115 @@
     height: auto;
   }
   .home {
-    height: calc(100dvh - var(--bar-h));
+    height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
   }
 }
 @media (max-width: 40rem) {
+  .home__head:not(:has(.navlink)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .home__head:not(:has(.navlink)) .home__intro {
+    display: contents;
+  }
+  /* the vault name, its summary and the actions (author, statistics, filters) each get a full row: the name never
+     shares its row with the controls, so it stays on one line */
+  .home__head:not(:has(.navlink)) .home__intro h1 {
+    grid-column: 1 / -1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .home__head:not(:has(.navlink)) .home__actions {
+    grid-column: 1 / -1;
+  }
+  .home__line,
+  .home__current,
+  .home__panel {
+    grid-column: 1 / -1;
+  }
   .home__keys {
     display: none;
   }
-  .home__head {
-    max-width: calc(100% - 2 * var(--s-md));
-  }
   .home__card {
     top: auto;
-    bottom: 56px;
+    bottom: var(--s-xs);
   }
 }
-.home .sky__note {
-  bottom: 48px;
+@media (pointer: coarse) {
+  .home__actions button,
+  .home__reset,
+  .home__chip,
+  .home__scope .pillsel,
+  .home__foot .navlink {
+    min-height: 44px;
+  }
+}
+@media (max-height: 36rem) {
+  .main:has(.home) {
+    overflow-y: auto;
+  }
+  .home {
+    min-height: min-content;
+    grid-template-rows: auto minmax(12rem, 1fr) auto;
+  }
+  .home--empty {
+    grid-template-rows: 1fr;
+  }
+}
+
+/* All / Mine / AI: one segmented control above the shared map */
+.home__author {
+  display: inline-flex;
+  border: 1px solid var(--line, currentColor);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+}
+.home__author label {
+  position: relative;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.home__author label[data-checked] {
+  background: var(--accent-soft, color-mix(in srgb, currentColor 14%, transparent));
+  font-weight: 600;
+}
+.home__author input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.home__author label:has(input:focus-visible) {
+  outline: 2px solid var(--focus, Highlight);
+  outline-offset: 1px;
+}
+.home__stats dl {
+  justify-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+.home__stats dl > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.home__stats dt {
+  font-size: 0.75rem;
+  line-height: 1.25;
+  opacity: 0.75;
+}
+.home__stats dd {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

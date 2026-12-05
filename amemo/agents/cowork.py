@@ -47,7 +47,7 @@ from typing import Mapping
 
 from .. import __version__
 from ..portable import home
-from .install import ALL_EVENTS, InstallError, amemo_command, hook_handler, mcp_entry, show, skill_text
+from .install import ALL_EVENTS, InstallError, action_label, amemo_command, hook_handler, mcp_entry, show, skill_text
 from .platforms import SERVER, SKILLS
 
 FORMAT = "claude-plugin/2026-11-11"
@@ -81,9 +81,9 @@ class PluginReport:
 
     def lines(self) -> list[str]:
         if self.action is None:
-            return [f"без изменений: {self.path}" if self.path.exists() or not self.remove
-                    else f"без изменений: {self.path} нет"]
-        return [f"{'будет ' if self.dry_run else ''}{self.action}: {self.path}"]
+            return [f"No changes: {self.path}" if self.path.exists() or not self.remove
+                    else f"No changes: {self.path} does not exist"]
+        return [f"{action_label(self.action, dry_run=self.dry_run)}: {self.path}"]
 
 
 def manifest() -> dict:
@@ -159,11 +159,11 @@ def ephemeral(command: list[str], env: Mapping[str, str]) -> str | None:
     exe = Path(command[0]).absolute()
     try:
         exe.relative_to(_uv_cache(env).absolute())
-        return f"{exe} — кэш uv"
+        return f"{exe} is in the uv cache"
     except ValueError:
         pass
     if any(part.startswith("archive-v") for part in exe.parts):
-        return f"{exe} — кэш uv"
+        return f"{exe} is in the uv cache"
     return None
 
 
@@ -210,12 +210,12 @@ def build(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = Fa
         report.action = "создан"
     if report.action and not dry_run:
         _write(path, data)
-    report.notes += [f"загрузите {path} в приложении Claude или на claude.ai: {UPLOAD}; ставит плагин только "
-                     f"человек, из командной строки этого не сделать",
-                     "сервер amemo работает в сессиях Cowork на этом компьютере (приложение Claude); в облачных "
-                     "сессиях и в чате на claude.ai локального сервера нет",
-                     "плагин из аккаунта появится и в Claude Code; прямую установку там (amemo install "
-                     "claude-code) снимает amemo install claude-code --unless-synced"]
+    report.notes += [f"Upload {path} in the Claude app or on claude.ai via {UPLOAD}. "
+                     "This step requires a person using the interface.",
+                     "The local amemo server runs in Cowork sessions on this computer in the Claude app. "
+                     "Cloud sessions and claude.ai chat cannot reach it.",
+                     "The account plugin also syncs to Claude Code. Run amemo install claude-code --unless-synced "
+                     "to remove the direct installation once the plugin syncs."]
     return report
 
 
@@ -229,6 +229,7 @@ def remove(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = F
             if not dry_run:
                 path.unlink()
         else:
-            report.warnings.append(f"{path}: это не плагин amemo — оставлен на месте")
-    report.notes.append("из аккаунта плагин убирается в приложении Claude: Customize → Plugins → amemo → Remove")
+            report.warnings.append(f"{path}: file is not an amemo plugin and was left in place")
+    report.notes.append("To remove the plugin from your account, open the Claude app and select "
+                        "Customize → Plugins → amemo → Remove.")
     return report

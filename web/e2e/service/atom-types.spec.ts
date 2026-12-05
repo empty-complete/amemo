@@ -1,0 +1,121 @@
+import { expect, test } from "@playwright/test";
+
+test("Settings opens the atom catalogue and a tile opens its exact ordinary list by keyboard", async ({
+  page,
+}, testInfo) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "Меню", exact: true }).click();
+  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Настройки" });
+  await settings.getByRole("button", { name: "Виды атомов", exact: true }).press("Enter");
+  await settings.getByRole("button", { name: "Открыть таблицу" }).press("Enter");
+  const catalogue = page.getByRole("region", { name: "Виды атомов" });
+  const tile = catalogue.getByRole("link", { name: /Вопрос/ });
+  const count = (await (await page.request.get("/api/v1/records?target=atom&kind=question")).json()).total;
+  await expect(tile).toContainText(String(count));
+  await expect(tile).toContainText(/Открытый вопрос/);
+  await page.screenshot({ path: testInfo.outputPath("ru-light-desktop.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: testInfo.outputPath("ru-light-narrow.png") });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByRole("link", { name: "Настроить шаблоны" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(catalogue.locator("ul a").first()).toBeFocused();
+  await tile.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/records\?/);
+  expect(new URL(page.url()).searchParams.get("target")).toBe("atom");
+  await expect(page.getByRole("combobox", { name: "Вид", exact: true })).toHaveValue("question");
+  await expect(page.locator("main .page-head .count")).toHaveText(new RegExp(`^${count} `));
+  await page.screenshot({ path: testInfo.outputPath("ru-question-list.png") });
+});
+
+test("the English menu opens the catalogue on a narrow screen, and every tile agrees with its public list", async ({
+  page,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("amemo.locale", "en");
+    localStorage.setItem("amemo.theme", "dark");
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  // A published type with its own bilingual definition and no records in the sample vault.
+  const path = "/api/v1/packs/mine/templates/field_reading";
+  await page.evaluate(() => fetch("/api/v1/session"));
+  const created = await page.request.put(path, {
+    data: {
+      target: "atom",
+      family: "source",
+      label: { en: "Field reading", ru: "Полевой замер" },
+      description: { en: "A measurement taken on site.", ru: "Измерение на месте." },
+      body: "wanted",
+      form: [],
+      widgets: [],
+    },
+  });
+  expect(created.ok()).toBe(true);
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await page.getByRole("link", { name: "Atom types", exact: true }).click();
+  const region = page.getByRole("region", { name: "Atom types" });
+  const vocab = (await (await page.request.get("/api/v1/vocab/kind")).json()) as { code: string }[];
+  const tiles = region.locator("ul a");
+  await expect(tiles).toHaveCount(vocab.length);
+  const links = await tiles.evaluateAll((elements) =>
+    elements.map((el) => ({
+      href: (el as HTMLAnchorElement).href,
+      text: el.textContent,
+    })),
+  );
+  expect(links.map((l) => new URL(l.href).searchParams.get("kind")).sort()).toEqual(
+    vocab.map((v) => v.code).sort(),
+  );
+  for (const link of links) {
+    const { search } = new URL(link.href);
+    const list = await (await page.request.get(`/api/v1/records${search}`)).json();
+    expect(link.text).toMatch(new RegExp(`(?:^|\\D)${list.total} records?$`));
+    expect(
+      list.items.every(
+        (r: { target: string; kind_or_class: string }) =>
+          r.target === "atom" && r.kind_or_class === new URL(link.href).searchParams.get("kind"),
+      ),
+    ).toBe(true);
+  }
+  const custom = region.getByRole("link", { name: /Field reading/ });
+  await expect(custom).toContainText("A measurement taken on site.");
+  await expect(custom).toContainText("0 records");
+  await expect(region.getByRole("link", { name: /Question/ })).toContainText("An open question");
+  await expect(region.getByRole("link", { name: /Term/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("en-dark-narrow.png") });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.screenshot({ path: testInfo.outputPath("en-dark-desktop.png") });
+  await custom.press("Enter");
+  await expect(page.getByRole("main").getByRole("heading", { name: "Field reading" })).toBeVisible();
+  await expect(page.locator("main .page-head .count")).toHaveText("0 records");
+  await expect(page.getByText("Nothing matches these filters.")).toBeVisible();
+  expect((await page.request.delete(path)).ok()).toBe(true);
+});
+
+test("the command palette opens atom types and the full editor still opens the template drawer directly", async ({
+  page,
+}) => {
+  await page.goto("./new?kind=question");
+  const kind = page.getByRole("button", { name: /Вид: вопрос/i });
+  await kind.click();
+  await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Мои виды" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(kind).toBeVisible();
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("search").getByRole("combobox");
+  await expect(search).toBeFocused();
+  await search.pressSequentially("Виды атомов");
+  await search.press("ArrowDown");
+  await page.getByRole("option", { name: /Виды атомов/ }).click();
+  await expect(page.getByRole("heading", { name: "Виды атомов", level: 1 })).toBeVisible();
+  await page.keyboard.press("Control+n");
+  const capture = page.getByRole("dialog");
+  await expect(capture.getByRole("textbox")).toBeFocused();
+  await expect(capture.getByRole("combobox")).toHaveCount(0);
+  await expect(capture.getByRole("button", { name: /Вид:/ })).toHaveCount(0);
+});

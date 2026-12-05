@@ -42,13 +42,18 @@ def test_build_writes_a_plugin_zip_with_manifest_server_and_skills(home, env):
     assert set(files) == {".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json",
                           *(f"skills/{name}/SKILL.md" for name in platforms.SKILLS),
                           "commands/status.md", "commands/remember.md", "commands/search.md", "commands/verify.md",
-                          "commands/ingest.md", "agents/verifier.md", "agents/ingester.md"}
+                          "commands/ingest.md", "agents/verifier.md", "agents/ingester.md",
+                          "agents/linker.md", "agents/link-reviewer.md"}
     # команды /amemo:ИМЯ и помощник: у каждого описание в шапке, путь к amemo подставлен
     for name in ("commands/status.md", "commands/remember.md", "commands/search.md", "commands/verify.md",
                  "commands/ingest.md", "agents/verifier.md", "agents/ingester.md"):
         assert files[name].startswith("---\n") and "\ndescription: " in files[name] and "{amemo}" not in files[name]
     assert f"`{install.show(install.amemo_command(env)[0])} doctor`" in files["commands/status.md"]
     assert "\nname: verifier\n" in files["agents/verifier.md"]
+    for helper, skill in (("linker", "amemo-link"), ("link-reviewer", "amemo-link-review")):
+        assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]
+        assert f"`{skill}`" in files[f"agents/{helper}.md"]
+        assert files[f"skills/{skill}/SKILL.md"] == install.skill_text(skill)
     manifest = json.loads(files[".claude-plugin/plugin.json"])
     assert manifest["name"] == "amemo" and manifest["version"] and manifest["license"] == "MIT"
     assert {"displayName", "description", "author", "homepage"} <= set(manifest)
@@ -107,6 +112,22 @@ def test_cli_install_and_uninstall_cowork(home, env, capsys):
     assert json.loads(capsys.readouterr().out)["changed"] is False
     assert cli.main(["uninstall", "cowork"], env=env) == 0
     assert not (home / cowork.FILENAME).exists()
+
+
+def test_cowork_cli_formats_actions_and_warnings(home, env, capsys):
+    target = home / "Плагин.zip"
+    args = ["cowork", "--out", str(target), "--dry-run", "--lang", "ru"]
+    assert cli.main(["install", *args], env=env) == 0
+    captured = capsys.readouterr()
+    assert f"Would create: {target}" in captured.out
+    assert f"Upload {target}" in captured.err and cowork.UPLOAD in captured.err
+    assert cli.main(["install", *args, "--json"], env=env) == 0
+    assert json.loads(capsys.readouterr().out)["changes"] == [{"path": str(target), "action": "создан"}]
+    target.write_bytes(b"foreign contents")
+    assert cli.main(["uninstall", *args], env=env) == 0
+    captured = capsys.readouterr()
+    assert f"No changes: {target}" in captured.out
+    assert f"warning: {target}" in captured.err and "left in place" in captured.err
 
 
 def test_cli_rejects_project_for_cowork_and_out_for_other_agents(home, env, tmp_path):

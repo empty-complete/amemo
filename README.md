@@ -5,11 +5,11 @@
   </picture>
 </p>
 
-<h3 align="center">Shared memory for people and AI agents, where every claim comes with its proof.</h3>
+<h3 align="center">Shared memory for people and AI agents.</h3>
 
 <p align="center">
-  An open knowledge base of small, sourced statements. Agents propose, automatic checks find
-  the quote in the actual file, and a human has the final word.
+  Write a thought while it is fresh. Keep it alongside your agents’ observations.
+  When a claim comes from a document, its citation leads back to the passage.
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/en/sky-dark.png">
-    <img alt="The sky: the whole sample base as a constellation of records and objects, with folders and family filters" src="docs/assets/readme/en/sky-light.png" width="100%">
+    <img alt="The sky: records and objects from the sample base, with folders and family filters" src="docs/assets/readme/en/sky-light.png" width="100%">
   </picture>
 </p>
 
@@ -46,6 +46,16 @@
 > Claude Code and Codex work today and are tested in CI on PostgreSQL 18. The schema and the HTTP
 > contract may still change. The screenshots on this page come from the real service on a sample base
 > (`tools/seed_sample_en.py`, a fictional network of weather stations).
+> On Home, type or dictate a thought, check the text, and save with Ctrl+Enter.
+> Use **+** beside the microphone to attach files. Choose **Source** to cite a file. You can also save a file on its own.
+> Recent thoughts appear below the composer. As you type, related notes take their place. Open **Memory Map** to explore its links. Ctrl+N opens a new thought from the map. [Home on a phone](docs/assets/readme/en/capture-home-phone.png)
+> Set your greeting name in Profile and connect your own agent under **Vault keeper**.
+> The keeper finds notes, reports vault statistics and suggests groups of related records. Choose **Review group** to inspect the excerpts, then **Create group** to save it. Open the group on the Memory Map from the conversation. The status bar shows its current activity. A separate reviewer can check automated changes.
+> A note’s history lets you compare revisions and restore an earlier one. Small AI wording edits have a separate permission.
+> A saved draft can be retried after a lost response and returns the same record.
+> Background linking publishes a proposed edge after a separate run on a different, identifiable model
+> verifies evidence from both notes. Proposals wait when a client cannot identify its model.
+> [Personal memory design](docs/superpowers/specs/2026-12-04-amemo-personal-memory-design.md)
 
 ## Download
 
@@ -60,16 +70,14 @@ Run anyway**. Every version is on the [releases page](https://github.com/empty-c
 
 ## Why amemo
 
-Agents forget everything between sessions, and what they do remember is text without proof. Notes and
-wikis keep what people wrote, but not where it came from or who decided it was right.
-
-amemo keeps something smaller and sturdier: an **atom**. An atom is one statement, the exact place in the
-file it came from, the full history of its changes, and the decision of a person.
+An idea can outlast the session where you first wrote it down. In amemo it has an address of its own.
+The **atom** at that address might hold a thought, a question or a fact from a document. You can
+return to its earlier revisions and follow its links to other records.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <b>Every claim has a source</b><br>
+      <b>Document claims have citations</b><br>
       A quote is checked against the real text of the file: a page in a PDF, a heading in Markdown,
       a cell range in a spreadsheet.
     </td>
@@ -87,8 +95,8 @@ file it came from, the full history of its changes, and the decision of a person
     </td>
     <td width="50%" valign="top">
       <b>The human decides</b><br>
-      Agents propose and pre-verify. Accepting a claim into the canon is a person's call, and the
-      system shows who made it.
+      You can confirm or reject a claim in review. You can also write a thought of your own
+      without opening the queue, choosing a folder or citing an outside source.
     </td>
   </tr>
 </table>
@@ -158,10 +166,13 @@ file it came from, the full history of its changes, and the decision of a person
 
 ## See it in action
 
-The real service on the sample base, recorded in CI.
+**Start with one thought.** In the web UI built from this checkout, choose **Write** in the top bar or
+press <kbd>Ctrl</kbd>+<kbd>N</kbd>. Type “Compare the two rain gauges after the storm.”
+With the service running, choose **Done** to save. Later, press <kbd>Ctrl</kbd>+<kbd>K</kbd> and search
+for “rain gauges” to find the note again.
 
-**Write in one line.** Press <kbd>N</kbd>, type, press <kbd>Enter</kbd>. amemo guesses the kind from the text
-(a value with a unit becomes a parameter), and every action can be undone for 6 seconds.
+The recordings below show the real service on a sample base. The first shows an earlier quick-entry
+editor that inferred a kind from a value and unit.
 
 <img alt="Quick write: N opens a one-line field, the text ends with a value and a unit, the kind turns into a parameter, Enter saves it with an Undo toast" src="docs/assets/readme/en/demo-write.gif" width="100%">
 
@@ -180,7 +191,7 @@ the undo window passes, completeness goes up.
 
 <img alt="The WS-100 station card: Needed on power consumption, 2.4 W typed in, the value lands and completeness grows" src="docs/assets/readme/en/demo-card.gif" width="100%">
 
-**The sky.** The whole base as a constellation. Arrow keys pick a star and <kbd>Enter</kbd> opens its record.
+**The sky.** Explore the records in the sample constellation. Arrow keys pick a star and <kbd>Enter</kbd> opens its record.
 
 <img alt="The sky lays itself out, arrow keys select stars, and Enter opens a record with its quoted source" src="docs/assets/readme/en/demo-sky.gif" width="100%">
 
@@ -279,8 +290,8 @@ The web UI runs on the service, or on mock data of the same HTTP contract. What 
 - **Reading.** A record shows its properties and body next to the source: the quote highlighted on the real
   PDF page, a spreadsheet range or a text fragment, with the file version. Entity cards, objects and a
   feed of changes.
-- **Writing.** Quick write in one line (`N`), a full editor with Markdown, formulas and sources, folders
-  with drag and drop, and a kind constructor. Every action has a 6-second undo.
+- **Writing.** Quick capture (`Ctrl+N`), a full editor with Markdown, formulas and sources, folders
+  with drag and drop, and a kind constructor.
 - **Review.** The queue in two panes with `J` `K` `Y` `N` `S`: the claim, its source, the reviewer's notes,
   a word diff for edits and both versions when a source changed. **Base** shows the queue, statuses and
   backups; **Bundles** exports and imports `amem.bundle/1` and anthologies.
@@ -429,6 +440,12 @@ A person writes in the web UI: a form for each kind, their own kinds, file uploa
   (links to the records it wrote), and `amemo_task_cancel` cancels a task it set. An expired lease frees the task for
   another agent. `GET /tasks` and `amemo tasks list` show open and claimed tasks, newest first (`--state done` for
   the closed ones); `amemo tasks cancel ID` cancels one (the one who set it, or a person).
+
+### Dictation
+
+On Home, select the microphone beside the thought field. On first use, **Settings → Dictation** offers multilingual Whisper models and a field for a public Hugging Face model ID, for example `Systran/faster-whisper-small`. The model must be in faster-whisper (CTranslate2) format with a tokenizer. Download a model, choose automatic language detection, Russian or English, then start the microphone. Finish the recording to insert the transcript at the cursor. You can edit it before saving. Each recording lasts up to three minutes.
+
+The Windows desktop runtime and `pipx install 'amemo[web]'` include the speech engine. If the service and UI were installed separately, run `pipx inject amemo 'faster-whisper>=1.2,<2'` on the service computer, or run `python -m pip install 'faster-whisper>=1.2,<2'` in its virtual environment. Restart the service. Only an explicit download in Settings fetches model weights; the files and active selection stay under `AMEMO_STATE/speech`. Audio is processed in memory on the computer running the service, including when you access it remotely. Browsers require localhost or HTTPS and microphone permission.
 
 ## Docker compose
 
@@ -696,9 +713,10 @@ Add → Upload plugin**. Claude can't add a plugin to your account from the comm
 
 - **What's inside.** The same set as `amemo install claude-code`: the MCP server `amemo` with this machine's full
   path to `amemo` (`mcp --agent model:cowork`, `AMEMO_AS_MODEL=cowork`), the hooks `SessionStart`,
-  `UserPromptSubmit`, `PreCompact` and `Stop` in exec form (`hooks/hooks.json`), the three skills, the commands
-  `/amemo:status`, `/amemo:remember`, `/amemo:search`, `/amemo:verify`, `/amemo:ingest` and the agents `verifier` and
-  `ingester`. With the amemo app for
+  `UserPromptSubmit`, `PreCompact` and `Stop` in exec form (`hooks/hooks.json`), five skills, the commands
+  `/amemo:status`, `/amemo:remember`, `/amemo:search`, `/amemo:verify`, `/amemo:ingest` and the agents
+  `verifier`, `ingester`, `linker` and `link-reviewer`. The two link skills use the service's pair-proposal
+  and independent review capabilities when available. With the amemo app for
   Windows the path is its launcher `%LOCALAPPDATA%\amemo\bin\amemo.exe`, which does not change with updates.
   Cowork loads plugin hooks in cloud sessions too, where `amemo` doesn't exist.
 - **Where it works.** The local MCP server runs in Cowork sessions on your computer in the Claude app. Cloud
@@ -709,6 +727,35 @@ Add → Upload plugin**. Claude can't add a plugin to your account from the comm
   back if the plugin goes away. The amemo app for Windows runs it by itself.
 - **Updates and removal.** Run `amemo install cowork` again after moving amemo, then upload the new zip.
   `amemo uninstall cowork` deletes only the zip; remove the plugin itself in **Customize → Plugins**.
+
+**Explore notes in the conversation.** Ask “Find my notes about the seminar and show me the atoms you
+opened.” In an [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, `amemo_explore`
+opens an inline panel showing recent atoms opened by the assistant in this conversation or MCP session.
+The panel follows new reads while it is open. Select a note to keep reading its pinned revision while the
+list updates, follow a current link, or search for another atom. Your clicks appear under “Opened by you.”
+A text-only host receives the ordered references and revisions at the time of the call.
+
+- **Local Claude Cowork.** Install the Cowork zip above, enable amemo and enable interactive connectors in
+  the Claude app. Choose a session that can run this machine’s local MCP server. The host decides whether to
+  render the panel. [Interactive connectors in Claude](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude)
+- **ChatGPT Work.** If the workspace permits custom MCP servers, connect amemo under Plugins → Add custom
+  MCP server. Use a configured Secure MCP Tunnel to the local server, or a reachable HTTPS `/mcp` deployment
+  with authentication supported by the host. For the tunnel’s stdio command, use `amemo mcp --agent model:chatgpt`.
+  A shared amemo service uses static bearer tokens. ChatGPT’s authenticated public-endpoint flow needs a
+  separate OAuth integration. Select amemo in a conversation and ask to explore. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Authentication](https://developers.openai.com/plugins/build/auth)
+- **What is shared.** Successful atom opens with `amemo_browse(ref=…)` and `amemo_get` enter the assistant’s
+  trail in completion order. Search hits and suggested neighbors enter the trail when opened. The visible
+  panel polls amemo through the host and rechecks access to pinned revisions. It excludes private and
+  inactive notes. The host receives the displayed contents.
+- **Scope and retention.** The panel shows up to 20 recent read batches. ChatGPT supplies a conversation ID.
+  Other hosts can use a dedicated MCP session or stdio connection. A stateless HTTP host that supplies no
+  conversation ID can display specific reads with `amemo_explore(read_ids=[…])`. Their identifiers and the
+  live trail expire on server restart or eviction. [ChatGPT tool-call metadata](https://developers.openai.com/plugins/reference)
+
+The integration test loads the advertised `_meta.ui.resourceUri` in a sandboxed browser frame and forwards
+its navigation and activity requests to amemo over MCP. To check a signed-in host, ask it to open the
+explorer, then ask it to read another atom in the same conversation. The existing panel should gain that
+atom under “Opened by the assistant.” Open a link yourself and check that it appears under “Opened by you.”
 
 **Scheduling `amemo-verify`.** The semantic reviewer is an agent run on a schedule of your choice, for example
 every night with cron:
@@ -736,6 +783,35 @@ WantedBy=timers.target
 ```
 
 `systemctl --user enable --now amemo-verify.timer`. The agent needs the amemo MCP server (`amemo install …`).
+
+**Background linking (`amemo maintain`).** amemo can run one linking pass per vault itself: a linker agent proposes
+typed links between notes changed since the last pass, and a reviewer agent with a *different exact model* accepts or
+rejects them. A link is published only when amemo observed both models in the clients' own output. Each run gets a
+short-lived credential in its environment only; it is never written to config, logs or backups.
+
+```bash
+amemo maintain enable                      # turn it on (Settings has the same switch); pause / resume / disable
+amemo maintain configure --reviewer claude-code:claude-sonnet-5-5   # exact model IDs only, not aliases
+amemo maintain schedule install            # one daily systemd user timer or Task Scheduler task "amemo-maintain"
+amemo maintain now                         # one pass right away
+amemo maintain status                      # last pass, executors, why publication is off, pending proposals
+```
+
+In Settings → Agents, OpenCode 2 can serve as the keeper. Enter the provider and model as shown by OpenCode,
+for example `openai/gpt-5.4`. Chat runs in an archived, standalone OpenCode session with tools disabled.
+Background proposals use only the amemo MCP tools. To connect an interactive OpenCode installation, run
+`amemo install opencode` globally or with `--project DIR`. [OpenCode CLI](https://opencode.ai/docs/cli)
+
+Automatic publication requires two different observed models. Choose **Codex (OpenAI API)** or **Claude Code**
+for each role. For Codex API, set `OPENAI_API_KEY` in the amemo service or scheduled runner environment and
+use an exact provider snapshot such as `codex-api:gpt-5.4-2026-03-05`. This connection bills that API account.
+amemo checks the serving model on every completed HTTPS response before it seals the run. The ordinary Codex
+connection uses the CLI sign-in and OpenCode uses its configured provider. Their CLI streams omit serving model
+evidence, so proposals from those connections wait. [Codex custom provider](https://github.com/openai/codex/tree/rust-v0.174.0/codex-rs/responses-api-proxy)
+
+A pass
+that is skipped, interrupted or does not read every changed note keeps its checkpoint, and the next pass reads the
+whole interval again. Installing or removing the schedule is idempotent and never changes the on/off and pause switches.
 
 ## How it works
 

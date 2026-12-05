@@ -1,0 +1,716 @@
+"""Link review lifecycle: typed proposals, staged independent verdicts, one published link (migration 0014).
+
+Spec 2026-12-04-amemo-agent-linking-policy, «Контракт обхода и проверки». Flow:
+
+1. A linker run calls propose(): a typed relation between two atoms, pinned to two exact revisions, with the
+   smallest sufficient quote from each (offsets index revision_text() of that revision) and a one-line reason.
+   Identical proposals (same code, ends and revisions; ends ordered for symmetric codes) are one decision.
+2. A reviewer run calls claim() and resolve(). resolve() validates and *stages* the verdict; it never publishes:
+   a headless client reports its exact model only when the run completes.
+3. The trusted runner calls complete_run() with the evidence of each finished run. That seals the run (no more
+   writes under its id) and, once both the proposer and the reviewer runs are sealed, applies every staged verdict
+   atomically: publication needs attest.independent() on both finished runs, current revisions,
+   active atoms, allowed typed ends, readable atoms and no owner veto. Otherwise the proposal waits with a reason.
+
+Principals are structural (RunPrincipal); the integration builds them only from a server-issued run credential.
+Client labels, agent strings and model headers are never read here. Owner operations take a person:* agent that
+the caller has authenticated as the human owner.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Iterable, Protocol
+
+import psycopg
+from psycopg.rows import dict_row
+
+from . import lang, private, records, verbatim
+from .maintenance import attest, runs
+from .ids import uuid7
+
+SEMANTIC_RELS = ("answers", "refines", "example_of", "depends_on", "contradicts", "see_also")
+ROLES = ("linker", "reviewer")
+SOURCES = ("observed", "claimed", "unknown")
+VERDICTS = ("accept", "reject", "defer", "counter")
+INACTIVE = ("rejected", "deprecated", "superseded")
+TEXT_FIELDS = ("label", "summary_plain", "body", "description")
+CLAIM_LEASE = timedelta(hours=2)                       # covers the run until the runner seals it
+PUBLISHER = "model:amemo-link-review"                  # agent of the changeset that publishes or hides a link
+
+
+class LinkReviewError(Exception):
+    status = 400
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
+class Invalid(LinkReviewError):
+    status = 400
+
+
+class Denied(LinkReviewError):
+    status = 403
+
+
+class NotFound(LinkReviewError):
+    status = 404
+
+
+class Conflict(LinkReviewError):
+    status = 409
+
+
+class RunPrincipal(Protocol):
+    run_id: uuid.UUID
+    role: str
+    model: str | None
+    model_source: str
+
+
+@dataclass(frozen=True)
+class _Run:
+    run_id: uuid.UUID
+    role: str
+    model: str | None
+    model_source: str
+
+
+@dataclass(frozen=True)
+class _End:
+    atom: uuid.UUID
+    revision: int
+    quote: str
+    start: int
+    end: int
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# --- principals ----------------------------------------------------------------------------------------------
+
+def _principal(value, role: str | None = None) -> _Run:
+    """A structurally valid run principal, or Denied. Strings and mappings (labels, headers, JSON) are refused."""
+    if isinstance(value, (str, bytes, dict)) or not all(hasattr(value, a) for a in ("run_id", "role", "model",
+                                                                                   "model_source")):
+        raise Denied("principal_invalid", "a run principal from a server-issued run credential is required")
+    run_id = value.run_id
+    if not isinstance(run_id, uuid.UUID):
+        try:
+            run_id = uuid.UUID(str(run_id))
+        except ValueError:
+            raise Denied("principal_invalid", "the run principal has no run id") from None
+    model = value.model
+    if value.role not in ROLES or value.model_source not in SOURCES or not (model is None or isinstance(model, str)):
+        raise Denied("principal_invalid", "the run principal has an unknown role or model source")
+    run = _Run(run_id, value.role, model or None, value.model_source)
+    if role is not None and run.role != role:
+        raise Denied("role_forbidden", f"this operation needs a {role} run, not a {run.role} run")
+    return run
+
+
+def _open_run(conn, run: _Run) -> None:
+    if conn.execute("SELECT 1 FROM link_run WHERE run_id = %s", (run.run_id,)).fetchone() is not None:
+        raise Denied("run_closed", "this run has completed; it can no longer write")
+
+
+def can_read(conn, principal, atom_id) -> bool:
+    """Access hook for both ends of a pair. There is no per-atom ACL yet (whole vault per entry point), so any
+    existing atom is readable; replace this body when per-atom access lands."""
+    return conn.execute("SELECT 1 FROM atom WHERE id = %s", (atom_id,)).fetchone() is not None
+
+
+# --- text and ends -------------------------------------------------------------------------------------------
+
+def revision_text(payload: dict) -> str:
+    """The full text of an atom revision that quotes index: every language slot of label, summary_plain, body and
+    description in that order, a repeated piece read once, joined by blank lines, with <private> parts removed."""
+    pieces: list[str] = []
+    for name in TEXT_FIELDS:
+        for _slot, text in lang.texts(payload.get(name)):
+            if text not in pieces:
+                pieces.append(text)
+    return private.strip("\n\n".join(pieces))
+
+
+def _atom_id(ref) -> uuid.UUID:
+    if not isinstance(ref, str) or not ref.startswith("atm:"):
+        raise Invalid("end_not_atom", f"{ref!r}: both ends must be atoms (atm:<uuid>)")
+    try:
+        return uuid.UUID(ref[4:])
+    except ValueError:
+        raise Invalid("end_not_atom", f"{ref!r}: not an atom id") from None
+
+
+def _current(conn, atom: uuid.UUID) -> tuple[int, str, dict] | None:
+    return conn.execute("SELECT c.n, a.status, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                        "WHERE a.id = %s", (atom,)).fetchone()
+
+
+def _end(conn, value, label: str) -> _End:
+    """Parse and verify one end against the exact revision it names."""
+    if not isinstance(value, dict):
+        raise Invalid("end_invalid", f"{label}: an object with ref, revision, quote, start and end is required")
+    atom = _atom_id(value.get("ref"))
+    rev, quote, start, stop = (value.get(k) for k in ("revision", "quote", "start", "end"))
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (rev, start, stop)) or not isinstance(quote, str):
+        raise Invalid("end_invalid", f"{label}: revision, start and end are integers and quote is text")
+    row = conn.execute("SELECT payload, id FROM atom_revision WHERE atom_id = %s AND n = %s "
+                       "AND review_state <> 'declined'", (atom, rev)).fetchone()
+    if row is None:
+        raise NotFound("revision_missing", f"{label}: atm:{atom} has no revision {rev}")
+    if not quote.strip() or not verbatim.quote_at(conn, "atom", row[1], row[0], revision_text, start, stop, quote):
+        raise Invalid("quote_mismatch", f"{label}: the quote is not at [{start}:{stop}] of revision {rev}")
+    return _End(atom, rev, quote, start, stop)
+
+
+def _concept(conn, rel: str) -> dict:
+    if rel not in SEMANTIC_RELS:
+        raise Invalid("rel_not_allowed", f"{rel!r}: a proposal takes one of {', '.join(SEMANTIC_RELS)}")
+    row = conn.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = %s", (rel,)).fetchone()
+    if row is None or "atom>atom" not in row[0].get("pairs", []):
+        raise Invalid("rel_not_allowed", f"{rel}: atom → atom is not allowed by the loaded vocabulary")
+    return row[0]
+
+
+def _order(concept: dict, src: _End, dst: _End) -> tuple[_End, _End]:
+    if concept.get("symmetric") and dst.atom < src.atom:
+        return dst, src
+    return src, dst
+
+
+def _strip_text(value, label: str, warnings: list) -> str:
+    if not isinstance(value, str):
+        raise Invalid("reason_invalid", f"{label} must be text")
+    kept = private.strip(value).strip()
+    if kept != value.strip():
+        warnings.append({"code": "private_removed", "path": label})
+    if not kept:
+        raise Invalid("reason_invalid", f"{label} is empty")
+    return kept
+
+
+def _active_link(conn, rel: str, a: uuid.UUID, b: uuid.UUID, symmetric: bool):
+    ends = [(a, b), (b, a)] if symmetric else [(a, b)]
+    for x, y in ends:
+        row = conn.execute("SELECT id, agent FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
+                           "AND retired_at IS NULL", (rel, x, y)).fetchone()
+        if row is not None:
+            return row
+    return None
+
+
+def _vetoed(conn, rel: str, a: uuid.UUID, b: uuid.UUID, symmetric: bool) -> bool:
+    """An active owner veto on this relation, or — for see_also — on any relation between the two atoms (a refused
+    type cannot come back as an association with the same basis)."""
+    if rel == "see_also":
+        sql = ("SELECT 1 FROM link_veto WHERE lifted_at IS NULL AND ((a_atom = %(a)s AND b_atom = %(b)s) "
+               "OR (a_atom = %(b)s AND b_atom = %(a)s))")
+    elif symmetric:
+        sql = ("SELECT 1 FROM link_veto WHERE lifted_at IS NULL AND rel = %(rel)s AND a_atom = least(%(a)s, %(b)s) "
+               "AND b_atom = greatest(%(a)s, %(b)s)")
+    else:
+        sql = "SELECT 1 FROM link_veto WHERE lifted_at IS NULL AND rel = %(rel)s AND a_atom = %(a)s AND b_atom = %(b)s"
+    return conn.execute(sql, {"rel": rel, "a": a, "b": b}).fetchone() is not None
+
+
+def _manual(agent: str) -> bool:
+    return agent.startswith("person:")
+
+
+# --- propose -------------------------------------------------------------------------------------------------
+
+def _insert_proposal(conn, *, rel, concept, src: _End, dst: _End, reason, rules_version, origin, parent, run: _Run):
+    """Insert or find the one proposal for (rel, ordered ends, revisions); returns (id, created)."""
+    src, dst = _order(concept, src, dst)
+    pid = uuid7()
+    row = conn.execute(
+        "INSERT INTO link_proposal (id, rel, src_atom, src_revision, src_quote, src_start, src_end, dst_atom, "
+        "dst_revision, dst_quote, dst_start, dst_end, reason, rules_version, origin, parent_id, proposer_run_id, "
+        "proposer_model, proposer_model_source) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+        "%s, %s, %s, %s) ON CONFLICT (rel, src_atom, src_revision, dst_atom, dst_revision) DO NOTHING RETURNING id",
+        (pid, rel, src.atom, src.revision, src.quote, src.start, src.end, dst.atom, dst.revision, dst.quote,
+         dst.start, dst.end, reason, rules_version, origin, parent, run.run_id, run.model, run.model_source)).fetchone()
+    if row is not None:
+        return row[0], True
+    existing = conn.execute("SELECT id FROM link_proposal WHERE rel = %s AND src_atom = %s AND src_revision = %s "
+                            "AND dst_atom = %s AND dst_revision = %s",
+                            (rel, src.atom, src.revision, dst.atom, dst.revision)).fetchone()
+    return existing[0], False
+
+
+def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) -> None:
+    if src.atom == dst.atom:
+        raise Invalid("same_atom", "a record cannot point to itself")
+    for e, label in ((src, "src"), (dst, "dst")):
+        cur = _current(conn, e.atom)
+        if cur is None or not can_read(conn, run, e.atom):
+            raise NotFound("revision_missing", f"{label}: no such atom")
+        if cur[0] != e.revision:
+            raise Conflict("stale_revision", f"{label}: revision {e.revision} is not current ({cur[0]})")
+        if cur[1] in INACTIVE:
+            raise Conflict("atom_inactive", f"{label}: the atom is {cur[1]}")
+    if _vetoed(conn, rel, src.atom, dst.atom, bool(concept.get("symmetric"))):
+        raise Conflict("vetoed", "the owner withdrew this relation between these atoms")
+
+
+def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rules_version: str) -> dict:
+    """A linker's typed proposal pinned to two exact current revisions. Idempotent: the same decision again returns
+    the stored proposal with state duplicate. An identical active manual link makes it unneeded (state exists)."""
+    run = _principal(principal, "linker")
+    concept = _concept(conn, rel)
+    warnings: list[dict] = []
+    reason = _strip_text(reason, "reason", warnings)
+    if not isinstance(rules_version, str) or not rules_version.strip():
+        raise Invalid("rules_version_missing", "rules_version is required")
+    with conn.transaction():
+        _open_run(conn, run)
+        a, b = _end(conn, src, "src"), _end(conn, dst, "dst")
+        _check_pair(conn, run, rel, concept, a, b)
+        existing = _active_link(conn, rel, a.atom, b.atom, bool(concept.get("symmetric")))
+        if existing is not None and _manual(existing[1]):
+            return {"proposal_id": None, "state": "exists", "link_id": str(existing[0]), "warnings": warnings}
+        pid, created = _insert_proposal(conn, rel=rel, concept=concept, src=a, dst=b, reason=reason,
+                                        rules_version=rules_version.strip(), origin="linker", parent=None, run=run)
+    return {"proposal_id": str(pid), "state": "pending" if created else "duplicate", "link_id": None,
+            "warnings": warnings}
+
+
+# --- review class of active links (graph projection) ---------------------------------------------------------
+
+def classify(agent: str, accepted: bool) -> str:
+    """manual — a person's link; accepted — a machine link published by an applied independent review on the
+    revisions it was pinned to; unknown — any other machine link (legacy, no review record)."""
+    if _manual(agent):
+        return "manual"
+    return "accepted" if accepted else "unknown"
+
+
+def review_classes(conn, link_ids: Iterable | None = None) -> dict[uuid.UUID, str]:
+    """{link id: manual | accepted | unknown} for active links (all of them, or those among link_ids). Retired links
+    — withdrawn, hidden as stale, replaced — are absent, so pending, rejected and stale decisions never count."""
+    sql = ("SELECT l.id, l.agent, EXISTS (SELECT 1 FROM link_proposal p WHERE p.link_id = l.id "
+           "AND p.state = 'published' AND p.link_created) FROM link l WHERE l.retired_at IS NULL")
+    params: tuple = ()
+    if link_ids is not None:
+        sql += " AND l.id = ANY(%s::uuid[])"
+        params = ([str(i) for i in link_ids],)
+    return {row[0]: classify(row[1], row[2]) for row in conn.execute(sql, params)}
+
+
+# --- sealing runs and applying staged verdicts ---------------------------------------------------------------
+
+def runner_evidence(conn, run_id) -> attest.ModelEvidence | None:
+    """Evidence of a finished run from the runner's own record (maintenance_run, migration 0015): None when there is
+    no such record, the run did not finish as done, or the table is absent. This is the default at publication."""
+    if conn.execute("SELECT to_regclass('maintenance_run')").fetchone()[0] is None:
+        return None
+    row = runs.get(conn, run_id)
+    if row is None or row["state"] != "done":
+        return None
+    return attest.ModelEvidence(client=row["client"], requested=row["requested_model"], model=row["observed_model"],
+                                source=row["model_source"], evidence_sha256=row["evidence_sha256"] or "",
+                                run_id=str(row["id"]))
+
+
+def sealed_evidence(conn, run_id) -> attest.ModelEvidence | None:
+    """Evidence as the sealing caller passed it to complete_run (link_run). Only for a caller that is itself the
+    trusted runner without maintenance_run, such as the standalone store tests; never the service default."""
+    row = _sealed(conn, run_id)
+    if row is None:
+        return None
+    return attest.ModelEvidence(client=row["client"] or "", requested=row["requested_model"], model=row["model"],
+                                source=row["model_source"], evidence_sha256=row["evidence_sha256"] or "",
+                                run_id=str(row["run_id"]))
+
+
+def _independent(proposer, reviewer) -> str | None:
+    """None when the two finished runs are independent (attest.independent), else the pending reason."""
+    if proposer is None or reviewer is None:
+        return "model_unattested"
+    verdict = attest.independent(proposer, reviewer)
+    return None if verdict.ok else verdict.reason
+
+
+def _seal(conn, run: _Run, evidence) -> None:
+    extra = tuple(getattr(evidence, name, None) for name in ("client", "requested", "evidence_sha256"))
+    row = conn.execute("INSERT INTO link_run (run_id, role, model, model_source, client, requested_model, "
+                       "evidence_sha256) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (run_id) DO NOTHING "
+                       "RETURNING 1", (run.run_id, run.role, run.model, run.model_source, *extra)).fetchone()
+    if row is None:
+        sealed = conn.execute("SELECT role, model, model_source FROM link_run WHERE run_id = %s",
+                              (run.run_id,)).fetchone()
+        if tuple(sealed) != (run.role, run.model, run.model_source):
+            raise Conflict("evidence_conflict", "this run was already sealed with other evidence")
+
+
+def _ready(conn) -> list[uuid.UUID]:
+    """Staged verdicts whose reviewer run and proposer run are both sealed."""
+    return [r[0] for r in conn.execute(
+        "SELECT r.id FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
+        "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
+        "WHERE r.outcome = 'staged' ORDER BY r.id")]
+
+
+def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dict:
+    """Seal a finished run with its trusted model evidence and apply every staged verdict that is now ready.
+
+    evidence — run_id, role, model and model_source of the finished run, built by the runner from its own run
+    record (never from the agent). After sealing, the run can no longer write. Each verdict is applied in its own
+    transaction under row locks, so a concurrent or repeated call applies it once. Independence is decided by
+    attest.independent on read_run(conn, run_id) for both runs, re-read inside that transaction."""
+    run = _principal(evidence)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        _seal(conn, run, evidence)
+    counts = {"published": 0, "rejected": 0, "deferred": 0, "countered": 0, "void": {}}
+    for review_id in _ready(conn):
+        with conn.transaction():
+            result = _apply(conn, review_id, read_run)
+        if result is None:
+            continue
+        if result.startswith("void:"):
+            reason = result[5:]
+            counts["void"][reason] = counts["void"].get(reason, 0) + 1
+        else:
+            counts[result] += 1
+    return counts
+
+
+def _sealed(conn, run_id) -> dict:
+    with conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute("SELECT * FROM link_run WHERE run_id = %s", (run_id,)).fetchone()
+
+
+def _apply(conn, review_id, read_run: Callable) -> str | None:
+    """Apply or void one staged verdict; returns the counter key, void:<reason>, or None if already done."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        review = cur.execute("SELECT * FROM link_review WHERE id = %s", (review_id,)).fetchone()
+        ends = cur.execute("SELECT src_atom, dst_atom FROM link_proposal WHERE id = %s",
+                           (review["proposal_id"],)).fetchone()
+        _lock_atoms(conn, ends["src_atom"], ends["dst_atom"])     # atoms before rows, as withdraw() does
+        p = cur.execute("SELECT * FROM link_proposal WHERE id = %s FOR UPDATE", (review["proposal_id"],)).fetchone()
+        review = cur.execute("SELECT * FROM link_review WHERE id = %s FOR UPDATE", (review_id,)).fetchone()
+    if review["outcome"] != "staged":
+        return None                                       # a concurrent call applied it
+    reviewer = _sealed(conn, review["reviewer_run_id"])
+    trusted_p, trusted_r = read_run(conn, p["proposer_run_id"]), read_run(conn, review["reviewer_run_id"])
+    for table, prefix, row_id, ev in (("link_review", "reviewer", review_id, trusted_r),
+                                      ("link_proposal", "proposer", p["id"], trusted_p)):
+        conn.execute(f"UPDATE {table} SET {prefix}_model = %s, {prefix}_model_source = %s WHERE id = %s",
+                     (ev.model if ev else None, ev.source if ev else "unknown", row_id))
+
+    def void(reason: str, *, state: str = "pending", pending: str | None = None) -> str:
+        conn.execute("UPDATE link_review SET outcome = 'void', void_reason = %s, finalized_at = now() WHERE id = %s",
+                     (reason, review_id))
+        if p["state"] == "pending":
+            conn.execute("UPDATE link_proposal SET state = %s, pending_reason = %s, claimed_by = NULL, "
+                         "claimed_until = NULL, decided_at = CASE WHEN %s <> 'pending' THEN now() END WHERE id = %s",
+                         (state, pending, state, p["id"]))
+        return "void:" + reason
+
+    if p["state"] != "pending":
+        return void("proposal_closed")
+    if p["claimed_by"] != review["reviewer_run_id"] or p["claimed_until"] < reviewer["completed_at"]:
+        return void("lease_expired")
+    if review["verdict"] == "defer":
+        return _finish(conn, review_id, p["id"], state="pending", pending="deferred", key="deferred")
+    not_independent = _independent(trusted_p, trusted_r)
+    if not_independent:
+        return void(not_independent, pending=not_independent)
+    principal = _Run(reviewer["run_id"], "reviewer", trusted_r.model, trusted_r.source)
+    problem = _recheck(conn, principal, p)
+    if problem == "stale_revision":
+        return void(problem, state="stale", pending=problem)
+    if problem == "vetoed":
+        return void(problem, state="withdrawn", pending="owner_withdrawn")
+    if problem:
+        return void(problem, pending=problem)
+    if review["verdict"] == "reject":
+        return _finish(conn, review_id, p["id"], state="rejected", key="rejected")
+    if review["verdict"] == "counter":
+        return _counter(conn, review_id, review["counter"], p, principal, void)
+    link_id, created = _publish(conn, p)
+    conn.execute("UPDATE link_proposal SET state = 'published', link_id = %s, link_created = %s WHERE id = %s",
+                 (link_id, created, p["id"]))
+    conn.execute("UPDATE link_review SET link_id = %s WHERE id = %s", (link_id, review_id))
+    return _finish(conn, review_id, p["id"], state="published", key="published")
+
+
+def _finish(conn, review_id, pid, *, state: str, key: str, pending: str | None = None) -> str:
+    conn.execute("UPDATE link_review SET outcome = 'applied', finalized_at = now() WHERE id = %s", (review_id,))
+    conn.execute("UPDATE link_proposal SET state = %s, pending_reason = %s, claimed_by = NULL, claimed_until = NULL, "
+                 "decided_at = CASE WHEN %s <> 'pending' THEN now() END WHERE id = %s", (state, pending, state, pid))
+    return key
+
+
+def _lock_atoms(conn, *atoms: uuid.UUID) -> None:
+    """Lock both atoms in id order, as records.commit does: no edit lands between the check and the publication."""
+    for atom in sorted(set(atoms)):
+        conn.execute("SELECT 1 FROM atom WHERE id = %s FOR NO KEY UPDATE", (atom,))
+
+
+def _recheck(conn, principal: _Run, p: dict) -> str | None:
+    """The publication gate on the pinned ends, under atom locks; None when the pair may be published."""
+    _lock_atoms(conn, p["src_atom"], p["dst_atom"])
+    concept = conn.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = %s", (p["rel"],)).fetchone()
+    if concept is None or "atom>atom" not in concept[0].get("pairs", []):
+        return "rel_not_allowed"
+    for side in ("src", "dst"):
+        atom = p[f"{side}_atom"]
+        cur = _current(conn, atom)
+        if cur is None or not can_read(conn, principal, atom):
+            return "access_changed"
+        if cur[0] != p[f"{side}_revision"]:
+            return "stale_revision"
+        if cur[1] in INACTIVE:
+            return "atom_inactive"
+    if _vetoed(conn, p["rel"], p["src_atom"], p["dst_atom"], bool(concept[0].get("symmetric"))):
+        return "vetoed"
+    return None
+
+
+def _retire(conn, link_id, *, agent: str, reason: str) -> None:
+    at = max(_now(), conn.execute("SELECT created_at FROM link WHERE id = %s", (link_id,)).fetchone()[0])
+    cs = records.new_changeset(conn, agent=agent, reason=reason, at=at)
+    conn.execute("UPDATE link SET retired_at = %s, retired_by = %s WHERE id = %s AND retired_at IS NULL",
+                 (at, cs, link_id))
+    conn.execute("UPDATE link_proposal SET state = 'stale', pending_reason = 'replaced' "
+                 "WHERE link_id = %s AND state = 'published'", (link_id,))
+
+
+def _publish(conn, p: dict) -> tuple[uuid.UUID, bool]:
+    """Make exactly one active link for the proposal: keep a manual one, retire any machine one, insert ours."""
+    symmetric = p["rel"] in ("contradicts", "see_also")
+    existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
+    if existing is not None:
+        if _manual(existing[1]):
+            return existing[0], False
+        _retire(conn, existing[0], agent=PUBLISHER, reason=f"replaced by reviewed proposal {p['id']}")
+    at = _now()
+    cs = records.new_changeset(conn, agent=PUBLISHER, reason=f"reviewed proposal {p['id']}", at=at)
+    link_id = uuid7()
+    try:
+        with conn.transaction():
+            conn.execute("INSERT INTO link (id, rel, src_atom, dst_atom, changeset_id, agent, created_at) "
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                         (link_id, p["rel"], p["src_atom"], p["dst_atom"], cs, PUBLISHER, at))
+    except psycopg.errors.UniqueViolation:
+        existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
+        if existing is None or not _manual(existing[1]):
+            raise
+        return existing[0], False                         # a person wrote the same link a moment ago
+    return link_id, True
+
+
+def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void) -> str:
+    """Open the reviewer's corrected proposal (its run is the proposer) and close the original as countered."""
+    try:
+        concept = _concept(conn, body["rel"])
+        src, dst = _end(conn, body["src"], "counter.src"), _end(conn, body["dst"], "counter.dst")
+        _check_pair(conn, principal, body["rel"], concept, src, dst)
+    except Conflict as e:
+        return void(e.code, state="stale" if e.code == "stale_revision" else "pending",
+                    pending=e.code)
+    except LinkReviewError as e:
+        return void(e.code)
+    reason = body.get("reason") or conn.execute("SELECT reason FROM link_review WHERE id = %s",
+                                                (review_id,)).fetchone()[0]
+    counter_id, _created = _insert_proposal(conn, rel=body["rel"], concept=concept, src=src, dst=dst, reason=reason,
+                                            rules_version=p["rules_version"], origin="counter", parent=p["id"],
+                                            run=principal)
+    conn.execute("UPDATE link_review SET counter_id = %s WHERE id = %s", (counter_id, review_id))
+    return _finish(conn, review_id, p["id"], state="countered", key="countered")
+
+
+# --- review operations (amemo/link_review_claims.py) ---------------------------------------------------------
+
+def claim(conn, *, principal, limit: int = 1) -> list[dict]:
+    from . import link_review_claims
+    return link_review_claims.claim(conn, principal=principal, limit=limit)
+
+
+def release(conn, proposal_id, *, principal) -> dict:
+    from . import link_review_claims
+    return link_review_claims.release(conn, proposal_id, principal=principal)
+
+
+def resolve(conn, proposal_id, *, principal, verdict: str, reason: str, counter: dict | None = None) -> dict:
+    from . import link_review_claims
+    return link_review_claims.resolve(conn, proposal_id, principal=principal, verdict=verdict, reason=reason,
+                                      counter=counter)
+
+
+# --- reconcile and waiting -----------------------------------------------------------------------------------
+
+WAITING_REASONS = ("reviewer_unavailable", "model_unattested", "same_model", "access_changed")
+
+_OUTDATED = """
+EXISTS (SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id = a.id
+        WHERE a.id IN (p.src_atom, p.dst_atom)
+          AND (c.n <> CASE WHEN a.id = p.src_atom THEN p.src_revision ELSE p.dst_revision END
+               OR a.status = ANY(%(inactive)s)))
+"""
+
+
+def _void_staged(conn, pids: list, reason: str) -> None:
+    """Close the staged verdicts of proposals that just closed, with the reason that closed them."""
+    if pids:
+        conn.execute("UPDATE link_review SET outcome = 'void', void_reason = %s, finalized_at = now() "
+                     "WHERE outcome = 'staged' AND proposal_id = ANY(%s::uuid[])", (reason, [str(i) for i in pids]))
+
+
+def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
+    """Hide published machine links whose pinned revisions are no longer current (or whose atom became inactive):
+    the link is retired, the decision stays in history as stale, and the linker may propose again on the new
+    revisions. Pending proposals on outdated revisions become stale and their staged verdicts void with
+    stale_revision. Manual links are never touched.
+
+    atoms — only proposals touching these atoms (the writer passes the atom it just changed, inside its own
+    transaction); None — the full background sweep over every open proposal."""
+    records._require_autocommit(conn)
+    params: dict = {"inactive": list(INACTIVE)}
+    scope = ""
+    if atoms is not None:
+        params["atoms"] = [str(a) for a in atoms]
+        if not params["atoms"]:
+            return {"stale": 0, "hidden": 0}
+        scope = " AND (p.src_atom = ANY(%(atoms)s::uuid[]) OR p.dst_atom = ANY(%(atoms)s::uuid[]))"
+    hidden = 0
+    with conn.transaction():
+        rows = conn.execute(
+            f"SELECT p.id, p.link_id, p.link_created, p.state FROM link_proposal p WHERE p.state IN "
+            f"('pending', 'published'){scope} AND {_OUTDATED} ORDER BY p.id FOR UPDATE OF p", params).fetchall()
+        for pid, link_id, created, state in rows:
+            if state == "published" and created and conn.execute(
+                    "SELECT 1 FROM link WHERE id = %s AND retired_at IS NULL", (link_id,)).fetchone():
+                _retire(conn, link_id, agent=PUBLISHER, reason=f"pinned revision changed: proposal {pid}")
+                hidden += 1
+            # the claim columns stay: a reviewer that held it is told stale_revision, not claim_not_held
+            conn.execute("UPDATE link_proposal SET state = 'stale', pending_reason = 'stale_revision', "
+                         "decided_at = now() WHERE id = %s", (pid,))
+        _void_staged(conn, [r[0] for r in rows], "stale_revision")
+    return {"stale": len(rows), "hidden": hidden}
+
+
+def mark_waiting(conn, *, reason: str) -> int:
+    """Record why pending proposals wait (no claim, no staged verdict). Creates no owner review item."""
+    if reason not in WAITING_REASONS:
+        raise Invalid("reason_invalid", f"reason is one of {', '.join(WAITING_REASONS)}")
+    return conn.execute(
+        "UPDATE link_proposal p SET pending_reason = %s WHERE state = 'pending' "
+        "AND (claimed_until IS NULL OR claimed_until < now()) "
+        "AND NOT EXISTS (SELECT 1 FROM link_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged')",
+        (reason,)).rowcount
+
+
+# --- owner withdrawal ----------------------------------------------------------------------------------------
+
+def _owner(owner) -> str:
+    if not isinstance(owner, str) or not owner.startswith("person:"):
+        raise Denied("owner_required", "only the owner (a person) can withdraw or restore a relation")
+    return owner
+
+
+def _veto_ends(conn, rel: str, src, dst) -> tuple[uuid.UUID, uuid.UUID, bool]:
+    concept = _concept(conn, rel)
+    a, b = _atom_id(src), _atom_id(dst)
+    if a == b:
+        raise Invalid("same_atom", "a record cannot point to itself")
+    symmetric = bool(concept.get("symmetric"))
+    return (min(a, b), max(a, b), symmetric) if symmetric else (a, b, symmetric)
+
+
+def withdraw(conn, *, owner, rel: str, src: str, dst: str, reason: str) -> dict:
+    """The owner withdraws a relation between two permanent ids: the active link (any author) is retired, open and
+    published proposals of it — and of see_also between the pair — are closed, and a veto blocks republishing on
+    any revision until restore(). Repeating it returns the same veto."""
+    owner = _owner(owner)
+    records._require_autocommit(conn)
+    reason = _strip_text(reason, "reason", [])
+    a, b, symmetric = _veto_ends(conn, rel, src, dst)
+    with conn.transaction():
+        records._ensure_agent(conn, owner)
+        _lock_atoms(conn, a, b)
+        row = conn.execute("SELECT id FROM link_veto WHERE rel = %s AND a_atom = %s AND b_atom = %s "
+                           "AND lifted_at IS NULL", (rel, a, b)).fetchone()
+        veto = row[0] if row else uuid7()
+        if row is None:
+            conn.execute("INSERT INTO link_veto (id, rel, a_atom, b_atom, owner, reason) VALUES (%s, %s, %s, %s, %s, %s)",
+                         (veto, rel, a, b, owner, reason))
+        existing = _active_link(conn, rel, a, b, symmetric)
+        if existing is not None:
+            _retire(conn, existing[0], agent=owner, reason=reason)
+        rels = [rel, "see_also"]
+        closed = [r[0] for r in conn.execute(
+            "UPDATE link_proposal SET state = 'withdrawn', pending_reason = 'owner_withdrawn', claimed_by = NULL, "
+            "claimed_until = NULL, decided_at = now() WHERE state IN ('pending', 'published', 'stale') "
+            "AND rel = ANY(%s) AND least(src_atom, dst_atom) = least(%s::uuid, %s::uuid) "
+            "AND greatest(src_atom, dst_atom) = greatest(%s::uuid, %s::uuid) "
+            "AND (rel = 'see_also' OR %s OR (src_atom = %s AND dst_atom = %s)) RETURNING id",
+            (rels, a, b, a, b, symmetric, a, b))]
+        _void_staged(conn, closed, "owner_withdrawn")
+    return {"veto_id": str(veto), "retired_link_id": str(existing[0]) if existing else None,
+            "withdrawn": len(closed)}
+
+
+def restore(conn, *, owner, rel: str, src: str, dst: str) -> bool:
+    """Lift the owner's veto; nothing is republished by itself — a new proposal and review are needed."""
+    owner = _owner(owner)
+    a, b, _symmetric = _veto_ends(conn, rel, src, dst)
+    with conn.transaction():
+        records._ensure_agent(conn, owner)
+        return conn.execute("UPDATE link_veto SET lifted_at = now(), lifted_by = %s WHERE rel = %s AND a_atom = %s "
+                            "AND b_atom = %s AND lifted_at IS NULL", (owner, rel, a, b)).rowcount == 1
+
+
+# --- privacy-safe history ------------------------------------------------------------------------------------
+
+def _view(conn, p: dict) -> dict:
+    with conn.cursor(row_factory=dict_row) as cur:
+        reviews = cur.execute("SELECT verdict, reason, outcome, void_reason, reviewer_model, reviewer_model_source, "
+                              "counter_id, link_id, created_at, finalized_at FROM link_review WHERE proposal_id = %s "
+                              "ORDER BY id", (p["id"],)).fetchall()
+    side = lambda s: {"ref": f"atm:{p[f'{s}_atom']}", "revision": p[f"{s}_revision"], "quote": p[f"{s}_quote"],  # noqa: E731
+                      "start": p[f"{s}_start"], "end": p[f"{s}_end"]}
+    ids = lambda v: str(v) if v is not None else None  # noqa: E731
+    return {"proposal_id": str(p["id"]), "rel": p["rel"], "src": side("src"), "dst": side("dst"),
+            "reason": p["reason"], "rules_version": p["rules_version"], "origin": p["origin"],
+            "parent_id": ids(p["parent_id"]), "state": p["state"], "pending_reason": p["pending_reason"],
+            "link_id": ids(p["link_id"]), "proposer_model": p["proposer_model"],
+            "proposer_model_source": p["proposer_model_source"], "created_at": p["created_at"].isoformat(),
+            "decided_at": p["decided_at"].isoformat() if p["decided_at"] else None,
+            "reviews": [{**r, "counter_id": ids(r["counter_id"]), "link_id": ids(r["link_id"]),
+                         "created_at": r["created_at"].isoformat(),
+                         "finalized_at": r["finalized_at"].isoformat() if r["finalized_at"] else None}
+                        for r in reviews]}
+
+
+def proposal_view(conn, proposal_id, *, readable: Callable[[uuid.UUID], bool]) -> dict | None:
+    """One proposal with its review history, or None when it does not exist or either atom is not readable for the
+    caller (readable — the entry point's access check). Quotes and reasons are stored privacy-stripped."""
+    try:
+        pid = uuid.UUID(str(proposal_id))
+    except ValueError:
+        return None
+    with conn.cursor(row_factory=dict_row) as cur:
+        p = cur.execute("SELECT * FROM link_proposal WHERE id = %s", (pid,)).fetchone()
+    if p is None or not (readable(p["src_atom"]) and readable(p["dst_atom"])):
+        return None
+    return _view(conn, p)
+
+
+def history(conn, ref: str, *, readable: Callable[[uuid.UUID], bool], limit: int = 50) -> list[dict]:
+    """Proposals touching an atom, newest first; a pair with an unreadable other end is left out entirely."""
+    atom = _atom_id(ref)
+    if not readable(atom):
+        return []
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute("SELECT * FROM link_proposal WHERE %s IN (src_atom, dst_atom) ORDER BY id DESC LIMIT %s",
+                           (atom, limit)).fetchall()
+    return [_view(conn, p) for p in rows if readable(p["src_atom"]) and readable(p["dst_atom"])]

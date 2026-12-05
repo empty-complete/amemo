@@ -64,6 +64,8 @@
     "lead": "amemo becomes the agent's memory: it finds records on a topic and proposes new ones with sources.",
     "claude": "Claude app",
     "claudeNote": "Cowork and Claude Code: the amemo server, skills and hooks. At the end the wizard shows where to upload the plugin.",
+    "opencode": "OpenCode",
+    "opencodeNote": "The amemo MCP server and skills for OpenCode 2.",
     "codex": "Codex",
     "codexNote": "The amemo server and instructions in AGENTS.md.",
     "orca": "Orca IDE",
@@ -101,7 +103,7 @@
     "pause": "Pause",
     "play": "Play",
     "go": "Example {{n}}",
-    "sky": "All records on one sky: sources, work and objects, and the links between them.",
+    "sky": "The memory map shows atoms, objects and the links between them.",
     "write": "Write in one line: claim, source, page — amemo checks the rest.",
     "source": "The claim beside its source: the quote is highlighted on the real PDF page.",
     "review": "Review: a person confirms or fixes what an agent proposed.",
@@ -147,6 +149,29 @@
       "backup": "Saving a backup of the base — your records are safe.",
       "download": "Downloading the new amemo runtime.",
       "migrate": "Moving the base to the new version. If anything goes wrong, amemo returns to the previous one."
+    },
+    "retry_short": "Retry",
+    "drafts": {
+      "title": "Write while amemo is stopped",
+      "lead": "Drafts are saved on this device. amemo adds each one to your memory once when it starts again.",
+      "text": "Thought",
+      "save": "Save on device",
+      "new": "New draft",
+      "saving": "Saving…",
+      "saved": "Saved on device",
+      "failed": "Could not save on this device: {{message}}. The text stays here.",
+      "list": "Drafts on this device",
+      "state": {
+        "pending": "Goes to memory when amemo starts",
+        "private": "Private, stays on this device",
+        "unbound": "Not linked to a vault: open it to keep it",
+        "other_vault": "Belongs to another vault",
+        "delivering": "Being added to memory",
+        "conflict": "Needs your decision",
+        "rejected": "Needs your decision",
+        "changed": "Needs your decision",
+        "held": "Needs your decision"
+      }
     }
   },
   "orca": {

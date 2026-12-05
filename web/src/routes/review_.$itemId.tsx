@@ -10,6 +10,7 @@ export const Route = createFileRoute("/review_/$itemId")({
     return (
       <ReviewPage
         itemId={itemId}
+        query={s.q}
         reason={s.reason}
         state={s.state ?? "open"}
         group={s.group}

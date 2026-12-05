@@ -1,0 +1,160 @@
+"""GET/PUT /api/v1/maintenance and POST /api/v1/maintenance/run: the Settings contract over HTTP."""
+import threading
+
+import pytest
+
+from amemo.maintenance import runs
+
+pytestmark = pytest.mark.usefixtures("schedule_command_recorder")
+
+V1 = "/api/v1"
+SAME = {"Sec-Fetch-Site": "same-origin"}
+
+
+@pytest.fixture
+def client(serve, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))           # the service reads its own environment
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    c = serve({"PATH": str(tmp_path / "empty-bin"), "XDG_CONFIG_HOME": str(tmp_path / "cfg")})
+    c.started, c.os_calls = [], []
+    c.app.state.maintenance_pass = lambda app: c.started.append(app)     # never a real agent client in tests
+    c.app.state.schedule_runner = lambda argv, env: c.os_calls.append(argv)   # never the real OS scheduler
+    return c
+
+
+def person(client):
+    assert client.get(f"{V1}/session", headers=SAME).status_code == 200
+    return client
+
+
+def test_get_status_is_readable_by_anyone(client):
+    r = client.get(f"{V1}/maintenance")
+    assert r.status_code == 200
+    s = r.json()
+    assert s["state"] == "off" and s["schedule"]["name"].startswith("amemo-maintain-") and s["schedule"]["error"] is None
+    assert s["executors"]["linker"]["reason"] == "executor_missing"
+
+
+def test_person_enables_and_pauses(client, pg):
+    person(client)
+    r = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME)
+    assert r.status_code == 200 and r.json()["state"] == "idle"
+    r = client.put(f"{V1}/maintenance", json={"paused": True}, headers=SAME)
+    assert r.json()["state"] == "paused"
+    r = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME)
+    assert r.json()["paused"] is True
+
+
+def test_person_configures_reviewer(client):
+    person(client)
+    r = client.put(f"{V1}/maintenance", json={"reviewer": "claude-code:claude-sonnet-5-5"}, headers=SAME)
+    assert r.status_code == 200 and r.json()["executors"]["reviewer"]["source"] == "settings"
+    r = client.put(f"{V1}/maintenance", json={"reviewer": "claude-code:sonnet"}, headers=SAME)
+    assert r.status_code == 400 and r.json()["code"] == "model_unpinned"
+    r = client.put(f"{V1}/maintenance", json={"reviewer": None}, headers=SAME)
+    assert r.json()["executors"]["reviewer"]["source"] == "default"
+
+
+@pytest.mark.parametrize("body", [{}, {"enabled": "yes"}, {"checkpoint": None}, {"enabled": True, "x": 1}])
+def test_bad_bodies(client, body):
+    person(client)
+    assert client.put(f"{V1}/maintenance", json=body, headers=SAME).status_code == 400
+
+
+def test_model_cannot_change_or_run(client):
+    assert client.put(f"{V1}/maintenance", json={"enabled": True}).status_code == 403
+    assert client.post(f"{V1}/maintenance/run").status_code == 403
+    assert client.started == []
+
+
+def test_run_starts_one_background_pass(client):
+    person(client)
+    r = client.post(f"{V1}/maintenance/run", headers=SAME)
+    assert r.status_code == 202 and set(r.json()) >= {"state", "last_run"}
+    assert len(client.started) == 1
+
+
+def test_run_refuses_while_a_pass_holds_the_lease(client, pg):
+    from datetime import datetime, timedelta, timezone
+    person(client)
+    runs.force_holder(pg, "other", until=datetime.now(timezone.utc) + timedelta(minutes=5))
+    r = client.post(f"{V1}/maintenance/run", headers=SAME)
+    assert r.status_code == 409 and r.json()["code"] == "maintenance_running"
+    assert client.started == []
+
+
+def test_default_pass_runs_runner_in_a_thread(serve, tmp_path, monkeypatch):
+    from amemo.maintenance import runner
+    from amemo.service import maintenance_http
+    done = threading.Event()
+    seen = {}
+
+    def fake_run_once(conn, env, **kw):
+        seen.update(kw)
+        done.set()
+        return {"result": "done"}
+    monkeypatch.setattr(runner, "run_once", fake_run_once)
+    c = serve({"PATH": str(tmp_path / "empty-bin")})
+    maintenance_http.start_pass(c.app)
+    assert done.wait(10) and seen["scheduled"] is False
+
+
+def test_synthetic_mode_for_ui_tests(serve, tmp_path, monkeypatch, pg):
+    monkeypatch.setenv("AMEMO_MAINTENANCE_SYNTHETIC", "waiting")
+    c = serve({"PATH": str(tmp_path / "empty-bin")})
+    s = c.get(f"{V1}/maintenance").json()
+    assert s["publication"]["reason"] == "model_unattested" and s["pending"] == {"reviewer_unavailable": 3}
+    person(c)
+    assert c.put(f"{V1}/maintenance", json={"paused": True}, headers=SAME).json()["state"] == "paused"
+    assert c.get(f"{V1}/maintenance").json()["paused"] is True
+    assert c.put(f"{V1}/maintenance", json={"reviewer": "claude-code:claude-sonnet-5-5"},
+                 headers=SAME).json()["executors"]["reviewer"]["model"] == "claude-sonnet-5-5"
+    assert c.put(f"{V1}/maintenance", json={"paused": False}, headers=SAME).status_code == 200
+    r = c.post(f"{V1}/maintenance/run", headers=SAME)
+    assert r.status_code == 202 and r.json()["last_run"]["result"] == "done"
+    assert runs.state(pg)["paused"] is False and runs.recent(pg) == []          # nothing real happened
+
+
+def test_every_reason_code_has_an_english_label():
+    from amemo.maintenance import runner
+    codes = ["executor_missing", "spawn_failed", "timeout", "cancelled", "killed", "output_undecodable",
+             "auth_required", "usage_limit", "model_unavailable", "client_error", "scan_incomplete",
+             "linker_incomplete", "runner_error", "interrupted", "same_model", "model_unattested", "model_unpinned",
+             "executor_unsupported", "reviewer_unavailable", "disabled", "paused", "text_only", "lease_held"]
+    for code in codes:
+        assert runner.reason_label(code) != code and runner.reason_label(code).isascii(), code
+    assert runner.reason_label("exit_3") == "The agent client exited with code 3."
+
+
+def test_enable_in_settings_registers_the_schedule(client):
+    person(client)
+    s = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME).json()
+    assert s["schedule"]["installed"] and s["schedule"]["error"] is None and len(client.os_calls) == 2
+    client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME)
+    client.put(f"{V1}/maintenance", json={"paused": True}, headers=SAME)
+    assert len(client.os_calls) == 2
+    s = client.put(f"{V1}/maintenance", json={"enabled": False}, headers=SAME).json()
+    assert s["schedule"]["installed"] is False
+
+
+def test_enable_failure_is_shown_and_retry_works(client):
+    from amemo.maintenance import schedule
+
+    def broken(argv, env):
+        raise schedule.ScheduleError("schtasks: Access is denied.")
+    client.app.state.schedule_runner = broken
+    person(client)
+    s = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME).json()
+    assert s["enabled"] and not s["schedule"]["installed"] and "Access is denied" in s["schedule"]["error"]
+    assert "Access is denied" in client.get(f"{V1}/maintenance").json()["schedule"]["error"]
+    client.app.state.schedule_runner = lambda argv, env: client.os_calls.append(argv)
+    s = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME).json()
+    assert s["schedule"]["installed"] and s["schedule"]["error"] is None
+
+
+def test_wording_permission_off_until_owner_enables_it(client):
+    assert client.get(f"{V1}/maintenance").json()["allow_clarity"] is False
+    assert client.put(f"{V1}/maintenance", json={"allow_clarity": True}).status_code == 403
+    person(client)
+    assert client.put(f"{V1}/maintenance", headers=SAME, json={"allow_clarity": True}).json()["allow_clarity"]
+    assert client.put(f"{V1}/maintenance", headers=SAME, json={"allow_clarity": False}).json()["allow_clarity"] is False

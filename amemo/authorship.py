@@ -1,0 +1,136 @@
+"""Original authorship of a record and the All / Mine / AI scope.
+
+The original author is the creator of revision 1, never the latest editor: an agent's edit of a person's note keeps
+the person as its author. Revision 1 written by a bundle import keeps the author recorded by the source base: the
+import marks its changeset with a structured report (IMPORT_REPORT) that names the author of every record it
+creates. Older imports (known only by structural marks of the same changeset) and migrations without a proven
+author are unknown. Only server code writes a changeset report, and api.submit refuses the origin fields of
+provenance on a new record, so a client cannot claim someone else's authorship.
+
+Dictated or verbatim notes: the spec (personal memory §3) keeps a person's origin for a verbatim record written by
+an agent on the person's explicit instruction, but no secured channel carries that instruction yet. The author is
+the authenticated agent of revision 1 (the owner's session — owner; a model client — agent); a self-asserted
+X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never make a model's write the person's.
+Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
+
+Classes are relative to the owner (settings.agent): owner, agent (model:…), person (another human) and unknown.
+Scopes: all — every visible record; mine — class owner; ai — class agent. A scope is a condition inside each
+search channel and list query, so it applies before ranking, the limit and counting."""
+from __future__ import annotations
+
+import psycopg
+
+CLASSES = ("owner", "agent", "person", "unknown")
+SCOPES = ("all", "mine", "ai")
+ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
+_PREFIX = {"atom": "atm", "entity": "ent"}
+_TARGET = {"atm": "atom", "ent": "entity"}
+
+
+IMPORT_REPORT = "amem.import/1"         # changeset.check_report of a bundle import: written only by amemo.bundle
+
+
+def import_report(origin_base: str, authors: dict[str, str | None]) -> dict:
+    """check_report of an import changeset: the structured mark of an import and the original author of every
+    record it creates (ref → agent id, None — unknown). Clients cannot write a changeset report."""
+    return {"format": IMPORT_REPORT, "origin_base": origin_base, "authors": authors}
+
+
+def origin_sql(table: str, record: str) -> str:
+    """SQL expression: the original author (agent id) of the record whose id is the SQL expression record, or NULL
+    when it is unknown. table — atom or entity (only from the closed set). Only revision 1 and its own changeset
+    decide: a later edit, re-import or import_history row of another changeset never rewrites the author.
+
+    1. The revision-1 changeset is marked amem.import/1 — the author that the import recorded for the record.
+    2. An import before the mark (67ac07d and older) is known only by what server code wrote into the same
+       changeset: an atom created there (n = 1) with provenance.origin_base (the entity schema has no provenance,
+       so an entity imported beside an atom is known by its atom), an import_history row of this record in this
+       changeset, or a review item imported with details.origin_base. Then only that n = 1 history row of the
+       same changeset names the author, and not when its payload carries origin_base itself (in the source base
+       revision 1 was an import too, so its agent is an importer). Otherwise unknown. The changeset reason text
+       decides nothing.
+    3. A migration — unknown. 4. Otherwise the agent of the revision-1 changeset."""
+    if table not in _PREFIX:
+        raise ValueError(f"unknown record target {table!r}")
+    history = (f"(SELECT o_h.agent FROM import_history o_h WHERE o_h.target = '{table}' "
+               f"AND o_h.record_id = o_r1.{table}_id AND o_h.n = 1 AND o_h.changeset_id = o_cs.id "
+               "AND NOT coalesce(o_h.payload->'provenance' ? 'origin_base', false) "
+               "ORDER BY o_h.recorded_at LIMIT 1)")
+    legacy = ("o_cs.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
+              "WHERE l_a.n = 1 AND l_a.payload->'provenance' ? 'origin_base') "
+              "OR o_cs.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
+              "AND l_q.changeset_id IS NOT NULL AND l_q.details ? 'origin_base') "
+              f"OR EXISTS (SELECT 1 FROM import_history l_h WHERE l_h.record_id = o_r1.{table}_id "
+              f"AND l_h.target = '{table}' AND l_h.changeset_id = o_cs.id)")
+    return (
+        "(SELECT CASE "
+        f"WHEN o_cs.check_report->>'format' = '{IMPORT_REPORT}' "
+        f"THEN o_cs.check_report->'authors'->>('{_PREFIX[table]}:' || o_r1.{table}_id::text) "
+        f"WHEN {legacy} THEN {history} "
+        "WHEN o_act.kind = 'migration' THEN NULL "
+        "ELSE o_cs.agent END "
+        f"FROM {table}_revision o_r1 JOIN changeset o_cs ON o_cs.id = o_r1.changeset_id "
+        "LEFT JOIN activity o_act ON o_act.id = o_cs.activity "
+        f"WHERE o_r1.{table}_id = {record} AND o_r1.n = 1)")
+
+
+def classify(origin: str | None, owner: str | None) -> str:
+    """Class of an original author relative to the owner. A missing author is unknown, never guessed."""
+    if not isinstance(origin, str) or not origin:
+        return "unknown"
+    if owner is not None and origin == owner:
+        return "owner"
+    if origin.startswith("model:"):
+        return "agent"
+    if origin.startswith("person:"):
+        return "person"
+    return "unknown"
+
+
+def check_scope(value) -> str:
+    """all, mine or ai; None and an empty string — all."""
+    if value in (None, ""):
+        return "all"
+    if value not in SCOPES:
+        raise ValueError(f"author {value!r}: one of {', '.join(SCOPES)} is required")
+    return value
+
+
+def scope_condition(table: str, record: str, scope: str | None, owner: str | None,
+                    conditions: list[str], params: dict) -> None:
+    """Add the scope condition for the record expression record of table; all and None add nothing."""
+    scope = check_scope(scope)
+    if scope == "all":
+        return
+    origin = origin_sql(table, record)
+    if scope == "mine":
+        if not owner:
+            conditions.append("false")
+            return
+        params["author_owner"] = owner
+        conditions.append(f"{origin} = %(author_owner)s")
+    else:
+        params["author_model"] = "model:%"
+        conditions.append(f"{origin} LIKE %(author_model)s")
+
+
+def origins(conn: psycopg.Connection, refs) -> dict[str, str | None]:
+    """Original authors of records atm:/ent: by reference; a reference to a missing record is left out."""
+    by_target: dict[str, list[str]] = {}
+    for ref in dict.fromkeys(refs):
+        prefix, _, record_id = ref.partition(":")
+        if prefix in _TARGET and record_id:
+            by_target.setdefault(_TARGET[prefix], []).append(record_id)
+    out: dict[str, str | None] = {}
+    for table, record_ids in by_target.items():
+        rows = conn.execute(f"SELECT rec.id, {origin_sql(table, 'rec.id')} FROM {table} rec "
+                            "WHERE rec.id = ANY(%(ids)s::uuid[])", {"ids": record_ids}).fetchall()
+        out.update({f"{_PREFIX[table]}:{row[0]}": row[1] for row in rows})
+    return out
+
+
+def classes(conn: psycopg.Connection, refs, owner: str | None) -> dict[str, str]:
+    """Author classes of records by reference; a missing record — unknown."""
+    refs = list(refs)
+    found = origins(conn, refs)
+    return {ref: classify(found.get(ref), owner) for ref in refs}

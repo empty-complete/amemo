@@ -8,20 +8,31 @@ function inField(el: Element | null) {
   return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || (el as HTMLElement).isContentEditable);
 }
 
-/** Клавиши оболочки (разд. 5.13): по event.code, работают в русской раскладке. */
+export function primaryModifier(e: KeyboardEvent) {
+  return e.metaKey !== e.ctrlKey && !e.shiftKey && !e.altKey;
+}
+
+/** Клавиши оболочки: по event.code, работают в русской раскладке. */
 export function useHotkeys(h: { focusSearch: () => void }) {
   const navigate = useNavigate();
   useEffect(() => {
     let g = false;
     let gTimer: ReturnType<typeof setTimeout> | undefined;
+    function onCapture(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229 || !primaryModifier(e) || e.code !== "KeyN") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) placeStore.openCapture();
+    }
     function onKey(e: KeyboardEvent) {
+      if (e.isComposing || e.keyCode === 229 || e.repeat || e.defaultPrevented) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.code === "KeyK") {
+      if (primaryModifier(e) && e.code === "KeyK") {
         e.preventDefault();
         h.focusSearch();
         return;
       }
-      if (mod && e.code === "Comma") {
+      if (primaryModifier(e) && e.code === "Comma") {
         // настройки — окном поверх рабочей области, как в Obsidian
         e.preventDefault();
         settingsWindow.open();
@@ -31,7 +42,7 @@ export function useHotkeys(h: { focusSearch: () => void }) {
       if (e.code === "Slash") {
         e.preventDefault();
         h.focusSearch();
-      } else if (e.code === "KeyN") {
+      } else if (e.code === "KeyN" && !e.shiftKey) {
         e.preventDefault();
         placeStore.openQuick(true);
       } else if (e.code === "KeyC" && e.shiftKey) {
@@ -51,7 +62,12 @@ export function useHotkeys(h: { focusSearch: () => void }) {
         if (e.code === "KeyC") navigate({ to: "/changes" });
       }
     }
+    window.addEventListener("keydown", onCapture, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onCapture, true);
+      window.removeEventListener("keydown", onKey);
+      clearTimeout(gTimer);
+    };
   }, [h, navigate]);
 }

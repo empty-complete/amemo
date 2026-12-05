@@ -15,6 +15,8 @@ export interface Star {
   degree: number;
   depth: number;
   r: number;
+  /** Original author relative to the owner of the base; unknown when the origin is not recorded. */
+  author?: "owner" | "agent" | "person" | "unknown";
 }
 export interface Link {
   source: string;
@@ -31,21 +33,54 @@ export interface Sky {
   truncated: boolean;
 }
 
-export const radius = (object: boolean, degree: number) =>
-  object ? Math.min(14, 5 + 1.6 * Math.sqrt(degree)) : 2.6;
+// Core rel codes permitting explicit atom-to-atom links, excluding containment.
+const atomFanRelations = new Set([
+  "answers",
+  "contradicts",
+  "depends_on",
+  "example_of",
+  "refines",
+  "same_as",
+  "see_also",
+  "supersedes",
+]);
+
+export const ATOM_POINT_RADIUS = 2.6;
+
+function atomRadius(neighbours: number) {
+  // Isolates and leaves keep their point. Sublinear growth keeps large fans legible at Fit.
+  const growth = 1.2 * (Math.sqrt(Math.max(1, neighbours)) - 1);
+  return Math.min(4 * ATOM_POINT_RADIUS, ATOM_POINT_RADIUS + growth);
+}
 
 export function buildSky(g: Graph): Sky {
-  const ids = new Set(g.nodes.map((n) => n.ref));
-  const links = g.edges
-    .filter((e) => ids.has(e.src) && ids.has(e.dst) && e.src !== e.dst)
-    .map((e) => ({ source: e.src, target: e.dst, rel: e.rel }));
+  const records = new Map<string, Graph["nodes"][number]>();
   const neighbours = new Map<string, Set<string>>();
-  for (const id of ids) neighbours.set(id, new Set());
-  for (const l of links) {
-    neighbours.get(l.source)?.add(l.target);
-    neighbours.get(l.target)?.add(l.source);
+  const atomNeighbours = new Map<string, Set<string>>();
+  for (const n of g.nodes) {
+    if (records.has(n.ref)) continue;
+    records.set(n.ref, n);
+    neighbours.set(n.ref, new Set());
+    if (n.family !== "object") atomNeighbours.set(n.ref, new Set());
   }
-  const nodes: Star[] = g.nodes.map((n) => {
+  const links: Link[] = [];
+  const seen = new Set<string>();
+  for (const { src, dst, rel } of g.edges) {
+    if (src === dst || !records.has(src) || !records.has(dst)) continue;
+    const triple = JSON.stringify([src, dst, rel]);
+    if (seen.has(triple)) continue;
+    seen.add(triple);
+    links.push({ source: src, target: dst, rel });
+    neighbours.get(src)?.add(dst);
+    neighbours.get(dst)?.add(src);
+    const a = atomNeighbours.get(src);
+    const b = atomNeighbours.get(dst);
+    if (a && b && atomFanRelations.has(rel)) {
+      a.add(dst);
+      b.add(src);
+    }
+  }
+  const nodes: Star[] = Array.from(records.values(), (n) => {
     const object = n.family === "object";
     const degree = n.degree ?? neighbours.get(n.ref)?.size ?? 0;
     return {
@@ -58,7 +93,10 @@ export function buildSky(g: Graph): Sky {
       object,
       degree,
       depth: n.depth ?? 0,
-      r: radius(object, degree),
+      author: n.author ?? "unknown",
+      r: object
+        ? Math.min(14, 5 + 1.6 * Math.sqrt(degree))
+        : atomRadius(atomNeighbours.get(n.ref)?.size ?? 0),
     };
   });
   return {
@@ -87,17 +125,19 @@ export function dimmed(sky: Sky, f: Filter): Set<string> {
   return out;
 }
 
-/** Подписи: у объектов всегда, у атомов — у выбранного (без выбора — у центра неба) и его соседей. */
-export function visibleLabels(sky: Sky, selected: string | null): Set<string> {
+/** At overview scale only the focus is labelled. Close zoom also reveals ordinary notes. */
+export const ATOM_LABEL_ZOOM = 2.5;
+
+export function visibleLabels(sky: Sky, selected: string | null, zoom = 1, fitZoom = 0): Set<string> {
   const out = new Set<string>();
-  for (const s of sky.nodes) if (s.object) out.add(s.id);
   if (sky.center) out.add(sky.center);
-  // без выбора соседей подписываем у центра неба (окрестность записи или объекта)
   const focus = selected ?? sky.center;
-  if (focus) {
-    out.add(focus);
-    for (const n of sky.neighbours.get(focus) ?? []) out.add(n);
-  }
+  if (focus) out.add(focus);
+  // Wide screens and compact layouts can fit hundreds of records at reading zoom.
+  const fullOverview = sky.nodes.length >= 100 && zoom <= fitZoom * 1.05;
+  if (zoom < 0.6 || fullOverview) return out;
+  for (const s of sky.nodes) if (s.object || zoom >= ATOM_LABEL_ZOOM) out.add(s.id);
+  if (focus) for (const n of sky.neighbours.get(focus) ?? []) out.add(n);
   return out;
 }
 
@@ -129,6 +169,8 @@ export function placeLabels(
   gap = 3,
   stars: LabelItem[] = items,
   bounds?: { x: number; y: number; w: number; h: number },
+  separation = 0,
+  focus?: string | null,
 ): Map<string, Placed | null> {
   const inside = (b: Placed) =>
     !bounds ||
@@ -157,11 +199,31 @@ export function placeLabels(
       { side: "left", x: it.x - d - it.w, y: it.y + d, w: it.w, h: it.h },
       { side: "left", x: it.x - d - it.w, y: it.y - d - it.h, w: it.w, h: it.h },
     ];
-    const ok = tries.find(
+    let ok = tries.find(
       (b) => inside(b) && !boxes.some((p) => hits(b, p)) && !discs.some((d) => d.id !== it.id && hits(b, d)),
     );
+    if (!ok && it.id === focus) {
+      // The focused title is the first label placed. If all sides touch other
+      // nodes, keep it near its own marker on the least obstructed side.
+      let fewest = Infinity;
+      for (const candidate of tries.filter(inside)) {
+        const blocked = discs.filter((d) => d.id !== it.id && hits(candidate, d)).length;
+        if (blocked < fewest) {
+          fewest = blocked;
+          ok = candidate;
+        }
+      }
+    }
     out.set(it.id, ok ?? null);
-    if (ok) boxes.push(ok);
+    if (ok) {
+      boxes.push({
+        ...ok,
+        x: ok.x - separation,
+        y: ok.y - separation,
+        w: ok.w + 2 * separation,
+        h: ok.h + 2 * separation,
+      });
+    }
   }
   return out;
 }
@@ -202,9 +264,16 @@ export function arrowNeighbour(
   return best;
 }
 
-/** Порядок важности для подписей: выбранная, центр, объекты по степени, соседи выбранной. */
+/** The current selection and its immediate context take the first free label positions. */
 export function labelOrder(sky: Sky, selected: string | null, visible: Set<string>): Star[] {
-  const rank = (s: Star) =>
-    s.id === selected ? 0 : s.id === sky.center ? 1 : s.object ? 2 + 1 / (1 + s.degree) : 4;
-  return sky.nodes.filter((s) => visible.has(s.id)).sort((a, b) => rank(a) - rank(b));
+  const neighbours = sky.neighbours.get(selected ?? sky.center ?? "");
+  const rank = (s: Star) => {
+    if (s.id === selected) return 0;
+    if (s.id === sky.center) return 1;
+    if (neighbours?.has(s.id)) return 2;
+    return s.object ? 3 + 1 / (1 + s.degree) : 5;
+  };
+  return Array.from(visible, (id) => sky.byId.get(id))
+    .filter((s): s is Star => !!s)
+    .sort((a, b) => rank(a) - rank(b));
 }

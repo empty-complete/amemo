@@ -17,6 +17,7 @@ amemo.lang.current(), с заменой на другой слот); запис�
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
@@ -32,11 +33,12 @@ from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
-from . import __version__, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, private, profile, \
-    recipes, records, review, tasks, usefulness, vocab
-from . import notes_md
-from .anthology import export as anthology_export
+from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
+    private, profile, recipes, records, review, tasks, usefulness, vocab
+from . import attachments, link_review, notes_md, verbatim
+from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
 from .model_v1 import Status
@@ -60,6 +62,14 @@ class BadRequest(ValueError):
     """Параметр операции вне контракта: предел, перечисление, формат. У службы — 400 bad_request."""
 
 
+class Conflict(Exception):
+    """409 with a code: the request is valid, but the state of the base does not allow it now (cursor_stale, …)."""
+
+    def __init__(self, message: str, *, code: str = "conflict"):
+        super().__init__(message)
+        self.code = code
+
+
 class Forbidden(Exception):
     """Действие не по праву агента: структуру папок (создать, удалить, переименовать) меняет только человек.
     У службы — 403 forbidden."""
@@ -73,6 +83,14 @@ class CheckRejected(ValueError):
     def __init__(self, message: str, *, changeset_id: str, issues: list[dict], warnings: list[dict]):
         super().__init__(message)
         self.changeset_id, self.issues, self.warnings = changeset_id, issues, warnings
+
+
+class ReceiptConflict(ValueError):
+    """submit: client_key is already used by another body or another agent. The service answers 409
+    client_key_reused."""
+
+
+CLIENT_KEY = re.compile(r"[A-Za-z0-9:_.-]{8,200}")
 
 
 class ReadOnly(Exception):
@@ -159,6 +177,13 @@ def _enum(value, name: str, allowed, *, default: str | None = None) -> str | Non
     if _str(value, name) not in allowed:
         raise BadRequest(f"{name} {value!r}: allowed are {', '.join(allowed)}")
     return value
+
+
+def _kind_codes(conn, values) -> list[str] | None:
+    """A kind filter: reviewed aliases resolve to their kinds (amemo/enrichment.py, kind_alias)."""
+    from . import enrichment
+
+    return enrichment.resolve_kinds(conn, _codes(values, "kind"))
 
 
 def _codes(values, name: str) -> list[str] | None:
@@ -265,21 +290,82 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
 
 # --- поиск ---
 
+def _author(value) -> str:
+    """Scope all / mine / ai (amemo.authorship); None and an empty string — all."""
+    return _enum(value, "author", authorship.SCOPES, default="all")
+
+
+def thought_suggestions(conn: psycopg.Connection, text) -> list[dict]:
+    """Recent thoughts, or lexical matches for a draft. Read only: no retrieval, journal or embedding call."""
+    if not isinstance(text, str) or "\x00" in text or len(text) > 512:
+        raise BadRequest("text: a string of up to 512 characters without NUL is required")
+    # Private drafts stay with their editor. Also honor tags when called by another client.
+    if private.strip(text) != text:
+        return []
+    title = "coalesce(" + ", ".join(lang.sql(f"r.payload->'{field}'", lang.current())
+                                     for field in ("label", "summary_plain", "body")) + ", '')"
+    join, match, rank, params = "", "", "", {}
+    if text.strip():
+        # A thought is prose. Its punctuation is literal and a partial overlap remains a match.
+        words = list(dict.fromkeys(re.findall(r"[^\W_]+", unicodedata.normalize("NFC", text))))[-32:]
+        if not words:
+            return []
+        params["words"] = " or ".join(words)
+        join = (" JOIN search_document d ON d.target = 'atom' AND d.revision_id = r.id "
+                f"CROSS JOIN (SELECT {lang.tsquery('%(words)s')} AS terms) q")
+        match = " AND d.search_vector @@ q.terms"
+        rank = "ts_rank_cd(d.search_vector, q.terms) DESC, "
+    rows = conn.execute(
+        f"SELECT a.id, {title}, r.recorded_at FROM atom a JOIN atom_current r ON r.atom_id = a.id{join} "
+        "WHERE a.status IN ('draft', 'needs_review', 'auto_verified', 'verified') "
+        "AND coalesce(r.payload->'scope'->>'visibility', '') <> 'private'"
+        f"{match} ORDER BY {rank}r.recorded_at DESC, a.id DESC LIMIT 3", params).fetchall()
+    return [{"ref": f"atm:{record_id}", "title": (private.strip(label).strip().splitlines() or [""])[0][:220],
+             "recorded_at": _iso(at)} for record_id, label, at in rows]
+
+
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
-           limit=None, provider=None, activity: uuid.UUID | None = None, about=None) -> dict:
+           limit=None, provider=None, activity: uuid.UUID | None = None, about=None, author=None,
+           owner: str | None = None) -> dict:
     """SearchResult рецепта exact_fact; выдача пишется в retrieval от имени agent (activity — задача сессии MCP:
     находки этой выдачи сессия потом отмечает helpful). Если provider не может посчитать вектор запроса, смысловой
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
-    и полнотекстовый канал отвечают и так."""
+    и полнотекстовый канал отвечают и так.
+
+    author — all / mine / ai: whose records to search, relative to owner (the person of the base); the scope is
+    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
+    scope = _author(author)
     result = recipes.exact_fact(
         conn, private.strip(q), agent=agent, activity=activity,
         limit=_int(limit, "limit", low=1, high=100, default=10),
-        target=_enum(target, "target", TARGETS), kind=_codes(kind, "kind"),
+        target=_enum(target, "target", TARGETS), kind=_kind_codes(conn, kind),
         entity_class=_codes(entity_class, "entity_class"), statuses=_statuses(status), provider=provider,
-        on_semantic_error="skip", lang=lang.current(), about=_object(conn, about))
-    return _search_result(conn, result)
+        on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner)
+    return _derived_groups(conn, _search_result(conn, result, owner))
+
+
+def _derived_groups(conn: psycopg.Connection, found: dict) -> dict:
+    """Fold an original and its parts (an applied split, amemo.derived) into one group of the result, after scope,
+    statuses and the limit: a part whose parent is also a hit gets part_of, the parent gets parts in rank order.
+    Both ends must already be hits, so a parent or sibling outside the result is never named; items stay a flat
+    ranked list, and a client that ignores the two fields sees the same result as before."""
+    atoms = [h["ref"].split(":", 1)[1] for h in found["items"] if h["ref"].startswith("atm:")]
+    if len(atoms) < 2:
+        return found
+    pairs = conn.execute(
+        "SELECT p.atom_id::text, o.parent_atom::text FROM derived_part p JOIN derived_op o ON o.id = p.op_id "
+        "WHERE o.state = 'applied' AND p.atom_id = ANY(%(ids)s::uuid[]) AND o.parent_atom = ANY(%(ids)s::uuid[])",
+        {"ids": atoms}).fetchall()
+    parent_of = {f"atm:{child}": f"atm:{parent}" for child, parent in pairs}
+    hits = {h["ref"]: h for h in found["items"]}
+    for hit in found["items"]:
+        parent = parent_of.get(hit["ref"])
+        if parent:
+            hit["part_of"] = parent
+            hits[parent].setdefault("parts", []).append(hit["ref"])
+    return found
 
 
 def _object(conn: psycopg.Connection, about) -> uuid.UUID | None:
@@ -298,11 +384,12 @@ def _object(conn: psycopg.Connection, about) -> uuid.UUID | None:
 
 
 def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=None, provider=None,
-            activity: uuid.UUID | None = None) -> dict:
+            activity: uuid.UUID | None = None, author=None, owner: str | None = None) -> dict:
     """SearchResult рецепта similar — по ссылке на запись (ref) или по тексту (q), ровно одно из двух. Без вектора
     запроса похожие по тексту ищет полнотекстовый канал (semantic: unavailable), как у search."""
     if (ref in (None, "")) == (q in (None, "")):
         raise BadRequest("similar: exactly one of ref (atm:/ent:) or q (text) is required")
+    scope = _author(author)
     if ref not in (None, ""):
         query = _ref(ref)
     else:
@@ -311,13 +398,14 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
             raise BadRequest("q: records similar to a record are searched by ref, not by the text atm:/ent:")
     result = recipes.similar(conn, query, agent=agent, activity=activity,
                              limit=_int(limit, "limit", low=1, high=100, default=10), provider=provider,
-                             on_semantic_error="skip", lang=lang.current())
-    return _search_result(conn, result)
+                             on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner)
+    return _search_result(conn, result, owner)
 
 
-def _search_result(conn: psycopg.Connection, result: dict) -> dict:
+def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = None) -> dict:
     items = result["items"]
     labels = _labels(conn, [item["ref"] for item in items])
+    authors = authorship.classes(conn, [item["ref"] for item in items], owner)
     about = _current_about(conn, items)
     about_labels = _labels(conn, [ref for refs in about.values() for ref in refs])
     hits = []
@@ -329,6 +417,7 @@ def _search_result(conn: psycopg.Connection, result: dict) -> dict:
             if key in label:
                 hit[key] = label[key]
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
+        hit["author"] = authors[item["ref"]]
         hit["score"] = item["score"]
         hit["matches"] = [{"channel": m["channel"], "rank": m["rank"], "source_rank": m["source_rank"]}
                           for m in item["matches"]]
@@ -406,19 +495,24 @@ def folder_tree(conn: psycopg.Connection) -> dict:
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
-                cursor=None, nested=None) -> dict:
-    """RecordList: сводки записей под фильтром, страница по курсору; about — ent:… или объект (obj:<UUID>, UUID)."""
+                cursor=None, nested=None, target=None, author=None, owner: str | None = None) -> dict:
+    """RecordList: сводки записей под фильтром, страница по курсору; about — ent:… или объект (obj:<UUID>, UUID).
+    author — all / mine / ai relative to owner, in the query itself (recent Mine before a search query); every
+    summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
         _str(value, name)
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
     for value in tags:
         _str(value, "tag")
-    page = lookup.list_records(conn, folder=folder or None, kinds=_codes(kind, "kind"), statuses=_statuses(status),
+    page = lookup.list_records(conn, target=_enum(target, "target", TARGETS), folder=folder or None,
+                               kinds=_kind_codes(conn, kind), statuses=_statuses(status),
                                tag=[t for t in tags if t] or None, about=about or None,
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
-                               cursor=cursor or None, lang=lang.current())
-    return {"items": _summaries(conn, page["items"]), "next_cursor": page["next_cursor"], "total": page["total"]}
+                               cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner)
+    authors = authorship.classes(conn, [item["ref"] for item in page["items"]], owner)
+    return {"items": [{**item, "author": authors[item["ref"]]} for item in _summaries(conn, page["items"])],
+            "next_cursor": page["next_cursor"], "total": page["total"]}
 
 
 def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
@@ -455,7 +549,8 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
             shown = lookup.history(conn, target, record_id)[-1]
             shown |= cur.execute(f"SELECT status, folder FROM {t} WHERE id = %s", (record_id,)).fetchone()
             shown["recorded_at"] = shown["recorded_at"].isoformat()
-    payload = shown["payload"]
+    # the author's exact code points (amemo.verbatim): the editor gets them back and the next revision keeps them
+    payload = verbatim.overlay(conn, target, shown["id"], shown["payload"])
     canonical = f"{records.PREFIX[target]}:{record_id}"
     about = [r for r in payload.get("about") or [] if isinstance(r, str)] if target == "atom" else []
     chain = _ancestors(conn, about[0] if about else (canonical if target == "entity" else None))
@@ -472,6 +567,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
+        "attachments": attachments.views(conn, payload.get("attachments") or []),
         "open_items": [_review_item(row, labels) for row in sorted(items, key=lambda r: (r["created_at"], r["id"]))],
         "usefulness": score,
     }
@@ -614,12 +710,14 @@ def links(conn: psycopg.Connection, ref) -> list[dict]:
     own = f"{records.PREFIX[target]}:{record_id}"
     rows = lookup.links(conn, record_id)
     labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows])
+    classes = {str(k): v for k, v in link_review.review_classes(conn, [row["id"] for row in rows]).items()}
     out = []
     for row in rows:
         out_going = row["src"] == own
         out.append({"id": row["id"], "rel": row["rel"], "direction": "out" if out_going else "in",
                     "other": labels[row["dst"] if out_going else row["src"]], "note": row.get("note"),
-                    "confidence": row.get("confidence"), "agent": row["agent"], "created_at": row["created_at"]})
+                    "confidence": row.get("confidence"), "agent": row["agent"], "created_at": row["created_at"],
+                    "review_class": classes.get(row["id"], "unknown")})
     return out
 
 
@@ -707,16 +805,22 @@ def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
 
 
 def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project=None, rels=None,
-          status=None, tag=None, kind=None, folder=None) -> dict:
-    """GraphResult. С ref — recipes.around_entity: кратчайшие пути от записи до depth шагов, не больше limit узлов
-    (ближние раньше дальних). Без ref — recipes.overview: обзор базы по degree, project — атомы проекта и связанные
-    с ними сущности. total — узлов без предела, truncated — total > limit; у узла degree и pending.
+          status=None, tag=None, kind=None, folder=None, owner: str | None = None) -> dict:
+    """GraphResult. С ref — узлы recipes.around_entity до depth шагов (не больше limit, ближние раньше дальних)
+    и все текущие рёбра между ними с учётом rels. Без ref — recipes.overview: обзор базы по degree, project —
+    атомы проекта и связанные с ними сущности. limit="all" — полный обзор, включая изолированные узлы.
+    total — узлов без предела; при числовом пределе truncated — total > limit; у узла degree и pending.
 
     project — только для обзора: с ref он проверяется, но окрестность не сужает (небо шлёт его и при выбранном
     центре); depth без ref — так же. tag (все сразу), kind и folder — фильтры обзора (небо на главной), как у списка
     записей; с ref они проверяются, но окрестность не сужают."""
     depth = _int(depth, "depth", low=1, high=3, default=1)
-    limit = _int(limit, "limit", low=1, high=GRAPH_LIMIT_MAX, default=recipes.GRAPH_LIMIT)
+    if limit == "all":
+        if ref not in (None, ""):
+            raise BadRequest("limit=all is only available for an overview without ref")
+        limit = None
+    else:
+        limit = _int(limit, "limit", low=1, high=GRAPH_LIMIT_MAX, default=recipes.GRAPH_LIMIT)
     project = _ref(project, "project") if project not in (None, "") else None
     rels, statuses = _codes(rels, "rels"), _statuses(status)
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag) if isinstance(tag, (list, tuple)) else [tag]
@@ -736,7 +840,14 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
         start = found["start"]
     nodes = found["nodes"]
     kept = {node["ref"] for node in nodes}
+    map_edges = found["edges"]
+    if start is not None:
+        # Окрестность задаёт узлы и расстояния. Карте также нужны параллельные и поперечные связи.
+        map_edges = recipes._graph_edges(conn, kept, frozenset(rels) if rels else None, inner=True)
+    if limit is None and (len(kept) != found["total"] or found["truncated"]):
+        raise RuntimeError("full graph overview did not return every ranked node")
     labels = _labels(conn, kept)
+    authors = authorship.classes(conn, kept, owner)
     families = vocab.families(conn)
     out_nodes = []
     for node in nodes:
@@ -745,11 +856,39 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
         out_nodes.append({"ref": node["ref"], "label": labels[node["ref"]]["label"], "kind_or_class": code,
                           "family": family, "status": node["status"],
                           **({"depth": node["depth"]} if "depth" in node else {}),
-                          "pending": node["pending"], "degree": node["degree"]})
+                          "pending": node["pending"], "degree": node["degree"],
+                          "author": authors[node["ref"]]})
     edges = [{"src": edge["src"], "dst": edge["dst"], "rel": edge["rel"], "confidence": edge["confidence"]}
-             for edge in found["edges"] if edge["src"] in kept and edge["dst"] in kept]
+             for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
     return {"ref": start, "nodes": out_nodes, "edges": edges, "truncated": found["truncated"],
             "total": found["total"]}
+
+
+def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str | None, status=None) -> dict:
+    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope all | mine | ai relative to owner,
+    with atom labels. Read in the caller's snapshot; witnesses of a bridge — graph_bridge."""
+    scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
+    found = recipes.graph_roles(conn, scope=scope, owner=owner, statuses=_statuses(status))
+    found.pop("recipe")
+    labels = _labels(conn, [node["ref"] for node in found["nodes"]])
+    found["nodes"] = [{**node, "label": labels[node["ref"]]["label"]} for node in found["nodes"]]
+    return found
+
+
+def graph_bridge(conn: psycopg.Connection, ref, *, scope=None, owner: str | None, status=None,
+                 snapshot=None) -> dict:
+    """GraphBridgeDetail: witnesses of one bridge on the same projection as graph_roles, with labels of every atom
+    it names. Missing (404) — ref is outside the scope or not a bridge; graph_roles.SnapshotMismatch (409) — the
+    scope changed since the summary with that snapshot."""
+    ref = _ref(ref)
+    scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
+    snapshot = _str(snapshot, "snapshot") or None
+    found = recipes.graph_bridge(conn, ref, scope=scope, owner=owner, statuses=_statuses(status), snapshot=snapshot)
+    if found is None:
+        raise Missing(f"{ref} is not a bridge between cyclic groups in scope {scope}")
+    named = {ref} | {atom for group in found["groups"] for atom in group["atoms"]}
+    labels = _labels(conn, named)
+    return {**found, "labels": {key: labels[key]["label"] for key in sorted(named)}}
 
 
 # --- объекты ---
@@ -933,7 +1072,7 @@ def object_upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         Path(part).unlink(missing_ok=True)
         raise
     version, created = objects.upload(conn, store, docs, part, key, agent=agent)
-    return object_view(conn, version.object_id), created
+    return {**object_view(conn, version.object_id), "uploaded_version": version.n}, created
 
 
 def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, path, status, *, agent: str,
@@ -978,7 +1117,8 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None) -> list[dict]:
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     rows = conn.execute(
         "SELECT t, count(*) FROM atom_current c, jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
-        "WHERE lower(t) LIKE lower(%s) GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (like, limit)).fetchall()
+        f"WHERE {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
+        "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
 
 
@@ -992,7 +1132,7 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, limit=None) -> lis
     q = _str(q, "q")
     target = _enum(target, "target", TARGETS) if target not in (None, "") else None
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
-    text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#[")).lower()
+    text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
     esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     parts = []
     for t, cls in (("atom", "kind"), ("entity", "entity_class")):
@@ -1004,7 +1144,8 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, limit=None) -> lis
                 f"WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded')")
     rows = conn.execute(
         f"SELECT ref, target, kind_or_class, label FROM ({' UNION ALL '.join(parts)}) x "
-        "WHERE lower(label) LIKE %(any)s ORDER BY lower(label) LIKE %(start)s DESC, at DESC, ref LIMIT %(limit)s",
+        f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
+        f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
         {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit}).fetchall()
     return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
 
@@ -1158,7 +1299,35 @@ def review_items(conn: psycopg.Connection, *, state=None, reason=None, record=No
     rows = review.items(conn, state=_enum(state, "state", review.STATES),
                         reason=_enum(reason, "reason", review.REASONS), record=record,
                         limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=100))
+    return _review_rows(conn, rows)
+
+
+def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=None, about=None, query=None,
+                      limit=None, cursor=None, owner=False):
+    from . import review_queue
+
+    state = _enum(state, "state", ("open", "done"), default="open")
+    tab = _enum(who, "who", ("person", "model", "all"), default="person" if state == "open" else "all")
+    rows, following, counts, docs, abouts = review_queue.page(
+        conn, states=list(review.OPEN) if state == "open" else ["done"], reason=_enum(reason, "reason", review.REASONS),
+        who=tab, doc=_str(object_ref, "object") or None, about=_str(about, "about") or None,
+        query=(_str(query, "q") or "").strip(), limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=50),
+        cursor=cursor, owner=owner)
+    labels = _labels(conn, [item["key"] for item in abouts])
+    for item in abouts:
+        item["name"] = labels[item["key"]]["label"]
+    return {"items": _review_rows(conn, rows, hide_private_about=not owner), "next_cursor": following, "counts": counts,
+            "facets": {"docs": docs, "about": abouts}}
+
+
+def _review_rows(conn, rows, *, hide_private_about=False):
     sources, abouts = _item_context(conn, rows)
+    refs = {ref for related in abouts.values() for ref in related}
+    if hide_private_about and refs:
+        hidden = {ref for ref, in conn.execute(
+            "SELECT 'ent:' || entity_id::text FROM entity_current WHERE 'ent:' || entity_id::text = ANY(%s) "
+            "AND payload #>> '{scope,visibility}' = 'private'", (list(refs),))}
+        abouts = {key: [ref for ref in related if ref not in hidden] for key, related in abouts.items()}
     labels = _labels(conn, [row["ref"] for row in rows] + [ref for refs in abouts.values() for ref in refs])
     return [_review_item(row, labels, sources[row["id"]], abouts[row["id"]]) for row in rows]
 
@@ -1185,7 +1354,7 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(f"SELECT r.n, r.payload, r.review_state, r.recorded_at, cs.agent FROM {target}_revision r "
                           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.id = %s", (revision_id,)).fetchone()
-    return {"revision": row["n"], "payload": row["payload"], "review_state": row["review_state"],
+    return {"revision": row["n"], "payload": verbatim.overlay(conn, target, revision_id, row["payload"]), "review_state": row["review_state"],
             "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"]}
 
 
@@ -1372,6 +1541,182 @@ def task_cancel(conn: psycopg.Connection, task_id, *, agent: str) -> dict:
 
 # --- submit ---
 
+# --- semantic link review (amemo/link_review.py; plan docs/superpowers/plans/2026-12-04-amemo-link-review.md) ---
+
+class RunCredentialRequired(Exception):
+    """401: a link review operation needs a run principal from a verified one-run credential (session.Guard)."""
+
+
+LINK_CLAIM_MAX = 20
+LINK_CHANGES_MAX = 200
+LINK_PROPOSALS_MAX = 200
+LINK_PROPOSAL_STATES = ("pending", "published", "rejected", "stale", "withdrawn", "countered")
+
+
+def _run(principal):
+    """The run principal of the request, never a label: None (no amr_ credential) → 401. The role is checked by the
+    store, which refuses strings, mappings and unknown roles."""
+    if principal is None:
+        raise RunCredentialRequired("this operation needs a one-run credential issued by the maintenance runner")
+    return principal
+
+
+def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version) -> dict:
+    """amemo_link_propose: a typed edge between two exact current revisions, for independent review."""
+    run = _run(principal)
+    return link_review.propose(conn, principal=run, rel=rel, src=src, dst=dst, reason=reason,
+                               rules_version=rules_version)
+
+
+def link_review_claim(conn: psycopg.Connection, *, principal, limit=None) -> dict:
+    """amemo_link_review_claim: lease pending proposals to a reviewer run (never its own model's)."""
+    run = _run(principal)
+    limit = _int(limit, "limit", low=1, high=LINK_CLAIM_MAX, default=1)
+    return {"items": link_review.claim(conn, principal=run, limit=limit)}
+
+
+def link_review_resolve(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason, counter=None) -> dict:
+    """amemo_link_review_resolve: stage a verdict; it takes effect only when the runner seals both runs."""
+    run = _run(principal)
+    return link_review.resolve(conn, _uuid_param(proposal_id, "proposal"), principal=run, verdict=verdict,
+                               reason=reason, counter=counter)
+
+
+def link_review_release(conn: psycopg.Connection, proposal_id, *, principal) -> dict:
+    run = _run(principal)
+    return link_review.release(conn, _uuid_param(proposal_id, "proposal"), principal=run)
+
+
+def link_changes(conn: psycopg.Connection, *, principal, cursor=None, limit=None) -> dict:
+    """amemo_link_changes: the linker run pages through every changed or new atom of its window, isolates included;
+    the server records the progress (amemo/maintenance/scan.py)."""
+    run = _run(principal)
+    from .maintenance import scan
+
+    limit = _int(limit, "limit", low=1, high=LINK_CHANGES_MAX, default=50)
+    return scan.changed(conn, run, cursor=_str(cursor, "cursor"), limit=limit)
+
+
+# --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
+
+ENRICH_QUEUE_MAX = 20
+
+
+def enrich_propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
+    """amemo_enrich_propose: one batch (classify, split or group) pinned to its input revisions, for review."""
+    from . import enrichment
+
+    return enrichment.propose(conn, principal=_run(principal), op=op, body=body)
+
+
+def enrich_queue(conn: psycopg.Connection, *, principal, limit=None) -> dict:
+    """amemo_enrich_queue: pending batches a reviewer run may judge, with every pinned revision text."""
+    from . import enrichment
+
+    limit = _int(limit, "limit", low=1, high=ENRICH_QUEUE_MAX, default=5)
+    return {"items": enrichment.queue(conn, principal=_run(principal), limit=limit)}
+
+
+def enrich_review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason) -> dict:
+    """amemo_enrich_review: stage a verdict; the batch is applied whole only when the runner seals both runs."""
+    from . import enrichment
+
+    return enrichment.review(conn, _uuid_param(proposal_id, "proposal"), principal=_run(principal), verdict=verdict,
+                             reason=reason)
+
+
+def _uuid_param(value, name: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError as e:
+        raise BadRequest(f"{name} {value!r}: not a UUID") from e
+
+
+def _readable(conn, principal):
+    return lambda atom: link_review.can_read(conn, principal, atom)
+
+
+def link_proposals(conn: psycopg.Connection, *, principal=None, atom=None, state=None, limit=None) -> dict:
+    """History of link proposals, newest first, scoped before the total: a proposal is listed only when the reader
+    may read both atoms, so a hidden atom leaks neither through items nor through total."""
+    limit = _int(limit, "limit", low=1, high=LINK_PROPOSALS_MAX, default=50)
+    state = _enum(state, "state", LINK_PROPOSAL_STATES)
+    atom_id = records.resolve(conn, _ref(atom, "atom"))[1] if atom not in (None, "") else None
+    where, params = ["true"], {}
+    if atom_id is not None:
+        where.append("(src_atom = %(atom)s OR dst_atom = %(atom)s)")
+        params["atom"] = atom_id
+    if state is not None:
+        where.append("state = %(state)s")
+        params["state"] = state
+    rows = conn.execute(f"SELECT id FROM link_proposal WHERE {' AND '.join(where)} ORDER BY id DESC",
+                        params).fetchall()
+    readable = _readable(conn, principal)
+    views = [v for v in (link_review.proposal_view(conn, pid, readable=readable) for (pid,) in rows) if v is not None]
+    return {"items": views[:limit], "total": len(views)}
+
+
+def link_proposal(conn: psycopg.Connection, proposal_id, *, principal=None) -> dict:
+    view = link_review.proposal_view(conn, _uuid_param(proposal_id, "proposal"),
+                                     readable=_readable(conn, principal))
+    if view is None:
+        raise Missing(f"no link proposal {proposal_id}")       # an unreadable proposal is reported as absent
+    return view
+
+
+def link_vetoes(conn: psycopg.Connection, *, principal=None, atom=None, active=None) -> dict:
+    """Owner withdrawals, newest first: active ones can be restored. Scoped like proposals (both atoms readable)."""
+    active = _bool(active, "active", default=True)
+    atom_id = records.resolve(conn, _ref(atom, "atom"))[1] if atom not in (None, "") else None
+    rows = conn.execute(
+        "SELECT id, rel, a_atom, b_atom, owner, reason, created_at, lifted_at, lifted_by FROM link_veto "
+        "WHERE (lifted_at IS NULL) = %(active)s AND (%(atom)s::uuid IS NULL OR %(atom)s IN (a_atom, b_atom)) "
+        "ORDER BY created_at DESC, id DESC", {"active": active, "atom": atom_id}).fetchall()
+    readable = _readable(conn, principal)
+    items = [{"veto_id": str(r[0]), "rel": r[1], "src": f"atm:{r[2]}", "dst": f"atm:{r[3]}", "owner": r[4],
+              "reason": r[5], "created_at": r[6].isoformat(), "lifted_at": r[7].isoformat() if r[7] else None,
+              "lifted_by": r[8]} for r in rows if readable(r[2]) and readable(r[3])]
+    return {"items": items, "total": len(items)}
+
+
+def _owner(agent: str, can_write: bool, owner: str, what: str) -> None:
+    """Only the authenticated owner with write permission: a model, a read-only token or another named person is
+    refused (spec: owner withdrawal and restoration are the owner's decisions)."""
+    if not (isinstance(agent, str) and agent.startswith("person:") and can_write and agent == owner):
+        raise Forbidden(f"only the owner ({owner}) with write access {what}, not {agent}")
+
+
+def is_owner(agent: str, can_write: bool, owner: str) -> bool:
+    return isinstance(agent, str) and agent.startswith("person:") and bool(can_write) and agent == owner
+
+
+def link_withdraw(conn: psycopg.Connection, link_id, *, agent: str, can_write: bool, owner: str, reason) -> dict:
+    """Owner withdrawal of a link («Убрать связь»): retired now, blocked from republication until restored. The
+    relation (rel and permanent ids) comes from the link row; only semantic links between atoms are withdrawn."""
+    _owner(agent, can_write, owner, "withdraws a link")
+    lid = _uuid_param(link_id, "link")
+    row = conn.execute("SELECT rel, src_atom, dst_atom FROM link WHERE id = %s", (lid,)).fetchone()
+    if row is None:
+        raise Missing(f"no link {lid}")
+    rel, src, dst = row
+    if src is None or dst is None or rel not in link_review.SEMANTIC_RELS:
+        raise BadRequest(f"the link {lid} is not a semantic link between atoms: retire it with its own operation")
+    return link_review.withdraw(conn, owner=agent, rel=rel, src=f"atm:{src}", dst=f"atm:{dst}", reason=reason)
+
+
+def link_restore(conn: psycopg.Connection, veto_id, *, agent: str, can_write: bool, owner: str) -> dict:
+    """Lift an owner withdrawal. Nothing is republished by itself: a new review or a manual link is needed."""
+    _owner(agent, can_write, owner, "restores a withdrawn link")
+    vid = _uuid_param(veto_id, "veto")
+    row = conn.execute("SELECT rel, a_atom, b_atom, lifted_at FROM link_veto WHERE id = %s", (vid,)).fetchone()
+    if row is None:
+        raise Missing(f"no withdrawal {vid}")
+    if row[3] is not None or not link_review.restore(conn, owner=agent, rel=row[0], src=f"atm:{row[1]}",
+                                                         dst=f"atm:{row[2]}"):
+        raise Conflict(f"the withdrawal {vid} is already restored", code="not_withdrawn")
+    return {"veto_id": str(vid), "restored": True}
+
+
 BODY_DEPTH = 64                     # вложенность тела записи, не больше: тело атома — единицы уровней
 PRIVATE_REMOVED = "private_removed"
 SECRET_LIKE = "secret_like"           # строка похожа на секрет (private.secret_like): предупреждение, не отказ
@@ -1446,8 +1791,54 @@ def _issue(issue: dict) -> dict:
             "ref": _proposal_label(ref), "path": path}
 
 
+def _no_forged_origin(payload, record_id, where: str) -> None:
+    """Origin fields of provenance on a new record are written only by bundle import: a client that sends them
+    would claim someone else's authorship (amemo.authorship). An edit may carry the fields it read."""
+    if record_id not in (None, "") or not isinstance(payload, dict):
+        return
+    provenance = payload.get("provenance")
+    if isinstance(provenance, dict) and any(field in provenance for field in authorship.ORIGIN_FIELDS):
+        raise BadRequest(f"{where}.payload.provenance: {', '.join(authorship.ORIGIN_FIELDS)} are set only by a "
+                         "bundle import, not by a new record")
+
+
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
-           reason=None, activity: uuid.UUID | None = None, provider=None) -> dict:
+           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None) -> dict:
+    """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
+    the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
+    nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
+    lock of the key. A rejected batch stores no receipt (its rejected changeset is still kept)."""
+    if client_key is None:
+        return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
+                       activity=activity, provider=provider)
+    if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
+        raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
+    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason},
+                                       sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    rejected = None
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 16))", (client_key,))
+        row = conn.execute("SELECT agent, digest, response FROM submit_receipt WHERE client_key = %s",
+                           (client_key,)).fetchone()
+        if row is not None:
+            if (row[0], row[1]) != (agent, digest):
+                raise ReceiptConflict(f"client_key {client_key!r} was already used for another batch")
+            return {**row[2], "replayed": True}
+        try:
+            result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
+                             activity=activity, provider=provider)
+        except CheckRejected as e:
+            rejected = e
+        else:
+            conn.execute("INSERT INTO submit_receipt (client_key, agent, digest, response) VALUES (%s, %s, %s, %s)",
+                         (client_key, agent, digest, Jsonb(result)))
+    if rejected is not None:
+        raise rejected
+    return result
+
+
+def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
+            reason=None, activity: uuid.UUID | None = None, provider=None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?}], links — тела связей, reason — причина пакета. Строки тел и reason
@@ -1469,6 +1860,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         if not isinstance(proposal, dict):
             raise BadRequest(f"{where}: an object {{target, payload, record_id?}} is required")
         payload, target = proposal.get("payload"), _str(proposal.get("target"), f"{where}.target")
+        _no_forged_origin(payload, proposal.get("record_id"), where)
         ref = payload.get("ref") if isinstance(payload, dict) else None
         named = isinstance(ref, str) and level1.NAME.fullmatch(ref) is not None
         label = ref if named and ref not in names else f"proposals[{i}]"   # @имя — по правилу уровня 1 проверки
@@ -1783,8 +2175,9 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
             manifest = notes_md.export(conn, store=store, out=folder / BUNDLE_FILE, selection=sel, agent=agent,
                                        with_files=files, lang=md_lang) | {"packs": [], "with_packs": False}
         elif is_anthology:
+            title = title or default_anthology_title()
             made = anthology_export(conn, store=store, folder=folder / BUNDLE_FILE, agent=agent, selection=sel,
-                                    with_files=files, title=title or "Антология")
+                                    with_files=files, title=title)
             manifest = made["manifest"]
             (folder / REPORT_FILE).write_text(made["report"], encoding="utf-8")
         else:
@@ -1796,8 +2189,7 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
                              "selection": manifest["selection"], "anthology": is_anthology})
         _within_quota(state, owner, quota, folder, "bundle export")
         _write_meta(folder, {"owner": owner, "created_at": _now(), "anthology": is_anthology,
-                             "filename": _filename(title or ("Антология" if is_anthology else
-                                                             "amemo-notes" if fmt == "markdown" else None), bid)})
+                             "filename": _filename(title or ("amemo-notes" if fmt == "markdown" else None), bid)})
     except BaseException:
         _remove(folder)
         raise

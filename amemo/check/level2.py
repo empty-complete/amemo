@@ -31,7 +31,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import objects, sources
+from .. import attachments, objects, sources
 from ..ocfl_store import ObjectStore, StoreError
 from . import numbers
 from .level1 import Batch, Prepared
@@ -132,7 +132,13 @@ def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch
     run = _Level2(conn, store, docs, report, agent)
     results: dict[str, list[SourceCheck]] = {}
     for item in batch.items:
-        if item.ok and item.payload.get("sources"):
+        if not item.ok:
+            continue
+        try:
+            item.payload = attachments.pin(conn, item.payload)
+        except attachments.AttachmentError as e:
+            run.add("violation", e.code, f"{item.label}: attachments[{e.position}]", str(e))
+        if item.payload.get("sources"):
             results[item.label] = run.item(item)
     return results
 

@@ -4,5 +4,6 @@
   "base_name": "Метеоплощадка (образец)",
   "amem_version": "0.1.0.dev0",
   "semantic": "used",
+  "owner": true,
   "can_write": true
 }

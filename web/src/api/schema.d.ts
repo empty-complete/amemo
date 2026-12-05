@@ -4,6 +4,58 @@
  */
 
 export interface paths {
+    "/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Local dictation models, active language and current download (owner) */
+        get: operations["getSpeechSettings"];
+        /** Select an installed transcription model or spoken language (owner) */
+        put: operations["setSpeechSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/speech/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download a multilingual CTranslate2 Whisper model from a public Hugging Face model repository (owner) */
+        post: operations["downloadSpeechModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/speech/transcribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner) */
+        post: operations["transcribeSpeech"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/session": {
         parameters: {
             query?: never;
@@ -32,6 +84,23 @@ export interface paths {
         get: operations["search"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/thought-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Show up to three recent or matching thoughts. Uses the vault’s local full-text index and creates no search history. */
+        post: operations["thoughtSuggestions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -92,6 +161,44 @@ export interface paths {
         head?: never;
         /** folders.rename: перенести папку с вложенными и записями (по строке журнала на запись); новый путь занят — 409 folder_exists; только человек (person:), модель — 403 forbidden */
         patch: operations["renameFolder"];
+        trace?: never;
+    };
+    "/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Quick-capture drafts saved on the device (<AMEMO_STATE>/drafts), oldest first; only the person of the local service — the model and the shared service get 403 forbidden */
+        get: operations["listDrafts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Stable draft ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Save a draft durably (fsync, then rename) bound to this vault: saved: device means it survives a crash. A text with a <private> tag — 422 private_draft (it stays in the editor); an existing version of another vault, unbound or private — 404 not_found and it stays; a bad ID, slot or empty text — 400; only the person of the local service */
+        put: operations["saveDraft"];
+        post?: never;
+        /** Forget one generation of this vault's draft: the current version only while it is still the generation updated (otherwise 409 draft_changed and the newer one stays), or a held/ generation by its token. Another vault's, an unbound, a private or a delivering draft — 404 not_found and nothing changes; a missing one is already gone (204); only the person of the local service */
+        delete: operations["deleteDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/records": {
@@ -162,6 +269,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/link-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Link proposal history, newest first, scoped to readable atoms before the total (amemo/link_review.py) */
+        get: operations["listLinkProposals"];
+        put?: never;
+        /** A linker run proposes a typed edge between two exact current revisions; one-run credential only */
+        post: operations["proposeLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-proposals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One link proposal with its verdicts; an unreadable one is reported as absent */
+        get: operations["getLinkProposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-proposals/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A reviewer run stages a verdict; it takes effect after the runner seals both runs; one-run credential only */
+        post: operations["resolveLinkProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-proposals/{id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A reviewer run returns a claimed proposal unreviewed; one-run credential only */
+        post: operations["releaseLinkProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-reviews/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A reviewer run leases pending proposals with both full revision texts; one-run credential only */
+        post: operations["claimLinkReviews"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A linker run pages through every changed or new atom of its window, isolates included; the server records progress; one-run credential only */
+        get: operations["getLinkChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/links/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The authenticated owner withdraws a link: retired now, not republished until the owner restores it */
+        post: operations["withdrawLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-vetoes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Owner withdrawals, newest first, scoped to readable atoms before the total */
+        get: operations["listLinkVetoes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/link-vetoes/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The authenticated owner lifts a withdrawal; republication then needs a new review or a manual link */
+        post: operations["restoreLinkVeto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/move": {
         parameters: {
             query?: never;
@@ -222,6 +483,40 @@ export interface paths {
         };
         /** recipes.around_entity; без ref — recipes.overview (обзор базы для неба на главной) */
         get: operations["getGraph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/graph/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compact roles of atoms in the semantic projection of a scope (rules graph-roles/1): neighbours, stage, cyclic groups, tight cores and every bridge with counts. Witnesses — /graph/roles/bridge */
+        get: operations["getGraphRoles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/graph/roles/bridge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Witnesses of one selected bridge on the same scope and snapshot as /graph/roles: atoms of each cyclic part, one real cycle and the shortest path from the bridge to it */
+        get: operations["getGraphBridge"];
         put?: never;
         post?: never;
         delete?: never;
@@ -380,6 +675,23 @@ export interface paths {
         };
         /** Ячейки листа таблицы: превью и подсветка цитируемых диапазонов */
         get: operations["getObjectSheet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operator queue with scoped totals and cursor pagination */
+        get: operations["listReviewQueue"];
         put?: never;
         post?: never;
         delete?: never;
@@ -650,6 +962,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the vault keeper, optional independent reviewer, installed clients and live keeper activity. */
+        get: operations["getChatAgents"];
+        /**
+         * Choose the personal vault keeper or its optional independent reviewer.
+         * @description Only the signed-in vault owner can choose a client. After an explicit connection, unconfigured slots stay disconnected. A single linker can submit proposals for later independent review.
+         */
+        put: operations["configureChatAgent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/conversations/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        /** Read the latest 40 exchanges for this login and agent profile. */
+        get: operations["getAgentConversation"];
+        put?: never;
+        /** Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings. */
+        post: operations["askAgent"];
+        /** Clear this login's conversation with the selected agent. */
+        delete: operations["clearAgentConversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/conversations/{slot}/turns/{turn_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm this login's saved proposal and create its molecule with the exact source revisions shown. */
+        post: operations["applyKeeperGrouping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Background maintenance status for Settings: switches, last pass, executors, publication, pending proposals; anyone with read access */
+        get: operations["getMaintenance"];
+        /**
+         * Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access
+         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
+         */
+        put: operations["putMaintenance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start one pass now in the background (no body); only a person (person:) with write access
+         * @description 202 with the status; the outcome appears in last_run. 409 maintenance_running while a pass holds the lease. A paused vault answers with last_run.result paused and nothing runs.
+         */
+        post: operations["runMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bundles/export": {
         parameters: {
             query?: never;
@@ -735,10 +1150,301 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/derived": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card read (amemo/service/http_derived.py): the splits of this atom as parent and as child, the active named groups it is in, labels of every record named, the text split spans index and whether this login may change them. A private record is 404 to anyone but the owner; other private records in the answer are {ref, hidden: true} */
+        get: operations["getRecordDerived"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/split/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.split_preview: read-only check of the parts of one parent revision (default: current); owner only (403 forbidden otherwise) */
+        post: operations["previewSplit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.split_apply: one transaction — children with derived_from, exact spans, changeset; the parent keeps its id, text and links. Owner with a writable login only (403 forbidden / read_only; the agent comes from the session, never from the request). 409 stale_revision when the parent changed since the preview, already_split, client_key_reused; the same client_key with the same body replays (200, replayed: true) */
+        post: operations["applySplit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/splits/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.split_undo: the children leave the active graph in one changeset, keep their addresses and history; the report lists children edited after the split, links others attached and groups that still name them. A second undo replays. Owner only */
+        post: operations["undoSplit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/molecules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.molecule_create: a named group of at least two active atoms already connected among themselves (409 not_connected otherwise — the group writes no links). Owner only; the same client_key with the same body replays (200) */
+        post: operations["createMolecule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/molecules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A group with labelled members, the real active links and split provenance among them, its rationale and full history */
+        get: operations["getMolecule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** derived.molecule_update: rename or change the rationale at the version shown (409 version_conflict when stale; with client_key a retry of the same change replays) */
+        patch: operations["updateMolecule"];
+        trace?: never;
+    };
+    "/molecules/{id}/members/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.molecule_add at the version shown; the new member must be connected to the group */
+        post: operations["addMoleculeMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/molecules/{id}/members/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.molecule_remove at the version shown; refused when the rest would not stay a connected group of two */
+        post: operations["removeMoleculeMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/molecules/{id}/dissolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.molecule_dissolve: the group stops being active; membership stays for restore */
+        post: operations["dissolveMolecule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/molecules/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** derived.molecule_restore: back with the same members if they are still active and connected */
+        post: operations["restoreMolecule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/kind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card read (amemo/service/http_enrichment.py): current kind and revision, the owner's pin, the kind history (owner and machine) and, for the owner only, the classification proposals. A private record is 404 to anyone but the owner */
+        get: operations["getRecordKind"];
+        /** enrichment.kind_set: the owner's choice of kind for the revision shown — a new revision with only the kind changed (ID, text, author, links and history kept), pinned against automatic classification. 409 stale_revision; 409 template_unmet with issues when the new kind's template is not satisfied (the kind stays); owner only (403) */
+        put: operations["setRecordKind"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/kind/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.kind_pin: keep the current kind; automatic classification leaves the atom alone until unpinned. Owner only */
+        post: operations["pinRecordKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/kind/unpin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.kind_unpin: let verified automatic classification propose a kind again. Owner only */
+        post: operations["unpinRecordKind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/enrichment/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** enrichment.proposals: machine classification, split and group batches (newest first) with their pinned inputs, verdicts, observed models and outcome — the review and history view. Owner only (403) */
+        get: operations["listEnrichmentProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/enrichment/proposals/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.withdraw: the owner closes a pending batch; a staged verdict on it is voided. 409 proposal_closed once decided. Owner only */
+        post: operations["withdrawEnrichmentProposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/enrichment/proposals/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.define_rollback: the owner rolls back an applied kind definition — the previous definition returns as a new template version, or a kind the batch created is removed when no record uses it (409 in_use, stale_version, already_rolled_back, incompatible). Owner only */
+        post: operations["rollbackEnrichmentDefinition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SpeechSettings: {
+            model: string | null;
+            /** @enum {string} */
+            language: "auto" | "ru" | "en";
+            runtime: boolean;
+            downloading: string | null;
+            failure: {
+                model: string;
+                code: string;
+            } | null;
+            models: {
+                id: string;
+                label: string;
+                size_mb: number | null;
+                installed: boolean;
+            }[];
+        };
         /** @description Текст на нескольких языках (LangString схемы v1): нужен хотя бы один из слотов ru, en */
         LangString: {
             ru?: string;
@@ -781,7 +1487,7 @@ export interface components {
              * @description Новая запись — без record_id или null; правка существующей — её UUID
              */
             record_id?: string | null;
-            /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; без поля правка ложится поверх любой текущей */
+            /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
             base_revision?: number | null;
         };
         /** @description Связь пакета /submit — LinkPayload схемы v1; лишних полей схема не принимает (отказ — 422) */
@@ -818,6 +1524,8 @@ export interface components {
             /** @enum {string} */
             semantic: "used" | "unavailable";
             can_write: boolean;
+            /** @description the authenticated owner with write access: may withdraw and restore links */
+            owner?: boolean;
         };
         /** @enum {string} */
         Status: "draft" | "needs_review" | "auto_verified" | "verified" | "rejected" | "deprecated" | "superseded";
@@ -833,6 +1541,11 @@ export interface components {
             kind?: string;
             entity_class?: string;
         };
+        /**
+         * @description Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model; person — another human; unknown — origin not recorded (migrated or imported without an author)
+         * @enum {string}
+         */
+        AuthorClass: "owner" | "agent" | "person" | "unknown";
         SearchHit: {
             ref: string;
             revision: number;
@@ -843,6 +1556,11 @@ export interface components {
             kind?: string;
             entity_class?: string;
             about?: components["schemas"]["RefLabel"][];
+            author?: components["schemas"]["AuthorClass"];
+            /** @description Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named */
+            part_of?: string;
+            /** @description Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list */
+            parts?: string[];
             score: number;
             matches: {
                 channel: string;
@@ -875,7 +1593,9 @@ export interface components {
             tags?: string[];
             /** Format: date-time */
             recorded_at: string;
+            /** @description Author of the shown revision */
             agent: string;
+            author?: components["schemas"]["AuthorClass"];
         };
         RecordList: {
             items: components["schemas"]["RecordSummary"][];
@@ -925,6 +1645,14 @@ export interface components {
             /** Format: date-time */
             checked_at?: string;
         };
+        AttachmentView: {
+            /** @description obj:<UUID> файла */
+            object: string;
+            object_version: number;
+            digest: string;
+            label: string;
+            media_type: string | null;
+        };
         RecordView: {
             ref: string;
             /** @enum {string} */
@@ -943,8 +1671,92 @@ export interface components {
             /** @description Цепочка part_of первой сущности about, от корня */
             ancestors?: components["schemas"]["RefLabel"][];
             sources: components["schemas"]["SourceView"][];
+            /** @description Дополнительные файлы показанной ревизии */
+            attachments?: components["schemas"]["AttachmentView"][];
             open_items: components["schemas"]["ReviewItem"][];
             usefulness?: number | null;
+        };
+        LinkEnd: {
+            /** @description atm: reference */
+            ref: string;
+            revision: number;
+            /** @description exact text of the revision at [start, end) */
+            quote: string;
+            start: number;
+            end: number;
+        };
+        LinkProposeResult: {
+            proposal_id: string | null;
+            /** @enum {string} */
+            state: "pending" | "duplicate" | "exists";
+            link_id: string | null;
+            warnings: {
+                [key: string]: unknown;
+            }[];
+        };
+        LinkProposalEnd: {
+            ref: string;
+            revision: number;
+            quote: string;
+            start: number;
+            end: number;
+        };
+        LinkProposalView: {
+            proposal_id: string;
+            rel: string;
+            src: components["schemas"]["LinkProposalEnd"];
+            dst: components["schemas"]["LinkProposalEnd"];
+            reason: string;
+            rules_version: string;
+            /** @enum {string} */
+            origin: "linker" | "counter";
+            parent_id?: string | null;
+            /**
+             * @description published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored.
+             * @enum {string}
+             */
+            state: "pending" | "published" | "rejected" | "stale" | "withdrawn" | "countered";
+            pending_reason?: string | null;
+            /** @description the link this decision published; kept as history after it is retired */
+            link_id?: string | null;
+            /** @description exact model observed on the completed proposer run */
+            proposer_model?: string | null;
+            /** @enum {string} */
+            proposer_model_source?: "observed" | "claimed" | "unknown";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            reviews: {
+                /** @enum {string} */
+                verdict: "accept" | "reject" | "defer" | "counter";
+                reason: string;
+                /** @enum {string} */
+                outcome: "staged" | "applied" | "void";
+                void_reason?: string | null;
+                reviewer_model?: string | null;
+                reviewer_model_source?: string | null;
+                counter_id?: string | null;
+                link_id?: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                finalized_at?: string | null;
+            }[];
+        };
+        LinkVetoView: {
+            veto_id: string;
+            rel: string;
+            /** @description atm: — for symmetric relations the lower id */
+            src: string;
+            dst: string;
+            owner: string;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            lifted_at: string | null;
+            lifted_by: string | null;
         };
         LinkView: {
             id: string;
@@ -952,12 +1764,24 @@ export interface components {
             /** @enum {string} */
             direction: "out" | "in";
             other: components["schemas"]["RefLabel"];
-            note?: string | null;
+            /** @description Сохранённое пояснение: текст в ru и/или en, строка старой записи либо null. Хотя бы один языковой слот содержит строку, второй может отсутствовать или быть null. */
+            note?: (string | null) | {
+                ru: string;
+                en?: string | null;
+            } | {
+                ru?: string | null;
+                en: string;
+            };
             confidence?: number | null;
             /** @description Кто записал связь */
             agent?: string;
             /** Format: date-time */
             created_at?: string;
+            /**
+             * @description manual — a person's link; accepted — a machine link published after an independent review of two exact revisions; unknown — any other machine link (legacy or imported, no review record).
+             * @enum {string}
+             */
+            review_class?: "manual" | "accepted" | "unknown";
         };
         ChangeEvent: {
             /** @enum {string} */
@@ -1106,6 +1930,7 @@ export interface components {
             pending: boolean;
             /** @description Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий */
             degree: number;
+            author?: components["schemas"]["AuthorClass"];
         };
         GraphResult: {
             ref: string | null;
@@ -1119,6 +1944,80 @@ export interface components {
             truncated: boolean;
             /** @description Сколько узлов было бы без предела limit */
             total: number;
+        };
+        GraphRoles: {
+            /** @constant */
+            rules: "graph-roles/1";
+            /** @enum {string} */
+            scope: "all" | "mine" | "ai";
+            /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
+            snapshot: string;
+            /** @description Semantic link types that make pairs */
+            rels: string[];
+            totals: {
+                /** @description Atoms in the scope, isolated ones included */
+                atoms: number;
+                /** @description Distinct neighbour pairs by manual and accepted links */
+                pairs: number;
+                isolated: number;
+                /** @description Atoms left after peeling atoms with fewer than 2 neighbours (the 2-core) */
+                two_core_atoms: number;
+                /** @description Distinct atoms in tight cores (at least 3 neighbours inside one cyclic block) */
+                tight_core_atoms: number;
+                /** @description Pairs only by old machine links without a review record; not counted */
+                unreviewed_pairs: number;
+            };
+            nodes: {
+                ref: string;
+                label: string;
+                /** @description Distinct verified semantic neighbours */
+                neighbours: number;
+                /** @enum {string} */
+                stage: "seed" | "sprout" | "tree";
+                unreviewed_neighbours: number;
+            }[];
+            cyclic_blocks: {
+                id: string;
+                atoms: string[];
+                size: number;
+                pairs: number;
+                criterion: string;
+            }[];
+            tight_cores: {
+                block: string;
+                atoms: string[];
+                size: number;
+                criterion: string;
+            }[];
+            /** @description Every bridge of the scope, without witnesses */
+            bridges: {
+                ref: string;
+                parts_after_removal: number;
+                /** @description Parts that still contain a cycle after removing the atom */
+                cyclic_groups: number;
+                criterion: string;
+            }[];
+        };
+        GraphBridgeDetail: {
+            /** @constant */
+            rules: "graph-roles/1";
+            /** @enum {string} */
+            scope: "all" | "mine" | "ai";
+            snapshot: string;
+            ref: string;
+            parts_after_removal: number;
+            criterion: string;
+            groups: {
+                atoms: string[];
+                /** @description A real cycle of the part, closed by its last link */
+                cycle: string[];
+                /** @description Shortest path from the bridge to the cycle */
+                path: string[];
+            }[];
+            /** @description Label of every atom named above */
+            labels: {
+                [key: string]: string;
+            };
         };
         ObjectVersionView: {
             n: number;
@@ -1146,6 +2045,8 @@ export interface components {
             retrieved_at?: string;
             logical_paths?: string[];
             versions: components["schemas"]["ObjectVersionView"][];
+            /** @description POST /objects — номер версии с загруженными байтами, в том числе при совпадении с прежней версией */
+            uploaded_version?: number;
             /** @enum {string|null} */
             status?: "parsed" | "partial" | "skipped" | null;
             /** @description Число страниц из кэша текста; null, пока текст не извлекался */
@@ -1162,6 +2063,24 @@ export interface components {
             /** @enum {string|null} */
             verdict?: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
         };
+        ReviewQueueFacet: {
+            key: string;
+            name: string;
+            count: number;
+        };
+        ReviewQueuePage: {
+            items: components["schemas"]["ReviewItem"][];
+            next_cursor: string | null;
+            counts: {
+                total: number;
+                person: number;
+                model: number;
+            };
+            facets: {
+                docs: components["schemas"]["ReviewQueueFacet"][];
+                about: components["schemas"]["ReviewQueueFacet"][];
+            };
+        };
         ReviewItem: {
             /** Format: uuid */
             id: string;
@@ -1170,7 +2089,9 @@ export interface components {
             kind_or_class?: string;
             reason: components["schemas"]["ReviewReason"];
             state: components["schemas"]["ReviewItemState"];
-            details?: Record<string, never> | null;
+            details?: {
+                [key: string]: unknown;
+            } | null;
             /** Format: date-time */
             created_at: string;
             created_by?: string;
@@ -1226,7 +2147,27 @@ export interface components {
                 decided?: number;
             };
         };
+        /** @description A draft on the device. text, about and held go out only for this vault's drafts without a private span; a private original, another vault's draft and an unbound one are metadata only (their recovery is native). */
+        Draft: {
+            /** @enum {integer} */
+            v: 1;
+            id: string;
+            text?: string;
+            /** @enum {string} */
+            slot: "ru" | "en";
+            about?: string | null;
+            /** Format: date-time */
+            updated: string | null;
+            /** @description <id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE */
+            file: string;
+            /** @description pending, private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed */
+            state: string;
+            /** @description held/ only: reason, at, and key and record for a conflict */
+            held?: Record<string, never>;
+        };
         Submitted: {
+            /** @description true — the first response under the same client_key; nothing was written now */
+            replayed?: boolean;
             changeset_id: string;
             complete: boolean;
             /** @description По предложению: label (как CheckIssue.ref), ref, target, record_id, revision_id, created, status, review_state */
@@ -1269,6 +2210,14 @@ export interface components {
              * @enum {string}
              */
             family?: "source" | "work";
+            /** @description Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code */
+            aliases?: {
+                code: string;
+                label: {
+                    ru?: string;
+                    en?: string;
+                };
+            }[];
         };
         Base: {
             /** Format: uuid */
@@ -1375,6 +2324,156 @@ export interface components {
             size?: number;
             kind?: string;
         };
+        MaintenanceExecutor: {
+            /** @description claude-code | codex | codex-api | opencode */
+            client: string;
+            /** @description Exact model ID passed with --model */
+            model: string;
+            /** @enum {string} */
+            source: "env" | "settings" | "default";
+            available: boolean;
+            /** @description executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
+            reason: string | null;
+        };
+        MaintenanceRun: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            role: "linker" | "reviewer";
+            client: string;
+            requested_model: string | null;
+            /** @description The exact model the client reported at completion */
+            observed_model: string | null;
+            /** @enum {string} */
+            model_source: "observed" | "claimed" | "unknown";
+            /** @description sha256 of the client output; the output itself is not kept */
+            evidence_sha256: string | null;
+            flags?: string[];
+            /** @enum {string} */
+            state: "running" | "done" | "failed" | "skipped";
+            reason: string | null;
+            /** @description English operation label */
+            label: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        /** @enum {string} */
+        ChatSlot: "linker" | "reviewer";
+        ChatAgents: {
+            activity: {
+                /** @enum {string} */
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "error" | "background_error";
+                reason: string | null;
+            };
+            enabled: boolean;
+            paused: boolean;
+            clients: {
+                client: string;
+                model: string;
+                available: boolean;
+                reason?: string | null;
+                /** @description Supports independent model evidence for maintenance. */
+                observable?: boolean;
+            }[];
+            agents: (components["schemas"]["MaintenanceExecutor"] & {
+                slot: components["schemas"]["ChatSlot"];
+                connected: boolean;
+            })[];
+        };
+        ChatTurn: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            question: string;
+            answer: string;
+            grouping?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                rationale: string;
+                members: {
+                    ref: string;
+                    revision: number;
+                }[];
+                /** Format: uuid */
+                molecule_id: string | null;
+            } | null;
+            statistics?: {
+                atoms: number;
+                entities: number;
+                objects: number;
+                links: number;
+                review_open: number;
+                pending_proposals: number;
+            } | null;
+            sources: {
+                ref: string;
+                revision: number;
+                label: string;
+                snippet: string;
+            }[];
+        };
+        ChatHistory: {
+            turns: components["schemas"]["ChatTurn"][];
+        };
+        MaintenanceStatus: {
+            enabled: boolean;
+            /** @default false */
+            allow_clarity: boolean;
+            paused: boolean;
+            /** @enum {string} */
+            state: "off" | "paused" | "idle" | "running";
+            /**
+             * Format: date-time
+             * @description null: the next pass reads the whole vault
+             */
+            checkpoint: string | null;
+            /** Format: date-time */
+            last_success: string | null;
+            last_run: {
+                /** Format: date-time */
+                started_at: string | null;
+                /** Format: date-time */
+                finished_at: string | null;
+                /** @enum {string} */
+                result: "done" | "failed" | "skipped" | "refused" | "paused" | "lease_held";
+                label: string;
+                reasons: string[];
+                reason_labels: string[];
+            } | null;
+            publication: {
+                enabled: boolean;
+                /** @description same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
+                reason: string | null;
+                /** @description What the owner can do about it, in English */
+                label: string | null;
+            };
+            executors: {
+                linker: components["schemas"]["MaintenanceExecutor"];
+                reviewer: components["schemas"]["MaintenanceExecutor"];
+            };
+            /** @description Pending link proposals by pending_reason */
+            pending: {
+                [key: string]: number;
+            };
+            schedule: {
+                installed: boolean;
+                /** @description amemo-maintain-<vault>: one daily schedule per vault */
+                name: string;
+                /** @enum {string|null} */
+                platform: "systemd" | "windows" | null;
+                /** @description Why the last registration failed; enabling again retries */
+                error: string | null;
+            };
+            runs: components["schemas"]["MaintenanceRun"][];
+            unsupported_executors: {
+                client: string;
+                reason: string;
+            }[];
+        };
         UpdateStatus: {
             /** @description Текущая версия amemo */
             current: string;
@@ -1439,6 +2538,275 @@ export interface components {
             report?: Record<string, never>;
             complete: boolean;
         };
+        /** @description Stable request id chosen by the client once per intended change; a retry with the same key and body replays the first result */
+        ClientKey: string;
+        /** @description A record named in a split or a group: label and state, or only {ref, hidden: true} when it is private to someone else or missing */
+        DerivedRecord: {
+            ref: string;
+            hidden?: boolean;
+            label?: string;
+            status?: components["schemas"]["Status"];
+            revision?: number;
+            kind?: string;
+        };
+        SplitPartInput: {
+            /** @description Code-point offset into the parent text (RecordDerived.text) */
+            start: number;
+            end: number;
+            /** @description Child text; default — the exact fragment. Shared qualifiers and negations go in here */
+            text?: string;
+            kind?: string;
+        };
+        SplitPreview: {
+            parent: string;
+            revision: number;
+            parts: {
+                quote: string;
+                start: number;
+                end: number;
+                text: string;
+                kind: string;
+            }[];
+            warnings: {
+                /** @enum {string} */
+                code: "parent_inactive" | "stale_revision" | "already_split";
+                status?: string;
+                current?: number;
+                op_id?: string;
+            }[];
+        };
+        SplitChild: {
+            ref: string;
+            position: number;
+            hidden?: boolean;
+            quote?: string;
+            start?: number;
+            end?: number;
+            /** @description Parent revision the fragment comes from */
+            revision?: number;
+            status?: components["schemas"]["Status"];
+            /** @description Current revision of the child — above 1 when edited after the split */
+            current_revision?: number | null;
+        };
+        SplitOp: {
+            /** Format: uuid */
+            op_id: string;
+            parent: string;
+            revision: number;
+            /** @enum {string} */
+            state: "applied" | "undone";
+            agent: string;
+            /** Format: uuid */
+            changeset_id: string;
+            /** Format: uuid */
+            undo_changeset_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            undone_at: string | null;
+            /** @description The parent has a newer revision than the one split */
+            stale: boolean;
+            replayed: boolean;
+            children: components["schemas"]["SplitChild"][];
+            labels?: {
+                [key: string]: components["schemas"]["DerivedRecord"];
+            };
+        };
+        SplitUndo: {
+            /** Format: uuid */
+            op_id: string;
+            /** @enum {string} */
+            state: "undone";
+            /** Format: uuid */
+            changeset_id: string;
+            children: string[];
+            /** @description Children edited after the split — their edits are kept in history */
+            modified: {
+                ref: string;
+                revision: number;
+                changed_by: string[];
+            }[];
+            external_links: {
+                link_id: string;
+                rel: string;
+                child: string;
+                other: string;
+            }[];
+            molecules: {
+                molecule_id: string;
+                child: string;
+            }[];
+            replayed: boolean;
+        };
+        SplitAsChild: {
+            /** Format: uuid */
+            op_id?: string;
+            parent: string;
+            revision?: number;
+            quote?: string;
+            start?: number;
+            end?: number;
+            /** @enum {string} */
+            state: "applied" | "undone";
+            stale?: boolean;
+            hidden?: boolean;
+        };
+        MoleculeBrief: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            version: number;
+            members: components["schemas"]["DerivedRecord"][];
+        };
+        KindPin: {
+            kind: string;
+            revision: number;
+            agent: string;
+            reason?: string | null;
+            /** Format: date-time */
+            pinned_at: string;
+        };
+        KindEvent: {
+            /** @enum {string} */
+            action: "set" | "pin" | "unpin" | "auto";
+            before: string;
+            after: string;
+            revision: number;
+            /** @description person:… for the owner, model:amemo-enrichment for a verified machine batch */
+            agent: string;
+            reason?: string | null;
+            changeset_id?: string | null;
+            proposal_id?: string | null;
+            /** Format: date-time */
+            at: string;
+        };
+        KindState: {
+            ref: string;
+            kind: string;
+            /** @description Current revision — the one a kind change pins */
+            revision: number;
+            status: string;
+            pin: components["schemas"]["KindPin"] | null;
+            history: components["schemas"]["KindEvent"][];
+            proposals: components["schemas"]["EnrichProposal"][];
+            /** @description The owner with a writable login */
+            can_change: boolean;
+            changeset_id?: string | null;
+            replayed?: boolean;
+        };
+        EnrichReview: {
+            id: string;
+            /** @enum {string} */
+            verdict: "accept" | "reject" | "defer";
+            reason: string;
+            /** @enum {string} */
+            outcome: "staged" | "applied" | "rejected" | "deferred" | "void";
+            void_reason?: string | null;
+            reviewer_run_id?: string;
+            reviewer_model?: string | null;
+            reviewer_model_source?: string | null;
+            proposer_model?: string | null;
+            proposer_model_source?: string | null;
+            /** Format: date-time */
+            created_at?: string;
+            finalized_at?: string | null;
+        };
+        EnrichProposal: {
+            id: string;
+            /** @enum {string} */
+            op: "classify" | "split" | "group" | "define" | "clarify";
+            /** @enum {string} */
+            state: "pending" | "applied" | "rejected" | "stale" | "withdrawn";
+            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, template_unmet, reviewer_rejected, … */
+            pending_reason?: string | null;
+            /** @description the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias */
+            inputs: {
+                atom?: string;
+                revision?: number;
+                kind?: string;
+                version?: string | null;
+                alias?: string;
+                generation?: number;
+            }[];
+            /** @description classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason} */
+            body: {
+                [key: string]: unknown;
+            };
+            result?: Record<string, never> | null;
+            proposer_run_id?: string;
+            proposer_model?: string | null;
+            proposer_model_source?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            decided_at?: string | null;
+            reviews: components["schemas"]["EnrichReview"][];
+            review?: components["schemas"]["EnrichReview"] | null;
+            /** @description split only: the parent text, qualifiers and shared conditions every part keeps */
+            preview?: {
+                [key: string]: unknown;
+            };
+            labels?: {
+                [key: string]: components["schemas"]["DerivedRecord"];
+            };
+            replayed?: boolean;
+        };
+        RecordDerived: {
+            ref: string;
+            /** @description Current revision — the one a new split pins */
+            revision: number;
+            /** @description Full text of the current revision that split offsets index (code points) */
+            text: string;
+            /** @description The owner with a writable login */
+            can_edit: boolean;
+            as_parent: components["schemas"]["SplitOp"][];
+            as_child: components["schemas"]["SplitAsChild"] | null;
+            molecules: components["schemas"]["MoleculeBrief"][];
+            labels: {
+                [key: string]: components["schemas"]["DerivedRecord"];
+            };
+        };
+        Molecule: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            rationale: string;
+            /** @enum {string} */
+            state: "active" | "dissolved";
+            version: number;
+            agent: string;
+            /** Format: date-time */
+            created_at: string;
+            members: components["schemas"]["DerivedRecord"][];
+            /** @description Real active links among the members — the group adds none */
+            links: {
+                link_id: string;
+                rel: string;
+                src: string;
+                dst: string;
+            }[];
+            provenance: {
+                /** @enum {string} */
+                rel: "derived_from";
+                src: string;
+                dst: string;
+            }[];
+            history: {
+                version: number;
+                /** @enum {string} */
+                action: "create" | "add" | "remove" | "update" | "dissolve" | "restore";
+                /** @description Before/after values and the reason; empty when it names a record hidden from this login */
+                detail: {
+                    [key: string]: unknown;
+                };
+                agent: string;
+                changeset_id: string;
+                /** Format: date-time */
+                at: string;
+            }[];
+            can_edit?: boolean;
+            changeset_id?: string | null;
+            replayed?: boolean;
+        };
     };
     responses: {
         /** @description Ошибка в формате RFC 9457 */
@@ -1453,21 +2821,158 @@ export interface components {
     };
     parameters: {
         Ref: string;
+        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+        AuthorScope: "all" | "mine" | "ai";
         ObjectId: string;
         VersionN: number;
         ItemId: string;
         /** @description Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F */
         FolderPath: string;
         Kind: string[];
+        /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
+        RoleScope: "all" | "mine" | "ai";
         StatusFilter: components["schemas"]["Status"][];
         EntityClass: string[];
     };
-    requestBodies: never;
+    requestBodies: {
+        KindPinChange: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        MoleculeMember: {
+            content: {
+                "application/json": {
+                    ref: string;
+                    /** @description The group version shown */
+                    version: number;
+                    reason: string;
+                    client_key?: components["schemas"]["ClientKey"];
+                };
+            };
+        };
+        MoleculeState: {
+            content: {
+                "application/json": {
+                    version: number;
+                    reason: string;
+                    client_key?: components["schemas"]["ClientKey"];
+                };
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getSpeechSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setSpeechSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model?: string;
+                    /** @enum {string} */
+                    language?: "auto" | "ru" | "en";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    downloadSpeechModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    model: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Download accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    transcribeSpeech: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "audio/wav": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        text: string;
+                        language: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getSession: {
         parameters: {
             query?: never;
@@ -1500,6 +3005,8 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of, до трёх уровней вниз). Атом — 400, нет такой сущности — 404 */
                 about?: string;
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
             path?: never;
@@ -1519,12 +3026,47 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    thoughtSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description An empty string selects recent thoughts. */
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Current, active thoughts ordered by relevance, then recency. Private notes are excluded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        title: string;
+                        /** Format: date-time */
+                        recorded_at: string;
+                    }[];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     similar: {
         parameters: {
             query?: {
                 ref?: string;
                 q?: string;
                 limit?: number;
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
             path?: never;
@@ -1652,9 +3194,114 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        drafts: components["schemas"]["Draft"][];
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Stable draft ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Verbatim text */
+                    text: string;
+                    /**
+                     * @description Language slot chosen by the editor at capture
+                     * @enum {string}
+                     */
+                    slot: "ru" | "en";
+                    /** @description Record the thought is about */
+                    about?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved on the device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** @enum {string} */
+                        saved: "device";
+                        /** Format: date-time */
+                        updated: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteDraft: {
+        parameters: {
+            query?: {
+                /** @description The generation the editor saved (PUT answer); required for the current version */
+                updated?: string;
+                /** @description A held/ token from the list instead of the current version */
+                file?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Stable draft ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listRecords: {
         parameters: {
             query?: {
+                /** @description Только атомы или только сущности; по умолчанию оба */
+                target?: "atom" | "entity";
                 /** @description scope.folder или его начало; «-» — без папки; пусто — все */
                 folder?: string;
                 kind?: components["parameters"]["Kind"];
@@ -1667,6 +3314,8 @@ export interface operations {
                 about?: string;
                 limit?: number;
                 cursor?: string;
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
             path?: never;
@@ -1759,6 +3408,310 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listLinkProposals: {
+        parameters: {
+            query?: {
+                /** @description atm: reference: proposals with this atom at either end */
+                atom?: string;
+                state?: "pending" | "published" | "rejected" | "stale" | "withdrawn" | "countered";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["LinkProposalView"][];
+                        /** @description readable proposals matching the filter */
+                        total: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    proposeLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    rel: "answers" | "refines" | "example_of" | "depends_on" | "contradicts" | "see_also";
+                    src: components["schemas"]["LinkEnd"];
+                    dst: components["schemas"]["LinkEnd"];
+                    reason: string;
+                    rules_version: string;
+                };
+            };
+        };
+        responses: {
+            /** @description pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkProposeResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLinkProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkProposalView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    resolveLinkProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    verdict: "accept" | "reject" | "defer" | "counter";
+                    reason: string;
+                    counter?: {
+                        rel?: string;
+                        src?: components["schemas"]["LinkEnd"];
+                        dst?: components["schemas"]["LinkEnd"];
+                        reason?: string;
+                    } | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    releaseLinkProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    claimLinkReviews: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default 1 */
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            [key: string]: unknown;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLinkChanges: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            ref: string;
+                            revision: number;
+                            kind?: string | null;
+                            /** Format: date-time */
+                            changed_at?: string;
+                        }[];
+                        next: string | null;
+                        complete: boolean;
+                        window?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description veto_id — the withdrawal to restore later; retired_link_id — the link retired now (null if none was active); withdrawn — proposals closed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        veto_id: string;
+                        retired_link_id: string | null;
+                        withdrawn: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLinkVetoes: {
+        parameters: {
+            query?: {
+                atom?: string;
+                active?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["LinkVetoView"][];
+                        total: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    restoreLinkVeto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        veto_id: string;
+                        restored: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     moveRecords: {
         parameters: {
             query?: never;
@@ -1844,10 +3797,11 @@ export interface operations {
     getGraph: {
         parameters: {
             query?: {
-                /** @description Центр окрестности. Без ref — обзор: узлы по degree по убыванию (при равенстве — новые первыми) до limit, рёбра только между вернувшимися */
+                /** @description Центр окрестности. В одном снимке выбираются ближайшие узлы до limit и все текущие направленные рёбра между ними с учётом rels. Без ref — обзор: узлы по degree по убыванию (при равенстве — новые первыми) до limit, рёбра только между вернувшимися */
                 ref?: string;
                 depth?: number;
-                limit?: number;
+                /** @description Число ограничивает обзор или окрестность. Только без ref значение all возвращает в одном снимке все узлы обзора под его фильтрами, включая изолированные, и все рёбра между ними с учётом rels. При превышении таймаута ответ — ошибка 503. */
+                limit?: number | "all";
                 /** @description Записи с payload.scope.project; сущность — если связана хотя бы с одной такой записью */
                 project?: string;
                 rels?: string[];
@@ -1871,6 +3825,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraphResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getGraphRoles: {
+        parameters: {
+            query?: {
+                /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
+                scope?: components["parameters"]["RoleScope"];
+                status?: components["parameters"]["StatusFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphRoles"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getGraphBridge: {
+        parameters: {
+            query: {
+                /** @description atm: reference of a bridge from GraphRoles.bridges */
+                ref: string;
+                /** @description snapshot of the summary; another current snapshot — 409 snapshot_stale */
+                snapshot?: string;
+                /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
+                scope?: components["parameters"]["RoleScope"];
+                status?: components["parameters"]["StatusFilter"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphBridgeDetail"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -2223,6 +4231,36 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listReviewQueue: {
+        parameters: {
+            query?: {
+                state?: "open" | "done";
+                who?: "person" | "model" | "all";
+                reason?: components["schemas"]["ReviewReason"];
+                object?: string;
+                about?: string;
+                q?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of matching items and filter choices across the whole queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueuePage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listReviewItems: {
         parameters: {
             query?: {
@@ -2499,6 +4537,8 @@ export interface operations {
                     links?: components["schemas"]["LinkProposal"][];
                     /** @description Причина пакета (changeset.reason) */
                     reason?: string;
+                    /** @description Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key. */
+                    client_key?: string;
                 };
             };
         };
@@ -2730,6 +4770,262 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getChatAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    configureChatAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    slot: components["schemas"]["ChatSlot"];
+                    /** @description client:exact-model or null to disconnect */
+                    profile: string | null;
+                    /** @description Enable processing after save and the vault schedule. Omitting this keeps the existing choice. */
+                    process_new?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentConversation: {
+        parameters: {
+            query: {
+                profile: string;
+            };
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    askAgent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    profile: string;
+                    /** Format: uuid */
+                    client_key: string;
+                    /**
+                     * @default ask
+                     * @enum {string}
+                     */
+                    task?: "ask" | "statistics" | "organize";
+                    message: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Exchange */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearAgentConversation: {
+        parameters: {
+            query: {
+                profile: string;
+            };
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Empty conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyKeeperGrouping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    profile: string;
+                    /** Format: uuid */
+                    proposal_id: string;
+                    /** @enum {boolean} */
+                    confirm: true;
+                };
+            };
+        };
+        responses: {
+            /** @description Exchange with the resulting molecule ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceStatus"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "paused": true
+                 *     }
+                 */
+                "application/json": {
+                    enabled?: boolean;
+                    paused?: boolean;
+                    linker?: string | null;
+                    reviewer?: string | null;
+                    /** @description Owner permission for independently reviewed wording edits. Off initially. */
+                    allow_clarity?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceStatus"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    runMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     exportBundle: {
         parameters: {
             query?: never;
@@ -2892,6 +5188,490 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Imported"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecordDerived: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordDerived"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewSplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    parts: components["schemas"]["SplitPartInput"][];
+                    revision?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitPreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applySplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    parts: components["schemas"]["SplitPartInput"][];
+                    /** @description The parent revision shown in the preview */
+                    revision: number;
+                    client_key?: components["schemas"]["ClientKey"];
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Replayed retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitOp"];
+                };
+            };
+            /** @description Applied */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitOp"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoSplit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SplitUndo"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createMolecule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    rationale: string;
+                    members: string[];
+                    client_key?: components["schemas"]["ClientKey"];
+                };
+            };
+        };
+        responses: {
+            /** @description Replayed retry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMolecule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateMolecule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                    name?: string;
+                    rationale?: string;
+                    client_key?: components["schemas"]["ClientKey"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addMoleculeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MoleculeMember"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeMoleculeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MoleculeMember"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    dissolveMolecule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MoleculeState"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    restoreMolecule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["MoleculeState"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Molecule"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecordKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setRecordKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    kind: string;
+                    revision: number;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    pinRecordKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: components["requestBodies"]["KindPinChange"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    unpinRecordKind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: components["requestBodies"]["KindPinChange"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listEnrichmentProposals: {
+        parameters: {
+            query?: {
+                atom?: string;
+                state?: "pending" | "applied" | "rejected" | "stale" | "withdrawn";
+                op?: "classify" | "split" | "group" | "define" | "clarify";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["EnrichProposal"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawEnrichmentProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: components["requestBodies"]["KindPinChange"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rollbackEnrichmentDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: components["requestBodies"]["KindPinChange"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichProposal"];
                 };
             };
             default: components["responses"]["Problem"];

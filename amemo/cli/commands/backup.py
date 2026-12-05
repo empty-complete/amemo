@@ -14,16 +14,16 @@ from . import add, group
 
 
 def register(sub, shared) -> None:
-    _, inner = group(sub, shared, "backup", "бэкап базы: create, list, restore, verify")
-    p = add(inner, shared, "create", "дамп базы с манифестом (или полный снимок)", run_create)
-    p.add_argument("--snapshot", action="store_true", help="полный снимок: дамп и копия хранилища объектов")
-    p.add_argument("--keep", type=int, help="сколько последних дампов оставить (по умолчанию 14)")
-    add(inner, shared, "list", "готовые копии", run_list)
-    p = add(inner, shared, "restore", "восстановить в пустую базу AMEMO_DSN", run_restore)
-    p.add_argument("source", metavar="ИСТОЧНИК", help="манифест дампа (.json) или каталог снимка")
-    p.add_argument("--objects", metavar="DIR", help="куда восстановить хранилище снимка (по умолчанию AMEMO_DATA)")
-    p = add(inner, shared, "verify", "пробное восстановление во временную базу и поиск", run_verify)
-    p.add_argument("source", metavar="ИСТОЧНИК", help="манифест дампа (.json) или каталог снимка")
+    _, inner = group(sub, shared, "backup", "Create, list, restore or verify database backups.")
+    p = add(inner, shared, "create", "Create a database dump and manifest, or a full snapshot.", run_create)
+    p.add_argument("--snapshot", action="store_true", help="include a copy of the object store in the snapshot")
+    p.add_argument("--keep", type=int, help="number of recent dumps to keep (default 14 for a person)")
+    add(inner, shared, "list", "List available database dumps.", run_list)
+    p = add(inner, shared, "restore", "Restore into the empty database specified by AMEMO_DSN.", run_restore)
+    p.add_argument("source", metavar="SOURCE", help="dump manifest (.json) or snapshot directory")
+    p.add_argument("--objects", metavar="DIR", help="restore the snapshot's object store here (default AMEMO_DATA)")
+    p = add(inner, shared, "verify", "Test a restore and search in a temporary database.", run_verify)
+    p.add_argument("source", metavar="SOURCE", help="dump manifest (.json) or snapshot directory")
 
 
 def _person_only(ctx, what: str) -> None:
@@ -48,7 +48,7 @@ def run_create(ctx, args) -> int:
         made = backup.create(ctx.dsn(), target, **({"keep": args.keep} if args.keep is not None else {}))
     else:
         made = backup.create(ctx.dsn(), target, keep=None)     # модель копию добавляет, но старые не удаляет
-    ctx.emit(made, lambda m: f"Копия готова: {m.get('name') or m.get('dump') or target}")
+    ctx.emit(made, lambda m: f"Backup created: {m.get('name') or m.get('dump') or target}")
     return 0
 
 
@@ -56,8 +56,8 @@ def run_list(ctx, args) -> int:
     from ... import api
 
     items = api.backup_list(ctx.settings.backups)
-    ctx.emit(items, lambda found: "\n".join(f"{b['name']}  {b['created_at']}  {b['size']} байт" for b in found)
-             or f"Копий нет в {ctx.settings.backups}.")
+    ctx.emit(items, lambda found: "\n".join(f"{b['name']}  {b['created_at']}  {b['size']} bytes" for b in found)
+             or f"No backups in {ctx.settings.backups}.")
     return 0
 
 
@@ -68,7 +68,7 @@ def run_restore(ctx, args) -> int:
     source = Path(args.source)
     objects = Path(args.objects) if args.objects else (ctx.settings.data if source.is_dir() else None)
     done = backup.restore(source, ctx.dsn(), objects_root=objects)
-    ctx.emit(done, lambda d: f"Восстановлено: база {d['base_id']}, миграций {len(d['migrations'])}")
+    ctx.emit(done, lambda d: f"Restored database {d['base_id']} (migrations: {len(d['migrations'])}).")
     return 0
 
 
@@ -76,6 +76,6 @@ def run_verify(ctx, args) -> int:
     from ... import backup
 
     done = backup.verify(Path(args.source), ctx.dsn(), provider=None)
-    ctx.emit(done, lambda d: f"Копия проверена: база {d['base_id']} восстанавливается, поиск находит "
-                             f"{'пробный атом' if (d.get('search') or {}).get('found') else 'то, что есть'}")
+    ctx.emit(done, lambda d: f"Backup verified: restored database {d['base_id']} "
+                             f"({'search found the probe atom' if d['search']['found'] else 'no search probe'}).")
     return 0

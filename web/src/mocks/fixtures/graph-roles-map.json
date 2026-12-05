@@ -1,0 +1,223 @@
+{
+  "ref": null,
+  "nodes": [
+    {
+      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "label": "Влажность на метеостанции",
+      "kind_or_class": "topic",
+      "family": "object",
+      "status": "verified",
+      "pending": false,
+      "degree": 9,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+      "label": "Почему датчик врёт ночью",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 4,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+      "label": "Конденсат на плате",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 3,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+      "label": "Нагрев корпуса днём",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 5,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+      "label": "Калибровка по эталону",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 4,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+      "label": "Дрейф нуля",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 3,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
+      "label": "Поправка на температуру",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 3,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+      "label": "Вывод агента: влажность и температура связаны",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 3,
+      "author": "agent"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094c",
+      "label": "Фото платы",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 2,
+      "author": "owner"
+    },
+    {
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094f",
+      "label": "Отдельная мысль о питании",
+      "kind_or_class": "fact",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 2,
+      "author": "owner"
+    }
+  ],
+  "edges": [
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094c",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094f",
+      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+      "rel": "refines",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+      "rel": "depends_on",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+      "rel": "answers",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+      "rel": "refines",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
+      "rel": "contradicts",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+      "rel": "example_of",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+      "rel": "depends_on",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+      "rel": "answers",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094c",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+      "rel": "refines",
+      "confidence": null
+    },
+    {
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094f",
+      "rel": "see_also",
+      "confidence": null
+    }
+  ],
+  "truncated": false,
+  "total": 10
+}

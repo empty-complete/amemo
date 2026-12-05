@@ -1,0 +1,166 @@
+/* «Почему эта связь» в списке связей записи */
+/* раскрытая строка — на всю ширину списка, сетка без распирания: процентный flex-basis при подсчёте
+   собственной ширины Chromium берёт как max-content, и виджет вылезал за колонку на узком экране */
+.rel:has(> .lev) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+/* колонка виджетов записи — неявная auto-дорожка: с раскрытой историей она бралась по собственной ширине
+   содержимого (681 px при окне 375). Дорожка не шире колонки. */
+.widgets:has(.lev) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.widgets > .widget:has(.lev) {
+  min-width: 0;
+}
+.lev__toggle {
+  font: inherit;
+  font-size: var(--t-meta);
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 0 var(--s-3xs);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.lev__toggle:hover,
+.lev__toggle[aria-expanded="true"] {
+  color: var(--foreground);
+}
+.lev__toggle:focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 2px;
+}
+.lev {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+  padding-block: var(--s-xs) var(--s-2xs);
+  border-top: 1px solid var(--separator);
+  font-size: var(--t-label);
+}
+.lev p {
+  margin: 0;
+}
+.lev__est {
+  font-weight: 600;
+}
+.lev__est[data-class="unknown"] {
+  color: var(--warning);
+}
+.lev__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--s-sm);
+}
+.lev__item {
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-xs) var(--s-sm);
+  border-left: 3px solid var(--border);
+  min-width: 0;
+}
+.lev__item[data-state="published"] {
+  border-left-color: var(--success);
+}
+.lev__item[data-state="withdrawn"],
+.lev__item[data-state="rejected"] {
+  border-left-color: var(--danger);
+}
+.lev__item[data-state="stale"],
+.lev__item[data-state="pending"] {
+  border-left-color: var(--warning);
+}
+.lev__state {
+  font-weight: 600;
+}
+.lev__quote {
+  margin: 0;
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+.lev__quote figcaption {
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+.lev__quote blockquote {
+  margin: 0;
+  padding-inline-start: var(--s-sm);
+  border-inline-start: 2px solid var(--separator);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lev__who {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-3xs) var(--s-md);
+  margin: 0;
+}
+.lev__review {
+  display: contents;
+}
+.lev__who dt {
+  color: var(--muted);
+}
+.lev__who dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lev__verdict[data-verdict="accept"] {
+  color: var(--success);
+}
+.lev__verdict[data-verdict="reject"] {
+  color: var(--danger);
+}
+.lev__rreason {
+  display: block;
+}
+.lev__rules {
+  font-size: var(--t-meta);
+}
+.lev__actions {
+  display: grid;
+  gap: var(--s-xs);
+  max-width: 32rem;
+}
+.lev__actions .fld {
+  width: 100%;
+}
+.lev__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+}
+.lev__withdrawn {
+  display: grid;
+  gap: var(--s-xs);
+  margin-top: var(--s-sm);
+}
+.lev__withdrawn ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--s-xs);
+}
+.lev__withdrawn li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-sm);
+}
+@media (max-width: 40rem) {
+  .lev__who {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

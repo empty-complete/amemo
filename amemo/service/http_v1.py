@@ -62,7 +62,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader, RangeNotSatisfiable, Response
 from starlette.routing import Route
 
-from .. import api, bundle, journal, private
+from .. import api, bundle, drafts, journal, private
 from . import problems, session
 from .app import API, connection, provider
 
@@ -107,11 +107,19 @@ def _many(request: Request, name: str) -> list[str]:
     return [value for value in request.query_params.getlist(name) if value != ""]
 
 
+def _owner(request: Request) -> str:
+    """The person of this base (settings.agent): «Mine» is relative to them, whoever asks (amemo.authorship)."""
+    return request.app.state.settings.agent
+
+
 def get_session(request: Request) -> JSONResponse:
     session.grant(request)
     with connection(request) as conn:
-        return JSONResponse(api.session(conn, agent=request.state.agent, can_write=request.state.can_write,
-                                        provider=provider(request)))
+        out = api.session(conn, agent=request.state.agent, can_write=request.state.can_write,
+                          provider=provider(request))
+    # the owner may withdraw and restore links; the UI shows those actions only to the owner
+    return JSONResponse({**out, "owner": api.is_owner(request.state.agent, request.state.can_write,
+                                                      request.app.state.settings.agent)})
 
 
 def _journal(request: Request, result: dict, query: str, started: float) -> None:
@@ -128,7 +136,7 @@ def search(request: Request) -> JSONResponse:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
-                            about=_q(request, "about"))
+                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request))
     _journal(request, result, q, started)
     return JSONResponse(result)
 
@@ -137,9 +145,15 @@ def similar(request: Request) -> JSONResponse:
     started, ref, q = time.monotonic(), _q(request, "ref"), _q(request, "q")
     with connection(request) as conn:
         result = api.similar(conn, agent=request.state.agent, ref=ref, q=q, limit=_q(request, "limit"),
-                             provider=provider(request))
+                             provider=provider(request), author=_q(request, "author"), owner=_owner(request))
     _journal(request, result, ref or q, started)
     return JSONResponse(result)
+
+
+async def thought_suggestions(request: Request) -> JSONResponse:
+    body = await _body(request)
+    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text")))
+    return JSONResponse(rows, headers={"Cache-Control": "no-store"})
 
 
 def get_folders(request: Request) -> JSONResponse:
@@ -149,10 +163,12 @@ def get_folders(request: Request) -> JSONResponse:
 
 def list_records(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.record_list(conn, folder=_q(request, "folder"), kind=_many(request, "kind"),
+        return JSONResponse(api.record_list(conn, target=_q(request, "target"),
+                                            folder=_q(request, "folder"), kind=_many(request, "kind"),
                                             status=_many(request, "status"), tag=_many(request, "tag"),
                                             about=_q(request, "about"), limit=_q(request, "limit"),
-                                            cursor=_q(request, "cursor"), nested=_q(request, "nested")))
+                                            cursor=_q(request, "cursor"), nested=_q(request, "nested"),
+                                            author=_q(request, "author"), owner=_owner(request)))
 
 
 def get_record(request: Request) -> JSONResponse:
@@ -176,19 +192,36 @@ def get_card(request: Request) -> JSONResponse:
 
 
 @contextlib.contextmanager
-def _heavy(request: Request):
+def _heavy(request: Request, *, snapshot: bool = False):
     """Соединение в транзакции с SET LOCAL statement_timeout: предел действует только до её конца."""
     with connection(request) as conn, conn.transaction():
+        if snapshot:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         conn.execute(f"SET LOCAL statement_timeout = {int(HEAVY_TIMEOUT_MS)}")
         yield conn
 
 
 def get_graph(request: Request) -> JSONResponse:
-    with _heavy(request) as conn:
-        return JSONResponse(api.graph(conn, _q(request, "ref"), depth=_q(request, "depth"), limit=_q(request, "limit"),
+    ref, limit = _q(request, "ref"), _q(request, "limit")
+    with _heavy(request, snapshot=bool(ref) or limit == "all") as conn:
+        return JSONResponse(api.graph(conn, ref, depth=_q(request, "depth"), limit=limit,
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
-                                      kind=_many(request, "kind"), folder=_q(request, "folder")))
+                                      kind=_many(request, "kind"), folder=_q(request, "folder"),
+                                      owner=_owner(request)))
+
+
+def get_graph_roles(request: Request) -> JSONResponse:
+    with _heavy(request, snapshot=True) as conn:
+        return JSONResponse(api.graph_roles(conn, scope=_q(request, "scope"), owner=_owner(request),
+                                            status=_many(request, "status")))
+
+
+def get_graph_bridge(request: Request) -> JSONResponse:
+    with _heavy(request, snapshot=True) as conn:
+        return JSONResponse(api.graph_bridge(conn, _q(request, "ref"), scope=_q(request, "scope"),
+                                             owner=_owner(request), status=_many(request, "status"),
+                                             snapshot=_q(request, "snapshot")))
 
 
 def get_changes(request: Request) -> JSONResponse:
@@ -332,12 +365,87 @@ async def _call(request: Request, operation):
     return await run_in_threadpool(run)
 
 
+# --- semantic link review: run-credential operations, scoped history, owner withdrawal ---
+
+def _run_principal(request: Request):
+    """Only session.Guard sets it, from a verified one-run credential; headers and body never do."""
+    return getattr(request.state, "run_principal", None)
+
+
+async def propose_link(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.link_propose(
+        conn, principal=_run_principal(request), rel=body.get("rel"), src=body.get("src"), dst=body.get("dst"),
+        reason=body.get("reason"), rules_version=body.get("rules_version"))))
+
+
+async def claim_link_reviews(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.link_review_claim(
+        conn, principal=_run_principal(request), limit=body.get("limit"))))
+
+
+async def resolve_link_proposal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.link_review_resolve(
+        conn, request.path_params["id"], principal=_run_principal(request), verdict=body.get("verdict"),
+        reason=body.get("reason"), counter=body.get("counter"))))
+
+
+async def release_link_proposal(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.link_review_release(
+        conn, request.path_params["id"], principal=_run_principal(request))))
+
+
+async def get_link_changes(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.link_changes(
+        conn, principal=_run_principal(request), cursor=_q(request, "cursor"), limit=_q(request, "limit"))))
+
+
+async def list_link_proposals(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.link_proposals(
+        conn, principal=_run_principal(request), atom=_q(request, "atom"), state=_q(request, "state"),
+        limit=_q(request, "limit"))))
+
+
+async def get_link_proposal(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.link_proposal(
+        conn, request.path_params["id"], principal=_run_principal(request))))
+
+
+async def withdraw_link(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.link_withdraw(
+        conn, request.path_params["id"], agent=request.state.agent, can_write=request.state.can_write,
+        owner=request.app.state.settings.agent, reason=body.get("reason"))))
+
+
+async def restore_link_veto(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.link_restore(
+        conn, request.path_params["id"], agent=request.state.agent, can_write=request.state.can_write,
+        owner=request.app.state.settings.agent)))
+
+
+async def list_link_vetoes(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.link_vetoes(
+        conn, principal=_run_principal(request), atom=_q(request, "atom"), active=_q(request, "active"))))
+
+
 # --- очередь проверки ---
 
 def list_review_items(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.review_items(conn, state=_q(request, "state"), reason=_q(request, "reason"),
                                              record=_q(request, "record"), limit=_q(request, "limit")))
+
+
+def list_review_queue(request: Request) -> JSONResponse:
+    with _heavy(request, snapshot=True) as conn:
+        return JSONResponse(api.review_queue_page(
+            conn, state=_q(request, "state"), reason=_q(request, "reason"), who=_q(request, "who"),
+            object_ref=_q(request, "object"), about=_q(request, "about"), query=_q(request, "q"),
+            limit=_q(request, "limit"), cursor=_q(request, "cursor"),
+            owner=request.state.agent == request.app.state.settings.agent and not getattr(request.state, "run_principal", None)))
 
 
 def get_review_item(request: Request) -> JSONResponse:
@@ -391,9 +499,61 @@ async def create_task(request: Request) -> JSONResponse:
 async def submit(request: Request) -> JSONResponse:
     body = await _body(request)
     state = request.app.state
-    return JSONResponse(await _call(request, lambda conn: api.submit(
+    result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
-        links=body.get("links"), reason=body.get("reason"), provider=provider(request))))
+        links=body.get("links"), reason=body.get("reason"), provider=provider(request),
+        client_key=body.get("client_key")))
+    if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
+        state.capture_work.wake.set()
+    return JSONResponse(result)
+
+
+# --- drafts on the device (plan 2026-12-04-amemo-offline-capture; format in amemo/drafts.py) ---
+
+def _drafts_owner(request: Request) -> Path:
+    """Drafts belong to the person of the local service: the model and the shared service (tokens) get 403."""
+    settings = request.app.state.settings
+    if getattr(request.state, "token", None) is not None or request.state.agent != settings.agent:
+        raise problems.Problem(403, "forbidden", "drafts on the device belong to the person of the local service")
+    return settings.state
+
+
+def _draft_error(e: Exception) -> problems.Problem:
+    if isinstance(e, drafts.NotYours):
+        return problems.Problem(404, "not_found", "no such draft of this vault")
+    if isinstance(e, drafts.PrivateDraft):
+        return problems.Problem(422, "private_draft", str(e))
+    if isinstance(e, drafts.Changed):
+        return problems.Problem(409, "draft_changed", str(e))
+    return problems.Problem(400, "bad_request", str(e))
+
+
+def list_drafts(request: Request) -> JSONResponse:
+    """Every draft on the device with its state. Text goes out only for this vault's drafts without a private span;
+    a private original, another vault's draft and an unbound one go out as metadata (recovered in the native shell,
+    where the original stays)."""
+    state = _drafts_owner(request)
+    return JSONResponse({"drafts": drafts.public_listing(state, vault=request.app.state.base_id)})
+
+
+async def save_draft(request: Request) -> JSONResponse:
+    state = _drafts_owner(request)
+    body = await _body(request)
+    try:
+        saved = await run_in_threadpool(lambda: drafts.save(state, {**body, "id": request.path_params["id"]},
+                                                           vault=request.app.state.base_id))
+    except (ValueError, drafts.NotYours) as e:
+        raise _draft_error(e) from None
+    return JSONResponse({"id": saved["id"], "saved": "device", "updated": saved["updated"]})
+
+
+def delete_draft(request: Request) -> Response:
+    try:
+        drafts.remove_owned(_drafts_owner(request), request.path_params["id"], vault=request.app.state.base_id,
+                            file=_q(request, "file"), updated=_q(request, "updated"))
+    except (ValueError, drafts.NotYours) as e:
+        raise _draft_error(e) from None
+    return Response(status_code=204)
 
 
 # --- папки ---
@@ -748,6 +908,7 @@ def get_openapi(request: Request) -> JSONResponse:
 ROUTES = [
     Route(f"{API}/session", get_session, methods=["GET"]),
     Route(f"{API}/search", search, methods=["GET"]),
+    Route(f"{API}/thought-suggestions", thought_suggestions, methods=["POST"]),
     Route(f"{API}/similar", similar, methods=["GET"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
@@ -758,9 +919,21 @@ ROUTES = [
     Route(f"{API}/records/{{ref}}", get_record, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/history", get_history, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/links", get_links, methods=["GET"]),
+    Route(f"{API}/link-proposals", list_link_proposals, methods=["GET"]),
+    Route(f"{API}/link-proposals", propose_link, methods=["POST"]),
+    Route(f"{API}/link-proposals/{{id}}", get_link_proposal, methods=["GET"]),
+    Route(f"{API}/link-proposals/{{id}}/resolve", resolve_link_proposal, methods=["POST"]),
+    Route(f"{API}/link-proposals/{{id}}/release", release_link_proposal, methods=["POST"]),
+    Route(f"{API}/link-reviews/claim", claim_link_reviews, methods=["POST"]),
+    Route(f"{API}/link-changes", get_link_changes, methods=["GET"]),
+    Route(f"{API}/links/{{id}}/withdraw", withdraw_link, methods=["POST"]),
+    Route(f"{API}/link-vetoes", list_link_vetoes, methods=["GET"]),
+    Route(f"{API}/link-vetoes/{{id}}/restore", restore_link_veto, methods=["POST"]),
     Route(f"{API}/records/{{ref}}/folder", move_record, methods=["PATCH"]),
     Route(f"{API}/entities/{{ref}}/card", get_card, methods=["GET"]),
     Route(f"{API}/graph", get_graph, methods=["GET"]),
+    Route(f"{API}/graph/roles", get_graph_roles, methods=["GET"]),
+    Route(f"{API}/graph/roles/bridge", get_graph_bridge, methods=["GET"]),
     Route(f"{API}/changes", get_changes, methods=["GET"]),
     Route(f"{API}/objects", list_objects, methods=["GET"]),
     Route(f"{API}/objects", upload_object, methods=["POST"]),
@@ -768,6 +941,7 @@ ROUTES = [
     Route(f"{API}/objects/{{id}}/versions/{{n}}/content", get_object_content, methods=["GET"]),
     Route(f"{API}/objects/{{id}}/versions/{{n}}/text", get_object_text, methods=["GET"]),
     Route(f"{API}/objects/{{id}}/versions/{{n}}/sheet", get_object_sheet, methods=["GET"]),
+    Route(f"{API}/review/queue", list_review_queue, methods=["GET"]),
     Route(f"{API}/review/items", list_review_items, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}", get_review_item, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}/resolve", resolve_review_item, methods=["POST"]),
@@ -777,6 +951,9 @@ ROUTES = [
     Route(f"{API}/tasks", list_tasks, methods=["GET"]),
     Route(f"{API}/tasks", create_task, methods=["POST"]),
     Route(f"{API}/submit", submit, methods=["POST"]),
+    Route(f"{API}/drafts", list_drafts, methods=["GET"]),
+    Route(f"{API}/drafts/{{id}}", save_draft, methods=["PUT"]),
+    Route(f"{API}/drafts/{{id}}", delete_draft, methods=["DELETE"]),
     Route(f"{API}/vocab/{{scheme}}", get_vocab, methods=["GET"]),
     Route(f"{API}/tags", get_tags, methods=["GET"]),
     Route(f"{API}/suggest", get_suggest, methods=["GET"]),

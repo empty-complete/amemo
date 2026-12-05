@@ -77,16 +77,39 @@ def _value_text(v: dict) -> str:
     return ""
 
 
-def _place(selectors: list[dict]) -> str:
+def default_title() -> str:
+    return "Anthology" if lang.current() == "en" else "Антология"
+
+
+def _record_noun(count: int, english: bool) -> str:
+    if english:
+        return "record" if count == 1 else "records"
+    if 11 <= count % 100 <= 14:
+        return "записей"
+    if count % 10 == 1:
+        return "запись"
+    if 2 <= count % 10 <= 4:
+        return "записи"
+    return "записей"
+
+
+def _place(selectors: list[dict], english: bool) -> str:
     out = []
+    prefixes = {"page": "p. " if english else "с. ", "sheet": "sheet " if english else "лист "}
     for s in selectors or ():
         t, v = s.get("type"), s.get("label") or s.get("value")
-        out.append({"page": f"с. {v}", "sheet": f"лист {v}", "range": str(v)}.get(t, str(v)))
+        out.append(f"{prefixes.get(t, '')}{v}")
     return ", ".join(out)
 
 
-def report(conn: psycopg.Connection, refs: list[str], *, title: str = "Антология") -> str:
+def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = None) -> str:
     """HTML-отчёт по атомам refs: группы по объектам (about), в группе — запись, значения, суть, источники."""
+    language = lang.current() or "ru"
+    english = language == "en"
+    if title is None:
+        title = default_title()
+    basis_label = "basis" if english else "основание"
+    sources_label = "Sources" if english else "Источники"
     ids = {uuid.UUID(r.split(":", 1)[1]) for r in refs}
     atoms = bundle._current(conn, "atom", ids)  # noqa: SLF001
     about_ids = {uuid.UUID(a.split(":", 1)[1]) for r in atoms.values() for a in r["payload"].get("about") or ()}
@@ -108,7 +131,7 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str = "Анто�
 
     def group_title(ref: str) -> str:
         if not ref:
-            return "Без объекта"
+            return "No object" if english else "Без объекта"
         row = entities.get(uuid.UUID(ref.split(":", 1)[1]))
         return _label(row["payload"]) if row else ref
 
@@ -123,21 +146,26 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str = "Анто�
             for s in found.get(r["id"]) or ():
                 quote = f" — «{e(s['quote'])}»" if s.get("quote") else ""
                 srcs.append(f"<li>{e(object_name(str(s['object'])))}"
-                            f"{', ' + e(_place(s.get('selectors') or [])) if s.get('selectors') else ''}{quote}</li>")
+                            f"{', ' + e(_place(s['selectors'], english)) if s.get('selectors') else ''}{quote}</li>")
             basis = p.get("basis")
+            basis_text = f" · {basis_label}: {e(basis)}" if basis and not srcs else ""
+            sources_html = f'<ul class=src aria-label="{sources_label}">{"".join(srcs)}</ul>' if srcs else ""
             items.append(
                 "<article>"
                 f"<h3>{e(_label(p))}</h3>"
                 f"<p class=meta>{e(p.get('kind', ''))}{' · ' + e(vals) if vals else ''}"
-                f"{' · основание: ' + e(basis) if basis and not srcs else ''}</p>"
+                f"{basis_text}</p>"
                 f"{'<p>' + e(_text(p.get('summary_plain'))) + '</p>' if p.get('summary_plain') else ''}"
-                f"{'<ul class=src>' + ''.join(srcs) + '</ul>' if srcs else ''}"
+                f"{sources_html}"
                 f"<p class=ref>atm:{r['record_id']}</p>"
                 "</article>")
         parts.append(f"<section><h2>{e(group_title(key))}</h2>{''.join(items)}</section>")
     made = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    count = len(atoms)
+    selection_label = "verified and preferred" if english else "проверенное и предпочтительное"
+    lead = f"{count} {_record_noun(count, english)} · {selection_label}"
     return (
-        "<!doctype html><html lang=ru><meta charset=utf-8>"
+        f"<!doctype html><html lang={language}><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width, initial-scale=1'>"
         f"<title>{e(title)}</title>"
         "<style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;"
@@ -147,12 +175,12 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str = "Анто�
         "ul.src{margin:.25rem 0;padding-left:1.1rem;font-size:.9rem}"
         "@media (prefers-color-scheme:dark){body{color:#e8eaef;background:#16181d}h2{border-color:#33363f}"
         ".meta,.ref,.lead{color:#a2a7b4}}</style>"
-        f"<h1>{e(title)}</h1><p class=lead>{len(atoms)} записей · проверенное и предпочтительное · {made}</p>"
+        f"<h1>{e(title)}</h1><p class=lead>{lead} · {made}</p>"
         + "".join(parts) + "</html>")
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selection: Selection = Selection(),
-           with_files: bool = False, title: str = "Антология") -> dict:
+           with_files: bool = False, title: str | None = None) -> dict:
     """Записать антологию подборкой в folder (zip, если имя кончается на .zip) и вернуть
     {"manifest": манифест amem.bundle/1, "refs": атомы, "report": HTML-отчёт}. Пустой отбор — BundleError."""
     refs = select(conn, selection)

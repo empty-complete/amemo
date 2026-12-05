@@ -1,0 +1,188 @@
+/* «Настройки → Фоновое связывание» */
+.mnt {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-label);
+}
+.mnt h2 {
+  font-size: var(--t-label);
+  color: var(--muted);
+  margin: 0;
+}
+.mnt h3 {
+  font-size: var(--t-meta);
+  font-weight: 600;
+  text-transform: none;
+  color: var(--muted);
+  margin: var(--s-sm) 0 0;
+}
+.mnt p,
+.mnt ul {
+  margin: 0;
+}
+.mnt__lead {
+  text-wrap: pretty;
+  max-width: 60ch;
+}
+.mnt__state {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  font-weight: 600;
+}
+.mnt__dot {
+  inline-size: 0.6rem;
+  block-size: 0.6rem;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+.mnt__state[data-state="idle"] .mnt__dot,
+.mnt__state[data-state="running"] .mnt__dot {
+  background: var(--success);
+}
+.mnt__state[data-state="paused"] .mnt__dot {
+  background: var(--warning);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mnt__state[data-state="running"] .mnt__dot {
+    animation: mnt-pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes mnt-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.mnt__explain {
+  text-wrap: pretty;
+}
+.mnt__result {
+  font-weight: 600;
+}
+.mnt__last[data-result="failed"] .mnt__result,
+.mnt__last[data-result="refused"] .mnt__result {
+  color: var(--danger);
+}
+.mnt__reasons,
+.mnt__wait ul {
+  padding-inline-start: 1.2rem;
+  display: grid;
+  gap: var(--s-3xs);
+}
+.mnt__wait {
+  display: grid;
+  gap: var(--s-3xs);
+}
+.mnt__n {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.mnt__review {
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 8px);
+}
+.mnt__review[data-ok="false"] {
+  border-color: var(--warning);
+}
+.mnt__review-head {
+  font-weight: 600;
+}
+.mnt__why {
+  text-wrap: pretty;
+}
+.mnt__exs {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.mnt__ex {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--s-md);
+}
+.mnt__ex dt {
+  color: var(--muted);
+}
+.mnt__ex dd {
+  margin: 0;
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+.mnt__model,
+.mnt code {
+  overflow-wrap: anywhere;
+}
+.mnt__bad {
+  color: var(--danger);
+}
+.mnt__ctl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+  margin-top: var(--s-xs);
+}
+.mnt__ro {
+  margin-top: var(--s-xs);
+}
+.mnt details > summary {
+  cursor: pointer;
+  color: var(--muted);
+  margin-top: var(--s-sm);
+}
+.mnt details > summary:focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 2px;
+}
+.mnt__runs ul,
+.mnt__unsupported ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: var(--s-xs);
+  margin-top: var(--s-xs);
+}
+.mnt__runs li {
+  display: grid;
+  gap: var(--s-3xs);
+  padding-block-end: var(--s-xs);
+  border-bottom: 1px solid var(--separator);
+}
+.mnt__run-head {
+  font-weight: 600;
+}
+.mnt__form {
+  display: grid;
+  gap: var(--s-xs);
+  margin-top: var(--s-xs);
+  max-width: 32rem;
+}
+.mnt__form label {
+  display: grid;
+  gap: var(--s-3xs);
+}
+@media (max-width: 40rem) {
+  .mnt__ex {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-3xs);
+  }
+}
+.mnt__err-detail code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mnt__clarity {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+  margin-block: 1em;
+}
+.mnt__clarity small {
+  display: block;
+}

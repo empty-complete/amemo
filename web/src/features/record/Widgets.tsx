@@ -4,13 +4,17 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
+import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { FileLink } from "../../ui/FileLink";
 import { formatDate, formatTime } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { eventText } from "../changes/event";
+import { LinkEvidence } from "../linkreview/LinkEvidence";
+import { WithdrawLink, WithdrawnLinks } from "../linkreview/OwnerActions";
 import { recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
@@ -62,6 +66,36 @@ export function SourcesWidget({
   );
 }
 
+export function AttachmentsWidget({ files }: { files: NonNullable<View["attachments"]> }) {
+  const { t } = useTranslation();
+  if (!files.length) return null;
+  return (
+    <section className="widget" aria-labelledby="w-attachments">
+      <h2 id="w-attachments">{t("record.attachments")}</h2>
+      <ul className="srcs">
+        {files.map((file, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a revision fixes the order and can contain repeated files.
+          <li key={`${file.object}-${file.object_version}-${i}`}>
+            <FileLink
+              className="src attached-file"
+              href={contentUrl(file.object.replace(/^obj:/, ""), file.object_version)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Icon name="file" />
+              <span className="src__main">
+                <span className="name">{file.label}</span>{" "}
+                <span className="place">{t("source.version", { n: file.object_version })}</span>
+              </span>
+              <Icon name="external" />
+            </FileLink>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Связи в обе стороны: «см. также → …», «← подтверждает …». */
 export function LinksWidget({ recordRef }: { recordRef: string }) {
   const { t } = useTranslation();
@@ -87,7 +121,7 @@ export function LinksWidget({ recordRef }: { recordRef: string }) {
         <div className="rels">
           {groups.map(([dir, ls]) =>
             ls.map((l) => (
-              <span className="rel" key={l.id}>
+              <div className="rel" key={l.id}>
                 <span className="r">
                   {l.direction === "in" ? "← " : ""}
                   {t(`record.rel.${l.rel}`, { defaultValue: l.rel })}
@@ -96,11 +130,15 @@ export function LinksWidget({ recordRef }: { recordRef: string }) {
                 <Link {...recordPath(l.other.ref)} title={dir}>
                   {l.other.label}
                 </Link>
-              </span>
+                <LinkEvidence recordRef={recordRef} link={l}>
+                  <WithdrawLink recordRef={recordRef} link={l} />
+                </LinkEvidence>
+              </div>
             )),
           )}
         </div>
       )}
+      <WithdrawnLinks recordRef={recordRef} />
     </section>
   );
 }
@@ -124,20 +162,40 @@ function Lazy({ title, children }: { title: string; children: (open: boolean) =>
 
 type View = components["schemas"]["RecordView"];
 
-/** Прежняя ревизия против текущей: что вернётся, если её вернуть. */
-function RevisionDiff({ view, n }: { view: View; n: number }) {
+function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions: number[] }) {
   const { t } = useTranslation();
+  const [to, setTo] = useState(view.revision);
   const old = useQuery(q.recordAt(view.ref, n));
-  if (old.isPending) return <RegionState state="loading" />;
-  if (old.isError) return <RegionState state="error" message={errorText(old.error, t("region.offline"))} />;
-  const changes = fieldDiff(
-    view.payload as Record<string, unknown>,
-    old.data.payload as Record<string, unknown>,
-  );
-  return changes.length ? (
-    <DiffFields changes={changes} />
-  ) : (
-    <p className="muted">{t("record.same_as_now")}</p>
+  const other = useQuery({ ...q.recordAt(view.ref, to), enabled: to !== view.revision });
+  const target = to === view.revision ? view : other.data;
+  const changes =
+    target && old.data
+      ? fieldDiff(old.data.payload as Record<string, unknown>, target.payload as Record<string, unknown>)
+      : [];
+  return (
+    <div className="hist__compare">
+      <label>
+        {t("record.version_from", { n })}{" "}
+        <select className="fld" value={to} onChange={(e) => setTo(Number(e.target.value))}>
+          {revisions
+            .filter((v) => v !== n)
+            .map((v) => (
+              <option key={v} value={v}>
+                {t("record.version_number", { n: v })}
+              </option>
+            ))}
+        </select>
+      </label>
+      {old.isError || (to !== view.revision && other.isError) ? (
+        <RegionState state="error" message={t("region.offline")} />
+      ) : !old.data || !target ? (
+        <RegionState state="loading" />
+      ) : changes.length ? (
+        <DiffFields changes={changes} />
+      ) : (
+        <p className="muted">{t("record.same_versions")}</p>
+      )}
+    </div>
   );
 }
 
@@ -149,56 +207,97 @@ export function HistoryList({ recordRef, view }: { recordRef: string; view?: Vie
   const qc = useQueryClient();
   const submit = useSubmit();
   const [open, setOpen] = useState<number | null>(null);
-  const person = !!session.data?.agent.startsWith("person:");
+  const [failure, setFailure] = useState("");
+  const [restoring, setRestoring] = useState(false);
+  const person = !!session.data?.can_write && session.data.agent.startsWith("person:");
   const restore = async (n: number) => {
-    if (!view) return;
-    const old = await qc.fetchQuery(q.recordAt(view.ref, n));
-    const label = pickText((old.payload as { label?: LangString }).label, i18n.language) || view.ref;
-    submit(
-      {
-        proposals: [
-          {
-            target: view.target,
-            payload: old.payload as never,
-            record_id: view.ref.replace(/^(atm|ent):/, ""),
+    if (!view || restoring) return;
+    setFailure("");
+    setRestoring(true);
+    try {
+      const old = await qc.fetchQuery(q.recordAt(view.ref, n));
+      const label = pickText((old.payload as { label?: LangString }).label, i18n.language) || view.ref;
+      submit(
+        {
+          proposals: [
+            {
+              target: view.target,
+              payload: old.payload as never,
+              record_id: view.ref.replace(/^(atm|ent):/, ""),
+              base_revision: view.revision,
+            },
+          ],
+          reason: t("record.restored", { n }),
+        },
+        {
+          label,
+          what: t("record.restored", { n }),
+          kind: "revert",
+          about: [],
+          onIssues: (issues, message) => {
+            if (issues.some((issue) => issue.code === "revision_stale")) {
+              setFailure(t("record.restore_stale"));
+              void qc.invalidateQueries({ queryKey: q.record(view.ref).queryKey });
+              void qc.invalidateQueries({ queryKey: q.history(view.ref).queryKey });
+            } else setFailure(message);
           },
-        ],
-      },
-      { label, what: t("record.restored", { n }), kind: "revert", about: [] },
-    );
+        },
+      );
+    } catch (e) {
+      setFailure(errorText(e, t("region.offline")));
+    } finally {
+      setRestoring(false);
+    }
   };
   if (h.isPending) return <RegionState state="loading" />;
   if (h.isError) return <RegionState state="error" message={errorText(h.error, t("region.offline"))} />;
   if (!h.data.events.length) return <p className="muted">{t("record.no_history")}</p>;
+  const revisions = h.data.events.flatMap((e) =>
+    e.type === "revision" && e.revision != null ? [e.revision] : [],
+  );
   return (
-    <ol className="hist">
-      {h.data.events.map((e) => (
-        <li key={e.id}>
-          <time dateTime={e.at}>
-            {formatDate(e.at, i18n.language)}, {formatTime(e.at, i18n.language)}
-          </time>
-          <span>{eventText(e, t, i18n.language, session.data?.agent)}</span>
-          {view && e.type === "revision" && e.revision != null && e.revision !== view.revision && (
-            <span className="hist__acts">
-              <button
-                type="button"
-                className="linkbtn"
-                aria-expanded={open === e.revision}
-                onClick={() => setOpen(open === e.revision ? null : (e.revision ?? null))}
-              >
-                {t("record.compare_now")}
-              </button>
-              {person && (
-                <button type="button" className="linkbtn" onClick={() => void restore(e.revision as number)}>
-                  {t("record.restore")}
+    <>
+      {failure && (
+        <p className="fielderr" role="alert">
+          {failure}
+        </p>
+      )}
+      <ol className="hist">
+        {h.data.events.map((e) => (
+          <li key={e.id}>
+            <time dateTime={e.at}>
+              {formatDate(e.at, i18n.language)}, {formatTime(e.at, i18n.language)}
+            </time>
+            <span>{eventText(e, t, i18n.language, session.data?.agent)}</span>
+            {view && e.type === "revision" && e.revision != null && e.revision !== view.revision && (
+              <span className="hist__acts">
+                <button
+                  type="button"
+                  className="linkbtn"
+                  aria-expanded={open === e.revision}
+                  onClick={() => setOpen(open === e.revision ? null : (e.revision ?? null))}
+                >
+                  {t("record.compare_now")}
                 </button>
-              )}
-            </span>
-          )}
-          {view && open === e.revision && e.revision != null && <RevisionDiff view={view} n={e.revision} />}
-        </li>
-      ))}
-    </ol>
+                {person && (
+                  <button
+                    type="button"
+                    className="linkbtn"
+                    disabled={restoring}
+                    onClick={() => void restore(e.revision as number)}
+                  >
+                    {t("record.restore")}
+                  </button>
+                )}
+              </span>
+            )}
+            {view && open === e.revision && e.revision != null && (
+              <RevisionDiff view={view} n={e.revision} revisions={revisions} />
+            )}
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 

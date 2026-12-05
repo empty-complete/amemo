@@ -1,0 +1,99 @@
+import { expect, test } from "@playwright/test";
+
+test("the first screen saves a thought, opens its record and keeps the map shortcut", async ({ page }) => {
+  await page.goto("./");
+  const field = page.locator("textarea[data-home-input]");
+  await expect(field).toBeFocused();
+  await expect(page.getByRole("application")).toHaveCount(0);
+  const text = "Сохранить первую мысль\nи её продолжение cafe\u0301";
+  const save = page.getByRole("button", { name: "Запомнить", exact: true });
+  await expect(save).toHaveCount(0);
+  await field.fill(text);
+  await expect(save).toHaveText("Запомнить");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toHaveCount(0);
+  await page.reload();
+  await expect(field).toHaveValue(text);
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/api/v1/submit") && r.request().method() === "POST",
+  );
+  await field.press("Control+Enter");
+  const created = await (await response).json();
+  const link = page.getByRole("link", { name: "Открыть запись", exact: true });
+  await expect(link).toHaveAttribute("href", new RegExp(encodeURIComponent(created.records[0].ref)));
+  await expect(field).toHaveValue("");
+  await link.click();
+  await expect(page).toHaveURL((url) => decodeURIComponent(url.pathname).endsWith(created.records[0].ref));
+  const record = await page.request.get(`/api/v1/records/${created.records[0].ref}`);
+  expect((await record.json()).payload.body.ru).toBe(text);
+  await page.goBack();
+  await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
+  await expect(page.getByRole("application").first()).toBeVisible();
+  await page.keyboard.press("Control+n");
+  await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.goBack();
+  await expect(field).toBeVisible();
+});
+
+test("the English mobile home keeps a draft while switching between the left chat and folders", async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => localStorage.setItem("amemo.locale", "en"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./");
+  const field = page.locator("textarea[data-home-input]");
+  await expect(page.locator(".thought-suggestions li a").first()).toBeVisible();
+  await expect(page.locator(".keeper-status")).toBeInViewport();
+  await page.screenshot({
+    path: info.outputPath("capture-home-phone.png"),
+    animations: "disabled",
+    scale: "css",
+  });
+  await field.fill("A thought to finish here");
+  const chat = page.getByRole("banner").getByRole("button", { name: "Vault keeper", exact: true });
+  await chat.click();
+  const panel = page.locator("#agent-chat-panel");
+  await expect(panel).toBeVisible();
+  await expect(chat).toHaveAttribute("aria-expanded", "true");
+  await expect(field).toBeHidden();
+  await page.locator(".bar__menu").click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator("#folders")).toBeVisible();
+  await page.locator(".bar__menu").click();
+  await expect(field).toHaveValue("A thought to finish here");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole("link", { name: "Memory Map", exact: true }).click();
+  await page.getByRole("link", { name: "Back to capture" }).click();
+  await expect(field).toHaveValue("A thought to finish here");
+});
+
+test("the profile personalizes the greeting and related thoughts lead to a real record", async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => localStorage.setItem("amemo.theme", "dark"));
+  await page.goto("./");
+  await page.getByRole("button", { name: /Профиль$/u }).click();
+  const settings = page.getByRole("dialog");
+  await settings.getByRole("textbox", { name: "Как к вам обращаться?" }).fill("Саша");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /, Саша$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Саша, Профиль", exact: true })).toBeVisible();
+  const suggestions = page.locator(".thought-suggestions");
+  await expect(suggestions.getByRole("link").first()).toBeVisible();
+  await expect(page.locator(".keeper-status")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("capture-home.png"), animations: "disabled", scale: "css" });
+  const field = page.locator("textarea[data-home-input]");
+  await field.fill("погрешность влажности");
+  const hit = suggestions
+    .getByRole("link")
+    .filter({ hasText: /Погрешность влажности/ })
+    .first();
+  await expect(hit).toBeVisible();
+  const href = await hit.getAttribute("href");
+  await hit.click();
+  expect(new URL(page.url()).pathname).toBe(new URL(href ?? "", page.url()).pathname);
+  await page.goBack();
+  await expect(field).toHaveValue("погрешность влажности");
+});

@@ -20,25 +20,25 @@ from . import add
 
 
 def register(sub, shared) -> None:
-    p = add(sub, shared, "hook", "хук Claude Code: JSON события на stdin, ответ протокола хуков в stdout (код 0)",
+    p = add(sub, shared, "hook", "Read a hook event as JSON from stdin and write the response to stdout (exit code 0).",
             run_hook)
-    p.add_argument("event", metavar="СОБЫТИЕ", help="SessionStart, UserPromptSubmit или PreCompact")
+    p.add_argument("event", metavar="EVENT", help="SessionStart, UserPromptSubmit, PreCompact or Stop")
 
-    for name, help_, run in (("install", "поставить amemo в агента: сервер MCP, хуки, навыки (cowork — zip-плагин)",
+    for name, help_, run in (("install", "Install the amemo MCP server, hooks and skills (Cowork uses a plugin ZIP).",
                               run_install),
-                             ("uninstall", "убрать amemo из агента (только поставленное установщиком)",
+                             ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
         p = add(sub, shared, name, help_, run)
-        p.add_argument("target", metavar="АГЕНТ", choices=("claude-code", "codex", "cowork"),
-                       help="claude-code, codex или cowork (zip-плагин для Claude Cowork)")
-        p.add_argument("--project", metavar="DIR", type=Path, help="в проект DIR, а не глобально")
+        p.add_argument("target", metavar="AGENT", choices=("claude-code", "codex", "opencode", "cowork"),
+                       help="claude-code, codex, opencode or cowork (plugin ZIP for Claude Cowork)")
+        p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
-                       help="cowork: путь к zip плагина (по умолчанию ~/amemo-plugin.zip)")
-        p.add_argument("--dry-run", action="store_true", help="показать изменения, ничего не записывая")
+                       help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
+        p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
         if name == "install":
             p.add_argument("--unless-synced", action="store_true",
-                           help="claude-code: если плагин amemo из аккаунта claude.ai уже в Claude Code — снять "
-                                "прямую установку, иначе поставить")
+                           help="use a direct Claude Code installation until the claude.ai account plugin syncs, "
+                                "then remove the direct installation")
 
 
 def run_hook(ctx, args) -> int:
@@ -85,7 +85,7 @@ def _run(ctx, args, *, remove: bool) -> int:
         for line in report.notes:
             ctx.note(f"amemo: {line}")
         for line in report.warnings:
-            ctx.note(f"amemo: предупреждение: {line}")
+            ctx.note(f"amemo: warning: {line}")
     data = report.to_json()
     if unless_synced:
         data["synced"] = synced

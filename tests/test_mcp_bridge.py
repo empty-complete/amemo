@@ -153,3 +153,28 @@ def test_amemo_mcp_goes_through_the_running_service(service):
                 with pytest.raises(Exception, match="not answering"):
                     await client.call_tool("amemo_search", {"query": "анкер М10"})
     sync(main)
+
+
+def test_modern_stdio_bridges_follow_only_their_own_reads(service, base):
+    params = StdioServerParameters(command=sys.executable, args=["-m", "amemo.cli", "mcp", "--agent", AGENT],
+                                   env=service.env)
+
+    async def main():
+        with anyio.fail_after(90):
+            async with Client(params) as one, Client(params) as two:
+                assert one.protocol_version == two.protocol_version == "2026-07-28"
+                opened = await one.call_tool("amemo_explore", {})
+                panel = opened.meta["amemo/explorer"]["panel"]
+                assert opened.structured_content["live"] and opened.structured_content["visits"] == []
+                await two.call_tool("amemo_get", {"refs": [base["@anchor"]]})
+                other = await two.call_tool("amemo_explorer_view", {"panel": panel})
+                assert other.is_error and other.structured_content["code"] == "not_found"
+                await one.call_tool("amemo_get", {"refs": [base["@bracket"]]})
+                recent = await one.call_tool("amemo_explorer_view", {"panel": panel})
+                assert [v["ref"] for v in recent.structured_content["visits"]] == [base["@bracket"]]
+                # The same host conversation over a second bridge reaches the shared HTTP service.
+                chat = {"openai/session": "bridge-check"}
+                await one.call_tool("amemo_get", {"refs": [base["@bracket"]]}, meta=chat)
+                reopened = await two.call_tool("amemo_explore", {}, meta=chat)
+                assert reopened.structured_content["visits"][0]["ref"] == base["@bracket"]
+    sync(main)

@@ -1,16 +1,29 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
+import { z } from "zod";
+import { KindCatalogue } from "../features/kinds/KindCatalogue";
 import { RegionState } from "../ui/RegionState";
 
 const KindDrawer = lazy(() =>
   import("../features/kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })),
 );
 
-/** «Мои виды» — отдельной страницей, как раздел настроек; конструктор грузится лениво. */
 export const Route = createFileRoute("/kinds")({
-  component: () => (
+  validateSearch: z.object({ view: z.literal("templates").optional().catch(undefined) }),
+  component: Kinds,
+});
+
+function Kinds() {
+  const { t } = useTranslation();
+  return Route.useSearch().view === "templates" ? (
     <Suspense fallback={<RegionState state="loading" />}>
+      <Link to="/kinds" search={{}}>
+        {t("catalogue.title")}
+      </Link>
       <KindDrawer page />
     </Suspense>
-  ),
-});
+  ) : (
+    <KindCatalogue />
+  );
+}

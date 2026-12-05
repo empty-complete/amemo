@@ -212,6 +212,21 @@ def test_verify_restores_into_a_temporary_database_and_searches(pgdb, tmp_path, 
         assert conn.execute(temporary).fetchall() == before                 # временных баз не осталось
 
 
+def test_verify_dump_with_v2_search_projection(pgdb, tmp_path):
+    src = pgdb()
+    label = "Погрешность"
+    with db.connect(src) as conn:
+        db.prepare(conn)
+        [rev] = records.commit(conn, [Item("atom", {"kind": "fact", "label": {"ru": label}})],
+                               agent=AGENT).revisions
+        conn.execute("UPDATE search_document SET search_vector = setweight(to_tsvector('russian', %s), 'A')",
+                     (label,))
+        conn.execute("UPDATE meta SET value = '2'::jsonb WHERE key = 'search_projection'")
+    dump = backup.create(src, tmp_path / "bk", now=NOW)
+    assert dump["probe"] == {"ref": f"atm:{rev.record_id}", "query": label}
+    assert backup.verify(dump["manifest"], src)["search"] == {"probe": dump["probe"], "found": True}
+
+
 def test_failed_database_restore_leaves_no_objects_folder(pgdb, tmp_path, docs, monkeypatch):
     """Объекты встают на место только после восстановленной и сверенной базы: сбой базы не оставляет полуготовой папки."""
     src, dst = pgdb(), pgdb()

@@ -2,12 +2,41 @@
 import contextlib
 import hashlib
 import os
+import shutil
+import socket
 from pathlib import Path
 
 import pytest
 
+from amemo import db
 from amemo.embed import EmbeddingProvider
 from samples import make_docs
+
+
+@pytest.fixture
+def migrations_before(tmp_path, monkeypatch):
+    """Expose only the historical SQL files while a test populates a vault before an upgrade."""
+    @contextlib.contextmanager
+    def prefix(first_new_migration):
+        migrations = sorted(db.SQL_DIR.glob("*.sql"))
+        old = tmp_path / "sql"
+        old.mkdir()
+        for path in migrations:
+            if path.name < first_new_migration:
+                shutil.copyfile(path, old / path.name)
+        with monkeypatch.context() as patch:
+            patch.setattr(db, "SQL_DIR", old)
+            yield [path.name for path in migrations if path.name >= first_new_migration]
+
+    return prefix
+
+
+@pytest.fixture
+def doctor_port():
+    """Reserve a non-listening loopback port so doctor cannot discover a real service."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        yield str(sock.getsockname()[1])
 
 
 class FakeProvider(EmbeddingProvider):
@@ -110,7 +139,7 @@ def _schema(dsn: str):
     try:
         admin = psycopg.connect(dsn, autocommit=True, connect_timeout=3)
     except psycopg.OperationalError as e:
-        pytest.fail(f"нет тестовой базы {dsn} — запустите: docker compose --profile test up -d --wait "
+        pytest.fail(f"нет соединения с тестовой базой — запустите: docker compose --profile test up -d --wait "
                     f"db-test ({e})", pytrace=False)
     schema = f"t_{uuid.uuid4().hex[:12]}"
     admin.execute(f'CREATE SCHEMA "{schema}"')
@@ -156,7 +185,7 @@ def pgdb(request):
     try:
         admin = psycopg.connect(dsn, autocommit=True, connect_timeout=3)
     except psycopg.OperationalError as e:
-        pytest.fail(f"нет тестовой базы {dsn} — запустите: docker compose --profile test up -d --wait "
+        pytest.fail(f"нет соединения с тестовой базой — запустите: docker compose --profile test up -d --wait "
                     f"db-test ({e})", pytrace=False)
     created = []
 
@@ -227,3 +256,17 @@ def store2(tmp_path):
     from amemo.ocfl_store import ObjectStore
 
     return ObjectStore(tmp_path / "objects2")
+
+
+@pytest.fixture
+def schedule_command_recorder(monkeypatch):
+    """For tests with an OS command recorder, model successful registration from the managed definitions."""
+    from amemo.maintenance import schedule
+
+    def registered(env, platform, name):
+        if platform == "windows":
+            return schedule._task_file(env, name).is_file()
+        return (schedule._systemd_dir(env) / f"{name}.timer").is_file()
+
+    monkeypatch.setattr(schedule, "registration_present", registered)
+    monkeypatch.setattr(schedule, "registration_absent", lambda env, platform, name: not registered(env, platform, name))

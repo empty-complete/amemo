@@ -20,10 +20,14 @@ function read(): string | null {
   }
 }
 
+let generation = 0;
+
 export const auth = {
   token: () => token,
+  generation: () => generation,
   /** Сохранить токен: на вкладку или, с remember, на этом устройстве. Снимает «нужен вход». */
   set(value: string, remember: boolean) {
+    if (token !== (value.trim() || null)) generation++;
     token = value.trim() || null;
     needed = false;
     try {

@@ -31,10 +31,11 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from .. import api, db, embed, lang, updates
+from .. import api, db, drafts, embed, lang, speech, updates
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
 from . import problems, session
+from .capture_work import CaptureWork
 
 API = "/api/v1"
 POOL_MIN, POOL_MAX = 1, 8
@@ -74,10 +75,15 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
         updater.before_install = lambda: _snapshot_ui(app, updater)
+        capture_work = CaptureWork(app)
+        app.state.capture_work = capture_work
         try:
             await anyio.to_thread.run_sync(_sweep, settings)
             await anyio.to_thread.run_sync(_updates_startup, updater)
             await anyio.to_thread.run_sync(_preload, app)
+            if tokens is None:          # drafts on the device belong to the person of the local service
+                await anyio.to_thread.run_sync(_deliver_drafts, app)
+            capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
                 tasks.start_soon(_sweeper, settings)
                 if update_loop:
@@ -89,12 +95,14 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 finally:
                     tasks.cancel_scope.cancel()
         finally:
+            if capture_work.thread.is_alive():
+                await anyio.to_thread.run_sync(capture_work.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_v1, ui       # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
+    from . import http_chat, http_derived, http_enrichment, http_speech, http_v1, maintenance_http, ui       # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *maintenance_http.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(updates.Track, activity=activity),
                     Middleware(session.Guard, settings=settings, secret=secrets.token_urlsafe(32), tokens=tokens)],
@@ -102,6 +110,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.speech = speech.Speech(settings.state)
     app.state.provider = provider
     app.state.provider_lock = threading.Lock()
     app.state.provider_chosen = provider is not None
@@ -143,6 +152,24 @@ def _sweep(settings: Settings) -> None:
         return
     if parts:
         log.info("removed abandoned temporary upload files in the documents folder: %d", parts)
+
+
+def _deliver_drafts(app: Starlette) -> None:
+    """Quick-capture drafts left on the device (a stopped service, a crash, a lost response, the shell's offline
+    screen) go to the base once, as the person of the local service (amemo/drafts.py). A failure is logged and the
+    files stay for the next start: it never stops the service."""
+    settings = app.state.settings
+    try:
+        with app.state.pool.connection() as conn:
+            drafts.bind(settings.state, app.state.base_id)
+            report = drafts.deliver(conn, app.state.store, settings.docs, settings.state, agent=settings.agent,
+                                    vault=app.state.base_id)
+    except Exception as e:                                # noqa: BLE001 — start-up survives a failed delivery
+        log.warning("drafts in %s are not delivered: %s: %s", drafts.folder(settings.state), type(e).__name__, e)
+        return
+    if report["delivered"] or report["held"] or report["failed"]:
+        log.info("drafts: delivered %d, kept private %d, failed %d %s", len(report["delivered"]),
+                 len(report["held"]), len(report["failed"]), report["failed"] or "")
 
 
 async def _sweeper(settings: Settings) -> None:

@@ -18,13 +18,20 @@ const problem = (status: number, title: string, detail?: string) =>
 /** Фильтры /records, как у службы (И): папка с вложенными, «-» — без папки; статусы и виды — любой из;
  * теги — все сразу. */
 export function filterSummaries<
-  T extends { folder?: string | null; status: string; kind_or_class: string; tags?: string[] },
+  T extends {
+    target: string;
+    folder?: string | null;
+    status: string;
+    kind_or_class: string;
+    tags?: string[];
+  },
 >(list: T[], url: URL): T[] {
   const folder = url.searchParams.get("folder");
   const status = url.searchParams.getAll("status").filter(Boolean);
   const kind = url.searchParams.getAll("kind").filter(Boolean);
   const tags = url.searchParams.getAll("tag").filter(Boolean);
-  let items = list;
+  const target = url.searchParams.get("target");
+  let items = target ? list.filter((r) => r.target === target) : list;
   if (folder === "-") items = items.filter((r) => !r.folder);
   else if (folder && url.searchParams.get("nested") === "false")
     items = items.filter((r) => r.folder === folder);
@@ -35,15 +42,51 @@ export function filterSummaries<
   return items;
 }
 
+/** Original-author class of a sample record, as the service gives it: the sample person is the owner. */
+export function mockAuthor(agent: string | undefined): "owner" | "agent" | "unknown" {
+  return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
+}
+
+/** The All / Mine / AI scope of a request (author=…), applied before the limit like the service does. */
+function byScope<T extends { author: string }>(items: T[], url: URL): T[] {
+  const scope = url.searchParams.get("author");
+  if (scope === "mine") return items.filter((i) => i.author === "owner");
+  if (scope === "ai") return items.filter((i) => i.author === "agent");
+  return items;
+}
+
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
   http.get("/api/v1/session", () => HttpResponse.json(session)),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", () => HttpResponse.json(folderTree())),
+  http.post("/api/v1/thought-suggestions", async ({ request }) => {
+    const { text } = (await request.json()) as { text: string };
+    const terms = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const rows = db.records
+      .filter((r) => r.target === "atom" && !["rejected", "deprecated", "superseded"].includes(r.status))
+      .flatMap((r) => {
+        const payload = db.views[r.ref]?.payload as
+          | { scope?: { visibility?: string }; summary_plain?: unknown; body?: unknown }
+          | undefined;
+        if (payload?.scope?.visibility === "private") return [];
+        const document = JSON.stringify([r.label, payload?.summary_plain, payload?.body]).toLowerCase();
+        const score = terms.filter((word) => document.includes(word)).length;
+        if (text && !score) return [];
+        return [{ ref: r.ref, title: r.label, recorded_at: r.recorded_at, score }];
+      })
+      .sort((a, b) => b.score - a.score || b.recorded_at.localeCompare(a.recorded_at))
+      .slice(0, 3)
+      .map(({ ref, title, recorded_at }) => ({ ref, title, recorded_at }));
+    return HttpResponse.json(rows);
+  }),
   http.get("/api/v1/records", async ({ request }) => {
     await delay(120);
     const url = new URL(request.url);
-    const items = filterSummaries(db.records, url);
+    const items = byScope(
+      filterSummaries(db.records, url).map((r) => ({ ...r, author: mockAuthor(r.agent) })),
+      url,
+    );
     // страницы, как у службы: limit (по умолчанию 50, до 200) и cursor — здесь смещение
     const limit = Math.min(Number(url.searchParams.get("limit") ?? 50), 200);
     const from = Number(url.searchParams.get("cursor") ?? 0);
@@ -100,8 +143,15 @@ export const handlers = [
       return HttpResponse.json({ ...search, items: hits, candidate_count: hits.length });
     }
     const result = q === "без смысла" ? searchSemanticOff : search;
-    let items = q ? result.items : [];
+    const author = (ref: string) =>
+      mockAuthor(db.records.find((r) => r.ref === ref)?.agent ?? "person:sample");
+    let items = byScope(
+      (q ? result.items : []).map((i) => ({ ...i, author: author(i.ref) })),
+      url,
+    );
     if (kinds.length) items = items.filter((i) => kinds.includes(i.kind));
+    const statuses = url.searchParams.getAll("status");
+    if (statuses.length) items = items.filter((i) => statuses.includes(i.status));
     const limit = Number(url.searchParams.get("limit") ?? 10);
     return HttpResponse.json({ ...result, items: items.slice(0, limit), candidate_count: items.length });
   }),

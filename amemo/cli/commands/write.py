@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 from ..errors import USAGE, CliError
@@ -17,45 +18,45 @@ NO_FOLDER = "-"                     # «без папки» в move, как в �
 
 
 def register(sub, shared) -> None:
-    p = add(sub, shared, "submit", "записать пакет предложений (тело как у POST /submit)", run_submit)
-    p.add_argument("file", metavar="FILE.json", help="файл пакета {proposals, links?, reason?}; «-» — stdin")
-    p = add(sub, shared, "revert", "отменить пакет изменений целиком (только человек)", run_revert)
-    p.add_argument("changeset", metavar="CHANGESET", help="id пакета: changeset_id ответа записи или ленты изменений")
-    p.add_argument("--reason", help="причина отмены")
+    p = add(sub, shared, "submit", "Submit proposals with optional links and a reason (POST /submit format)", run_submit)
+    p.add_argument("file", metavar="FILE.json", help="Read the batch from FILE.json or use '-' for stdin")
+    p = add(sub, shared, "revert", "Revert an entire changeset (person only)", run_revert)
+    p.add_argument("changeset", metavar="CHANGESET", help="Changeset ID from the submit result or change history")
+    p.add_argument("--reason", help="Reason for reverting the changeset")
 
-    _, review = group(sub, shared, "review", "очередь проверки")
-    p = add(review, shared, "list", "пункты очереди", run_review_list)
+    _, review = group(sub, shared, "review", "Manage the review queue")
+    p = add(review, shared, "list", "List review items", run_review_list)
     p.add_argument("--state", help="queued, claimed, done, obsolete")
-    p.add_argument("--reason", help="причина пункта (semantic, edit, …)")
-    p.add_argument("--record", help="пункты одной записи: atm:/ent: или UUID")
-    p.add_argument("--limit", type=int, help="сколько пунктов (до 500, по умолчанию 100)")
-    p = add(review, shared, "claim", "взять пункты, которые агент вправе решать", run_review_claim)
-    p.add_argument("--reason", action="append", help="только эти причины (можно несколько раз)")
-    p.add_argument("--limit", type=int, help="сколько пунктов (по умолчанию 1)")
-    p = add(review, shared, "release", "вернуть взятый пункт в очередь", run_review_release)
-    p.add_argument("item", metavar="ID", help="id пункта")
-    p = add(review, shared, "resolve", "решить пункт", run_review_resolve)
-    p.add_argument("item", metavar="ID", help="id пункта")
-    p.add_argument("outcome", metavar="ИСХОД", help="confirmed, refuted (модель — ещё partial, uncertain)")
-    p.add_argument("--confidence", type=float, help="уверенность 0–1 (модели обязательна)")
-    p.add_argument("--note", help="пояснение решения")
-    p = add(review, shared, "stats", "метрики очереди", run_review_stats)
-    p.add_argument("--days", type=int, help="окно, дней (по умолчанию 7)")
+    p.add_argument("--reason", help="Filter by reason (e.g. semantic, edit)")
+    p.add_argument("--record", help="Filter by record reference (atm: or ent:) or UUID")
+    p.add_argument("--limit", type=int, help="Maximum number of items (default 100, maximum 500)")
+    p = add(review, shared, "claim", "Claim items this agent can resolve", run_review_claim)
+    p.add_argument("--reason", action="append", help="Filter by reason. Repeat to include multiple reasons")
+    p.add_argument("--limit", type=int, help="Maximum number of items (default 1)")
+    p = add(review, shared, "release", "Return a claimed item to the queue", run_review_release)
+    p.add_argument("item", metavar="ID", help="Review item ID")
+    p = add(review, shared, "resolve", "Resolve a review item", run_review_resolve)
+    p.add_argument("item", metavar="ID", help="Review item ID")
+    p.add_argument("outcome", metavar="OUTCOME", help="confirmed or refuted (models can also use partial or uncertain)")
+    p.add_argument("--confidence", type=float, help="Confidence from 0 to 1 (required for models)")
+    p.add_argument("--note", help="Explanation of the decision")
+    p = add(review, shared, "stats", "Show review queue statistics", run_review_stats)
+    p.add_argument("--days", type=int, help="Reporting window in days (default 7)")
 
-    folders, inner = group(sub, shared, "folders", "папки: дерево, создать, удалить, переименовать, перенести")
+    folders, inner = group(sub, shared, "folders", "Manage folders and move records")
     folders.set_defaults(run=run_folders_tree)          # amemo folders — дерево
-    add(inner, shared, "tree", "дерево папок со счётчиками", run_folders_tree)
-    p = add(inner, shared, "create", "создать папку (только человек)", run_folders_create)
-    p.add_argument("path", metavar="ПУТЬ")
-    p = add(inner, shared, "delete", "удалить пустую папку (только человек)", run_folders_delete)
-    p.add_argument("path", metavar="ПУТЬ")
-    p = add(inner, shared, "rename", "переименовать папку с вложенными и записями (только человек)",
+    add(inner, shared, "tree", "Show the folder tree with record counts", run_folders_tree)
+    p = add(inner, shared, "create", "Create a folder (person only)", run_folders_create)
+    p.add_argument("path", metavar="PATH")
+    p = add(inner, shared, "delete", "Delete an empty folder (person only)", run_folders_delete)
+    p.add_argument("path", metavar="PATH")
+    p = add(inner, shared, "rename", "Rename a folder with its subfolders and records (person only)",
             run_folders_rename)
-    p.add_argument("path", metavar="ПУТЬ")
-    p.add_argument("new_path", metavar="НОВЫЙ_ПУТЬ")
-    p = add(inner, shared, "move", "переложить запись в папку («-» — без папки)", run_folders_move)
-    p.add_argument("ref", metavar="REF", help="ссылка atm:/ent: или текст")
-    p.add_argument("folder", metavar="ПАПКА")
+    p.add_argument("path", metavar="PATH")
+    p.add_argument("new_path", metavar="NEW_PATH")
+    p = add(inner, shared, "move", "Move a record to a folder or use '-' to unfile it", run_folders_move)
+    p.add_argument("ref", metavar="REF", help="Record reference (atm: or ent:) or search text")
+    p.add_argument("folder", metavar="FOLDER")
 
 
 # --- submit ---
@@ -81,26 +82,37 @@ def _read_json(name: str) -> dict:
 
 def run_submit(ctx, args) -> int:
     from ... import api
+    from ...check import level1
 
     body = _read_json(args.file)
     conn = ctx.connect()
-    result = api.submit(conn, ctx.store(), ctx.settings.docs, agent=ctx.agent, proposals=body.get("proposals"),
-                        links=body.get("links"), reason=body.get("reason"), provider=ctx.provider())
+    capture = nullcontext({}) if ctx.json else level1.console_rule_messages()
+    with capture as messages:
+        try:
+            result = api.submit(conn, ctx.store(), ctx.settings.docs, agent=ctx.agent, proposals=body.get("proposals"),
+                                links=body.get("links"), reason=body.get("reason"), provider=ctx.provider())
+        except api.CheckRejected as err:
+            if not messages:
+                raise
+            issues = [{**issue, "message": messages.get(i, issue["message"])} for i, issue in enumerate(err.issues)]
+            count = sum(issue["severity"] == "violation" for issue in issues)
+            raise api.CheckRejected(f"the automatic check rejected the batch, errors: {count}",
+                                    changeset_id=err.changeset_id, issues=issues, warnings=err.warnings) from None
     ctx.emit(result, submit_text)
     return 0
 
 
 def submit_text(result: dict) -> str:
-    lines = [f"Записано от пакета {result['changeset_id']}: записей {len(result['records'])}"
-             + ("" if result["complete"] else " (проверка неполная)")]
+    lines = [f"Changeset {result['changeset_id']}  Records written: {len(result['records'])}"
+             + ("" if result["complete"] else " (check incomplete)")]
     for rec in result["records"]:
-        mark = "новая" if rec["created"] else "ревизия"
+        mark = "new" if rec["created"] else "revision"
         lines.append(f"  {rec['label']} → {rec['ref']}  {rec['status']}  ({mark})")
     for item in result["queued"]:
-        lines.append(f"  на проверку: {item['reason']}  {item['ref']}  пункт {item['id']}")
+        lines.append(f"  Queued for review: {item['reason']}  {item['ref']}  item {item['id']}")
     for warning in result["warnings"]:
-        where = warning["ref"] + (f": {warning['path']}" if warning["path"] else "")
-        lines.append(f"  предупреждение {warning['code']}  {where} — {warning['message']}")
+        where = ": ".join(filter(None, (warning["ref"], warning["path"])))
+        lines.append(f"  Warning {warning['code']}  {where} — {warning['message']}")
     return "\n".join(lines)
 
 
@@ -116,7 +128,7 @@ def run_review_list(ctx, args) -> int:
 
     items = api.review_items(ctx.connect(), state=args.state, reason=args.reason, record=args.record,
                              limit=args.limit)
-    ctx.emit(items, lambda found: "\n".join(_item_line(i) for i in found) or "Пунктов нет.")
+    ctx.emit(items, lambda found: "\n".join(_item_line(i) for i in found) or "No review items.")
     return 0
 
 
@@ -127,8 +139,8 @@ def run_review_claim(ctx, args) -> int:
 
     def text(found):
         if not found:
-            return "Решать нечего: свободных пунктов для этого агента нет."
-        return "\n".join(f"{_item_line(i)}  до {i['claimed_until']}" for i in found)
+            return "No review items available for this agent."
+        return "\n".join(f"{_item_line(i)}  until {i['claimed_until']}" for i in found)
     ctx.emit(items, text)
     return 0
 
@@ -137,7 +149,7 @@ def run_review_release(ctx, args) -> int:
     from ... import api
 
     done = api.review_release(ctx.connect(), args.item, agent=ctx.agent)
-    ctx.emit(done, f"Пункт {done['id']} возвращён в очередь.")
+    ctx.emit(done, f"Returned item {done['id']} to the queue.")
     return 0
 
 
@@ -146,9 +158,9 @@ def run_review_resolve(ctx, args) -> int:
 
     done = api.review_resolve(ctx.connect(), args.item, agent=ctx.agent, outcome=args.outcome, note=args.note,
                               confidence=args.confidence)
-    text = f"Решено: статус записи {done['status']}"
+    text = f"Resolved. Record status: {done['status']}"
     if done["queued"]:
-        text += f"; новые пункты: {', '.join(done['queued'])}"
+        text += f". New review items: {', '.join(done['queued'])}"
     ctx.emit(done, text)
     return 0
 
@@ -170,7 +182,7 @@ def tree_text(tree: dict) -> str:
             lines.append(f"{'  ' * depth}{node['name']}  ({node['count']})")
             walk(node["children"], depth + 1)
     walk(tree["folders"], 0)
-    lines.append(f"без папки: {tree['unfiled']}; всего записей: {tree['total']}")
+    lines.append(f"Unfiled: {tree['unfiled']}  Total records: {tree['total']}")
     return "\n".join(lines)
 
 
@@ -185,9 +197,9 @@ def run_revert(ctx, args) -> int:
     from ... import api
 
     done = api.revert_changeset(ctx.connect(), args.changeset, agent=ctx.agent, reason=args.reason)
-    lines = [f"Пакет {done['reverted']} отменён пакетом {done['changeset_id']}: выведено {len(done['retired'])}, "
-             f"возвращено {len(done['restored'])}, отклонено {len(done['declined'])}, связей {done['links']}"]
-    lines += [f"  не тронута {s['ref']}: {s['why']}" for s in done["skipped"]]
+    lines = [f"Reverted changeset {done['reverted']} in {done['changeset_id']}: retired {len(done['retired'])}, "
+             f"restored {len(done['restored'])}, declined {len(done['declined'])}, links {done['links']}"]
+    lines += [f"  Skipped {s['ref']}: {s['why']}" for s in done["skipped"]]
     ctx.emit(done, "\n".join(lines))
     return 0
 
@@ -196,7 +208,7 @@ def run_folders_create(ctx, args) -> int:
     from ... import api
 
     made = api.folder_create(ctx.connect(), args.path, agent=ctx.agent)
-    ctx.emit(made, f"Папка создана: {made['path']}")
+    ctx.emit(made, f"Created folder: {made['path']}")
     return 0
 
 
@@ -204,7 +216,7 @@ def run_folders_delete(ctx, args) -> int:
     from ... import api
 
     api.folder_delete(ctx.connect(), args.path, agent=ctx.agent)
-    ctx.emit({"path": args.path, "deleted": True}, f"Папка удалена: {args.path}")
+    ctx.emit({"path": args.path, "deleted": True}, f"Deleted folder: {args.path}")
     return 0
 
 
@@ -212,7 +224,7 @@ def run_folders_rename(ctx, args) -> int:
     from ... import api
 
     done = api.folder_rename(ctx.connect(), args.path, args.new_path, agent=ctx.agent)
-    ctx.emit(done, lambda d: f"Папка {d['from']} → {d['to']}" if "from" in d else None)
+    ctx.emit(done, lambda d: f"Renamed folder: {d['from']} → {d['to']}" if "from" in d else None)
     return 0
 
 
@@ -222,5 +234,5 @@ def run_folders_move(ctx, args) -> int:
     conn = ctx.connect()
     folder = None if args.folder == NO_FOLDER else args.folder
     moved = api.record_folder(conn, api.pick(conn, args.ref), folder, agent=ctx.agent)
-    ctx.emit(moved, f"{moved['label']} ({moved['ref']}) → {moved.get('folder') or 'без папки'}")
+    ctx.emit(moved, f"{moved['label']} ({moved['ref']}) → {moved.get('folder') or 'Unfiled'}")
     return 0

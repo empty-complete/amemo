@@ -1,0 +1,326 @@
+"""One background pass (plan 2026-12-04-amemo-linking-agents, section 4), first to last.
+
+lease → paused / disabled → executors → reconcile → linker run → reviewer run → result. Each run is one child
+process with its own one-run credential, passed only in the child's environment. After the process ends the
+runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
+completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
+verdicts are applied only when both runs are sealed with independent observed models, so a missing, mismatched,
+same or unknown model, an interrupted or expired run all leave proposals unpublished.
+
+spawn, executors and store are injectable; the CLI and the service pass the real ones.
+"""
+from __future__ import annotations
+
+import json
+import os
+import socket
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import attest, runs, scan
+from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
+
+RULES_VERSION = "2026-12-04"
+TIMEOUT = 20 * 60
+DEFAULTS = {"linker": "claude-code:claude-opus-5-5", "reviewer": "codex:gpt-5.5-codex"}
+CLIENT_MODELS = {"claude-code": "claude-opus-5-5", "codex": "gpt-5.5-codex",
+                 "codex-api": "gpt-5.4-2026-03-05", "opencode": "openai/gpt-5.4"}
+ENV = {"linker": "AMEMO_MAINTAIN_LINKER", "reviewer": "AMEMO_MAINTAIN_REVIEWER"}
+DROP_ENV = ("AMEMO_AS_MODEL", "AMEMO_RUN_CREDENTIAL", "CLAUDECODE")
+REVIEW_LIMIT = 20
+
+LABELS = {
+    "done": "The pass finished.",
+    "failed": "The pass failed; the interval will be read again next time.",
+    "skipped": "The pass was skipped; the interval will be read again next time.",
+    "refused": "The pass did not start: the configuration cannot give independent review.",
+    "paused": "Paused by the owner; nothing ran.",
+    "lease_held": "Another pass holds the lease; nothing ran.",
+    "running": "A pass is running.",
+}
+REASONS = {
+    "agent_not_connected": "Connect an agent in Settings to use this role.",
+    "disabled": "Background maintenance is turned off.",
+    "same_model": "The linker and the reviewer use the same model; choose a reviewer with a different exact model.",
+    "model_unattested": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) "
+                        "or Claude Code for both roles. Pending proposals remain available.",
+    "model_unpinned": "An exact model ID is required, not an alias such as opus.",
+    "executor_unsupported": "Select an installed keeper client in Settings.",
+    "executor_incompatible": "Update this client to a version with the required standalone protocol.",
+    "executor_missing": "The agent client is not installed or not on PATH.",
+    "reviewer_unavailable": "No reviewer ran; proposals wait for the next pass.",
+    "model_unavailable": "The model was unavailable; the next pass will try again.",
+    "timeout": "The agent run took too long and was stopped.",
+    "auth_required": "The agent client needs you to sign in.",
+    "usage_limit": "The agent client reached its usage limit.",
+    "interrupted": "The run was interrupted before it finished.",
+    "text_only": "Semantic search was unavailable; text search only.",
+    "paused": "Paused by the owner; nothing ran.",
+    "lease_held": "Another pass holds the lease; nothing ran.",
+    "spawn_failed": "The agent client could not be started.",
+    "cancelled": "The agent run was cancelled.",
+    "killed": "The agent run was killed.",
+    "output_undecodable": "The agent client's output could not be read.",
+    "client_error": "The agent client reported an error.",
+    "scan_incomplete": "The linker did not read every changed note; the interval will be read again next time.",
+    "linker_incomplete": "The reviewer did not run because the linker run did not finish.",
+    "runner_error": "The pass stopped on an internal error.",
+}
+
+
+@dataclass(frozen=True)
+class Role:
+    role: str
+    client: str
+    model: str
+    source: str                 # env | settings | default
+    problem: str | None         # executor_unsupported | model_unpinned | executor_missing | None
+
+    def to_json(self) -> dict:
+        return {"client": self.client, "model": self.model, "source": self.source,
+                "available": self.problem is None, "reason": self.problem}
+
+
+def _executors():
+    from . import executors
+    return executors
+
+
+def _store():
+    """The link store with enrichment added to complete_run (enrichment.STORE): one sealing path for both."""
+    from .. import enrichment
+    return enrichment.STORE
+
+
+def label(out: dict) -> str:
+    return LABELS.get(out.get("result"), "")
+
+
+def reason_label(code: str) -> str:
+    prefix = code.split(":", 1)[0]
+    if prefix.startswith("exit_") and prefix[5:].lstrip("-").isdigit():
+        return f"The agent client exited with code {prefix[5:]}."
+    return REASONS.get(prefix, code)
+
+
+def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str, Role]:
+    """The two roles as configured: environment over the database over the defaults."""
+    executors = executors or _executors()
+    st = st if st is not None else runs.state(conn)
+    out = {}
+    for role in ("linker", "reviewer"):
+        if env.get(ENV[role], "").strip():
+            spec, source = env[ENV[role]].strip(), "env"
+        elif st.get(role):
+            spec, source = st[role], "settings"
+        elif st.get("explicit_agents"):
+            out[role] = Role(role, "", "", "settings", "agent_not_connected")
+            continue
+        else:
+            spec, source = DEFAULTS[role], "default"
+        client, _, model = spec.partition(":")
+        problem = None
+        if client not in SUPPORTED:
+            problem = "executor_unsupported"
+        else:
+            try:
+                attest.pin(model, client=client)
+            except attest.Unpinned:
+                problem = "model_unpinned"
+        if problem is None:
+            problem = executors.available(client, env=env)
+        out[role] = Role(role, client, model, source, problem)
+    return out
+
+
+def publication(roles: dict[str, Role], *, executors=None) -> dict:
+    """Whether this configuration can publish at all, and the first reason it cannot."""
+    executors = executors or _executors()
+    observable = getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)
+    linker, reviewer = roles["linker"], roles["reviewer"]
+    if linker.problem == "agent_not_connected":
+        return {"enabled": False, "reason": "agent_not_connected"}
+    for r in (linker, reviewer):
+        if r.problem in ("executor_unsupported", "executor_incompatible", "model_unpinned"):
+            return {"enabled": False, "reason": r.problem}
+    if "auth_required" in (linker.problem, reviewer.problem):
+        return {"enabled": False, "reason": "auth_required"}
+    if linker.problem == "executor_missing":
+        return {"enabled": False, "reason": "executor_missing"}
+    if reviewer.problem == "agent_not_connected":
+        return {"enabled": False, "reason": "reviewer_unavailable"}
+    if attest.family(linker.model) == attest.family(reviewer.model):
+        return {"enabled": False, "reason": "same_model"}
+    if linker.client not in observable or reviewer.client not in observable:
+        return {"enabled": False, "reason": "model_unattested"}
+    if reviewer.problem == "executor_missing":
+        return {"enabled": False, "reason": "reviewer_unavailable"}
+    return {"enabled": True, "reason": None}
+
+
+def _lag(env):
+    """AMEMO_MAINTAIN_WINDOW_LAG seconds (default scan.SAFETY): how far behind now the window ends."""
+    from datetime import timedelta
+
+    raw = env.get("AMEMO_MAINTAIN_WINDOW_LAG", "").strip()
+    try:
+        return timedelta(seconds=max(0.0, float(raw))) if raw else None
+    except ValueError:
+        return None
+
+
+def _child_env(env, role: str, secret: str) -> dict:
+    out = {k: v for k, v in env.items() if k not in DROP_ENV and not k.startswith("AMEMO_FAKE_")}
+    for key in ("SCRIPT", "MODEL"):                      # stub agents in acceptance tests read these
+        if f"AMEMO_FAKE_{key}_{role.upper()}" in env:
+            out[f"AMEMO_FAKE_{key}"] = env[f"AMEMO_FAKE_{key}_{role.upper()}"]
+    out["AMEMO_RUN_CREDENTIAL"] = secret
+    return out
+
+
+def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo: list[str]) -> list[str]:
+    if client == "claude-code":
+        cfg = workdir / "mcp.json"                       # the command only; the credential stays in the environment
+        cfg.write_text(json.dumps({"mcpServers": {"amemo": {"type": "stdio", "command": amemo[0],
+                                                            "args": [*amemo[1:], "mcp"]}}}), encoding="utf-8")
+        return executors.claude_argv("claude", model=model, prompt=prompt, mcp_config=cfg)
+    if client == "opencode":
+        from ..agents import opencode
+        return opencode.command(model, prompt)
+    return executors.codex_argv("codex", model=model, prompt=prompt, amemo=amemo)
+
+
+def _seal(conn, store, run) -> None:
+    row = runs.get(conn, run)
+    store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
+                                               model=row["observed_model"], model_source=row["model_source"]))
+
+
+def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
+         interval_start=None) -> dict:
+    run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
+                     interval_end=interval_end, flags=flags)
+    state, reason, evidence = "failed", "runner_error", None
+    try:
+        if role.problem:
+            state, reason = "skipped", role.problem
+        else:
+            skill = "amemo-link" if role.role == "linker" else "amemo-link-review"
+            if runs.state(conn).get("allow_clarity"):
+                if role.role == "linker":
+                    prompt += (" Wording edits are enabled by the owner. When a typo, duplicated word or unclear "
+                               "phrase warrants it, use amemo_enrich_propose op clarify with atom, revision, lang, "
+                               "before (one unique exact body fragment), after and reason. Keep the author’s language, "
+                               "voice, uncertainty, numbers and meaning. Leave clear writing alone.")
+                else:
+                    prompt += (" For a clarify proposal, compare the pinned original with the replacement. Accept only "
+                               "a minimal wording correction preserving the author's voice, facts and uncertainty.")
+            prompt = skill_prompt(skill, prompt)
+            secret = runs.issue_credential(conn, run)
+            with tempfile.TemporaryDirectory(prefix="amemo-run-") as d:
+                cwd = Path(d)
+                argv = _argv(executors, role.client, role.model, prompt, cwd, amemo)
+                child_env = _child_env(env, role.role, secret)
+                if role.client == "opencode":
+                    from ..agents import opencode
+                    child_env = opencode.environment(child_env, cwd, amemo)
+                if role.client == "codex-api":
+                    from . import responses
+                    key = child_env.pop("OPENAI_API_KEY")
+                    # An isolated provider config avoids loading account credentials or other remote services.
+                    child_env["CODEX_HOME"] = str(cwd)
+                    argv[2:2] = executors.codex_tool_limits(cwd, role.model, "Use only the supplied amemo MCP tools.")
+                    with responses.provider(key, role.model) as (url, observations):
+                        argv[2:2] = responses.provider_args(url)
+                        res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+                    if res.state == "done":
+                        evidence = observations.evidence(role.model, res.stdout, str(run))
+                else:
+                    res = spawn(argv, env=child_env, timeout=TIMEOUT, cwd=cwd)
+            state, reason = res.state, res.reason
+            if res.state == "done" and evidence is None:
+                evidence = executors.evidence(role.client, role.model, res.stdout or "", run_id=str(run))
+    finally:
+        if evidence is not None:
+            runs.record_evidence(conn, run, evidence)
+        state, reason = runs.finish(conn, run, state=state, reason=reason)
+        _seal(conn, store, run)
+    row = runs.get(conn, run)
+    return {"run": str(run), "state": state, "reason": reason, "model_source": row["model_source"],
+            "observed_model": row["observed_model"]}
+
+
+def _finish(conn, out: dict, *, record: bool = True, started_at=None) -> dict:
+    out["reasons"] = list(dict.fromkeys(r for r in out.get("reasons", []) if r))
+    out["label"] = label(out)
+    if record:
+        runs.set_result(conn, out["result"], out["reasons"], started_at=started_at)
+    return out
+
+
+def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
+             scheduled: bool = False, holder: str | None = None) -> dict:
+    executors = executors or _executors()
+    spawn = spawn or executors.spawn
+    holder = holder or f"{socket.gethostname()}:{os.getpid()}"
+    with runs.lease(conn, holder=holder) as got:
+        if not got:
+            return _finish(conn, {"result": "lease_held"}, record=False)
+        st = runs.state(conn)
+        if st["paused"]:
+            return _finish(conn, {"result": "paused", "reasons": ["paused"]})
+        if scheduled and not st["enabled"]:
+            return _finish(conn, {"result": "skipped", "reasons": ["disabled"]}, record=False)
+        roles = configured(conn, env, executors=executors, st=st)
+        pub = publication(roles, executors=executors)
+        linker, reviewer = roles["linker"], roles["reviewer"]
+        base = {"executors": {k: v.to_json() for k, v in roles.items()}, "publication": pub}
+        if pub["reason"] in ("executor_unsupported", "model_unpinned", "same_model", "agent_not_connected") or (
+                not st.get("explicit_agents") and pub["reason"] == "model_unattested" and linker.client not in
+                getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)):
+            return _finish(conn, {**base, "result": "refused", "reasons": [pub["reason"]]})
+        store = store or _store()
+        end = scan.window_end(conn, lag=_lag(env))
+        flags = (["backfill"] if st["checkpoint"] is None else []) + ([] if semantic_ok else ["text_only"])
+        out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
+                                                                           else flags)}
+        store.reconcile(conn)
+        # A previous process may have recorded the client's final evidence and revoked its credential,
+        # then stopped before sealing it. Replay that step using only the durable run record.
+        unsealed = conn.execute(
+            "SELECT r.id FROM maintenance_run r WHERE r.state <> 'running' "
+            "AND NOT EXISTS (SELECT 1 FROM link_run s WHERE s.run_id = r.id) ORDER BY r.finished_at, r.id"
+        ).fetchall()
+        for (run_id,) in unsealed:
+            _seal(conn, store, run_id)
+        since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
+        out["linker"] = _one(
+            conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn, executors=executors, store=store, env=env,
+            amemo=list(amemo), prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each "
+                                      f"returned cursor, until it answers complete: true; it lists every atom changed "
+                                      f"since {since}, up to {end.isoformat()}. The pass counts only if you page "
+                                      f"through all of it. rules_version={RULES_VERSION}.")
+        if out["linker"]["state"] != "done":
+            out["result"] = out["linker"]["state"]
+            out["reasons"].append(out["linker"]["reason"])
+            out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
+            return _finish(conn, out, started_at=end)
+        if out["linker"]["model_source"] != "observed":
+            out["reasons"].append("model_unattested")
+        runs.renew(conn, holder=holder)
+        if not pub["enabled"]:
+            out["reviewer"] = {"state": "skipped", "reason": reviewer.problem or pub["reason"]}
+            out["reasons"].append(pub["reason"])
+        else:
+            out["reviewer"] = _one(
+                conn, role=reviewer, interval_end=None, flags=flags, spawn=spawn, executors=executors, store=store,
+                env=env, amemo=list(amemo),
+                prompt=f"Use the amemo-link-review skill: review up to {REVIEW_LIMIT} proposals.")
+            if out["reviewer"]["state"] != "done":
+                out["reasons"].append(out["reviewer"]["reason"])
+            elif out["reviewer"]["model_source"] != "observed":
+                out["reasons"].append("model_unattested")
+        if out["reviewer"]["state"] != "done":
+            store.mark_waiting(conn, reason="reviewer_unavailable")
+        return _finish(conn, out, started_at=end)

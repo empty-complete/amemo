@@ -1,7 +1,7 @@
 """Своя установка amemo без Docker и без прав администратора: setup и pg (amemo/localpg.py).
 
 `amemo setup --pg-bin DIR [--data DIR] [--docs DIR] [--lang ru|en] [--port N] [--embed [--embed-models DIR]]
-[--ocr ЯЗЫКИ] [--agents claude-code,codex,cowork] [--plugin-out FILE] [--no-auto-update] [--progress]` — всё, что делает установщик (спецификация приложения
+[--ocr ЯЗЫКИ] [--agents claude-code,codex,opencode,cowork] [--plugin-out FILE] [--no-auto-update] [--progress]` — всё, что делает установщик (спецификация приложения
 для Windows, D1), одной командой без вопросов:
 1. кластер PostgreSQL в <data>/pg (initdb: роль amemo со случайным паролем, UTF8, только localhost, первый свободный
    порт от 5436), если его ещё нет;
@@ -18,6 +18,7 @@
 --progress — ход по шагам для приложения amemo для Windows: строки JSON `{"stage": …, "state": …}` в stderr
 (шаги database, store, search, ocr, agents; состояния running, done, skipped), как у экрана установки мастера.
 
+При повторной настройке явный --lang обновляет язык установки. Без этого аргумента сохраняется прежний выбор.
 Повторный запуск продолжает с того места, где остановился: кластер и amemo.toml, созданные setup, переиспользуются
 (пароль не меняется). Другой --pg-bin той же мажорной версии (новый комплект приложения для Windows) — pg_bin в
 amemo.toml переписывается, база остаётся; другая мажорная версия — отказ: нужен pg_upgrade. Файл настроек, который создал не setup (в нём нет pg_data этой установки), не переписывается —
@@ -29,43 +30,43 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 from ...portable import O_BINARY, home
 from ..errors import ENV, USAGE, CliError
 from . import add, group
 
-AGENTS = ("claude-code", "codex", "cowork")
+AGENTS = ("claude-code", "codex", "opencode", "cowork")
 OVERRIDES = ("AMEMO_DSN", "AMEMO_DATA", "AMEMO_STATE", "AMEMO_BACKUPS", "AMEMO_PG_DATA")
 
 
 def register(sub, shared) -> None:
-    p = add(sub, shared, "setup", "своя установка: PostgreSQL в папке данных, amemo.toml, база, поиск, агенты",
+    p = add(sub, shared, "setup", "Set up local PostgreSQL, amemo.toml, the base, search and agents.",
             run_setup)
     p.add_argument("--pg-bin", metavar="DIR", type=Path, required=True,
-                   help="программы PostgreSQL 18+ с pgvector (initdb, pg_ctl, postgres)")
-    p.add_argument("--data", metavar="DIR", type=Path, help="папка данных (по умолчанию ~/amemo-data)")
-    p.add_argument("--docs", metavar="DIR", type=Path, help="папка документов, которые цитирует amemo")
-    p.add_argument("--port", type=int, help="порт PostgreSQL (по умолчанию — первый свободный от 5436)")
-    p.add_argument("--embed", action="store_true", help="включить смысловой поиск (только человек)")
+                   help="PostgreSQL 18+ binaries with pgvector (initdb, pg_ctl, postgres)")
+    p.add_argument("--data", metavar="DIR", type=Path, help="data directory (default ~/amemo-data)")
+    p.add_argument("--docs", metavar="DIR", type=Path, help="directory containing documents cited by amemo")
+    p.add_argument("--port", type=int, help="PostgreSQL port (default: first available port starting at 5436)")
+    p.add_argument("--embed", action="store_true", help="enable semantic search (person agents only)")
     p.add_argument("--embed-models", metavar="DIR", type=Path,
-                   help="готовые файлы модели (раскладка кэша fastembed) вместо загрузки")
-    p.add_argument("--ocr", metavar="ЯЗЫКИ", help="распознавать сканы: языки tesseract через запятую (только человек)")
-    p.add_argument("--agents", metavar="СПИСОК", help="подключить агентов: claude-code,codex,cowork")
+                   help="use local model files in fastembed cache layout to skip the download")
+    p.add_argument("--ocr", metavar="LANGUAGES", help="enable comma-separated Tesseract languages (person agents only)")
+    p.add_argument("--agents", metavar="LIST", help="comma-separated agents to connect: claude-code,codex,opencode,cowork")
     p.add_argument("--plugin-out", metavar="FILE", type=Path,
-                   help="cowork: куда положить zip плагина (по умолчанию ~/amemo-plugin.zip)")
+                   help="output path for the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
     p.add_argument("--no-auto-update", action="store_true",
-                   help="auto_update = false: обновляет не служба, а программа установки")
+                   help="let the installer handle updates (sets auto_update = false)")
     p.add_argument("--progress", action="store_true",
-                   help="ход по шагам — строки JSON в stderr (приложение amemo для Windows)")
+                   help="write each setup stage as a JSON line to stderr for the Windows app")
 
-    _, inner = group(sub, shared, "pg", "свой PostgreSQL (amemo setup): start, stop, status")
-    for name, help_ in (("start", "запустить кластер"), ("stop", "остановить кластер"),
-                        ("status", "запущен ли кластер")):
+    _, inner = group(sub, shared, "pg", "Manage the local PostgreSQL cluster created by amemo setup.")
+    for name, help_ in (("start", "Start the cluster."), ("stop", "Stop the cluster."),
+                        ("status", "Show whether the cluster is running.")):
         add(inner, shared, name, help_, run_pg)
 
 
@@ -100,24 +101,27 @@ def _write_private(path: Path, text: str) -> None:
 
 def write_config(path: Path, values: dict) -> None:
     """amemo.toml целиком."""
-    lines = ["# настройки amemo (amemo setup); пароль — в dsn, файл читает только владелец"]
+    lines = ["# amemo settings (amemo setup). The DSN contains a password. Only the owner should read this file."]
     lines += [f"{key} = {_toml(value)}" for key, value in values.items() if value is not None]
     _write_private(path, "\n".join(lines) + "\n")
 
 
 def set_config_value(path: Path, key: str, value) -> None:
-    """Одна строка верхнего уровня `ключ = значение` в amemo.toml; остальное — как было. Нет строки — дописывается
-    перед первой таблицей."""
+    """Replace a top-level setting or insert it before the first table."""
     lines = path.read_text(encoding="utf-8").splitlines()
-    line = f"{key} = {_toml(value)}"
-    pattern = re.compile(rf"^\s*{re.escape(key)}\s*=")
-    tables = next((i for i, x in enumerate(lines) if x.lstrip().startswith("[")), len(lines))
-    for i, x in enumerate(lines[:tables]):
-        if pattern.match(x):
-            lines[i] = line
+    start = end = 0
+    while start < len(lines) and not lines[start].lstrip().startswith("["):
+        end += 1
+        try:
+            entry = tomllib.loads("\n".join(lines[start:end]))
+        except tomllib.TOMLDecodeError:
+            if end == len(lines):
+                raise
+            continue  # Multiline strings and arrays can contain lines that look like keys.
+        if key in entry:
             break
-    else:
-        lines.insert(tables, line)
+        start = end
+    lines[start:end] = [f"{key} = {_toml(value)}"]
     _write_private(path, "\n".join(lines) + "\n")
 
 
@@ -159,6 +163,7 @@ def run_setup(ctx, args) -> int:
 
     agents = _agents(args.agents)
     config = _config_path(ctx)
+    language = getattr(args, "lang", None)
     if not config.exists() and ctx.env.get("AMEMO_CONFIG", "").strip():
         # AMEMO_CONFIG указывает на файл, который setup только напишет: до того настройки (агент) — без него
         try:
@@ -199,20 +204,20 @@ def run_setup(ctx, args) -> int:
             password = secrets.token_urlsafe(24)
             if not cluster.exists:
                 cluster.init(password, port)
-                steps.append(f"кластер PostgreSQL {major}: {cluster.data}, порт {port}")
+                steps.append(f"PostgreSQL {major} cluster: {cluster.data}, port {port}")
             else:
                 raise CliError(f"{cluster.data}: the cluster already exists but has no settings — the password is unknown",
                                exit=ENV, code="cluster_orphan",
                                hint="choose another data folder (--data) or delete the previous cluster yourself")
             values = {"dsn": localpg.dsn(password, port), "data": data / "objects", "docs": args.docs,
                       "state": data / "state", "backups": data / "backups",
-                      "lang": getattr(args, "lang", None),               # общая опция --lang: и запишется в настройки
+                      "lang": language,
                       "pg_bin": localpg.native(cluster.bin), "pg_data": cluster.data,      # pg_dump бэкапа — оттуда же
                       "auto_update": False if args.no_auto_update else None}
             write_config(config, values)
-            steps.append(f"настройки: {config}")
+            steps.append(f"Settings: {config}")
         else:
-            steps.append(f"настройки уже есть: {config}")
+            steps.append(f"Using existing settings: {config}")
             wanted = localpg.native(cluster.bin)
             if str(previous.pg_bin or "") != wanted:
                 # новый комплект приложения: те же данные, программы PostgreSQL из другой папки
@@ -222,9 +227,11 @@ def run_setup(ctx, args) -> int:
                                    f"{major}: data of another major version cannot be opened without pg_upgrade", exit=ENV,
                                    code="pg_major")
                 set_config_value(config, "pg_bin", wanted)
-                steps.append(f"программы PostgreSQL: {wanted}")
+                steps.append(f"PostgreSQL binaries: {wanted}")
+            if language is not None and language != previous.lang:
+                set_config_value(config, "lang", language)
         if cluster.start():
-            steps.append("кластер запущен")
+            steps.append("Cluster started")
         ctx._settings = settings_.load(ctx.env)
         from psycopg.conninfo import make_conninfo
 
@@ -248,7 +255,7 @@ def run_setup(ctx, args) -> int:
 
             target = embed.models_dir()
             shutil.copytree(args.embed_models.expanduser(), target, dirs_exist_ok=True)
-            steps.append(f"файлы модели: {target}")
+            steps.append(f"Model files: {target}")
 
         class _Yes:
             yes = True
@@ -275,20 +282,20 @@ def run_setup(ctx, args) -> int:
         stage("agents", "done")
 
     def text(r):
-        lines = [f"amemo готов: база {r['base_id']}, PostgreSQL на 127.0.0.1:{r['port']}",
-                 *(f"  {s}" for s in r["steps"]), f"  хранилище: {r['store']}"]
+        lines = [f"amemo is ready: base {r['base_id']}, PostgreSQL at 127.0.0.1:{r['port']}",
+                 *(f"  {s}" for s in r["steps"]), f"  File store: {r['store']}"]
         if r["embed"]:
-            lines.append(f"  смысловой поиск: {r['embed']['model']['name']}")
+            lines.append(f"  Semantic search: {r['embed']['model']['name']}")
         if r["ocr"]:
             got = [x["language"] for x in r["ocr"]["installed"]] + r["ocr"]["already"]
-            lines.append(f"  распознавание сканов: {', '.join(got)}")
+            lines.append(f"  OCR languages: {', '.join(got)}")
         for a in r["agents"]:
             if a["agent"] == "cowork":
-                lines.append(f"  плагин для приложения Claude: {a['path']} — загрузите его: {cowork.UPLOAD}")
+                lines.append(f"  Claude app plugin: {a['path']} (upload via {cowork.UPLOAD})")
                 continue
-            lines.append(f"  агент {a['agent']}: " + ("подключён" if a["changed"] else "уже был подключён"))
-        lines.append("дальше: amemo serve — веб-интерфейс на http://127.0.0.1:8767/ui/; "
-                     "после перезагрузки — amemo pg start")
+            lines.append(f"  Agent {a['agent']}: " + ("connected" if a["changed"] else "already connected"))
+        lines.append("Run amemo serve to open the web interface at http://127.0.0.1:8767/ui/. "
+                     "After a reboot, run amemo pg start.")
         return "\n".join(lines)
     ctx.emit(result, text)
     return 0
@@ -302,8 +309,9 @@ def run_pg(ctx, args) -> int:
     action = args.pg_command
     s = ctx.settings
     if s.pg_bin is None or s.pg_data is None:
-        raise CliError("no own PostgreSQL: the settings have no pg_bin and pg_data", exit=ENV, code="no_local_pg",
-                       hint="amemo setup creates it; a foreign database is started by your own means")
+        raise CliError("no local PostgreSQL cluster configured: both pg_bin and pg_data are required",
+                       exit=ENV, code="no_local_pg",
+                       hint="run amemo setup to create a local cluster, or start your external database separately")
     cluster = localpg.Cluster(Path(s.pg_bin), Path(s.pg_data))
     try:
         if action == "start":
@@ -317,6 +325,7 @@ def run_pg(ctx, args) -> int:
     except localpg.LocalPgError as e:
         raise CliError(str(e), exit=ENV, code="local_pg") from None
     result = {"action": action, "changed": changed, "running": running, "pg_data": str(cluster.data), "port": port}
-    ctx.emit(result, lambda r: f"PostgreSQL {'запущен' if r['running'] else 'остановлен'}: {r['pg_data']}, "
-                               f"порт {r['port']}" + ("" if r["changed"] or action == "status" else " (уже так)"))
+    state = "running" if running else "stopped"
+    suffix = f" (already {state})" if not changed and action != "status" else ""
+    ctx.emit(result, f"PostgreSQL {state}: {cluster.data}, port {port}{suffix}")
     return 0

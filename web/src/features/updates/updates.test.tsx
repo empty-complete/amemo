@@ -1,6 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { changeLocale } from "../../app/i18n";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -9,7 +10,8 @@ import { UpdateBadge } from "./UpdateBadge";
 import { UpdatesSection } from "./UpdatesSection";
 import { pollEvery, resetOpened } from "./updates";
 
-afterEach(() => {
+afterEach(async () => {
+  await changeLocale("ru");
   resetUpdates();
   resetOpened();
 });
@@ -40,26 +42,79 @@ test("«Обновить сейчас» — установка в фоне, за
   );
   expect(screen.queryByRole("link", { name: "Обновление установлено" })).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Обновить сейчас" }));
-  expect(await screen.findByText(/Ставится 0\.1\.0a2/)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Идёт установка обновления"));
   expect(
     await screen.findByRole("link", { name: "Обновление установлено" }, { timeout: 4000 }),
   ).toBeInTheDocument();
 });
 
-test("выключить автообновление; выключено в настройках службы — словами", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<UpdatesSection />);
-  const sw = await screen.findByRole("switch", { name: "Обновляться автоматически" });
-  await user.click(sw);
-  await waitFor(() => expect(sw).not.toBeChecked());
-  server.use(
-    http.put("/api/v1/updates", () =>
-      problem409("auto_update_off", "Автообновление выключено в amemo.toml."),
-    ),
-  );
-  await user.click(sw);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Автообновление выключено в amemo.toml.");
-});
+test.each([
+  [
+    "ru",
+    "Версия и обновления",
+    "Обновление не встало",
+    "Сведения службы",
+    "Подробности обновления в настройках",
+  ],
+  ["en", "Version and updates", "Update failed", "Service details", "View update details in Settings"],
+] as const)(
+  "settings and badge distinguish the %s status from the service diagnostic",
+  async (locale, sectionTitle, status, details, badgeTitle) => {
+    await changeLocale(locale);
+    const raw = "Не удалось восстановить версию. Run amemo backup restore /архив/снимок.json";
+    resetUpdates({ state: "failed", message: raw });
+    await renderWithApp(
+      <>
+        <UpdatesSection />
+        <UpdateBadge />
+      </>,
+    );
+    const section = await screen.findByRole("region", { name: sectionTitle });
+    expect(within(section).getByRole("status")).toHaveTextContent(status);
+    expect(within(section).getByText(details)).toBeVisible();
+    expect(within(section).getByText(raw)).toBeVisible();
+    expect(screen.getByRole("link", { name: status })).toHaveAttribute("title", badgeTitle);
+  },
+);
+
+test.each([
+  ["ru", "Обновление сейчас не выполняется", "обновлений нет"],
+  ["en", "No update in progress", "no updates"],
+] as const)(
+  "idle in %s with a past check can include a service failure",
+  async (locale, summary, incorrect) => {
+    await changeLocale(locale);
+    const raw = "Update check failed: HTTP 429. Will retry at the next scheduled check.";
+    resetUpdates({ state: "idle", latest: null, message: raw });
+    await renderWithApp(<UpdatesSection />);
+    expect(await screen.findByRole("status")).toHaveTextContent(summary);
+    expect(screen.queryByText(new RegExp(incorrect, "i"))).toBeNull();
+    expect(screen.getByText(raw)).toBeVisible();
+  },
+);
+
+test.each([
+  ["ru", "Обновляться автоматически", "Автообновление выключено настройкой", "Сведения службы"],
+  ["en", "Update automatically", "Automatic updates are switched off in the settings", "Service details"],
+] as const)(
+  "failed setting change in %s keeps the service recovery instruction",
+  async (locale, label, title, details) => {
+    await changeLocale(locale);
+    const user = userEvent.setup();
+    await renderWithApp(<UpdatesSection />);
+    const sw = await screen.findByRole("switch", { name: label });
+    await user.click(sw);
+    await waitFor(() => expect(sw).not.toBeChecked());
+    const detail =
+      "Enable auto_update in amemo.toml or set AMEMO_AUTO_UPDATE to true to allow automatic updates.";
+    server.use(http.put("/api/v1/updates", () => problem409("auto_update_off", detail)));
+    await user.click(sw);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText(title)).toBeVisible();
+    expect(within(alert).getByText(details)).toBeVisible();
+    expect(within(alert).getByText(detail)).toBeVisible();
+  },
+);
 
 test("Docker: кнопки установки нет, объяснение — как обновить", async () => {
   resetUpdates({ install: "docker" });

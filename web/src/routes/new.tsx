@@ -2,6 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { NewRecord } from "../features/write/NewRecord";
 
+declare module "@tanstack/history" {
+  interface HistoryState {
+    fromMapCard?: boolean;
+  }
+}
+
 export const Route = createFileRoute("/new")({
   validateSearch: z.object({
     about: z.string().optional().catch(undefined),

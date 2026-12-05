@@ -17,11 +17,11 @@ from . import add
 
 
 def register(sub, shared) -> None:
-    parser = add(sub, shared, "update", "обновления amemo: check (по умолчанию), install, auto on|off", run_check)
-    inner = parser.add_subparsers(dest="update_command", metavar="ДЕЙСТВИЕ", parser_class=type(parser))
-    add(inner, shared, "check", "проверить релизы сейчас и показать статус", run_check)
-    add(inner, shared, "install", "поставить доступную версию сейчас (только человек)", run_install)
-    p = add(inner, shared, "auto", "автообновление службы: on или off (только человек)", run_auto)
+    parser = add(sub, shared, "update", "Manage amemo updates (check for releases by default).", run_check)
+    inner = parser.add_subparsers(dest="update_command", metavar="ACTION", parser_class=type(parser))
+    add(inner, shared, "check", "Check for releases now and show the update status.", run_check)
+    add(inner, shared, "install", "Install the available version now (person only).", run_install)
+    p = add(inner, shared, "auto", "Turn automatic service updates on or off (person only).", run_auto)
     p.add_argument("mode", choices=("on", "off"), metavar="on|off")
 
 
@@ -40,12 +40,13 @@ def _person_only(ctx, what: str) -> None:
 
 def text(status: dict) -> str:
     latest = status["latest"]
-    lines = [f"amemo {status['current']} — установка {status['install']}, канал {status['channel']}"]
+    lines = [f"amemo {status['current']} ({status['install']} installation, {status['channel']} channel)"]
     if latest:
-        lines.append(f"доступна {latest['version']}: {latest['url']}")
-    lines.append(status["message"])
-    lines.append(f"автообновление службы: {'включено' if status['auto'] else 'выключено'}"
-                 + (f"; последняя проверка — {status['checked_at']}" if status["checked_at"] else ""))
+        lines.append(f"Available version: {latest['version']} ({latest['url']})")
+    lines.extend([f"State: {status['state']}", status["message"],
+                  f"Automatic service updates: {'on' if status['auto'] else 'off'}"])
+    if status["checked_at"]:
+        lines.append(f"Last checked: {status['checked_at']}")
     return "\n".join(lines)
 
 
@@ -78,16 +79,18 @@ def run_install(ctx, args) -> int:
         version = updater.ready_to_install()
     except updates.UpdateError as e:
         if e.code == "no_update":
-            if updater.read().get("check_error"):
-                raise CliError(str(status["message"]), exit=ENV, code="update_check_failed") from None
+            check_error = updater.read().get("check_error")
+            if check_error:
+                message = status["message"] if ctx.json else f"Update check failed: {check_error}"
+                raise CliError(message, exit=ENV, code="update_check_failed") from None
             ctx.emit(status, text)
             return OK
         raise CliError(str(e), exit=CONFLICT if e.code == "update_busy" else ENV, code=e.code, status=409) from None
-    ctx.note(f"ставится {version}: временное окружение, проверка на рабочей базе, установка — это займёт "
-             f"несколько минут")
+    ctx.note(f"Installing {version}. Creating a temporary environment, checking the database and installing "
+             "the update may take a few minutes.")
     status = updater.install(version)
-    ctx.emit(status, lambda s: text(s) + ("\nзапущенная служба перезапустится сама в простое; агентам с amemo mcp "
-                                          "нужен перезапуск" if s["state"] == "ready" else ""))
+    ctx.emit(status, lambda s: text(s) + ("\nThe running service will restart when idle. Restart agents that use "
+                                          "amemo mcp." if s["state"] == "ready" else ""))
     return OK if status["state"] == "ready" else ENV
 
 

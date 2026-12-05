@@ -94,10 +94,8 @@ for e in big_edges:
     d[e["dst"]] = d.get(e["dst"], 0) + 1
 for n in objs + atoms:
     n["degree"] = d.get(n["ref"], 0)
-kept = sorted(objs + atoms, key=lambda n: -n["degree"])[:300]
-keep = {n["ref"] for n in kept}
-big = {"ref": None, "nodes": kept, "edges": [e for e in big_edges if e["src"] in keep and e["dst"] in keep],
-       "truncated": True, "total": len(objs) + len(atoms)}
+big = {"ref": None, "nodes": sorted(objs + atoms, key=lambda n: -n["degree"]), "edges": big_edges,
+       "truncated": False, "total": len(objs) + len(atoms)}
 
 files = {"graph-base.json": base, "graph-e3.json": around(E(3), 2), "graph-a3.json": around(A(0x0B), 2), "graph-big.json": big}
 for name, data in files.items():

@@ -1,6 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { CaptureHome } from "../features/home/CaptureHome";
+import { showsMap } from "../features/home/entry";
 import { HomeSky } from "../features/home/HomeSky";
 import { RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
@@ -10,6 +12,7 @@ const FAMILIES = ["source", "work", "object"] as const;
 
 export const Route = createFileRoute("/")({
   validateSearch: z.object({
+    view: z.literal("map").optional().catch(undefined),
     f: z
       .string()
       .optional()
@@ -27,15 +30,21 @@ export const Route = createFileRoute("/")({
     tag: list.optional(),
     kind: z.string().optional().catch(undefined),
     folder: z.string().optional().catch(undefined),
+    author: z.enum(["mine", "ai"]).optional().catch(undefined),
+    // named group to highlight on the map (features/home/moleculeHighlight.ts); members keep their places
+    molecule: z.string().uuid().optional().catch(undefined),
   }),
   component: function Home() {
     const s = Route.useSearch();
+    const entry = useLocation({ select: (location) => location.state.__TSR_index });
     const { t } = useTranslation();
-    // небо — плагин ядра: выключено в настройках — на главной список всех записей
+    // Existing links can open a scoped or centred map without an explicit view parameter.
     const sky = useCorePlugin("sky.home");
+    if (!showsMap(s)) return <CaptureHome mapEnabled={sky} />;
     if (!sky) return <RecordList folder={null} title={t("folders.all")} />;
     return (
       <HomeSky
+        key={entry}
         families={s.f}
         pending={!!s.pending}
         center={s.center}

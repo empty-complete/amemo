@@ -1,5 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import views from "../../mocks/fixtures/records-b.json";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "./RecordPage";
 
@@ -31,6 +34,45 @@ test("запись: путь, заголовок, свойства, тело, и
   expect(screen.getByRole("region", { name: "Связи" })).toHaveTextContent("см. также →");
   expect(screen.getByRole("complementary", { name: "Источник" })).toHaveTextContent("Цитата найдена");
   expect(screen.queryByText(/sha256/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Вложения" })).not.toBeInTheDocument();
+});
+
+test("источник и вложение открывают свои закреплённые версии", async () => {
+  const record = views[A3];
+  const attachmentId = "0193b7c2-5e1a-7d40-9f2e-0000000000a2";
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...record,
+        attachments: ["Полевые заметки.txt", "Замеры.txt"].map((label) => ({
+          object: `obj:${attachmentId}`,
+          object_version: 3,
+          digest: `sha256:${"a".repeat(64)}`,
+          label,
+          media_type: "text/plain",
+        })),
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  const sources = await screen.findByRole("region", { name: "Источники" });
+  const files = screen.getByRole("region", { name: "Вложения" });
+  expect(sources).toHaveTextContent("Руководство_МС-1.pdf");
+  expect(sources).not.toHaveTextContent("Полевые заметки.txt");
+  expect(files).not.toHaveTextContent("Руководство_МС-1.pdf");
+  expect(within(files).getByRole("link", { name: "Полевые заметки.txt версия файла 3" })).toHaveAttribute(
+    "href",
+    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content`,
+  );
+  expect(within(files).getByRole("link", { name: "Замеры.txt версия файла 3" })).toHaveAttribute(
+    "href",
+    `${location.origin}/api/v1/objects/${attachmentId}/versions/3/content`,
+  );
+  const panel = screen.getByRole("complementary", { name: "Источник" });
+  expect(within(panel).getByRole("link", { name: "Открыть файл" })).toHaveAttribute(
+    "href",
+    `${location.origin}/api/v1/objects/0193b7c2-5e1a-7d40-9f2e-0000000000a1/versions/2/content`,
+  );
 });
 
 test("[[ссылка]] в теле ведёт на запись из связей", async () => {
