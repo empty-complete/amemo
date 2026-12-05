@@ -16,7 +16,7 @@ def _codes(scheme):
 
 
 def test_core_version():
-    assert CORE.version == "1.5.2"
+    assert CORE.version == "1.5.3"
 
 
 def test_core_new_codes():

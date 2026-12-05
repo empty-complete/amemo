@@ -31,11 +31,10 @@ it as such.
 references from that result): memory learns ranking from these marks.
 
 **Show the route through the notes.** When the user asks to explore visually or see which atoms you opened,
-use `amemo_browse(query=…)` to find candidates and `amemo_browse(ref=…)` to open a note and its linked
-neighbors. Keep the `read_id` from each successful open for this question. `amemo_get` also returns a
-`read_id` when it reads atoms. Call `amemo_explore(read_ids=[…])` to show these visits in the chat.
-Search hits and suggested neighbors become visits when opened. If the host shows text, cite the ordered
-references and revisions. If a receipt expired, say so and identify any fresh reads as a new route.
+call `amemo_explore()`. The open panel follows your completed atom reads through `amemo_get` and
+`amemo_browse(ref=…)`. Search hits and suggested neighbors become visits when opened. If the result
+says `live: false`, the host has no conversation scope. Use `amemo_explore(read_ids=[…])` with the
+`read_id` from the reads for this question. In a text-only host, cite the ordered references and revisions.
 
 **Explaining a thought's role.** Call `amemo_graph_roles` for the requested author scope. Its snapshot identifies
 the graph used to count neighbours, cyclic groups and tight cores. For a bridge, pass the same scope, snapshot

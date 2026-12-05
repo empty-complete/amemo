@@ -1,4 +1,4 @@
-"""Read-only atom navigation for MCP Apps. A receipt proves which revisions a completed read returned."""
+"""Read-only atom navigation and bounded, session-scoped activity for MCP Apps."""
 from collections import OrderedDict
 from importlib import resources
 from threading import Lock
@@ -6,49 +6,69 @@ from uuid import UUID, uuid4
 
 from .. import api, lang, lookup, private, recipes, search, verbatim
 
-URI = "ui://amemo/atom-explorer-v1.html"
+URI = "ui://amemo/atom-explorer-v2.html"
+PREVIOUS_URI = "ui://amemo/atom-explorer-v1.html"
 MIME = "text/html;profile=mcp-app"
 ACTIVE = ("draft", "needs_review", "auto_verified", "verified")
 MAX_READS = 20
 
 
 class ReadReceipts:
-    """Keep references only, scoped to the caller. Insertion order records completed batches (including revisits)."""
+    """Keep completed batches of pinned references. A panel sees its starting reads and later opens."""
 
     def __init__(self):
         self._reads = OrderedDict()
+        self._panels = OrderedDict()
+        self._sequence = 0
         self._lock = Lock()
 
-    def issue(self, caller, visits):
+    def issue(self, owner, visits):
         if not visits:
             return {}
         key = str(uuid4())
         with self._lock:
-            self._reads[key] = (caller.session, tuple(visits))
+            self._sequence += 1
+            self._reads[key] = (owner, self._sequence, tuple(visits))
             if len(self._reads) > 4096:
                 self._reads.popitem(last=False)
         return {"read_id": key}
 
-    def resolve(self, caller, keys):
-        requested = set(keys)
+    def open(self, owner, *, live, keys):
+        """Explicit receipts select the initial history. Without a trusted conversation/session, require receipts."""
+        selected = set(keys) if keys is not None else None
         with self._lock:
-            reads = [visits for key, (session, visits) in self._reads.items()
-                     if key in requested and session == caller.session]
-        if len(reads) != len(requested):
-            raise api.Missing("a read receipt is unavailable in this session; reopen the notes to start a new trail")
-        return [visit for batch in reads for visit in batch]
+            if selected and any(key not in self._reads or self._reads[key][0] != owner for key in selected):
+                raise api.Missing("a read receipt is unavailable in this session; reopen the notes to start a new trail")
+            panel = str(uuid4())
+            if selected is None and not live:
+                selected = set()
+            view = (owner, selected, self._sequence, live)
+            self._panels[panel] = view
+            if len(self._panels) > 4096:
+                self._panels.popitem(last=False)
+            return panel, self._visits(view)
+
+    def visits(self, owner, panel):
+        with self._lock:
+            view = self._panels.get(panel)
+            if view is None or view[0] != owner:
+                raise api.Missing("this explorer is unavailable in this session; open a new explorer")
+            self._panels.move_to_end(panel)
+            return self._visits(view)
+
+    def _visits(self, view):
+        owner, selected, start, live = view
+        batches = []
+        for key, (session, sequence, visits) in reversed(self._reads.items()):
+            if owner == session and (selected is None or key in selected or (live and sequence > start)):
+                batches.append(visits)
+                if len(batches) == MAX_READS:
+                    break
+        return [visit for batch in reversed(batches) for visit in batch]
 
 
 def html():
     return (resources.files("amemo.service") / "atom_explorer.html").read_text(encoding="utf-8")
-
-
-def _marked(value):
-    if isinstance(value, dict):
-        return any(private.marked(k) or _marked(v) for k, v in value.items())
-    if isinstance(value, list):
-        return any(_marked(item) for item in value)
-    return private.marked(value)
 
 
 def _visible(conn, visits):
@@ -64,7 +84,7 @@ def _visible(conn, visits):
         "AND coalesce(cur.payload->'scope'->>'visibility','') <> 'private' "
         "AND coalesce(r.payload->'scope'->>'visibility','') <> 'private'", (list(ids), list(revisions), list(ACTIVE)))
     return {(f"atm:{aid}", wanted): (n, rid, payload, status) for aid, wanted, n, rid, payload, current, status in rows
-            if not _marked(payload) and not _marked(current)}
+            if not private.marked_fields(payload) and not private.marked_fields(current)}
 
 
 def _label(ref, row):
@@ -126,9 +146,11 @@ def browse(conn, *, ref, revision, query, provider, agent):
     return {"hits": [_label(ref, visible[(ref, n)]) for ref, n in visits if (ref, n) in visible][:12]}
 
 
-def trail(conn, visits):
+def trail(conn, visits, *, details=True):
     visible = _visible(conn, visits)
     opened = [_label(ref, visible[(ref, n)]) for ref, n in visits if (ref, n) in visible]
+    if not details:
+        return {"visits": opened}
     if not opened:
         return {"visits": [], "note": None, "neighbors": []}
     last = opened[-1]

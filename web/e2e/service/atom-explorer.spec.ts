@@ -37,14 +37,17 @@ test("an embedded MCP explorer shows actual reads and opens notes through its ho
   const original = (await call("amemo_browse", { ref: frost.ref })).structuredContent;
   const neighbor = original.neighbors.find((n: { rel: string }) => n.rel === "contradicts");
   expect(neighbor).toBeDefined();
-  const second = (await call("amemo_browse", { ref: neighbor.ref })).structuredContent;
-  const result = await call("amemo_explore", { read_ids: [original.read_id, second.read_id] });
+  const result = await call("amemo_explore", {});
   const forwarded: string[] = [];
-  await page.exposeBinding("browse", async ({ frame }, args: { ref?: string; query?: string }) => {
-    expect(frame).toBe(page.mainFrame());
-    forwarded.push(args.ref || args.query || "");
-    return call("amemo_browse", args);
-  });
+  await page.exposeBinding(
+    "view",
+    async ({ frame }, args: { panel: string; ref?: string; query?: string }) => {
+      expect(frame).toBe(page.mainFrame());
+      expect(args.panel).toBe(result._meta["amemo/explorer"].panel);
+      forwarded.push(args.ref || args.query || "activity");
+      return call("amemo_explorer_view", args);
+    },
+  );
   await page.setContent(
     '<iframe title="Atom explorer" style="border:0;width:min(100%,680px)" sandbox="allow-scripts"></iframe>',
   );
@@ -70,9 +73,9 @@ test("an embedded MCP explorer shows actual reads and opens notes through its ho
           post({ method: "ui/notifications/tool-result", params: result });
         } else if (data.method === "ui/notifications/size-changed") {
           frame.style.height = `${data.params.height}px`;
-        } else if (data.method === "tools/call" && data.params.name === "amemo_browse") {
-          const host = window as unknown as { browse: (args: object) => Promise<object> };
-          post({ id: data.id, result: await host.browse(data.params.arguments) });
+        } else if (data.method === "tools/call" && data.params.name === "amemo_explorer_view") {
+          const host = window as unknown as { view: (args: object) => Promise<object> };
+          post({ id: data.id, result: await host.view(data.params.arguments) });
         }
       });
       frame.srcdoc = html;
@@ -80,6 +83,9 @@ test("an embedded MCP explorer shows actual reads and opens notes through its ho
     { html: resource.text, result },
   );
   const widget = page.frameLocator("iframe");
+  await expect(widget.locator("#assistant li button")).toHaveText([frost.label]);
+  // The host sends no further tool-result notifications. A completed model read updates the mounted panel.
+  await call("amemo_get", { refs: [neighbor.ref] });
   await expect(widget.locator("#assistant li button")).toHaveText([frost.label, neighbor.label]);
   await expect(widget.locator("#label")).toHaveText(neighbor.label);
   await widget.locator("#neighbors").getByRole("button", { name: frost.label, exact: true }).click();
@@ -90,6 +96,13 @@ test("an embedded MCP explorer shows actual reads and opens notes through its ho
   await widget.getByRole("button", { name: "Найти", exact: true }).click();
   await widget.locator("#matches").getByRole("button", { name: neighbor.label, exact: true }).click();
   await expect(widget.locator("#reader li button")).toHaveText([frost.label, neighbor.label]);
-  await expect(widget.locator("#assistant li button")).toHaveText([frost.label, neighbor.label]);
-  expect(forwarded).toEqual([frost.ref, "диапазон влажности", neighbor.ref]);
+  await call("amemo_browse", { ref: frost.ref });
+  await expect(widget.locator("#assistant li button")).toHaveText([frost.label, neighbor.label, frost.label]);
+  await expect(widget.locator("#label")).toHaveText(neighbor.label);
+  expect(forwarded.filter((s) => s !== "activity")).toEqual([
+    neighbor.ref,
+    frost.ref,
+    "диапазон влажности",
+    neighbor.ref,
+  ]);
 });

@@ -14,12 +14,14 @@
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import logging
 import threading
 import time
 import urllib.parse
+import uuid
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from typing import BinaryIO
@@ -99,6 +101,7 @@ class Bridge:
         self.credential = credential          # one-run maintenance credential: forwarded as Bearer, never logged
         self.session: str | None = None
         self.protocol: str | None = None
+        self.conversation = uuid.uuid4().hex     # independent stdio connections may use the same HTTP login
         self.initialize: bytes | None = None     # initialize клиента — для новой сессии после перезапуска службы
         self._write = threading.Lock()
         self._renew = threading.Lock()
@@ -115,7 +118,24 @@ class Bridge:
         request = isinstance(message, dict) and "method" in message and "id" in message
         mid = message["id"] if request else None
         try:
-            if request and message["method"] == "initialize":
+            params = message.get("params") if request else None
+            meta = params.get("_meta") if isinstance(params, dict) else None
+            version = meta.get("io.modelcontextprotocol/protocolVersion") if isinstance(meta, dict) else None
+            if request and isinstance(version, str) and version == "2026-07-28":
+                # This protocol has no initialize or session id. Mirror the stdio envelope into the HTTP headers.
+                method = message["method"]
+                if not isinstance(method, str) or not method.isascii() or not method.isprintable():
+                    raise ValueError("invalid MCP method")
+                route = {PROTOCOL_HEADER: version, "mcp-method": method}
+                if method in ("tools/call", "prompts/get", "resources/read"):
+                    name = params.get("uri" if method == "resources/read" else "name")
+                    if isinstance(name, str):
+                        route["mcp-name"] = "=?base64?" + base64.b64encode(name.encode()).decode("ascii") + "?="
+                if method == "tools/call":
+                    meta = {"amemo/conversation": self.conversation, **meta}
+                    line = json.dumps({**message, "params": {**params, "_meta": meta}}).encode()
+                status, headers, body = self._post(line, None, route=route)
+            elif request and message["method"] == "initialize":
                 self.initialize, self.session, self.protocol = line, None, None
                 status, headers, body = self._post(line, None)
                 if status == 200:
@@ -161,13 +181,15 @@ class Bridge:
 
     # --- HTTP ---
 
-    def _post(self, body: bytes, session: str | None):
+    def _post(self, body: bytes, session: str | None, *, route: dict | None = None):
         headers = self._auth({"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
                               AGENT_HEADER: self.agent})
         if session:
             headers[SESSION_HEADER] = session
         if self.protocol:
             headers[PROTOCOL_HEADER] = self.protocol
+        if route:
+            headers.update(route)
         for delay in (*self.delays, None):
             try:
                 return _http(self.endpoint, "POST", body, headers, timeout=self.timeout)

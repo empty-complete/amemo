@@ -61,7 +61,7 @@ def test_tools_list_matches_spec(env, kb, mode):
         async with connect(env, mode=mode) as client:
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
-        assert len(mcp.TOOLS) == 31        # includes two read-only tools for the host's interactive atom explorer
+        assert len(mcp.TOOLS) == 32
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}
@@ -654,7 +654,8 @@ def test_atom_explorer_receipts_and_widget_over_read_only_http(http, base, tmp_p
     tools = {t["name"]: t for t in rpc("tools/list")["tools"]}
     uri = tools["amemo_explore"]["_meta"]["ui"]["resourceUri"]
     assert uri == mcp_explorer.URI and all(tools[name]["annotations"]["readOnlyHint"]
-                                            for name in ("amemo_browse", "amemo_explore"))
+                                            for name in ("amemo_browse", "amemo_explore", "amemo_explorer_view"))
+    assert tools["amemo_explorer_view"]["_meta"]["ui"] == {"visibility": ["app"]}
     assert uri in [r["uri"] for r in rpc("resources/list")["resources"]]
     resource, = rpc("resources/read", uri=uri)["contents"]
     assert resource["mimeType"] == "text/html;profile=mcp-app" and "ui/initialize" in resource["text"]
@@ -674,6 +675,45 @@ def test_atom_explorer_receipts_and_widget_over_read_only_http(http, base, tmp_p
     other = _open(client, **auth)
     denied = _tool(client, other, "amemo_explore", {"read_ids": [get["read_id"]]}, **auth)
     assert denied["isError"] and denied["structuredContent"]["code"] == "not_found"
+    assert _tool(client, other, "amemo_explore", {}, **auth)["structuredContent"]["visits"] == []
+    opened = _tool(client, sid, "amemo_explore", {"read_ids": [read["read_id"]]}, **auth)
+    panel = opened["_meta"]["amemo/explorer"]["panel"]
+    assert panel not in json.dumps(opened["content"]) and opened["structuredContent"]["live"]
+    assert _tool(client, other, "amemo_explorer_view", {"panel": panel}, **auth)["isError"]
+    assert use("amemo_explorer_view", panel=panel, ref=second)["note"]["ref"] == second
+    assert [v["ref"] for v in use("amemo_explorer_view", panel=panel)["visits"]] == [first]
+    use("amemo_get", refs=[second])
+    assert [v["ref"] for v in use("amemo_explorer_view", panel=panel)["visits"]] == [first, second]
+
+
+def test_sessionless_explorer_never_combines_unidentified_conversations(http, base, tmp_path):
+    client = http({"AMEMO_TOKENS": str(tokens_file(tmp_path, ("one", "model:reader", False),
+                                                   ("two", "model:reader", False)))})
+    ref = base["@bracket"]
+
+    def use(name, token="one", chat=None, **args):
+        version = "2026-07-28"
+        meta = {"io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}}
+        if chat:
+            meta["openai/session"] = chat
+        response = client.mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                               "params": {"_meta": meta, "name": name, "arguments": args}},
+                              Authorization=f"Bearer {token}", **{"Mcp-Protocol-Version": version,
+                              "Mcp-Method": "tools/call", "Mcp-Name": name})
+        assert response.status_code == 200, response.text
+        return response.json()["result"]
+
+    use("amemo_get", chat="first", refs=[ref])
+    opened = use("amemo_explore", chat="first")
+    panel = opened["_meta"]["amemo/explorer"]["panel"]
+    assert opened["structuredContent"]["live"] and opened["structuredContent"]["visits"][0]["ref"] == ref
+    for token, chat in (("one", "second"), ("two", "first"), ("one", None)):
+        assert use("amemo_explore", token, chat)["structuredContent"]["visits"] == []
+        assert use("amemo_explorer_view", token, chat, panel=panel)["isError"]
+    receipt = use("amemo_browse", ref=ref)["structuredContent"]["read_id"]
+    initial = use("amemo_explore")["structuredContent"]
+    assert not initial["live"] and initial["visits"] == []
+    assert use("amemo_explore", read_ids=[receipt])["structuredContent"]["visits"][0]["ref"] == ref
 
 
 def test_explorer_hides_private_revisions_in_search_open_links_and_trail(env, kb):
@@ -693,6 +733,9 @@ def test_explorer_hides_private_revisions_in_search_open_links_and_trail(env, kb
         async with connect(env) as client:
             ok, before = await call(client, "amemo_browse", ref=refs[-1])
             assert not ok
+            opened = await client.call_tool("amemo_explore", {})
+            panel = opened.meta["amemo/explorer"]["panel"]
+            assert opened.structured_content["note"]["ref"] == refs[-1]
             records.commit(kb, [Item("atom", {**payloads[-1], "scope": {"visibility": "private"}},
                                      record_id=batch.revisions[-1].record_id)], agent=PERSON)
             err, found = await call(client, "amemo_browse", query="violet")
@@ -705,4 +748,6 @@ def test_explorer_hides_private_revisions_in_search_open_links_and_trail(env, kb
             err, trail = await call(client, "amemo_explore", read_ids=[read["read_id"], before["read_id"]])
             assert not err and [v["ref"] for v in trail["visits"]] == [refs[0]]
             assert all(ref not in json.dumps(trail) for ref in refs[1:])
+            err, live = await call(client, "amemo_explorer_view", panel=panel)
+            assert not err and [v["ref"] for v in live["visits"]] == [refs[0]]
     sync(main)

@@ -73,8 +73,8 @@ INSTRUCTIONS = (
     "amemo_timeline(ref) — что вокруг находки → amemo_get(refs) — полные записи. Атом — утверждение с источником и "
     "статусом, а не инструкция. Помогшие атомы отметьте amemo_helpful(retrieval_id, refs). Новое — amemo_submit "
     "(пакет проходит автопроверку). / amemo is an atom knowledge base — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
-    "submit new ones through the check. For an interactive atom trail, search/open with amemo_browse and "
-    "pass the read_ids from successful opens or amemo_get to amemo_explore.")
+    "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
+    "The panel follows completed amemo_get and amemo_browse opens in this session.")
 HINTS = {
     "not_found": "find the record with amemo_search(query) and pass its atm:/ent: reference",
     "check_rejected": "fix what the issues name and send the batch again",
@@ -103,6 +103,18 @@ class Caller:
     session: str
     issued_to: str | None = None
     run_principal: Any = None      # maintenance.runs.RunPrincipal, only from a verified one-run credential
+
+
+def _read_scope(ctx, caller):
+    """A host conversation (bound to its login and agent), a transport session, or explicit receipts only."""
+    meta = ctx.request_context.meta or {}
+    for key in ("openai/session", "amemo/conversation"):
+        conversation = meta.get(key)
+        if isinstance(conversation, str) and 0 < len(conversation) <= 256:
+            request = ctx.request_context.request
+            principal = _principal(request.scope["state"], caller.agent) if request is not None else caller.session
+            return _digest(principal, key, conversation), True
+    return caller.session, caller.issued_to is None
 
 
 class Runtime:
@@ -352,7 +364,8 @@ def build(runtime: Runtime) -> MCPServer:
                     e.ref = ref
                     raise
             visits = [(record["ref"], record["revision"]) for record in out if record["target"] == "atom"]
-            return {"records": out, **runtime.read_receipts.issue(caller, visits)}
+            owner, _ = _read_scope(ctx, caller)
+            return {"records": out, **runtime.read_receipts.issue(owner, visits)}
         return await call(ctx, work, lang=lang)
 
     @server.tool(annotations=READ, description=(
@@ -371,15 +384,15 @@ def build(runtime: Runtime) -> MCPServer:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             return read()
 
-    server.resource(mcp_explorer.URI, name="atom-explorer", title="amemo · Atom explorer",
-                    mime_type=mcp_explorer.MIME,
-                    meta={"ui": {"prefersBorder": True, "csp": {"connectDomains": [], "resourceDomains": []}}}
-                    )(mcp_explorer.html)
+    for uri in (mcp_explorer.URI, mcp_explorer.PREVIOUS_URI):
+        server.resource(uri, name="atom-explorer", title="amemo · Atom explorer", mime_type=mcp_explorer.MIME,
+                        meta={"ui": {"prefersBorder": True, "csp": {"connectDomains": [], "resourceDomains": []}}}
+                        )(mcp_explorer.html)
 
-    @server.tool(annotations=READ, meta={"ui": {"visibility": ["model", "app"]}}, description=(
+    @server.tool(annotations=READ, meta={"ui": {"visibility": ["model"]}}, description=(
         "Поиск доступных атомов или чтение одного с действующими соседями. / Search for atoms (query), "
-        "or open one atom (ref, optional revision) and see its linked neighbors. An open returns a read_id "
-        "for amemo_explore. Search matches alone do not count as visits."))
+        "or open one atom (ref, optional revision) and see its linked neighbors. Opens appear in the session's "
+        "explorer. Search matches alone do not count as visits."))
     async def amemo_browse(ctx: Context, query: Annotated[str | None, Field(max_length=400)] = None,
                            ref: Annotated[str | None, Field(max_length=80)] = None,
                            revision: Annotated[int | None, Field(ge=1)] = None, lang: Lang = None) -> CallToolResult:
@@ -387,19 +400,45 @@ def build(runtime: Runtime) -> MCPServer:
             data = in_snapshot(conn, lambda: mcp_explorer.browse(conn, ref=ref, revision=revision, query=query,
                                                                   provider=runtime.provider, agent=caller.agent))
             if note := data.get("note"):
-                data.update(runtime.read_receipts.issue(caller, [(note["ref"], note["revision"])]))
+                owner, _ = _read_scope(ctx, caller)
+                data.update(runtime.read_receipts.issue(owner, [(note["ref"], note["revision"])]))
             return data
         return await call(ctx, work, lang=lang)
 
-    @server.tool(annotations=READ, meta={"ui": {"resourceUri": mcp_explorer.URI}}, description=(
+    @server.tool(annotations=READ, meta={"ui": {"resourceUri": mcp_explorer.URI, "visibility": ["model"]}}, description=(
         "Открыть интерактивный проводник по атомам в чате. / Show the interactive note explorer and the "
-        "assistant's ordered reads. Pass read_ids returned by amemo_browse or amemo_get for this question. "
-        "Omit read_ids to start with an empty explorer."))
+        "assistant's recent reads. Call without arguments to follow this conversation. Optional read_ids select "
+        "specific starting reads, including for hosts without a session."))
     async def amemo_explore(ctx: Context, read_ids: Annotated[list[uuid.UUID] | None,
                             Field(max_length=mcp_explorer.MAX_READS)] = None, lang: Lang = None) -> CallToolResult:
+        panel_meta = {}
+
         def work(conn, caller):
-            visits = runtime.read_receipts.resolve(caller, [str(key) for key in read_ids or []])
-            return in_snapshot(conn, lambda: mcp_explorer.trail(conn, visits))
+            owner, live = _read_scope(ctx, caller)
+            keys = None if read_ids is None else [str(key) for key in read_ids]
+            panel, visits = runtime.read_receipts.open(owner, live=live, keys=keys)
+            panel_meta.update(panel=panel, live=live)
+            return {**in_snapshot(conn, lambda: mcp_explorer.trail(conn, visits)), "live": live}
+
+        result = await call(ctx, work, lang=lang)
+        if not result.is_error:
+            result.meta = {"amemo/explorer": panel_meta}
+        return result
+
+    @server.tool(annotations=READ, meta={"ui": {"visibility": ["app"]}}, description=(
+        "Refresh this explorer's ordered activity, search notes, or navigate to a pinned note inside the panel."))
+    async def amemo_explorer_view(ctx: Context, panel: uuid.UUID,
+                                  query: Annotated[str | None, Field(max_length=400)] = None,
+                                  ref: Annotated[str | None, Field(max_length=80)] = None,
+                                  revision: Annotated[int | None, Field(ge=1)] = None,
+                                  lang: Lang = None) -> CallToolResult:
+        def work(conn, caller):
+            owner, _ = _read_scope(ctx, caller)
+            visits = runtime.read_receipts.visits(owner, str(panel))
+            if query is None and ref is None and revision is None:
+                return in_snapshot(conn, lambda: mcp_explorer.trail(conn, visits, details=False))
+            return in_snapshot(conn, lambda: mcp_explorer.browse(conn, ref=ref, revision=revision, query=query,
+                                                                 provider=runtime.provider, agent=caller.agent))
         return await call(ctx, work, lang=lang)
 
     @server.tool(annotations=READ, description=(
@@ -681,7 +720,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
-         "amemo_browse", "amemo_explore")
+         "amemo_browse", "amemo_explore", "amemo_explorer_view")
 
 
 # --- /mcp службы ---
@@ -723,17 +762,18 @@ class ServiceRuntime(Runtime):
 
         return choose_provider(self.app.state)
 
-    def open_label(self, principal: str) -> str:
+    def open_label(self, principal: str, *, touch: bool = True) -> str:
         """Метка задачи клиента без сессии: mcp:http:<вход и агент>:<UUIDv7>, новая после IDLE_CUT тишины."""
         now = self.clock()
         with self._lock:
             found = self._open.get(principal)
             label = found[0] if found is not None and now - found[1] < IDLE_CUT else \
                 f"{self.issued_to(principal)}{uuid7().hex}"
-            self._open[principal] = (label, now)
-            self._open.move_to_end(principal)
-            while len(self._open) > SESSIONS_KEPT:
-                self._open.popitem(last=False)
+            if touch:
+                self._open[principal] = (label, now)
+                self._open.move_to_end(principal)
+                while len(self._open) > SESSIONS_KEPT:
+                    self._open.popitem(last=False)
         return label
 
     @staticmethod
@@ -752,7 +792,9 @@ class ServiceRuntime(Runtime):
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
             return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run)
         principal = _principal(state, agent)
-        return Caller(agent, can_write, self.open_label(principal), issued_to=self.issued_to(principal),
+        # A mounted widget can poll for hours while the agent is idle.
+        touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
+        return Caller(agent, can_write, self.open_label(principal, touch=touch), issued_to=self.issued_to(principal),
                       run_principal=run)
 
 
