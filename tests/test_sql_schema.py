@@ -28,12 +28,47 @@ ENUM_COLUMNS = [
     ("verification", "method", "VerificationMethod"),
     ("verification", "outcome", "VerificationOutcome"),
 ]
-# перечни, которых нет в схеме LinkML: служебные значения базы
-NOT_ENUM = {("status_log", "target"), ("search_document", "target"), ("search_code", "target"),
-            ("embedding", "target"), ("review_item", "target"), ("import_history", "target"),
-            ("folder_log", "target"),
-            ("object_text", "text_source"),     # откуда текст страницы в кэше — деталь хранения, не модели
-            ("task", "state")}     # задачи агентам — состояние службы (TaskView); kind из одного значения — не список
+# Служебные перечни базы без соответствующего перечисления в LinkML.
+NOT_ENUM = {
+    # Вид записи в журнале, проекции или исходном тексте ревизии (atom/entity).
+    ("status_log", "target"),
+    ("search_document", "target"),
+    ("search_code", "target"),
+    ("embedding", "target"),
+    ("review_item", "target"),
+    ("import_history", "target"),
+    ("folder_log", "target"),
+    ("revision_verbatim", "target"),
+    ("object_text", "text_source"),  # откуда взят текст страницы в кэше
+    ("task", "state"),  # состояние задачи службы (TaskView)
+    # Фоновый обход: полномочия запуска, источник сведений о модели и результат выполнения.
+    ("maintenance_run", "role"),
+    ("maintenance_run", "model_source"),
+    ("maintenance_run", "state"),
+    ("maintenance_state", "last_result"),
+    ("run_credential", "role"),
+    ("link_run", "role"),
+    ("link_run", "model_source"),
+    # Проверка машинной связи: разрешённое подмножество словаря rel, заявка и решение рецензента.
+    ("link_proposal", "rel"),
+    ("link_proposal", "origin"),
+    ("link_proposal", "proposer_model_source"),
+    ("link_proposal", "state"),
+    ("link_review", "verdict"),
+    ("link_review", "outcome"),
+    # Обратимое разбиение и история групп записей.
+    ("derived_op", "state"),
+    ("molecule", "state"),
+    ("molecule_event", "action"),
+    # История выбора вида записи и независимая проверка предложений обогащения.
+    ("kind_event", "action"),
+    ("enrich_proposal", "op"),
+    ("enrich_proposal", "proposer_model_source"),
+    ("enrich_proposal", "state"),
+    ("enrich_review", "reviewer_model_source"),
+    ("enrich_review", "verdict"),
+    ("enrich_review", "outcome"),
+}
 
 # поля записей схемы, которых нет в теле ревизии, → где они хранятся (у концов связи — пара столбцов)
 RECORD_COLUMNS = {

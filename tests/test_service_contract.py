@@ -184,6 +184,17 @@ def _child_env(tmp_path, **extra) -> dict:
             "AMEMO_DATA": str(tmp_path / "objects"), "AMEMO_BACKEND": "none", **extra}
 
 
+def test_python_m_amemo_service_help_is_english(tmp_path):
+    help_text = subprocess.run(
+        [sys.executable, "-m", "amemo.service", "--help"], env=_child_env(tmp_path),
+        check=True, capture_output=True, text=True,
+    ).stdout
+    assert "HTTP v1 API" in help_text
+    assert "--no-auth" in help_text and "AMEMO_TOKENS" in help_text
+    assert "--check" in help_text and "JSON" in help_text
+    assert not re.search("[а-яА-ЯёЁ]", help_text)
+
+
 def test_python_m_amemo_service_serves(dsn, tmp_path):
     """Настоящий uvicorn в подпроцессе: /health и /session по 127.0.0.1, затем остановка."""
     port = _free_port()
@@ -353,7 +364,8 @@ def test_slow_upload_408_and_part_removed(serve, pg, monkeypatch, tmp_path):
     assert status == 413 and body["code"] == "too_large", body
 
 
-def test_graph_statement_timeout_503(serve, pg, monkeypatch):
+@pytest.mark.parametrize("params", [{}, {"limit": "all"}])
+def test_graph_statement_timeout_503(serve, pg, monkeypatch, params):
     db.prepare(pg)
     client = serve()
     seen, slow = [], {"on": True}
@@ -371,7 +383,7 @@ def test_graph_statement_timeout_503(serve, pg, monkeypatch):
     monkeypatch.setattr(recipes, "around_entity", sleepy(around))
     monkeypatch.setattr(http_v1, "HEAVY_TIMEOUT_MS", 300)
     started = time.monotonic()
-    response = client.get(f"{V1}/graph")
+    response = client.get(f"{V1}/graph", params=params)
     assert response.status_code == 503, response.text
     body = contract.check(response, "/graph")
     assert body["code"] == "timeout" and "limit" in body["detail"]

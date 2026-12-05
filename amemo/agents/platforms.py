@@ -43,7 +43,7 @@ CLAUDE_DOCS = ("https://code.claude.com/docs/en/mcp", "https://code.claude.com/d
 CODEX_DOCS = ("https://developers.openai.com/codex/config-reference", "https://github.com/openai/codex")
 
 SERVER = "amemo"                                 # имя сервера MCP у агента
-SKILLS = ("amemo-remember", "amemo-answer", "amemo-verify")
+SKILLS = ("amemo-remember", "amemo-answer", "amemo-verify", "amemo-link", "amemo-link-review")
 HOOK_TIMEOUT = 5                                # с; бюджет хука 1,5 с (разд. 6.1) — запас на холодный запуск
 
 
@@ -85,13 +85,13 @@ def layout(agent: str, env: Mapping[str, str], project: Path | None = None, *,
                           hooks_json=project / ".claude" / "settings.json",
                           hook_events=("SessionStart", "UserPromptSubmit", "PreCompact", "Stop"),
                           skills=project / ".claude" / "skills", hook_form=form,
-                          notes=("Claude Code спросит одобрения сервера amemo из .mcp.json проекта",))
+                          notes=("Claude Code will request approval for the amemo server in the project's .mcp.json.",))
         notes = ()
         config_dir = env.get("CLAUDE_CONFIG_DIR", "").strip()
         if config_dir:
             base = Path(config_dir).expanduser()
             user_json = base / ".claude.json"
-            notes = (f"CLAUDE_CONFIG_DIR задана: настройки Claude Code — в {base}",)
+            notes = (f"CLAUDE_CONFIG_DIR sets the Claude Code settings directory to {base}.",)
         else:
             base, user_json = home / ".claude", home / ".claude.json"
         return Layout(agent, "claude-code", CLAUDE_FORMAT, None, mcp_json=user_json,
@@ -105,14 +105,13 @@ def layout(agent: str, env: Mapping[str, str], project: Path | None = None, *,
             return Layout(agent, "codex", CODEX_FORMAT, project, mcp_toml=project / ".codex" / "config.toml",
                           hooks_json=project / ".codex" / "hooks.json", hook_events=events, hook_form=form,
                           agents_md=project / "AGENTS.md", skills=project / ".agents" / "skills",
-                          notes=("Codex читает .codex/config.toml и .codex/hooks.json только у доверенного "
-                                 "проекта: отметьте проект доверенным в Codex",
-                                 "Codex может попросить одобрить новые хуки",))
+                          notes=("Mark this project as trusted in Codex to load .codex/config.toml and .codex/hooks.json.",
+                                 "Codex may ask you to approve new hooks.",))
         codex_home = env.get("CODEX_HOME", "").strip()
         base = Path(codex_home).expanduser() if codex_home else home / ".codex"
-        notes = (f"CODEX_HOME задана: настройки Codex — в {base}",) if codex_home else ()
+        notes = (f"CODEX_HOME sets the Codex settings directory to {base}.",) if codex_home else ()
         return Layout(agent, "codex", CODEX_FORMAT, None, mcp_toml=base / "config.toml",
                       hooks_json=base / "hooks.json", hook_events=events, agents_md=base / "AGENTS.md",
                       skills=home / ".agents" / "skills", hook_form=form,
-                      notes=notes + ("Codex может попросить одобрить новые хуки",))
+                      notes=notes + ("Codex may ask you to approve new hooks.",))
     raise ValueError(f"the agent {agent!r} is not supported: allowed are {', '.join(AGENTS)}")

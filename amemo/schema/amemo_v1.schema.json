@@ -121,6 +121,15 @@
             "null"
           ]
         },
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "basis": {
           "anyOf": [
             {
@@ -405,6 +414,15 @@
             "null"
           ]
         },
+        "attachments": {
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "basis": {
           "anyOf": [
             {
@@ -589,6 +607,41 @@
         "label"
       ],
       "title": "AtomPayload",
+      "type": "object"
+    },
+    "Attachment": {
+      "additionalProperties": false,
+      "description": "Дополнительный файл ревизии без утверждения о происхождении текста. Версия и содержимое закреплены.",
+      "properties": {
+        "digest": {
+          "description": "Хэш файла. Если его нет во входном теле, сервер подставляет хэш указанной версии.",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Имя выбранного файла в этой ревизии, даже если его содержимое уже было в хранилище под другим именем.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "object": {
+          "pattern": "^obj:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+          "type": "string"
+        },
+        "object_version": {
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "object",
+        "object_version"
+      ],
+      "title": "Attachment",
       "type": "object"
     },
     "Basis": {
@@ -1044,6 +1097,7 @@
         "link_not_allowed",
         "link_required",
         "link_pair",
+        "machine_link_requires_review",
         "retired_record",
         "record_error",
         "revision_stale",

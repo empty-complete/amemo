@@ -1,0 +1,187 @@
+"""Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run.
+
+Anyone with read access sees MaintenanceStatus (amemo/maintenance/status.py). Only a person with write access turns
+maintenance on or off, pauses it, chooses the executors or starts a pass. A pass runs in a background thread on its
+own connection; app.state.maintenance_pass replaces it in tests, so no real agent client ever starts there.
+"""
+from __future__ import annotations
+
+import os
+import threading
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from .. import api
+from . import problems
+
+API = "/api/v1"
+KEYS = {"enabled", "paused", "allow_clarity", "linker", "reviewer"}
+SYNTHETIC_ENV = "AMEMO_MAINTENANCE_SYNTHETIC"     # UI tests: a fake status in memory; no database writes, no agents
+
+
+def _synthetic(app) -> dict | None:
+    """The in-memory status of synthetic mode (status.synthetic(kind)), or None in normal operation."""
+    kind = os.environ.get(SYNTHETIC_ENV, "").strip()
+    if not kind:
+        return None
+    if getattr(app.state, "maintenance_synthetic", None) is None:
+        from ..maintenance import status
+
+        app.state.maintenance_synthetic = status.synthetic(kind)
+    return app.state.maintenance_synthetic
+
+
+def _synthetic_apply(fake: dict, body: dict) -> dict:
+    from ..maintenance import runner
+
+    for key in ("enabled", "paused", "allow_clarity"):
+        if key in body:
+            fake[key] = body[key]
+    for role in ("linker", "reviewer"):
+        if role in body:
+            spec = body[role] or runner.DEFAULTS[role]
+            client, _, model = spec.partition(":")
+            fake["executors"][role] = {"client": client, "model": model,
+                                       "source": "settings" if body[role] else "default",
+                                       "available": True, "reason": None}
+    if fake["state"] != "running":
+        fake["state"] = "paused" if fake["paused"] else "idle" if fake["enabled"] else "off"
+    return fake
+
+
+def _synthetic_run(fake: dict) -> dict:
+    from ..maintenance import runner
+
+    result = "paused" if fake["paused"] else "done"
+    reasons = ["paused"] if fake["paused"] else []
+    fake["last_run"] = {"started_at": "2026-12-04T03:30:00+00:00", "finished_at": "2026-12-04T03:35:00+00:00",
+                        "result": result, "label": runner.label({"result": result}), "reasons": reasons,
+                        "reason_labels": [runner.reason_label(r) for r in reasons]}
+    return fake
+
+
+def _person_writer(request: Request, what: str) -> None:
+    if not request.state.agent.startswith("person:"):
+        raise api.Forbidden(f"only a person (person:) {what}, not {request.state.agent}")
+    if not request.state.can_write:
+        raise api.ReadOnly(f"the login {request.state.agent} is read-only")
+
+
+def _status(app) -> dict:
+    from ..maintenance import status
+
+    with app.state.pool.connection() as conn:
+        config = app.state.settings.config
+        return status.status(conn, os.environ, config=str(config) if config else None)
+
+
+def _spec(value):
+    from ..maintenance import attest, runner
+
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise problems.Problem(400, "bad_request", "an executor is \"client:exact-model\" or null")
+    client, _, model = value.partition(":")
+    if client not in runner.SUPPORTED:
+        raise problems.Problem(400, "executor_unsupported", f"client {client!r}: use one of "
+                               f"{', '.join(runner.SUPPORTED)}")
+    try:
+        attest.pin(model)
+    except attest.Unpinned as e:
+        raise problems.Problem(400, "model_unpinned", str(e)) from None
+    return value
+
+
+def _apply(app, body: dict) -> dict:
+    from ..agents.install import amemo_command
+    from ..maintenance import activation, runs
+
+    with app.state.pool.connection() as conn:
+        if "enabled" in body:           # one owner action: the switch and the vault's daily schedule together
+            config = app.state.settings.config
+            activation.set_enabled(conn, os.environ, body["enabled"], amemo=amemo_command(os.environ)[0],
+                                   windows=os.name == "nt", runner=getattr(app.state, "schedule_runner", None),
+                                   config=str(config) if config else None)
+        if "allow_clarity" in body:
+            runs.set_flags(conn, allow_clarity=body["allow_clarity"])
+        if "paused" in body:
+            runs.set_flags(conn, paused=body["paused"])
+        for role in ("linker", "reviewer"):
+            if role in body:
+                runs.set_executor(conn, role, body[role])
+    return _status(app)
+
+
+async def get_maintenance(request: Request) -> JSONResponse:
+    fake = _synthetic(request.app)
+    if fake is not None:
+        return JSONResponse(fake)
+    return JSONResponse(await run_in_threadpool(_status, request.app))
+
+
+async def put_maintenance(request: Request) -> JSONResponse:
+    _person_writer(request, "changes background maintenance")
+    try:
+        body = await request.json()
+    except ValueError:
+        raise problems.Problem(400, "bad_request", "the body is not JSON") from None
+    if not isinstance(body, dict) or not body or set(body) - KEYS:
+        raise problems.Problem(400, "bad_request", f"body: one or more of {', '.join(sorted(KEYS))}")
+    if {"allow_clarity", "linker", "reviewer"} & body.keys() and request.state.agent != request.app.state.settings.agent:
+        raise api.Forbidden("only the vault owner changes agent connections or the wording-edit permission")
+    for key in ("enabled", "paused", "allow_clarity"):
+        if key in body and not isinstance(body[key], bool):
+            raise problems.Problem(400, "bad_request", f"{key}: true or false")
+    for role in ("linker", "reviewer"):
+        if role in body:
+            body[role] = _spec(body[role])
+    fake = _synthetic(request.app)
+    if fake is not None:
+        return JSONResponse(_synthetic_apply(fake, body))
+    return JSONResponse(await run_in_threadpool(_apply, request.app, body))
+
+
+def _lease_free(app) -> bool:
+    with app.state.pool.connection() as conn:
+        row = conn.execute("SELECT holder IS NULL OR held_until < now() FROM maintenance_state WHERE id = 1").fetchone()
+    return bool(row and row[0])
+
+
+def start_pass(app) -> None:
+    """One manual pass in a background thread; the runner takes the lease itself (a second one gets lease_held)."""
+    def work():
+        from ..agents.install import amemo_command
+        from ..maintenance import runner
+        from .app import choose_provider
+
+        env = dict(os.environ)
+        with app.state.pool.connection() as conn:
+            runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=False,
+                            semantic_ok=choose_provider(app.state) is not None)
+
+    threading.Thread(target=work, name="amemo-maintain", daemon=True).start()
+
+
+async def run_maintenance(request: Request) -> JSONResponse:
+    _person_writer(request, "starts a maintenance pass")
+    app = request.app
+    fake = _synthetic(app)
+    if fake is not None:
+        if fake["state"] == "running":
+            raise problems.Problem(409, "maintenance_running", "a maintenance pass is already running")
+        return JSONResponse(_synthetic_run(fake), status_code=202)
+    if not await run_in_threadpool(_lease_free, app):
+        raise problems.Problem(409, "maintenance_running", "a maintenance pass is already running")
+    (getattr(app.state, "maintenance_pass", None) or start_pass)(app)
+    return JSONResponse(await run_in_threadpool(_status, app), status_code=202)
+
+
+ROUTES = [
+    Route(f"{API}/maintenance", get_maintenance, methods=["GET"]),
+    Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
+    Route(f"{API}/maintenance/run", run_maintenance, methods=["POST"]),
+]

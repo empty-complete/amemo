@@ -1014,3 +1014,25 @@ def test_own_kind_failing_the_pack_check_is_a_dry_run_collision(pg, pg2, monkeyp
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert e.value.code == "bundle_pack_conflict"
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0
+
+
+def test_owner_withdrawn_link_is_not_resurrected_by_import(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """An active owner veto (link_veto, amemo/link_review.py) wins over a bundle: the same relation between the same
+    permanent ids is skipped with a warning, even when the bundle carries it under a new link id."""
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    [link] = lookup.links(pg, refs["@n"])
+    records.retire_link(pg, link["id"], agent=PERSON, reason="later")
+    _export(pg, store, tmp_path / "atoms")
+    bundle.import_(pg2, store2, tmp_path / "atoms", agent=OTHER)      # the atoms arrive, the retired link does not
+    assert lookup.links(pg2, refs["@n"]) == []
+    pg2.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT DO NOTHING", (OTHER,))
+    a, b = sorted([refs["@n"], refs["@m"]])
+    pg2.execute("INSERT INTO link_veto (id, rel, a_atom, b_atom, owner, reason) VALUES (%s, 'see_also', %s, %s, %s, "
+                "'not this one')", (records.uuid7(), a, b, OTHER))
+    records.commit(pg, [], [{"rel": "see_also", "src": f"atm:{refs['@n']}", "dst": f"atm:{refs['@m']}"}],
+                   agent=PERSON)                                         # the source base links them again
+    _export(pg, store, tmp_path / "again")
+    r = bundle.import_(pg2, store2, tmp_path / "again", agent=OTHER)
+    assert lookup.links(pg2, refs["@n"]) == [] and r.counts["links"] == 0
+    assert any("withdrawn" in w for w in r.warnings)

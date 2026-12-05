@@ -1,0 +1,1119 @@
+"""Autonomous enrichment and the owner's kind override (spec 2026-12-04-amemo-personal-memory-design, «Периодическая
+таблица», «Расщепление», «Молекула»; migration 0019_enrichment.sql).
+
+Owner override. kind_set() moves one atom to another kind through a new revision of its latest text: the ID, the
+text, the sources, the folder, the links and the earlier revisions stay, and so does the original author (authorship
+reads revision 1). The new kind must satisfy its ontology template: a violation the current kind does not have
+leaves the current kind and returns the reasons (template_unmet). The owner's manual choice is durable: it is pinned
+(kind_pin) and automatic classification never overrides a pinned atom until the owner unpins it.
+
+Machine enrichment. A linker run proposes one batch — classify (several atoms), split (one parent revision into
+parts with their exact spans) or group (several connected atoms under a name). Every batch is pinned to each input
+revision; identical batches are one decision. A reviewer run stages a verdict. Nothing is applied then: the trusted
+runner seals both runs with their observed model evidence through link_review.complete_run (the same link_run rows
+and the same independence rule as machine links, no second identity scheme), and apply_ready() then applies each
+accepted batch whole in one transaction, or records why it waits or closed: same_model / model_unattested (waits),
+stale_revision (an input changed), owner_pinned / owner_undone / owner_dissolved (the owner decided otherwise),
+template_unmet (the kind is kept). A machine split never decomposes its own children again, and no part may repeat
+an ancestor's text. Published batches are written by PUBLISHER, a model agent: machine parts and groups are in the
+AI scope, never attributed to a person.
+
+Principals are structural (link_review._principal): only a server-issued run credential builds them; client labels
+and agent strings are refused. Owner operations take a person:* agent the caller authenticated as the owner."""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+import uuid
+from datetime import datetime, timezone
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from . import derived, link_review, private, records, verbatim
+from .ids import uuid7
+
+PUBLISHER = "model:amemo-enrichment"          # agent of every changeset that applies a verified machine batch
+OPS = ("classify", "split", "group", "define", "clarify")
+VERDICTS = ("accept", "reject", "defer")
+INACTIVE = ("rejected", "deprecated", "superseded")
+MAX_ITEMS = 50
+MAX_ANCESTORS = 32
+
+
+class EnrichError(link_review.LinkReviewError):
+    """A LinkReviewError, so the service maps it to problem+json with its status and code as for the link store;
+    detail carries structured reasons (template issues) for the owner routes."""
+    status = 400
+
+    def __init__(self, code: str, message: str, **detail):
+        super().__init__(code, message)
+        self.detail = detail
+
+
+class Invalid(EnrichError):
+    status = 400
+
+
+class Denied(EnrichError):
+    status = 403
+
+
+class NotFound(EnrichError):
+    status = 404
+
+
+class Conflict(EnrichError):
+    status = 409
+
+
+_BY_STATUS = {400: Invalid, 403: Denied, 404: NotFound, 409: Conflict}
+
+
+def _translate(e: Exception) -> EnrichError:
+    """derived / link_review errors keep their code and status."""
+    return _BY_STATUS.get(getattr(e, "status", 400), Invalid)(e.code, str(e), **getattr(e, "detail", {}))
+
+
+class _Closed(Exception):
+    """Raised inside an apply transaction: the batch closes (or waits) with this state and reason."""
+
+    def __init__(self, state: str, reason: str, result: dict | None = None):
+        super().__init__(reason)
+        self.state, self.reason, self.result = state, reason, result
+
+
+# --- helpers -------------------------------------------------------------------------------------------------
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _person(agent) -> str:
+    if not isinstance(agent, str) or not re.fullmatch(r"person:[a-z0-9_.-]+", agent):
+        raise Denied("person_only", f"only the owner (person:…) changes or pins a kind by hand, not {agent!r}")
+    return agent
+
+
+def _atom(ref, label: str = "ref") -> uuid.UUID:
+    try:
+        return derived._atom(ref, label)
+    except derived.DerivedError as e:
+        raise _translate(e) from None
+
+
+def _ref(atom_id) -> str:
+    return f"atm:{atom_id}"
+
+
+def _text(value, label: str, *, required: bool = True) -> str | None:
+    if value is None and not required:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise Invalid("empty_text", f"{label}: a non-empty string is required")
+    return value.strip()
+
+
+def _revision(value, label: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise Invalid("bad_revision", f"{label}: the revision number that was read is required")
+    return value
+
+
+def _digest(value) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def resolve_kind(conn, code) -> str | None:
+    """The kind code itself, the kind a live reviewed alias names (kind_alias), or None. A kind code wins over an
+    alias of the same spelling; atoms always store the kind code."""
+    if not isinstance(code, str):
+        return None
+    if conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s", (code,)).fetchone():
+        return code
+    row = conn.execute("SELECT kind FROM kind_alias WHERE alias = %s AND retired_at IS NULL", (code,)).fetchone()
+    return row[0] if row else None
+
+
+def resolve_kinds(conn, codes):
+    """Filter codes with aliases replaced by their kinds (unknown codes stay, so a filter still matches nothing)."""
+    if codes is None:
+        return None
+    return list(dict.fromkeys(resolve_kind(conn, c) or c for c in codes))
+
+
+def _kind_exists(conn, kind) -> str:
+    """The kind code for a kind code or a live alias, else bad_kind."""
+    code = resolve_kind(conn, kind)
+    if code is None:
+        raise Invalid("bad_kind", f"kind {kind!r}: the loaded packs have no such code")
+    return code
+
+
+def _head(conn, atom_id: uuid.UUID, *, lock: bool = False) -> tuple[int, dict, str, str]:
+    """(current revision, payload, kind, status); lock — FOR NO KEY UPDATE on the atom row first."""
+    if lock and conn.execute("SELECT 1 FROM atom WHERE id = %s FOR NO KEY UPDATE", (atom_id,)).fetchone() is None:
+        raise NotFound("no_atom", f"{_ref(atom_id)}: no such atom")
+    row = conn.execute("SELECT c.n, c.payload, a.kind, a.status, c.id FROM atom a JOIN atom_current c "
+                       "ON c.atom_id = a.id WHERE a.id = %s", (atom_id,)).fetchone()
+    if row is None:
+        raise NotFound("no_atom", f"{_ref(atom_id)}: no such atom")
+    # the exact text (amemo.verbatim): split spans index it and a new revision (kind change, parts) keeps it
+    return row[0], verbatim.overlay(conn, "atom", row[4], row[1]), row[2], row[3]
+
+
+def _pin(conn, atom_id) -> dict | None:
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("SELECT kind, revision, agent, reason, pinned_at FROM kind_pin WHERE atom_id = %s",
+                          (atom_id,)).fetchone()
+    if row:
+        row["pinned_at"] = row["pinned_at"].isoformat()
+    return row
+
+
+def _event(conn, atom_id, action, before, after, revision, agent, at, *, changeset=None, proposal=None,
+           reason=None) -> None:
+    conn.execute("INSERT INTO kind_event (id, atom_id, action, before_kind, after_kind, revision, agent, changeset_id, "
+                 "proposal_id, reason, at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (uuid7(), atom_id, action, before, after, revision, agent, changeset, proposal, reason, at))
+
+
+def template_issues(conn, atom_id: uuid.UUID, payload: dict, kind: str) -> list[dict]:
+    """Violations of the ontology template that the new kind adds to this revision (level-1 check, nothing written).
+    Violations the current kind already has are not the new kind's fault and do not block it."""
+    from .check import Proposal
+    from .check import level1
+    from .check.report import Report
+
+    def violations(code: str) -> dict:
+        report = Report()
+        level1.check(conn, [Proposal("atom", {**payload, "kind": code}, atom_id)], [], report)
+        return {(i.code, i.where.split(":", 1)[-1].strip()): i for i in report.issues if i.severity == "violation"}
+
+    before, after = violations(payload["kind"]), violations(kind)
+    return [{"code": i.code, "where": i.where, "message": i.message} for key, i in after.items() if key not in before]
+
+
+# --- owner override ----------------------------------------------------------------------------------------------
+
+def kind_state(conn: psycopg.Connection, ref: str) -> dict:
+    """Card read: current kind and revision, the owner's pin, the kind history and the classification proposals."""
+    atom_id = _atom(ref)
+    n, _payload, kind, status = _head(conn, atom_id)
+    history = [{"action": a, "before": b, "after": k, "revision": r, "agent": who, "reason": why,
+                "changeset_id": str(cs) if cs else None, "proposal_id": str(p) if p else None, "at": at.isoformat()}
+               for a, b, k, r, who, why, cs, p, at in conn.execute(
+                   "SELECT action, before_kind, after_kind, revision, agent, reason, changeset_id, proposal_id, at "
+                   "FROM kind_event WHERE atom_id = %s ORDER BY at, id", (atom_id,))]
+    return {"ref": _ref(atom_id), "kind": kind, "revision": n, "status": status, "pin": _pin(conn, atom_id),
+            "history": history, "proposals": proposals(conn, atom=_ref(atom_id), op="classify")}
+
+
+def _set_pin(conn, atom_id, kind, n, agent, reason, at) -> bool:
+    old = _pin(conn, atom_id)
+    if old and old["kind"] == kind:
+        return False
+    conn.execute("INSERT INTO kind_pin (atom_id, kind, revision, agent, reason, pinned_at) VALUES (%s, %s, %s, %s, %s, "
+                 "%s) ON CONFLICT (atom_id) DO UPDATE SET kind = EXCLUDED.kind, revision = EXCLUDED.revision, "
+                 "agent = EXCLUDED.agent, reason = EXCLUDED.reason, pinned_at = EXCLUDED.pinned_at",
+                 (atom_id, kind, n, agent, reason, at))
+    _event(conn, atom_id, "pin", old["kind"] if old else kind, kind, n, agent, at, reason=reason)
+    return True
+
+
+def kind_set(conn: psycopg.Connection, ref: str, kind, *, agent: str, revision: int, reason=None) -> dict:
+    """The owner's choice of kind for the revision they read: a new revision with only the kind changed, pinned."""
+    agent = _person(agent)
+    atom_id = _atom(ref)
+    revision = _revision(revision, "revision")
+    reason = _text(reason, "reason", required=False)
+    kind = _kind_exists(conn, kind)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        n, payload, current, status = _head(conn, atom_id, lock=True)
+        if n != revision:
+            raise Conflict("stale_revision", f"{_ref(atom_id)} changed: revision {revision} was shown, {n} is current",
+                           current=n)
+        if status in INACTIVE:
+            raise Conflict("atom_inactive", f"{_ref(atom_id)} is {status}: its kind is not changed")
+        changeset = None
+        if kind != current:
+            issues = template_issues(conn, atom_id, payload, kind)
+            if issues:
+                raise Conflict("template_unmet", f"{_ref(atom_id)} does not satisfy the template of {kind}: it stays "
+                                                 f"{current}", kind=current, issues=issues)
+            try:
+                written = records.commit(conn, [records.Item("atom", {**payload, "kind": kind}, record_id=atom_id)],
+                                         agent=agent, reason=reason or f"kind {current} → {kind}")
+            except records.RecordError as e:
+                raise Conflict("template_unmet", str(e), kind=current, issues=[]) from e
+            changeset = written.changeset_id
+            n = written.revisions[0].n
+            at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (changeset,)).fetchone()[0]
+            _event(conn, atom_id, "set", current, kind, n, agent, at, changeset=changeset, reason=reason)
+        else:
+            records._ensure_agent(conn, agent)
+            at = _now()
+        _set_pin(conn, atom_id, kind, n, agent, reason, at)
+        out = kind_state(conn, _ref(atom_id))
+    return {**out, "changeset_id": str(changeset) if changeset else None}
+
+
+def kind_pin(conn: psycopg.Connection, ref: str, *, agent: str, reason=None) -> dict:
+    """Pin the current kind: automatic classification leaves this atom alone until the owner unpins it."""
+    agent = _person(agent)
+    atom_id = _atom(ref)
+    reason = _text(reason, "reason", required=False)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        n, _payload, kind, _status = _head(conn, atom_id, lock=True)
+        records._ensure_agent(conn, agent)
+        changed = _set_pin(conn, atom_id, kind, n, agent, reason, _now())
+        out = kind_state(conn, _ref(atom_id))
+    return {**out, "replayed": not changed}
+
+
+def kind_unpin(conn: psycopg.Connection, ref: str, *, agent: str, reason=None) -> dict:
+    agent = _person(agent)
+    atom_id = _atom(ref)
+    reason = _text(reason, "reason", required=False)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        n, _payload, kind, _status = _head(conn, atom_id, lock=True)
+        old = _pin(conn, atom_id)
+        if old:
+            records._ensure_agent(conn, agent)
+            conn.execute("DELETE FROM kind_pin WHERE atom_id = %s", (atom_id,))
+            _event(conn, atom_id, "unpin", old["kind"], kind, n, agent, _now(), reason=reason)
+        out = kind_state(conn, _ref(atom_id))
+    return {**out, "replayed": old is None}
+
+
+# --- proposals ---------------------------------------------------------------------------------------------------
+
+def _current(conn, atom_id, revision, label) -> tuple[int, dict, str, str]:
+    n, payload, kind, status = _head(conn, atom_id)
+    if n != revision:
+        raise Conflict("stale_revision", f"{label}: {_ref(atom_id)} is at revision {n}, not {revision} — read it "
+                                         "again", current=n)
+    if status in INACTIVE:
+        raise Conflict("atom_inactive", f"{label}: {_ref(atom_id)} is {status}")
+    return n, payload, kind, status
+
+
+def _classify_body(conn, body) -> tuple[dict, list]:
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
+        raise Invalid("bad_items", f"items: a list of 1–{MAX_ITEMS} atoms to classify is required")
+    out, seen = [], set()
+    for i, item in enumerate(items):
+        label = f"items[{i}]"
+        if not isinstance(item, dict):
+            raise Invalid("bad_items", f"{label}: an object with atom, revision, kind and reason is required")
+        atom_id = _atom(item.get("atom"), f"{label}.atom")
+        if atom_id in seen:
+            raise Invalid("duplicate_atom", f"{label}: the same atom twice")
+        seen.add(atom_id)
+        n, _payload, current, _status = _current(conn, atom_id, _revision(item.get("revision"), f"{label}.revision"),
+                                                 label)
+        kind = _kind_exists(conn, item.get("kind"))
+        if kind == current:
+            raise Invalid("same_kind", f"{label}: {_ref(atom_id)} is already {kind}")
+        if _pin(conn, atom_id):
+            raise Conflict("owner_pinned", f"{label}: the owner pinned the kind of {_ref(atom_id)}")
+        out.append({"atom": _ref(atom_id), "revision": n, "before": current, "kind": kind,
+                    "reason": _text(item.get("reason"), f"{label}.reason")})
+    out.sort(key=lambda x: x["atom"])
+    return {"items": out}, [(x["atom"], x["revision"]) for x in out]
+
+
+def _norm(text: str) -> str:
+    # NFC: an exact (decomposed) part and a canonical ancestor with the same words must compare equal
+    return " ".join(unicodedata.normalize("NFC", text).split()).casefold()
+
+
+def _ancestor_texts(conn, payload: dict) -> list[str]:
+    """Texts of every atom this revision derives from, transitively (current revisions)."""
+    texts, seen, todo = [], set(), list(payload.get("derived_from") or [])
+    while todo and len(seen) < MAX_ANCESTORS:
+        ref = todo.pop()
+        if not isinstance(ref, str) or not ref.startswith("atm:") or ref in seen:
+            continue
+        seen.add(ref)
+        row = conn.execute("SELECT payload, id FROM atom_current WHERE atom_id = %s", (ref[4:],)).fetchone()
+        if row:
+            texts.append(link_review.revision_text(verbatim.overlay(conn, "atom", row[1], row[0])))
+            todo.extend(row[0].get("derived_from") or [])
+    return texts
+
+
+def _machine_child(conn, atom_id) -> bool:
+    """The atom is a part made by a split that no person confirmed (a machine split)."""
+    return conn.execute("SELECT 1 FROM derived_part p JOIN derived_op o ON o.id = p.op_id WHERE p.atom_id = %s "
+                        "AND o.agent NOT LIKE 'person:%%'", (atom_id,)).fetchone() is not None
+
+
+def _owner_undone(conn, parent) -> bool:
+    return conn.execute("SELECT 1 FROM derived_op WHERE parent_atom = %s AND state = 'undone'",
+                        (parent,)).fetchone() is not None
+
+
+def _split_body(conn, body) -> tuple[dict, list]:
+    if not isinstance(body, dict):
+        raise Invalid("bad_body", "body: an object with parent, revision, parts and reason is required")
+    parent = _atom(body.get("parent"), "parent")
+    n, payload, _kind, _status = _current(conn, parent, _revision(body.get("revision"), "revision"), "parent")
+    reason = _text(body.get("reason"), "reason")
+    if _machine_child(conn, parent):
+        raise Invalid("recursive_decomposition", f"{_ref(parent)} is itself a machine-made part: parts are not split "
+                                                 "again automatically")
+    if _owner_undone(conn, parent):
+        raise Conflict("owner_undone", f"the owner undid a split of {_ref(parent)}: it is not split again "
+                                       "automatically")
+    if conn.execute("SELECT 1 FROM derived_op WHERE parent_atom = %s AND parent_revision = %s AND state = 'applied'",
+                    (parent, n)).fetchone():
+        raise Conflict("already_split", f"revision {n} of {_ref(parent)} is already split")
+    try:
+        parts = derived._parts(conn, payload, body.get("parts"))
+    except derived.DerivedError as e:
+        raise _translate(e) from None
+    ancestors = {_norm(t) for t in _ancestor_texts(conn, payload)}
+    for p in parts:
+        if _norm(p["text"]) in ancestors:
+            raise Invalid("recursive_decomposition", f"parts[{p['position']}] repeats an ancestor of {_ref(parent)}")
+    return ({"parent": _ref(parent), "revision": n, "reason": reason,
+             "parts": [{k: p[k] for k in ("position", "start", "end", "quote", "text", "kind")} for p in parts]},
+            [(_ref(parent), n)])
+
+
+def _member_sets(conn, ids: list[uuid.UUID], state: str) -> bool:
+    """A molecule in this state whose open members are exactly these atoms exists."""
+    return conn.execute(
+        "SELECT 1 FROM molecule m WHERE m.state = %s AND (SELECT array_agg(atom_id ORDER BY atom_id) "
+        "FROM molecule_member mm WHERE mm.molecule_id = m.id AND mm.removed_at IS NULL) = %s::uuid[]",
+        (state, sorted(ids))).fetchone() is not None
+
+
+def _group_checks(conn, ids: list[uuid.UUID]) -> None:
+    if _member_sets(conn, ids, "dissolved"):
+        raise Conflict("owner_dissolved", "the owner dissolved a group of exactly these atoms")
+    if _member_sets(conn, ids, "active"):
+        raise Conflict("already_grouped", "a group of exactly these atoms already exists")
+    try:
+        derived._check_members(conn, ids)
+    except derived.DerivedError as e:
+        raise _translate(e) from None
+
+
+def _group_body(conn, body) -> tuple[dict, list]:
+    if not isinstance(body, dict):
+        raise Invalid("bad_body", "body: an object with name, rationale and members is required")
+    name, rationale = _text(body.get("name"), "name"), _text(body.get("rationale"), "rationale")
+    members = body.get("members")
+    if not isinstance(members, list) or not 2 <= len(members) <= MAX_ITEMS:
+        raise Invalid("too_few_members", f"members: 2–{MAX_ITEMS} atoms with their revisions are required")
+    pinned = {}
+    for i, m in enumerate(members):
+        if not isinstance(m, dict):
+            raise Invalid("bad_member", f"members[{i}]: an object with atom and revision is required")
+        atom_id = _atom(m.get("atom"), f"members[{i}].atom")
+        if atom_id in pinned:
+            raise Invalid("duplicate_member", "members: the same atom twice")
+        pinned[atom_id], *_ = _current(conn, atom_id, _revision(m.get("revision"), f"members[{i}].revision"),
+                                       f"members[{i}]")
+    ids = sorted(pinned)
+    _group_checks(conn, ids)
+    inputs = [(_ref(a), pinned[a]) for a in ids]
+    return {"name": name, "rationale": rationale, "members": [{"atom": a, "revision": n} for a, n in inputs]}, inputs
+
+
+def _kind_version(conn, code: str) -> tuple[str | None, str | None]:
+    """(origin of the kind concept, active template version) — (None, None) for a code nobody defined."""
+    row = conn.execute("SELECT c.origin, a.version FROM concept c LEFT JOIN template_active a ON a.code = c.code "
+                       "WHERE c.scheme = 'kind' AND c.code = %s", (code,)).fetchone()
+    return (row[0], row[1]) if row else (None, None)
+
+
+def _kind_pin(conn, kind: str) -> str:
+    """Digest of what the kind is now: its concept and its active template version (an alias pins it)."""
+    row = conn.execute("SELECT c.data, a.version FROM concept c LEFT JOIN template_active a ON a.code = c.code "
+                       "WHERE c.scheme = 'kind' AND c.code = %s", (kind,)).fetchone()
+    return _digest([row[0], row[1]])[:16] if row else ""
+
+
+def _names(value) -> dict:
+    return {k: " ".join(v.split()).casefold() for k, v in (value or {}).items() if isinstance(v, str) and v.strip()}
+
+
+def _alias_conflict(conn, code: str, kind: str, label: dict) -> tuple[str, str] | None:
+    """(error code, message) when the alias code or name would be ambiguous, else None."""
+    taken = conn.execute("SELECT scheme FROM concept WHERE code = %s AND scheme IN ('kind', 'entity_class')",
+                         (code,)).fetchone()
+    if taken:
+        return "alias_collision", f"{code} is already a {taken[0]} code"
+    live = conn.execute("SELECT kind FROM kind_alias WHERE alias = %s AND retired_at IS NULL", (code,)).fetchone()
+    if live:
+        return "alias_collision", f"{code} is already an alias of {live[0]}"
+    names = _names(label)
+    for other, data in conn.execute("SELECT code, data->'label' FROM concept WHERE scheme = 'kind' AND code <> %s "
+                                    "UNION ALL SELECT kind, label FROM kind_alias WHERE retired_at IS NULL "
+                                    "AND kind <> %s", (kind, kind)):
+        for slot, name in _names(data).items():
+            if names.get(slot) == name:
+                return "ambiguous_alias", f"the name {label[slot]!r} already names the kind {other}"
+    return None
+
+
+def _alias_body(conn, body) -> tuple[dict, list]:
+    """Another code and name for one existing kind; nothing else in the registry changes."""
+    from . import lang, mine
+
+    code, kind, label = body.get("code"), body.get("alias_of"), body.get("label")
+    reason = _text(body.get("reason"), "reason")
+    if not isinstance(code, str) or not mine.CODE.fullmatch(code):
+        raise Invalid("bad_definition", f"code {code!r}: [a-z][a-z0-9_]{{1,63}} is expected")
+    if not isinstance(label, dict) or not label or any(k not in lang.LANGS or not isinstance(v, str) or not v.strip()
+                                                       for k, v in label.items()):
+        raise Invalid("bad_definition", f"label: an object of {', '.join(lang.LANGS)} names is required")
+    target = resolve_kind(conn, kind)
+    if target is None:
+        raise Invalid("bad_kind", f"alias_of {kind!r}: no such kind")
+    if target != kind:
+        raise Invalid("alias_of_alias", f"{kind} is itself an alias of {target}: name the kind")
+    conflict = _alias_conflict(conn, code, kind, label)
+    if conflict:
+        raise Invalid(*conflict)
+    label = {k: v.strip() for k, v in label.items()}
+    retired = conn.execute("SELECT count(*) FROM kind_alias WHERE alias = %s AND retired_at IS NOT NULL",
+                           (code,)).fetchone()[0]
+    return ({"code": code, "alias_of": kind, "label": label, "reason": reason},
+            [{"kind": kind, "alias": code, "version": _kind_pin(conn, kind), "generation": retired}])
+
+
+def _define_body(conn, body) -> tuple[dict, list]:
+    """A versioned kind definition for the owner's registry (amemo/mine.py), pinned to the version read, or an
+    alias of an existing kind (alias_of)."""
+    from . import mine
+
+    if not isinstance(body, dict):
+        raise Invalid("bad_body", "body: an object with code, draft and reason is required")
+    if "alias_of" in body:
+        if "draft" in body:
+            raise Invalid("bad_definition", "give a draft for a definition or alias_of for an alias, not both")
+        return _alias_body(conn, body)
+    code, draft = body.get("code"), body.get("draft")
+    reason = _text(body.get("reason"), "reason")
+    try:
+        concept, _template = mine.build(conn, code, draft)
+    except mine.MineError as e:
+        raise Invalid("bad_definition", str(e), issues=e.issues) from None
+    if concept.scheme != "kind":
+        raise Invalid("bad_definition", "only atom kinds are defined here")
+    origin, version = _kind_version(conn, code)
+    if origin is not None and origin != mine.NAME:
+        raise Invalid("pack_kind", f"kind {code} ships with the pack {origin}: it is not redefined here")
+    return {"code": code, "draft": draft, "reason": reason}, [{"kind": code, "version": version}]
+
+
+def _clarity_allowed(conn) -> bool:
+    # Serialize publication against an owner switching the permission off.
+    return conn.execute("SELECT allow_clarity FROM maintenance_state WHERE id = 1 FOR SHARE").fetchone()[0]
+
+
+def _clarify_body(conn, body) -> tuple[dict, list]:
+    if not _clarity_allowed(conn):
+        raise Denied("clarity_disabled", "automatic wording edits are disabled in this vault")
+    if not isinstance(body, dict):
+        raise Invalid("bad_edit", "a wording edit requires an atom, revision, lang, before, after and reason")
+    atom_id = _atom(body.get("atom"))
+    n, payload, _kind, _status = _current(conn, atom_id, _revision(body.get("revision"), "revision"), "atom")
+    if (payload.get("scope") or {}).get("visibility") == "private":
+        raise Denied("private_atom", "private thoughts are excluded from automatic wording edits")
+    author = conn.execute("SELECT cs.agent FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
+                          "WHERE c.atom_id = %s", (atom_id,)).fetchone()[0]
+    if not author.startswith("person:"):
+        raise Conflict("not_human_revision", "only a human revision is eligible for a wording edit")
+    slot = body.get("lang")
+    if slot not in ("en", "ru"):
+        raise Invalid("bad_edit", "lang must name the existing English or Russian body")
+    original = (payload.get("body") or {}).get(slot)
+    before, after = body.get("before"), body.get("after")
+    if (not isinstance(original, str) or not isinstance(before, str) or not isinstance(after, str)
+            or not before.strip() or not after.strip() or max(len(before), len(after)) > 240
+            or before == after or original.count(before) != 1
+            or re.findall(r"\d+", before) != re.findall(r"\d+", after)
+            or any(private.marked(t) or "\x00" in t for t in (before, after))):
+        raise Invalid("bad_edit", "change one unambiguous passage of up to 240 characters and keep its numbers")
+    reason = private.strip(_text(body.get("reason"), "reason")).strip()
+    if not reason:
+        raise Invalid("bad_edit", "explain the change briefly")
+    source_hash = hashlib.sha256(original.encode()).hexdigest()
+    previous = conn.execute(
+        "SELECT 1 FROM enrich_proposal WHERE op = 'clarify' AND state = 'applied' AND atoms @> %s::uuid[] "
+        "AND body->>'lang' = %s AND body->>'source_hash' = %s LIMIT 1", ([atom_id], slot, source_hash)).fetchone()
+    if previous:
+        raise Conflict("owner_restored", "the owner has returned to this wording after an earlier edit")
+    return {"atom": _ref(atom_id), "revision": n, "lang": slot, "before": before, "after": after,
+            "reason": reason, "source_hash": source_hash}, [(_ref(atom_id), n)]
+
+
+_BODIES = {"classify": _classify_body, "split": _split_body, "group": _group_body, "define": _define_body,
+           "clarify": _clarify_body}
+
+
+def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
+    """A linker run proposes one batch pinned to its input revisions. Identical batches are one proposal."""
+    run = _principal(principal, "linker")
+    if op not in OPS:
+        raise Invalid("bad_op", f"op: one of {', '.join(OPS)}")
+    records._require_autocommit(conn)
+    with conn.transaction():
+        _open_run(conn, run)
+        normal, inputs = _BODIES[op](conn, body)
+        pins = inputs if op == "define" else [{"atom": a, "revision": n} for a, n in inputs]
+        atoms = [] if op == "define" else [a[4:] for a, _ in inputs]
+        # a definition is pinned to the registry state it read (version, alias generation), not only its body
+        digest = _digest({"op": op, "body": normal, **({"inputs": pins} if op == "define" else {})})
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 19))", (digest,))
+        seen = conn.execute("SELECT id FROM enrich_proposal WHERE digest = %s", (digest,)).fetchone()
+        if seen:
+            return {**proposal(conn, seen[0]), "replayed": True}
+        proposal_id = uuid7()
+        conn.execute("INSERT INTO enrich_proposal (id, op, proposer_run_id, proposer_model, proposer_model_source, "
+                     "inputs, atoms, body, digest) VALUES (%s, %s, %s, %s, %s, %s, %s::uuid[], %s, %s)",
+                     (proposal_id, op, run.run_id, run.model, run.model_source, Jsonb(pins), atoms,
+                      Jsonb(normal), digest))
+        return {**proposal(conn, proposal_id), "replayed": False}
+
+
+def _principal(value, role):
+    try:
+        return link_review._principal(value, role)
+    except EnrichError:
+        raise
+    except link_review.LinkReviewError as e:
+        raise _translate(e) from None
+
+
+def _open_run(conn, run) -> None:
+    try:
+        link_review._open_run(conn, run)
+    except EnrichError:
+        raise
+    except link_review.LinkReviewError as e:
+        raise _translate(e) from None
+
+
+def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason) -> dict:
+    """A reviewer run stages its verdict. It takes effect only when the runner has sealed both runs."""
+    run = _principal(principal, "reviewer")
+    proposal_id = _uuid(proposal_id)
+    if verdict not in VERDICTS:
+        raise Invalid("bad_verdict", f"verdict: one of {', '.join(VERDICTS)}")
+    reason = _text(reason, "reason")
+    records._require_autocommit(conn)
+    with conn.transaction():
+        _open_run(conn, run)
+        row = conn.execute("SELECT state, proposer_run_id FROM enrich_proposal WHERE id = %s FOR UPDATE",
+                           (proposal_id,)).fetchone()
+        if row is None:
+            raise NotFound("no_proposal", f"no proposal {proposal_id}")
+        if row[1] == run.run_id:
+            raise Denied("self_review", "a run does not review its own proposal")
+        staged = conn.execute("SELECT id, reviewer_run_id, verdict FROM enrich_review WHERE proposal_id = %s AND "
+                              "outcome = 'staged'", (proposal_id,)).fetchone()
+        if staged:
+            if staged[1] == run.run_id and staged[2] == verdict:
+                return {"id": str(staged[0]), "proposal_id": str(proposal_id), "verdict": verdict,
+                        "outcome": "staged", "replayed": True}
+            raise Conflict("already_staged", "another verdict on this proposal waits for its runs to be sealed")
+        if row[0] != "pending":
+            raise Conflict("proposal_closed", f"the proposal is {row[0]}")
+        review_id = uuid7()
+        conn.execute("INSERT INTO enrich_review (id, proposal_id, reviewer_run_id, reviewer_model, "
+                     "reviewer_model_source, verdict, reason) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                     (review_id, proposal_id, run.run_id, run.model, run.model_source, verdict, reason))
+    return {"id": str(review_id), "proposal_id": str(proposal_id), "verdict": verdict, "outcome": "staged",
+            "replayed": False}
+
+
+def queue(conn: psycopg.Connection, *, principal, limit=None) -> list[dict]:
+    """Pending proposals a reviewer run may judge (no staged verdict, not its own), with the pinned texts to read."""
+    run = _principal(principal, "reviewer")
+    limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 100 else 20
+    ids = [r[0] for r in conn.execute(
+        "SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s AND NOT EXISTS "
+        "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
+        "ORDER BY p.created_at, p.id LIMIT %s", (run.run_id, limit))]
+    out = []
+    for proposal_id in ids:
+        view = proposal(conn, proposal_id)
+        view["texts"] = {}
+        for item in (i for i in view["inputs"] if "atom" in i):
+            row = conn.execute("SELECT payload, id FROM atom_revision WHERE atom_id = %s AND n = %s",
+                               (item["atom"][4:], item["revision"])).fetchone()
+            view["texts"][item["atom"]] = (link_review.revision_text(verbatim.overlay(conn, "atom", row[1], row[0]))
+                                           if row else None)
+        out.append(view)
+    return out
+
+
+def withdraw(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) -> dict:
+    """The owner closes a pending proposal; a staged verdict on it is voided."""
+    agent = _person(agent)
+    proposal_id = _uuid(proposal_id)
+    reason = _text(reason, "reason", required=False)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        row = conn.execute("SELECT state, pending_reason FROM enrich_proposal WHERE id = %s FOR UPDATE",
+                           (proposal_id,)).fetchone()
+        if row is None:
+            raise NotFound("no_proposal", f"no proposal {proposal_id}")
+        if row[0] == "withdrawn" and row[1] == "owner_withdrawn":
+            return {**proposal(conn, proposal_id), "replayed": True}
+        if row[0] != "pending":
+            raise Conflict("proposal_closed", f"the proposal is {row[0]}")
+        conn.execute("UPDATE enrich_review SET outcome = 'void', void_reason = 'owner_withdrawn', finalized_at = now() "
+                     "WHERE proposal_id = %s AND outcome = 'staged'", (proposal_id,))
+        conn.execute("UPDATE enrich_proposal SET state = 'withdrawn', pending_reason = 'owner_withdrawn', "
+                     "decided_at = now(), result = %s WHERE id = %s",
+                     (Jsonb({"by": agent, "reason": reason}), proposal_id))
+        return {**proposal(conn, proposal_id), "replayed": False}
+
+
+def _uuid(value) -> uuid.UUID:
+    try:
+        return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
+    except ValueError:
+        raise Invalid("bad_id", f"{value!r} is not a proposal id") from None
+
+
+# --- reads ---------------------------------------------------------------------------------------------------
+
+def _review_view(row: dict, p: dict) -> dict:
+    return {"id": str(row["id"]), "verdict": row["verdict"], "reason": row["reason"], "outcome": row["outcome"],
+            "void_reason": row["void_reason"], "reviewer_run_id": str(row["reviewer_run_id"]),
+            "reviewer_model": row["reviewer_model"], "reviewer_model_source": row["reviewer_model_source"],
+            "proposer_model": p["proposer_model"], "proposer_model_source": p["proposer_model_source"],
+            "created_at": row["created_at"].isoformat(),
+            "finalized_at": row["finalized_at"].isoformat() if row["finalized_at"] else None}
+
+
+def proposal(conn: psycopg.Connection, proposal_id) -> dict:
+    proposal_id = _uuid(proposal_id)
+    with conn.cursor(row_factory=dict_row) as cur:
+        p = cur.execute("SELECT * FROM enrich_proposal WHERE id = %s", (proposal_id,)).fetchone()
+        if p is None:
+            raise NotFound("no_proposal", f"no proposal {proposal_id}")
+        reviews = cur.execute("SELECT * FROM enrich_review WHERE proposal_id = %s ORDER BY created_at, id",
+                              (proposal_id,)).fetchall()
+    out = {"id": str(p["id"]), "op": p["op"], "state": p["state"], "pending_reason": p["pending_reason"],
+           "inputs": p["inputs"], "body": p["body"], "result": p["result"],
+           "proposer_run_id": str(p["proposer_run_id"]), "proposer_model": p["proposer_model"],
+           "proposer_model_source": p["proposer_model_source"], "created_at": p["created_at"].isoformat(),
+           "decided_at": p["decided_at"].isoformat() if p["decided_at"] else None,
+           "reviews": [_review_view(r, p) for r in reviews]}
+    out["review"] = out["reviews"][-1] if out["reviews"] else None
+    if p["op"] == "split":
+        body = p["body"]
+        row = conn.execute("SELECT payload, id FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (body["parent"][4:], body["revision"])).fetchone()
+        # the text the stored spans index: exact for new proposals, canonical for ones made before exact reads
+        payload = (derived.matching_payload(conn, uuid.UUID(body["parent"][4:]), body["revision"], body["parts"])
+                   or (verbatim.overlay(conn, "atom", row[1], row[0]) if row else {}))
+        out["preview"] = {"parent_text": link_review.revision_text(payload) if payload else None,
+                          "qualifiers": payload.get("qualifiers") or [],
+                          "conditions": {k: payload[k] for k in ("scope", "valid_from", "valid_to")
+                                         if payload.get(k) not in (None, [], {})}}
+    return out
+
+
+def proposals(conn: psycopg.Connection, *, atom=None, state=None, op=None, limit=None) -> list[dict]:
+    """Owner read (review and history UI): proposals touching an atom, newest first."""
+    where, params = [], []
+    if atom is not None:
+        where.append("%s::uuid = ANY(atoms)")
+        params.append(_atom(atom, "atom"))
+    if state is not None:
+        if state not in ("pending", "applied", "rejected", "stale", "withdrawn"):
+            raise Invalid("bad_state", f"state {state!r} is unknown")
+        where.append("state = %s")
+        params.append(state)
+    if op is not None:
+        if op not in OPS:
+            raise Invalid("bad_op", f"op: one of {', '.join(OPS)}")
+        where.append("op = %s")
+        params.append(op)
+    limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 200 else 50
+    sql = "SELECT id FROM enrich_proposal" + (" WHERE " + " AND ".join(where) if where else "") + \
+          " ORDER BY created_at DESC, id DESC LIMIT %s"
+    return [proposal(conn, r[0]) for r in conn.execute(sql, (*params, limit))]
+
+
+# --- sealing and applying ----------------------------------------------------------------------------------------
+
+def _ready(conn) -> list[uuid.UUID]:
+    return [r[0] for r in conn.execute(
+        "SELECT r.id FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
+        "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
+        "WHERE r.outcome = 'staged' ORDER BY r.created_at, r.id")]
+
+
+def apply_ready(conn: psycopg.Connection, *, read_run=None) -> dict:
+    """Apply or close every staged verdict whose two runs are sealed; each in its own transaction under row locks,
+    so a repeated or concurrent call applies a batch once. read_run is link_review's: the runner's own record of
+    each finished run (runner_evidence) unless the caller is itself the trusted runner."""
+    read_run = read_run or link_review.runner_evidence
+    records._require_autocommit(conn)
+    counts = {"applied": 0, "rejected": 0, "deferred": 0, "stale": 0, "withdrawn": 0, "waiting": {}}
+    for review_id in _ready(conn):
+        with conn.transaction():
+            result = _apply(conn, review_id, read_run)
+        if result is None:
+            continue
+        if result.startswith("waiting:"):
+            counts["waiting"][result[8:]] = counts["waiting"].get(result[8:], 0) + 1
+        else:
+            counts[result] += 1
+    return counts
+
+
+def complete_run(conn: psycopg.Connection, evidence, *, read_run=None) -> dict:
+    """The shared sealing path: link_review seals the run (link_run) and applies link verdicts, then the enrichment
+    verdicts that the same sealed runs make ready are applied. The runner calls this through STORE."""
+    read_run = read_run or link_review.runner_evidence
+    out = link_review.complete_run(conn, evidence, read_run=read_run)
+    out["enrichment"] = apply_ready(conn, read_run=read_run)
+    return out
+
+
+class _Store:
+    """The link store with the enrichment step added to complete_run; every other attribute is link_review's."""
+    complete_run = staticmethod(complete_run)
+
+    def __getattr__(self, name):
+        return getattr(link_review, name)
+
+
+STORE = _Store()
+
+
+def _apply(conn, review_id, read_run) -> str | None:
+    with conn.cursor(row_factory=dict_row) as cur:
+        pid = cur.execute("SELECT proposal_id FROM enrich_review WHERE id = %s", (review_id,)).fetchone()["proposal_id"]
+        p = cur.execute("SELECT * FROM enrich_proposal WHERE id = %s FOR UPDATE", (pid,)).fetchone()
+        r = cur.execute("SELECT * FROM enrich_review WHERE id = %s FOR UPDATE", (review_id,)).fetchone()
+    if r["outcome"] != "staged":
+        return None
+    proposer = link_review._sealed(conn, p["proposer_run_id"])
+    reviewer = link_review._sealed(conn, r["reviewer_run_id"])
+    conn.execute("UPDATE enrich_proposal SET proposer_model = %s, proposer_model_source = %s WHERE id = %s",
+                 (proposer["model"], proposer["model_source"], p["id"]))
+    conn.execute("UPDATE enrich_review SET reviewer_model = %s, reviewer_model_source = %s WHERE id = %s",
+                 (reviewer["model"], reviewer["model_source"], review_id))
+
+    def finish(outcome, state, reason, *, void_reason=None, result=None) -> None:
+        conn.execute("UPDATE enrich_review SET outcome = %s, void_reason = %s, finalized_at = now() WHERE id = %s",
+                     (outcome, void_reason, review_id))
+        conn.execute("UPDATE enrich_proposal SET state = %s, pending_reason = %s, result = coalesce(%s, result), "
+                     "decided_at = CASE WHEN %s = 'pending' THEN NULL ELSE now() END WHERE id = %s",
+                     (state, reason, Jsonb(result) if result is not None else None, state, p["id"]))
+
+    if p["state"] != "pending":
+        finish("void", p["state"], p["pending_reason"], void_reason="proposal_closed")
+        return None
+    if r["verdict"] == "defer":
+        finish("deferred", "pending", "deferred")
+        return "deferred"
+    waiting = link_review._independent(read_run(conn, p["proposer_run_id"]), read_run(conn, r["reviewer_run_id"]))
+    if waiting:
+        finish("void", "pending", waiting, void_reason=waiting)
+        return "waiting:" + waiting
+    if r["verdict"] == "reject":
+        finish("rejected", "rejected", "reviewer_rejected")
+        return "rejected"
+    context = {"proposal": str(p["id"]), "proposer_run": str(p["proposer_run_id"]),
+               "reviewer_run": str(r["reviewer_run_id"])}
+    try:
+        with conn.transaction():                       # a failure inside rolls back every partial write of the batch
+            result = _APPLY[p["op"]](conn, p, context)
+    except _Closed as closed:
+        finish("void", closed.state, closed.reason, void_reason=closed.reason, result=closed.result)
+        return closed.state
+    finish("applied", "applied", None, result=result)
+    return "applied"
+
+
+def _lock_inputs(conn, p) -> dict[uuid.UUID, tuple]:
+    """Lock every input atom (in id order) and check it is still at its pinned revision and active."""
+    heads = {}
+    for item in sorted(p["inputs"], key=lambda x: x["atom"]):
+        atom_id = uuid.UUID(item["atom"][4:])
+        try:
+            heads[atom_id] = _head(conn, atom_id, lock=True)
+        except NotFound:
+            raise _Closed("stale", "stale_revision") from None
+        n, _payload, _kind, status = heads[atom_id]
+        if n != item["revision"] or status in INACTIVE:
+            raise _Closed("stale", "stale_revision")
+    return heads
+
+
+def _apply_clarify(conn, p, context) -> dict:
+    if not _clarity_allowed(conn):
+        raise _Closed("withdrawn", "clarity_disabled")
+    body = p["body"]
+    atom_id = uuid.UUID(body["atom"][4:])
+    _, payload, _, _ = _lock_inputs(conn, p)[atom_id]
+    slot = body["lang"]
+    words = payload["body"][slot].replace(body["before"], body["after"], 1)
+    payload = {**payload, "body": {**payload["body"], slot: words}}
+    model = conn.execute("SELECT model FROM link_run WHERE run_id = %s", (p["proposer_run_id"],)).fetchone()[0]
+    written = records.commit(conn, [records.Item("atom", payload, record_id=atom_id)],
+                             agent=f"model:{model}", reason=body["reason"], check_report={"clarify": context})
+    return {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id": str(written.changeset_id)}
+
+
+def _apply_classify(conn, p, context) -> dict:
+    heads = _lock_inputs(conn, p)
+    items = p["body"]["items"]
+    for item in items:
+        if _pin(conn, uuid.UUID(item["atom"][4:])):
+            raise _Closed("withdrawn", "owner_pinned")
+    issues = {}
+    for item in items:
+        atom_id = uuid.UUID(item["atom"][4:])
+        found = template_issues(conn, atom_id, heads[atom_id][1], item["kind"])
+        if found:
+            issues[item["atom"]] = found
+    if issues:
+        raise _Closed("rejected", "template_unmet", {"issues": issues})
+    why = f"classification {context['proposal']} (runs {context['proposer_run']} → {context['reviewer_run']})"
+    try:
+        written = records.commit(conn, [records.Item("atom", {**heads[uuid.UUID(i['atom'][4:])][1], "kind": i["kind"]},
+                                                     record_id=uuid.UUID(i["atom"][4:])) for i in items],
+                                 agent=PUBLISHER, reason=why)
+    except records.RecordError as e:
+        raise _Closed("rejected", "template_unmet", {"issues": {"batch": [{"code": "record", "message": str(e)}]}})
+    at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (written.changeset_id,)).fetchone()[0]
+    out = []
+    for item, rev in zip(items, written.revisions):
+        atom_id = uuid.UUID(item["atom"][4:])
+        before = heads[atom_id][2]
+        _event(conn, atom_id, "auto", before, item["kind"], rev.n, PUBLISHER, at, changeset=written.changeset_id,
+               proposal=p["id"], reason=item["reason"])
+        out.append({"atom": item["atom"], "revision": rev.n, "before": before, "kind": item["kind"]})
+    return {"changeset_id": str(written.changeset_id), "items": out}
+
+
+def _apply_split(conn, p, context) -> dict:
+    heads = _lock_inputs(conn, p)
+    body = p["body"]
+    parent = uuid.UUID(body["parent"][4:])
+    n, payload, _kind, _status = heads[parent]
+    # stored spans index the exact text, or the canonical one when they were recorded before exact reads
+    payload = derived.matching_payload(conn, parent, n, body["parts"]) or payload
+    if _owner_undone(conn, parent):
+        raise _Closed("withdrawn", "owner_undone")
+    if conn.execute("SELECT 1 FROM derived_op WHERE parent_atom = %s AND parent_revision = %s AND state = 'applied'",
+                    (parent, n)).fetchone():
+        raise _Closed("withdrawn", "already_split")
+    try:
+        checked = derived._parts(conn, payload, [{"start": x["start"], "end": x["end"], "text": x["text"],
+                                                  "kind": x["kind"]} for x in body["parts"]])
+    except derived.DerivedError as e:
+        raise _Closed("rejected", e.code) from None
+    slot = derived._slot(payload)
+    why = f"split {context['proposal']} of {body['parent']} revision {n} (runs {context['proposer_run']} → " \
+          f"{context['reviewer_run']})"
+    try:
+        written = records.commit(conn, [records.Item("atom", derived._child_payload(body["parent"], payload, x, slot))
+                                        for x in checked], agent=PUBLISHER, reason=why)
+    except records.RecordError as e:
+        raise _Closed("rejected", "child_rejected", {"message": str(e)}) from None
+    at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (written.changeset_id,)).fetchone()[0]
+    op_id = uuid7()
+    digest = derived._digest({"parent": str(parent), "revision": n, "agent": PUBLISHER,
+                              "parts": [{k: x[k] for k in ("start", "end", "text", "kind")} for x in checked]})
+    conn.execute("INSERT INTO derived_op (id, parent_atom, parent_revision, agent, reason, client_key, digest, "
+                 "changeset_id, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (op_id, parent, n, PUBLISHER, body["reason"], f"enrich:{p['id']}", digest, written.changeset_id, at))
+    for x, rev in zip(checked, written.revisions):
+        conn.execute("INSERT INTO derived_part (op_id, position, atom_id, span_start, span_end, quote) "
+                     "VALUES (%s, %s, %s, %s, %s, %s)", (op_id, x["position"], rev.record_id, x["start"], x["end"],
+                                                         x["quote"]))
+    return {"op_id": str(op_id), "changeset_id": str(written.changeset_id),
+            "children": [_ref(rev.record_id) for rev in written.revisions]}
+
+
+def _apply_group(conn, p, context) -> dict:
+    _lock_inputs(conn, p)
+    body = p["body"]
+    ids = sorted(uuid.UUID(m["atom"][4:]) for m in body["members"])
+    try:
+        _group_checks(conn, ids)
+    except Conflict as e:
+        state = "withdrawn" if e.code in ("owner_dissolved", "already_grouped") else "stale"
+        raise _Closed(state, e.code) from None
+    cs, at = derived._new_changeset(conn, PUBLISHER, f"molecule «{body['name']}»: create from proposal "
+                                                     f"{context['proposal']}")
+    molecule_id = uuid7()
+    digest = derived._digest({"agent": PUBLISHER, "name": body["name"], "rationale": body["rationale"],
+                              "members": [str(a) for a in ids]})
+    conn.execute("INSERT INTO molecule (id, name, rationale, agent, client_key, digest, created_at) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                 (molecule_id, body["name"], body["rationale"], PUBLISHER, f"enrich:{p['id']}", digest, at))
+    for atom_id in ids:
+        conn.execute("INSERT INTO molecule_member (molecule_id, atom_id, added_by, added_at) VALUES (%s, %s, %s, %s)",
+                     (molecule_id, atom_id, cs, at))
+    derived._event(conn, molecule_id, 1, "create", {"name": body["name"], "rationale": body["rationale"],
+                                                    "members": [_ref(a) for a in ids], **context}, PUBLISHER, cs, at)
+    return {"molecule_id": str(molecule_id), "changeset_id": str(cs)}
+
+
+def _violations(conn, atoms: list) -> dict[str, list]:
+    """atom ref → level-1 violations of its current revision under the active templates."""
+    from .check import Proposal
+    from .check import level1
+    from .check.report import Report
+
+    out = {}
+    for atom_id, payload in atoms:
+        report = Report()
+        level1.check(conn, [Proposal("atom", payload, atom_id)], [], report)
+        out[_ref(atom_id)] = {(i.code, i.where.split(":", 1)[-1].strip()): i.message
+                              for i in report.issues if i.severity == "violation"}
+    return out
+
+
+def _compatible(conn, code: str, before: dict) -> dict[str, list]:
+    """Violations the active definition of code adds to the records of that kind (before: _violations earlier)."""
+    after = _violations(conn, _kind_atoms(conn, code))
+    return {ref: [{"code": k[0], "where": k[1], "message": m} for k, m in found.items()
+                  if k not in before.get(ref, {})] for ref, found in after.items()
+            if any(k not in before.get(ref, {}) for k in found)}
+
+
+def _kind_atoms(conn, code: str) -> list:
+    return conn.execute("SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                        "WHERE a.kind = %s ORDER BY a.id", (code,)).fetchall()
+
+
+def _registry_snapshot(conn, code: str) -> dict | None:
+    row = conn.execute("SELECT c.data, a.version, t.body FROM concept c JOIN template_active a ON a.code = c.code "
+                       "JOIN template t ON t.code = a.code AND t.version = a.version "
+                       "WHERE c.scheme = 'kind' AND c.code = %s", (code,)).fetchone()
+    return {"concept": row[0], "version": row[1], "template": row[2]} if row else None
+
+
+def _save_definition(conn, concept, template, code: str) -> str:
+    """Write one version through the registry of own kinds, then require every existing record to stay valid."""
+    from . import db, mine, packs
+
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
+    before = _violations(conn, _kind_atoms(conn, code))
+    if not mine._save(conn, concept, template, packs.load_packs()):
+        raise _Closed("rejected", "no_change")
+    issues = _compatible(conn, code, before)
+    if issues:
+        raise _Closed("rejected", "incompatible", {"issues": issues})
+    return _kind_version(conn, code)[1]
+
+
+def _apply_alias(conn, p, context) -> dict:
+    body, pinned = p["body"], p["inputs"][0]
+    if resolve_kind(conn, body["alias_of"]) != body["alias_of"] or _kind_pin(conn, body["alias_of"]) != pinned["version"]:
+        raise _Closed("stale", "stale_version")
+    retired = conn.execute("SELECT count(*) FROM kind_alias WHERE alias = %s AND retired_at IS NOT NULL",
+                           (body["code"],)).fetchone()[0]
+    if retired != pinned["generation"]:
+        raise _Closed("stale", "stale_version")
+    conflict = _alias_conflict(conn, body["code"], body["alias_of"], body["label"])
+    if conflict:
+        raise _Closed("rejected", conflict[0], {"message": conflict[1]})
+    alias_id = uuid7()
+    conn.execute("INSERT INTO kind_alias (id, alias, kind, label, proposal_id, created_at) VALUES (%s, %s, %s, %s, %s, "
+                 "%s)", (alias_id, body["code"], body["alias_of"], Jsonb(body["label"]), p["id"], _now()))
+    return {"alias": body["code"], "kind": body["alias_of"], "label": body["label"], "alias_id": str(alias_id),
+            **context}
+
+
+def _apply_define(conn, p, context) -> dict:
+    from . import db, mine
+
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
+    if "alias_of" in p["body"]:
+        return _apply_alias(conn, p, context)
+    body, pinned = p["body"], p["inputs"][0]
+    code = body["code"]
+    origin, version = _kind_version(conn, code)
+    if version != pinned["version"] or (origin is not None and origin != mine.NAME):
+        raise _Closed("stale", "stale_version")
+    try:
+        concept, template = mine.build(conn, code, body["draft"])
+    except mine.MineError as e:
+        raise _Closed("rejected", "bad_definition", {"issues": e.issues}) from None
+    previous = _registry_snapshot(conn, code)
+    try:
+        new_version = _save_definition(conn, concept, template, code)
+    except mine.MineError as e:
+        raise _Closed("rejected", e.code, {"issues": e.issues, "message": str(e)}) from None
+    return {"code": code, "version": new_version, "previous": previous, **context}
+
+
+def define_rollback(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) -> dict:
+    """The owner rolls back an applied kind definition: the previous definition comes back as a new version (the
+    template history stays), or a kind the batch created is removed when no record uses it."""
+    from . import db, mine
+    from .model_v1 import Concept, Template
+
+    agent = _person(agent)
+    proposal_id = _uuid(proposal_id)
+    reason = _text(reason, "reason", required=False)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        row = conn.execute("SELECT op, state, result FROM enrich_proposal WHERE id = %s FOR UPDATE",
+                           (proposal_id,)).fetchone()
+        if row is None:
+            raise NotFound("no_proposal", f"no proposal {proposal_id}")
+        op, state, result = row
+        if op != "define" or state != "applied":
+            raise Conflict("not_rollbackable", "only an applied kind definition is rolled back")
+        if result.get("rollback"):
+            raise Conflict("already_rolled_back", "this definition was already rolled back")
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
+        if "alias" in result:
+            records._ensure_agent(conn, agent)
+            conn.execute("UPDATE kind_alias SET retired_at = %s, retired_by = %s, retired_reason = %s "
+                         "WHERE id = %s AND retired_at IS NULL", (_now(), agent, reason, result["alias_id"]))
+            result = {**result, "rollback": {"by": agent, "reason": reason, "alias": result["alias"],
+                                             "at": _now().isoformat()}}
+            conn.execute("UPDATE enrich_proposal SET result = %s WHERE id = %s", (Jsonb(result), proposal_id))
+            return proposal(conn, proposal_id)
+        code, previous = result["code"], result.get("previous")
+        if _kind_version(conn, code)[1] != result["version"]:
+            raise Conflict("stale_version", f"kind {code} changed after this definition: roll back the later one")
+        try:
+            if previous is None:
+                mine.delete(conn, code, agent=agent)
+                version = None
+            else:
+                with conn.transaction():
+                    version = _save_definition(conn, Concept.model_validate(previous["concept"]),
+                                               Template.model_validate(previous["template"]), code)
+        except mine.MineError as e:
+            raise Conflict(e.code, str(e), issues=e.issues) from None
+        except _Closed as closed:
+            raise Conflict(closed.reason, f"the previous definition of {code} no longer fits its records",
+                           **(closed.result or {})) from None
+        result = {**result, "rollback": {"by": agent, "reason": reason, "version": version,
+                                         "at": _now().isoformat()}}
+        conn.execute("UPDATE enrich_proposal SET result = %s WHERE id = %s", (Jsonb(result), proposal_id))
+        return proposal(conn, proposal_id)
+
+
+_APPLY = {"classify": _apply_classify, "split": _apply_split, "group": _apply_group, "define": _apply_define,
+          "clarify": _apply_clarify}

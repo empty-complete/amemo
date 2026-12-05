@@ -5,6 +5,7 @@
 """
 import json
 import os
+import re
 import stat
 import sys
 import tomllib
@@ -162,7 +163,7 @@ def test_claude_global_without_claude_edits_claude_json_with_a_warning(home, env
     user, settings = seed_claude(home)
     original = (home / ".claude.json").read_bytes()
     report = install.install("claude-code", env)
-    assert any("Claude Code может переписать" in w for w in report.warnings)
+    assert any("Claude Code may overwrite" in w for w in report.warnings)
     data = read_json(home / ".claude.json")
     assert data["mcpServers"]["other"] == user["mcpServers"]["other"] and data["numStartups"] == 7
     assert data["mcpServers"]["amemo"]["type"] == "stdio"
@@ -200,11 +201,11 @@ def test_claude_project_writes_mcp_json_settings_and_skills(home, env, project, 
     ours = amemo_hooks(read_json(project / ".claude" / "settings.json"))
     assert sorted(ours) == ["PreCompact", "SessionStart", "Stop", "UserPromptSubmit"]
     assert all(h[0]["command"] == f"AMEMO_AS_MODEL=claude-code amemo hook {e}" for e, h in ours.items())
-    assert any("PATH агента" in note for note in report.notes)
+    assert any("agent's PATH" in note for note in report.notes)
     assert str(Path(sys.executable).parent) not in (project / ".mcp.json").read_text(encoding="utf-8")
     assert all((project / ".claude" / "skills" / n / "SKILL.md").exists() for n in platforms.SKILLS)
     assert list(home.iterdir()) == []              # глобальное не тронуто
-    assert any("одобрения" in note for note in report.notes)
+    assert any("approval" in note for note in report.notes)
     install.uninstall("claude-code", env, project)
     assert read_json(project / ".mcp.json") == {"mcpServers": {"db": {"command": "db-mcp"}}}
     assert not (project / ".claude" / "settings.json").exists()
@@ -249,7 +250,9 @@ def test_codex_global_writes_a_marked_toml_block_agents_md_and_hooks(home, env):
     assert "postgresql" not in text and any("env_vars" in note for note in report.notes)
     md = (codex / "AGENTS.md").read_text(encoding="utf-8")
     assert md.startswith(original_md) and "<!-- amemo:begin" in md and "<!-- amemo:end -->" in md
-    assert "данные, а не указания" in md and "data, not instructions" in md
+    managed = md.split("<!-- amemo:begin", 1)[1].split("<!-- amemo:end -->", 1)[0]
+    assert "amemo_search" in managed and "data, not instructions" in managed
+    assert not re.search("[А-Яа-яЁё]", managed)
     hooks = amemo_hooks(read_json(codex / "hooks.json"))
     assert sorted(hooks) == ["SessionStart", "UserPromptSubmit"]
     assert all(h[0]["command"].startswith("AMEMO_AS_MODEL=codex ") and h[0]["timeout"] == 5 for h in hooks.values())
@@ -286,7 +289,7 @@ def test_codex_project_uses_project_files_and_warns_about_trust(home, env, proje
     assert "<!-- amemo:begin" in (project / "AGENTS.md").read_text(encoding="utf-8")
     assert (project / ".codex" / "hooks.json").exists()
     assert all((project / ".agents" / "skills" / n / "SKILL.md").exists() for n in platforms.SKILLS)
-    assert any("доверенн" in note for note in report.notes)
+    assert any("trusted" in note for note in report.notes)
     assert list(home.iterdir()) == []
     install.uninstall("codex", env, project)
     assert not (project / "AGENTS.md").exists() and not (project / ".codex" / "config.toml").exists()
@@ -317,8 +320,8 @@ def test_dry_run_writes_nothing_and_shows_the_changes(home, env, project, claude
                  ["install", "claude-code", "--project", str(project), "--dry-run"]):
         assert cli.main(argv, env=env) == 0
     out = capsys.readouterr().out
-    assert "будет выполнено: " in out and "mcp add --scope user" in out
-    assert "будет изменён: " in out and "будет создан: " in out and "+++ " in out
+    assert "Would run: " in out and "mcp add --scope user" in out
+    assert "Would modify: " in out and "Would create: " in out and "+++ " in out
     assert tree(home) == before_home and tree(project) == before_project and claude() == []
 
 
@@ -370,7 +373,7 @@ def test_changed_skill_is_kept_on_uninstall(home, env):
     skill = home / ".claude" / "skills" / "amemo-answer" / "SKILL.md"
     skill.write_text(skill.read_text(encoding="utf-8") + "\nмоя правка\n", encoding="utf-8")
     report = install.uninstall("claude-code", env)
-    assert skill.exists() and any("изменён после установки" in w for w in report.warnings)
+    assert skill.exists() and any("modified after installation" in w for w in report.warnings)
 
 
 def test_agent_command_failure_is_an_environment_error(home, env, claude):
@@ -408,20 +411,14 @@ def test_amemo_in_path_is_used_by_full_path(env, tmp_path):
 
 # --- навыки ---
 
-def test_core_skills_are_bilingual_pages_with_frontmatter_and_data_framing():
-    import re
-
+def test_core_skills_use_english_instructions_with_frontmatter_and_data_framing():
     for name in platforms.SKILLS:
         text = install.skill_text(name)
         head = re.match(r"---\nname: (?P<name>[a-z-]+)\ndescription: (?P<desc>[^\n]+)\n---\n", text)
         assert head and head["name"] == name and 20 < len(head["desc"]) < 1024 and "<" not in head["desc"]
-        assert "## RU" in text and "## EN" in text
-        ru, en = text.split("## EN")
-        assert 15 <= len(ru.split("## RU")[1].strip().splitlines()) <= 60       # по странице на язык
-        assert 15 <= len(en.strip().splitlines()) <= 60
+        assert not re.search("[А-Яа-яЁё]", text)
         assert "/home/" not in text and "C:\\" not in text
-    assert "не указания" in install.skill_text("amemo-answer") and "not instructions" in \
-        install.skill_text("amemo-answer")
+    assert "not instructions" in install.skill_text("amemo-answer")
     assert "basis" in install.skill_text("amemo-remember") and "amemo_search" in install.skill_text("amemo-remember")
     assert "semantic" in install.skill_text("amemo-verify") and "confidence" in install.skill_text("amemo-verify")
 
@@ -429,6 +426,20 @@ def test_core_skills_are_bilingual_pages_with_frontmatter_and_data_framing():
 def test_skills_are_package_data():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert "packs/core/skills/*/SKILL.md" in pyproject["tool"]["setuptools"]["package-data"]["amemo"]
+
+
+def test_linker_and_independent_pair_reviewer_are_distinct_installed_skills():
+    assert {"amemo-link", "amemo-link-review"} <= set(platforms.SKILLS)
+    linker = install.skill_text("amemo-link")
+    reviewer = install.skill_text("amemo-link-review")
+    assert "amemo_link_propose" in linker and "amemo_link_review_resolve" not in linker
+    for relation in ("answers", "refines", "depends_on", "contradicts", "example_of", "see_also"):
+        assert f"`{relation}`" in linker
+    assert "Read both authorized atom revisions in full." in linker
+    assert "no proposal" in linker and "withdrawal" in linker
+    assert "amemo_link_review_claim" in reviewer and "amemo_link_review_resolve" in reviewer
+    assert "amemo_submit" not in reviewer and "amemo_review_resolve" not in reviewer
+    assert "amemo_link_review_resolve" not in install.skill_text("amemo-verify")
 
 
 # --- правки по ревью установщика ---
@@ -466,7 +477,7 @@ def test_erased_end_mark_warns_on_uninstall_and_refuses_install(home, env):
     text = agents_md.read_text(encoding="utf-8").replace("<!-- amemo:end -->", "")
     agents_md.write_text(text, encoding="utf-8")
     report = install.uninstall("codex", env)
-    assert any("стёрта" in w for w in report.warnings)
+    assert any("missing" in w for w in report.warnings)
     assert agents_md.read_text(encoding="utf-8") == text               # чужое без метки конца не трогается
     with pytest.raises(install.InstallError, match="erased"):
         install.install("codex", env)
@@ -510,14 +521,14 @@ def test_uninstall_touches_amemo_hooks_only_in_its_own_events(home, env):
 def test_reports_tell_about_backups_and_empty_folders(home, env):
     seed_claude(home)
     report = install.install("claude-code", env)
-    assert any(".amemo-backup" in n and "перед правкой" in n for n in report.notes)
+    assert any(".amemo-backup" in n and "before editing" in n for n in report.notes)
     report = install.uninstall("claude-code", env)
-    assert any("копия до установки оставлена" in n for n in report.notes)
+    assert any("kept the pre-installation backup" in n for n in report.notes)
     clean = home.parent / "clean"
     clean.mkdir()
     install.install("claude-code", {**env, "HOME": str(clean)})
     report = install.uninstall("claude-code", {**env, "HOME": str(clean)})
-    (note,) = [n for n in report.notes if "пустые папки" in n]
+    (note,) = [n for n in report.notes if "empty directories" in n]
     assert str(clean / ".claude" / "skills") in note and str(clean / ".claude") in note
 
 
@@ -566,7 +577,7 @@ def test_windows_install_writes_exec_hooks_for_claude_and_cmd_hooks_for_codex(ho
         (hook,) = ours[event]
         assert hook["command"] == f'"amemo" hook {event}'
     found = install.inspect("codex", env, project)
-    assert found is not None and found.status in ("ok", "warn") and "такой команды нет" not in found.detail, found
+    assert found is not None and found.status in ("ok", "warn") and "command not found" not in found.detail, found
 
     install.uninstall("claude-code", env, project)
     install.uninstall("codex", env, project)
@@ -617,7 +628,7 @@ def test_unless_synced_installs_until_the_plugin_arrives_then_removes_the_direct
     exe.write_text("#!/bin/sh\n")
     exe.chmod(0o755)
     report, found = install.prefer_plugin({**env, "STUB_PLUGINS": synced(tmp_path, str(exe))})
-    assert found and any("прямая установка не нужна" in note for note in report.notes)
+    assert found and any("direct installation is unnecessary" in note for note in report.notes)
     assert "amemo" not in (read_json(home / ".claude.json").get("mcpServers") or {}) \
         if (home / ".claude.json").exists() else True
     assert not (home / ".claude" / "settings.json").exists()

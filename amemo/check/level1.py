@@ -26,6 +26,8 @@ import json
 import re
 import uuid
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from pydantic import ValidationError
@@ -49,6 +51,28 @@ WHAT = {"atom": "an atom", "entity": "an entity"}
 # название — предмет записи, а не утверждение целиком: длиннее — замечание «сведения» (статус не меняет, в очередь
 # не ставит), чтобы агент перенёс утверждение в текст
 LABEL_MAX = 80
+# semantic relations between thoughts that a model may only propose for independent review (amemo/link_review.py)
+REVIEWED_RELS = frozenset({"answers", "refines", "example_of", "depends_on", "contradicts", "see_also"})
+
+# These shipped template versions have Russian-only messages and immutable pack digests.
+_CORE_RULE_ENGLISH = {
+    ("has_label@1.0.0", "summary_plain"): "A plain-language explanation is required.",
+    ("has_source@1.1.0", "sources"): "The atom needs a source or a basis.",
+    ("has_source@1.1.0", "sources[].selectors"): "Specify a location in the source, such as a page, clause or sheet.",
+    ("note@1.0.0", "body"): "The note has no text.",
+}
+_console_messages: ContextVar[dict[int, str] | None] = ContextVar("amemo_console_rule_messages", default=None)
+
+
+@contextmanager
+def console_rule_messages() -> Iterator[dict[int, str]]:
+    """Collect console text alongside the persisted report. The API returns its issues in the same order."""
+    messages: dict[int, str] = {}
+    token = _console_messages.set(messages)
+    try:
+        yield messages
+    finally:
+        _console_messages.reset(token)
 
 
 @dataclass
@@ -357,6 +381,13 @@ class _Level1:
         """Замечание правила поля: код ucum у правила ucum, иначе template; текст — message правила или общий."""
         rule = slot.rule
         message = lang.pick(rule.get("message"), lang.current()) or default
+        console = _console_messages.get()
+        if console is not None and rule.get("message"):
+            english = dict(lang.texts(rule["message"])).get("en") or _CORE_RULE_ENGLISH.get((slot.origin, rule["path"]))
+            if not english:
+                english = default if message == default else f"{default} Template {slot.origin}: {message}"
+            if english != message:
+                console[len(self.report.issues)] = english
         self.add(rule.get("severity") or "violation", "ucum" if kind == "ucum" else "template",
                  f"{slot.label}: {where}", message, template=slot.origin, path=rule["path"], rule=kind, **extra)
 
@@ -429,6 +460,14 @@ class _Level1:
         if src.identity == dst.identity:
             self.add("violation", "link_pair", label, f"The link {rel}: a record cannot point to itself.",
                      rel=rel, pair=pair, pairs=pairs)
+            return None
+        if rel in REVIEWED_RELS and pair == "atom>atom" and self.agent is not None \
+                and self.agent.startswith("model:"):
+            # spec 2026-12-04-amemo-agent-linking-policy: a machine semantic edge between thoughts is published only
+            # after an independent review of two exact revisions (amemo_link_propose), never directly by submit
+            self.add("violation", "machine_link_requires_review", label,
+                     f"A model does not write the link {rel} between atoms directly: propose it for independent "
+                     f"review (amemo_link_propose) with a quote from each revision.", rel=rel, agent=self.agent)
             return None
         return _Link(label, rel, src, dst, bool(concept.get("symmetric")))
 

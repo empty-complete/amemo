@@ -13,26 +13,28 @@ from . import add
 SNIPPET = 160                       # знаков сниппета в текстовом выводе
 
 
-def register(sub, shared) -> None:
-    p = add(sub, shared, "search", "поиск (шаг 1): марки, полнотекстовый и смысловой каналы", run_search)
-    p.add_argument("query", nargs="+", metavar="ЗАПРОС", help="текст или марка")
-    p.add_argument("--kind", action="append", help="вид атома (можно несколько раз)")
-    p.add_argument("--class", dest="entity_class", action="append", help="класс сущности (можно несколько раз)")
-    p.add_argument("--status", action="append", help="статус (можно несколько раз)")
-    p.add_argument("--target", choices=("atom", "entity"), help="только атомы или только сущности")
-    p.add_argument("--limit", type=int, help="сколько находок (1–100, по умолчанию 10)")
-    p.add_argument("--about", metavar="ent:…", help="в пределах объекта: записи о нём и о его частях")
+def register(sub, options) -> None:
+    p = add(sub, options, "search", "Step 1: find records by code, full text or semantic similarity.", run_search)
+    p.add_argument("query", nargs="+", metavar="QUERY", help="text or code to search for")
+    p.add_argument("--kind", action="append", help="filter by atom kind (repeatable)")
+    p.add_argument("--class", dest="entity_class", action="append", help="filter by entity class (repeatable)")
+    p.add_argument("--status", action="append", help="filter by status (repeatable)")
+    p.add_argument("--target", choices=("atom", "entity"), help="return only atoms or only entities")
+    p.add_argument("--limit", type=int, help="maximum results (1–100, default 10)")
+    p.add_argument("--about", metavar="ent:…", help="find records about this entity or its parts")
+    p.add_argument("--author", choices=("all", "mine", "ai"),
+                   help="whose records: all (default), mine (the person of the base) or ai (written by a model)")
 
-    p = add(sub, shared, "timeline", "что вокруг записи (шаг 2): последние события и связи", run_timeline)
-    p.add_argument("ref", metavar="REF", help="ссылка atm:/ent: или текст")
-    p.add_argument("--limit", type=int, help="сколько последних событий (по умолчанию 10)")
+    p = add(sub, options, "timeline", "Step 2: show recent events and links for a record.", run_timeline)
+    p.add_argument("ref", metavar="REF", help="an atm: or ent: reference, or search text")
+    p.add_argument("--limit", type=int, help="maximum recent events (default 10)")
 
-    p = add(sub, shared, "get", "полные записи (шаг 3): тело, источники, открытые пункты", run_get)
-    p.add_argument("refs", nargs="+", metavar="REF", help="ссылки atm:/ent: или текст")
+    p = add(sub, options, "get", "Step 3: read full records, including sources and open review items.", run_get)
+    p.add_argument("refs", nargs="+", metavar="REF", help="atm: or ent: references, or search text")
 
-    p = add(sub, shared, "card", "карточка сущности (amem.card/1)", run_card)
-    p.add_argument("ref", metavar="REF", help="ссылка ent: или текст")
-    p.add_argument("--no-ancestors", action="store_true", help="без полей предков")
+    p = add(sub, options, "card", "Show an entity card (amem.card/1).", run_card)
+    p.add_argument("ref", metavar="REF", help="an ent: reference or search text")
+    p.add_argument("--no-ancestors", action="store_true", help="omit ancestor information")
 
 
 def run_search(ctx, args) -> int:
@@ -43,7 +45,7 @@ def run_search(ctx, args) -> int:
     started = time.monotonic()
     result = api.search(conn, query, agent=ctx.agent, kind=args.kind, status=args.status,
                         entity_class=args.entity_class, target=args.target, limit=args.limit,
-                        provider=ctx.provider(), about=args.about)
+                        provider=ctx.provider(), about=args.about, author=args.author, owner=ctx.settings.agent)
     row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     journal.record(ctx.settings.query_log, recipe=result["recipe"], query=private.strip(query), agent=ctx.agent,
                    base_id=row[0] if row else None, count=len(result["items"]),
@@ -65,18 +67,18 @@ def _short(text, limit: int = SNIPPET) -> str:
 def search_text(result: dict) -> str:
     items = result["items"]
     if not items:
-        lines = ["Ничего не найдено."]
+        lines = ["No matches."]
     else:
         lines = []
         for n, item in enumerate(items, 1):
             lines.append(f"{n}. {item['label']}{_kind(item)}  {item['status']}")
             snippet = _short(item.get("snippet"))
             lines.append(f"   {item['ref']}" + (f" — {snippet}" if snippet else ""))
-    footer = f"найдено: {len(items)}"
+    footer = f"Results: {len(items)}"
     if result.get("semantic") != "used":
-        footer += "; смысловой канал не использован"
+        footer += "; semantic search not used"
     if result.get("retrieval_id"):
-        footer += f"; выдача {result['retrieval_id']}"
+        footer += f"; retrieval_id: {result['retrieval_id']}"
     return "\n".join(lines + [footer])
 
 
@@ -92,20 +94,26 @@ def timeline_text(view: dict) -> str:
     rec = view["record"]
     lines = [f"{rec['label']}{_kind(rec)}  {rec['status']}  ({rec['ref']})"]
     if rec.get("folder"):
-        lines.append(f"папка: {rec['folder']}")
+        lines.append(f"Folder: {rec['folder']}")
     events = view["events"]
-    lines.append(f"События (последние {len(events)} из {view['total_events']}):")
+    lines.append(f"Events (latest {len(events)} of {view['total_events']}):")
     for event in events:
         detail = ""
         if event["type"] == "status":
-            detail = f"{event.get('from') or '—'} → {event.get('to') or '—'}"
+            detail = event["status"]
+            if event.get("reason"):
+                detail += f" — {event['reason']}"
         elif event["type"] == "folder":
             detail = f"{event.get('from') or '—'} → {event.get('to') or '—'}"
-        elif event["type"] in ("revision", "review"):
-            detail = " ".join(str(event[key]) for key in ("n", "outcome", "method") if event.get(key) is not None)
+        elif event["type"] == "revision":
+            detail = str(event["revision"])
+        elif event["type"] == "review":
+            detail = f"revision {event['revision']} — {event['review_state']}"
+        elif event["type"] in ("link_created", "link_retired"):
+            detail = f"{event['rel']}  {event['src']} → {event['dst']}"
         lines.append(f"  {event['at']}  {event['type']}  {event.get('agent') or ''}  {detail}".rstrip())
     if view["links"]:
-        lines.append("Связи:")
+        lines.append("Links:")
         for link in view["links"]:
             arrow = "→" if link["direction"] == "out" else "←"
             other = link["other"]
@@ -134,24 +142,27 @@ def record_text(view: dict) -> str:
     label = _lang(payload.get("label")) or view["ref"]
     kind = payload.get("kind") or payload.get("entity_class")
     lines = [f"{label}" + (f"  [{kind}]" if kind else "") + f"  {view['status']}",
-             f"{view['ref']}  ревизия {view['revision']}, {view['recorded_at']}, {view['agent']}"]
+             f"{view['ref']}  revision {view['revision']}, {view['recorded_at']}, {view['agent']}"]
     if view.get("folder"):
-        lines.append(f"папка: {view['folder']}")
+        lines.append(f"Folder: {view['folder']}")
     if view["about"]:
-        lines.append("о чём: " + "; ".join(f"{a['label']} ({a['ref']})" for a in view["about"]))
+        lines.append("About: " + "; ".join(f"{a['label']} ({a['ref']})" for a in view["about"]))
     summary = _lang(payload.get("summary_plain")) or _lang(payload.get("summary"))
-    if summary:
+    body = _lang(payload.get("body"))
+    if summary and summary not in (label, body):
         lines.append(summary)
+    if body:
+        lines.append(body)
     for source in view["sources"]:
         name = source.get("object_name") or source["object"]
         quote = _short(source.get("quote"), 120)
-        verdict = source.get("verdict") or "не сверялся"
-        lines.append(f"  источник: {name} (версия {source['object_version']}, {verdict})"
+        verdict = source.get("verdict") or "unchecked"
+        lines.append(f"  Source: {name} (version {source['object_version']}, {verdict})"
                      + (f" — «{quote}»" if quote else ""))
     for item in view["open_items"]:
-        lines.append(f"  на проверке: {item['reason']} {item['state']}  {item['id']}")
+        lines.append(f"  Pending review: {item['reason']} {item['state']}  {item['id']}")
     if view.get("usefulness") is not None:
-        lines.append(f"полезность: {view['usefulness']}")
+        lines.append(f"Usefulness: {view['usefulness']}")
     return "\n".join(lines)
 
 
@@ -168,7 +179,7 @@ def card_text(card: dict) -> str:
     entity = card["entity"]
     lines = [f"{entity['label']}  [{entity['entity_class']}]  ({entity['ref']})"]
     if card.get("ancestors"):
-        lines.append("в составе: " + " / ".join(a["label"] for a in card["ancestors"]))
+        lines.append("Part of: " + " / ".join(a["label"] for a in card["ancestors"]))
     for field in card["fields"]:
         name = field.get("label") or field["property"]
         value = field.get("value")

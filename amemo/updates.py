@@ -139,7 +139,7 @@ class Release:
 def parse_releases(data) -> list[Release]:
     """Релизы из ответа GitHub: черновики и метки, которые не версия (v0.1.0, 0.1.0), пропускаются."""
     if not isinstance(data, list):
-        raise NetworkError("GitHub: ответ — не список релизов")
+        raise NetworkError("GitHub: expected a list of releases")
     out = []
     for item in data:
         if not isinstance(item, dict) or item.get("draft") or not isinstance(item.get("tag_name"), str):
@@ -186,7 +186,7 @@ def _json(body: bytes, where: str):
     try:
         return json.loads(body)
     except ValueError:
-        raise NetworkError(f"{where}: ответ — не JSON") from None
+        raise NetworkError(f"{where}: response is not valid JSON") from None
 
 
 def wheel_hashes(get: Callable, name: str, version: str) -> list[str]:
@@ -195,7 +195,7 @@ def wheel_hashes(get: Callable, name: str, version: str) -> list[str]:
     if status == 404:
         return []
     if status != 200:
-        raise NetworkError(f"PyPI {name} {version}: ответ {status}")
+        raise NetworkError(f"PyPI {name} {version}: HTTP {status}")
     files = _json(body, "PyPI").get("urls") or []
     found = []
     for f in files:
@@ -226,6 +226,7 @@ class Install:
     reason: str | None = None       # почему этот вид не ставит сам (None — ставит)
     tool: str | None = None         # pipx или uv: путь к команде
     venv: str | None = None         # pipx: имя venv (pipx runpip <имя>)
+    direct_install: bool = False    # non-editable installation from a direct URL
 
     @property
     def can_install(self) -> bool:
@@ -257,13 +258,13 @@ class Install:
     def advice(self, version: str | None) -> str:
         """Как обновиться человеку — для docker, source и случаев, когда ставить самой нельзя."""
         if self.kind == "docker":
-            return "обновите образ: git pull, затем docker compose up -d --build"
+            return "Update the image: git pull, then docker compose up -d --build"
         if self.kind == "source":
-            if "не с PyPI" in (self.reason or ""):
-                return "поставьте новую версию тем же способом, каким ставили эту"
-            return "обновите рабочую копию: git pull, затем pip install -e ."
+            if self.direct_install:
+                return "Install the new version using the same method as the current version."
+            return "Update the working copy: git pull, then pip install -e ."
         if version is None:
-            return "обновлений нет"
+            return "No updates available."
         return " ".join(f'"{part}"' if "[" in part or "=" in part else part for part in self.command(version))
 
 
@@ -286,10 +287,10 @@ def detect(env: Mapping[str, str] | None = None, *, prefix: str | None = None, b
     prefix = Path(sys.prefix if prefix is None else prefix)
     base_prefix = Path(sys.base_prefix if base_prefix is None else base_prefix)
     if _truthy(env.get("AMEMO_IN_CONTAINER")) or os.path.exists(dockerenv):
-        return Install("docker", reason="образ Docker")
+        return Install("docker", reason="Docker image")
     dist = _dist(PACKAGE) if dist is None else dist
     if dist is None:
-        return Install("source", reason="пакет amemo не установлен — код запущен из исходников")
+        return Install("source", reason="amemo is running from source without an installed package")
     if extras is None:
         extras = tuple(name for name, package in (("web", WEB), ("embed", "fastembed")) if _dist(package))
     direct = None
@@ -297,29 +298,30 @@ def detect(env: Mapping[str, str] | None = None, *, prefix: str | None = None, b
         direct = json.loads(dist.read_text("direct_url.json") or "null")
     if isinstance(direct, dict):
         if (direct.get("dir_info") or {}).get("editable"):
-            return Install("source", extras, reason="editable-установка из рабочей копии")
-        return Install("source", extras, reason=f"поставлен не с PyPI ({direct.get('url') or 'прямая ссылка'})")
+            return Install("source", extras, reason="editable installation from a working copy")
+        return Install("source", extras, reason=f"installed from outside PyPI ({direct.get('url') or 'direct URL'})",
+                       direct_install=True)
     with contextlib.suppress(ValueError, OSError):
         where = Path(dist.locate_file("")).resolve()
         if not where.is_relative_to(prefix.resolve()):
-            return Install("source", extras, reason=f"пакет amemo лежит вне окружения {prefix} (PYTHONPATH)")
+            return Install("source", extras, reason=f"amemo is outside the environment {prefix} (PYTHONPATH)")
     parts = [part.lower() for part in prefix.parts]
     if (prefix / "pipx_metadata.json").exists() or "pipx" in parts:
         if any(part in (".cache", "cache") for part in parts):
-            return Install("pipx", extras, reason="временное окружение pipx run — свежую версию оно возьмёт само "
-                                                  "при следующем запуске")
+            return Install("pipx", extras, reason="temporary pipx run environment. "
+                                                  "The next run will fetch the latest version")
         tool = which("pipx")
-        return Install("pipx", extras, reason=None if tool else "нет команды pipx в PATH", tool=tool,
+        return Install("pipx", extras, reason=None if tool else "pipx was not found in PATH", tool=tool,
                        venv=prefix.name)
     if (prefix / "uv-receipt.toml").exists():
         tool = which("uv")
-        return Install("uv", extras, reason=None if tool else "нет команды uv в PATH", tool=tool)
+        return Install("uv", extras, reason=None if tool else "uv was not found in PATH", tool=tool)
     if prefix.resolve() == base_prefix.resolve():
-        return Install("pip", extras, reason="системный Python, не venv — обновлять его amemo не берётся")
+        return Install("pip", extras, reason="amemo cannot update the system Python outside a virtual environment")
     if not os.access(prefix, os.W_OK):
-        return Install("pip", extras, reason=f"venv {prefix} недоступен на запись этому пользователю")
+        return Install("pip", extras, reason=f"venv {prefix} is not writable by the current user")
     if not (importlib.util.find_spec("pip") is not None if has_pip is None else has_pip):
-        return Install("pip", extras, reason="в окружении нет pip")
+        return Install("pip", extras, reason="pip is missing from this environment")
     return Install("pip", extras)
 
 
@@ -354,7 +356,7 @@ def self_check(settings) -> dict:
     в транзакции с откатом (db.rehearse). Ответ: version, migrations (новые для базы), ui (есть ли сборка веба)."""
     failed = preload()
     if failed:
-        raise RuntimeError("не импортируются: " + "; ".join(f"{name} ({why})" for name, why in failed))
+        raise RuntimeError("Could not import: " + "; ".join(f"{name} ({why})" for name, why in failed))
     from . import db
     from .service import app as app_
     from .service import problems, ui
@@ -384,13 +386,13 @@ def run_check(settings, out=None, err=None) -> int:
     try:
         result = self_check(settings)
     except db.RehearsalBusy as e:
-        print(f"amemo --check: отложено: {e}", file=err)
+        print(f"amemo --check: postponed: {e}", file=err)
         return CHECK_TEMPORARY
     except db.RehearsalLimited as e:
         print(f"amemo --check: {e}", file=err)
         return CHECK_LIMITED
     except psycopg.OperationalError as e:
-        print(f"amemo --check: база недоступна или занята: {type(e).__name__}: {e}", file=err)
+        print(f"amemo --check: database unavailable or busy: {type(e).__name__}: {e}", file=err)
         return CHECK_TEMPORARY
     except Exception as e:  # noqa: BLE001 — любой сбой проверки — отказ этой версии
         print(f"amemo --check: {type(e).__name__}: {e}", file=err)
@@ -431,9 +433,9 @@ def run_step(argv: Sequence[str], *, timeout: float = STEP_TIMEOUT, cwd: str | N
     try:
         done = subprocess.run(list(argv), env=env, cwd=cwd, capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as e:
-        return Step(124, f"{Path(argv[0]).name}: не уложился в {timeout:g} с\n{_tail(e.output)}")
+        return Step(124, f"{Path(argv[0]).name}: timed out after {timeout:g} s\n{_tail(e.output)}")
     except OSError as e:
-        return Step(127, f"{argv[0]} не запускается: {e}")
+        return Step(127, f"Could not start {argv[0]}: {e}")
     stdout = done.stdout.decode("utf-8", "replace")
     return Step(done.returncode, _tail(stdout) + ("\n" + _tail(done.stderr) if done.stderr else ""), stdout)
 
@@ -567,8 +569,8 @@ class Updater:
             state = plain
         if self._install_busy():
             state = "installing"
-            message = f"ставится {self._installing}" if self._installing else \
-                "ставится обновление (другим процессом amemo)"
+            message = f"Installing {self._installing}." if self._installing else \
+                "Another amemo process is installing the update."
         elif self._checking:
             state = "checking"
         if message is None:
@@ -579,24 +581,27 @@ class Updater:
                 "checked_at": data.get("checked_at"), "message": message}
 
     def _describe(self, state: str, latest: dict | None, data: dict) -> str:
-        if state == "checking":
-            return "идёт проверка релизов"
-        if state == "installing":
-            return "ставится обновление"
+        summaries = {"checking": "Checking for releases.", "installing": "Installing the update.",
+                     "ready": "Update installed.", "restarting": "Restarting the service.", "failed": "Update failed."}
+        if state in summaries:
+            return summaries[state]
+        check_error = data.get("check_error")
+        check = f"Update check failed: {check_error}. Will retry at the next scheduled check." if check_error else ""
         if latest is None:
-            if data.get("check_error"):
-                return f"проверка не удалась: {data['check_error']}; следующая — по расписанию"
-            return "обновлений нет" if data.get("checked_at") else "проверки ещё не было"
+            return check or ("No updates available." if data.get("checked_at") else "Updates have not been checked yet.")
         version = latest["version"]
         need = data.get("backup_needed") or {}
         if need.get("version") == version:
-            return f"доступна версия {version}, но нужен бэкап: {need.get('reason')}"
-        if not self.kind.can_install:
-            return f"доступна версия {version} — {self.kind.reason}; {self.kind.advice(version)}" \
-                if self.kind.kind in INSTALLERS else f"доступна версия {version} — {self.kind.advice(version)}"
-        if self.auto(data):
-            return f"доступна версия {version} — служба поставит её сама"
-        return f"доступна версия {version} — «Обновить сейчас» или amemo update install"
+            reason = f": {need['reason']}" if need.get("reason") else "."
+            message = f"Version {version} is available, but a backup is required{reason}"
+        elif not self.kind.can_install:
+            reason = f"{self.kind.reason}. " if self.kind.kind in INSTALLERS else ""
+            message = f"Version {version} is available. {reason}{self.kind.advice(version)}"
+        elif self.auto(data):
+            message = f"Version {version} is available and the service will install it automatically."
+        else:
+            message = f"Version {version} is available. Select Update now or run amemo update install."
+        return f"{message}\n{check}" if check else message
 
     # --- проверка ---
 
@@ -608,7 +613,7 @@ class Updater:
             return [Release(r["version"], r["url"], bool(r.get("prerelease"))) for r in data.get("releases") or []
                     if isinstance(r, dict) and isinstance(r.get("version"), str)]
         if status != 200:
-            raise NetworkError(f"GitHub: ответ {status}" + (" (лимит запросов)" if status in (403, 429) else ""))
+            raise NetworkError(f"GitHub: HTTP {status}" + (" (rate limit)" if status in (403, 429) else ""))
         releases = parse_releases(_json(body, "GitHub"))
         data["etag"] = response_headers.get("etag")
         data["releases"] = [{"version": r.version, "url": r.url, "prerelease": r.prerelease} for r in releases]
@@ -661,10 +666,10 @@ class Updater:
 
     def set_auto(self, auto: bool) -> dict:
         if not isinstance(auto, bool):
-            raise UpdateError("bad_request", "auto: нужно true или false")
+            raise UpdateError("bad_request", "auto must be true or false")
         if auto and not self.settings.auto_update:
-            raise UpdateError("auto_update_off", "автообновление выключено настройкой auto_update (amemo.toml или "
-                                                 "AMEMO_AUTO_UPDATE) — включите его там")
+            raise UpdateError("auto_update_off", "Enable auto_update in amemo.toml or set AMEMO_AUTO_UPDATE to true "
+                                                 "to allow automatic updates.")
         with self._lock, self._changing() as data:
             data["auto"] = auto
             self._journal(data, "auto on" if auto else "auto off")
@@ -683,7 +688,7 @@ class Updater:
         except (backup.BackupError, OSError) as e:
             return str(e)
         if not self.settings.dsn:
-            return "база не задана (AMEMO_DSN)"
+            return "no database configured (AMEMO_DSN)"
         return None
 
     def _make_backup(self) -> dict:
@@ -699,24 +704,25 @@ class Updater:
         latest = self._latest(data)
         if not self.kind.can_install:
             version = latest["version"] if latest else None
-            raise UpdateError("update_unsupported", f"{self.kind.reason or 'этот вид установки не обновляется сам'}"
-                                                    f": {self.kind.advice(version)}")
+            reason = self.kind.reason or "This installation does not update automatically"
+            raise UpdateError("update_unsupported", f"{reason}: {self.kind.advice(version)}")
         if latest is None:
-            raise UpdateError("no_update", "обновлений нет: ставить нечего (проверить заново — amemo update check)")
+            raise UpdateError("no_update", "No updates available. Run amemo update check to check again.")
         if data.get("state") in ("ready", "restarting"):
             installed = (data.get("installed") or {}).get("version")
-            raise UpdateError("no_update", f"{installed or 'новая версия'} уже установлена — служба перезапустится "
-                                           f"в простое")
+            raise UpdateError("no_update", f"{installed or 'The new version'} is already installed. "
+                                           "The service will restart when idle.")
         if latest["version"] in (data.get("failed") or []):
-            raise UpdateError("no_update", f"версия {latest['version']} уже не встала — её не ставим; ждём следующую")
+            raise UpdateError("no_update", f"Version {latest['version']} previously failed to install. "
+                                           "Wait for the next release.")
         if self._install_busy():
-            raise UpdateError("update_busy", "обновление уже ставится")
+            raise UpdateError("update_busy", "An update is already being installed.")
         need = data.get("backup_needed") or {}
         if need.get("version") == latest["version"]:
             problem = self.backup_problem()
             if problem is not None:
-                raise UpdateError("backup_required", f"у версии {latest['version']} новые миграции, а бэкап "
-                                                     f"невозможен: {problem}")
+                raise UpdateError("backup_required", f"Version {latest['version']} has new migrations, "
+                                                     f"but the database cannot be backed up: {problem}")
         return latest["version"]
 
     def start_install(self) -> dict:
@@ -737,7 +743,7 @@ class Updater:
         except Exception:  # noqa: BLE001 — фоновая установка не роняет службу
             log.exception("update to %s: unhandled error", version)
             with self._changing() as data:
-                data["state"], data["message"] = "failed", f"обновление до {version} не встало: внутренняя ошибка"
+                data["state"], data["message"] = "failed", f"Update to {version} failed: internal error."
         finally:
             self._installing = None
 
@@ -747,7 +753,7 @@ class Updater:
         self._ensure_root()
         with portable.try_file_lock(self.root / INSTALL_LOCK) as taken:
             if not taken:
-                raise UpdateError("update_busy", "обновление уже ставится (другой процесс amemo)")
+                raise UpdateError("update_busy", "Another amemo process is already installing an update.")
             self._installing = version
             try:
                 self._install(version)
@@ -772,13 +778,14 @@ class Updater:
         """Свежая папка AMEMO_STATE/updates/<X> (0700): символическая ссылка вместо updates или <X> — отказ."""
         top = self.root / VENVS
         if top.is_symlink():
-            raise UpdateError("update_unsafe", f"{top} — символическая ссылка: временное окружение туда не ставим")
+            raise UpdateError("update_unsafe", f"{top} is a symbolic link. Cannot create a temporary environment here.")
         top.mkdir(mode=0o700, parents=True, exist_ok=True)
         with contextlib.suppress(OSError):
             top.chmod(0o700)
         folder = top / version
         if folder.is_symlink():
-            raise UpdateError("update_unsafe", f"{folder} — символическая ссылка: временное окружение туда не ставим")
+            raise UpdateError("update_unsafe", f"{folder} is a symbolic link. Cannot create a temporary "
+                                               "environment here.")
         shutil.rmtree(folder, ignore_errors=True)
         folder.mkdir(mode=0o700)
         return folder
@@ -788,7 +795,7 @@ class Updater:
         found = {name: wheel_hashes(self.get, name, version) for name in names}
         missing = [name for name, hashes in found.items() if not hashes]
         if missing:
-            raise NetworkError(f"на PyPI нет колеса {', '.join(missing)} {version}")
+            raise NetworkError(f"PyPI has no wheel for {', '.join(missing)} {version}")
         return found
 
     def _venv_python(self, venv: Path) -> str:
@@ -819,11 +826,11 @@ class Updater:
         try:
             folder = self._folder(version)
         except UpdateError as e:
-            return self._set("available", f"обновление до {version} отложено: {e}", "unsafe folder", version)
+            return self._set("available", f"Update to {version} postponed: {e}", "unsafe folder", version)
         try:
             hashes = self._hashes(version)
         except NetworkError as e:
-            return self._set("available", f"обновление до {version} отложено: {e}", "pypi unavailable", version)
+            return self._set("available", f"Update to {version} postponed: {e}", "pypi unavailable", version)
         wanted = folder / "requirements.txt"
         wanted.write_text(requirements(version, hashes), encoding="utf-8")
         self._set(None, None, "install start", version, detail=" ".join(kind.command(version, self.python))
@@ -834,28 +841,28 @@ class Updater:
                                *kind.steps(version, str(wanted), base=[python, "-m", "pip", "install",
                                                                        "--disable-pip-version-check"])])
         if trial.returncode != 0:
-            return self._set("available", f"обновление до {version} отложено: временное окружение не собралось: "
+            return self._set("available", f"Update to {version} postponed: could not build the temporary environment: "
                              f"{trial.output[-300:]}", "trial failed", version, detail=trial.output)
         if not self._wait_idle():
-            return self._set("available", f"проверка {version} отложена: служба не освободилась за "
-                             f"{IDLE_WAIT / 60:g} мин", "check postponed", version)
+            return self._set("available", f"Check of {version} postponed: the service did not become idle within "
+                             f"{IDLE_WAIT / 60:g} min", "check postponed", version)
         step = self.run([python, "-I", "-m", "amemo.service", "--check"], timeout=CHECK_TIMEOUT, cwd=str(folder))
         if step.returncode == CHECK_TEMPORARY:
-            return self._set("available", f"проверка {version} отложена: {step.output[-300:]}", "check postponed",
+            return self._set("available", f"Check of {version} postponed: {step.output[-300:]}", "check postponed",
                              version, detail=step.output)
         if step.returncode == CHECK_LIMITED:
-            return self._set("available", f"обновление до {version} не поставлено: {step.output[-400:]}",
+            return self._set("available", f"Update to {version} was not installed: {step.output[-400:]}",
                              "check limited", version, detail=step.output)
         report = None
         if step.returncode == 0:
             with contextlib.suppress(ValueError, IndexError):
                 report = json.loads(step.stdout.strip().splitlines()[-1])
         if not isinstance(report, dict) or report.get("version") != version:
-            return self._set("failed", f"обновление до {version} не встало: проверка новой версии не прошла: "
+            return self._set("failed", f"Update to {version} failed: the new version failed its check: "
                              f"{step.output[-500:]}", "check failed", version, detail=step.output)
         if "web" in kind.extras and not report.get("ui"):
-            return self._set("failed", f"обновление до {version} не встало: в новой версии нет сборки веб-интерфейса",
-                             "check failed", version)
+            return self._set("failed", f"Update to {version} failed: missing web interface build.", "check failed",
+                             version)
         migrations = bool(report.get("migrations"))
         if migrations:
             problem = self.backup_problem()        # сам бэкап — прямо перед перезапуском (watch)
@@ -866,24 +873,25 @@ class Updater:
             self.before_install()
         step = self._run_all(kind.steps(version, str(wanted), self.python))
         if step.returncode != 0:
-            return self._rollback(version, f"установка на место упала: {step.output[-300:]}", step.output, folder)
+            return self._rollback(version, f"In-place installation failed: {step.output[-300:]}", step.output, folder)
         found = self.versions()
         if found.get("amemo") != version or ("web" in kind.extras and found.get("amemo-web") != version):
-            return self._rollback(version, f"после установки на диске amemo {found.get('amemo')}, amemo-web "
-                                  f"{found.get('amemo-web')}, а не {version}", json.dumps(found), folder)
+            why = f"Found amemo {found.get('amemo')}, amemo-web {found.get('amemo-web')}. Expected {version}."
+            return self._rollback(version, why, json.dumps(found), folder)
         manifest, note = None, ""
         if migrations and self.idle is None:      # CLI: перезапуска здесь нет — бэкап сразу, до запуска службы
             try:
                 manifest = self._make_backup().get("manifest")
             except Exception as e:  # noqa: BLE001
-                note = f"; бэкап не удался ({e}) — сделайте amemo backup create до запуска новой версии"
+                note = f" Backup failed ({e}). Run amemo backup create before starting the new version."
         if self.windows:
-            message = f"обновление {version} установлено — перезапустите службу"
+            message = f"Update {version} installed. Restart the service."
         else:
-            message = f"обновление {version} установлено — перезапуск, когда служба освободится"
+            message = f"Update {version} installed. The service will restart when idle."
         if migrations:
-            message += f"; у версии новые миграции — {'бэкап: ' + manifest if manifest else 'перед перезапуском бэкап'}"
-        self._set("ready", message + note, "installed", version, detail=manifest and f"бэкап {manifest}",
+            message += (f" New migrations. Database backup: {manifest}" if manifest else
+                        " New migrations: a backup is required before restart.")
+        self._set("ready", message + note, "installed", version, detail=manifest and f"Backup: {manifest}",
                   installed={"version": version, "previous": self.current, "at": _iso(self.now()),
                              "migrations": migrations, "backup": manifest}, backup_needed=None)
         self._ready_since = self.clock()
@@ -895,13 +903,13 @@ class Updater:
             wanted.write_text(requirements(self.current, hashes), encoding="utf-8")
             back = self._run_all(self.kind.steps(self.current, str(wanted), self.python))
         except NetworkError as e:
-            back = Step(1, f"прежней версии нет на PyPI или PyPI не ответил: {e}")
+            back = Step(1, f"Previous release unavailable from PyPI: {e}")
         if back.returncode == 0:
-            tail = f"прежняя версия {self.current} поставлена заново"
+            tail = f"Reinstalled the previous version ({self.current})."
         else:
-            tail = f"вернуть {self.current} не удалось — поставьте её сами: {self.kind.advice(self.current)}"
-        return self._set("failed", f"обновление до {version} не встало: {why}; {tail}", "install failed", version,
-                         detail=f"{output}\nоткат: {back.returncode} {back.output}")
+            tail = f"Could not restore {self.current}. Install it manually: {self.kind.advice(self.current)}"
+        return self._set("failed", f"Update to {version} failed. {why}\n{tail}", "install failed", version,
+                         detail=f"{output}\nRollback: {back.returncode} {back.output}")
 
     def versions(self) -> dict:
         """Версии amemo и amemo-web на диске — новым процессом той же среды."""
@@ -928,14 +936,17 @@ class Updater:
             installed = data.get("installed") or {}
             state = data.get("state")
             if state in ("ready", "restarting") and installed.get("version") == self.current:
-                data["state"], data["message"], data["installed"] = "idle", f"amemo обновлён до {self.current}", None
+                data["state"], data["message"], data["installed"] = "idle", f"amemo was updated to {self.current}", None
                 self._journal(data, "restarted", self.current)
             elif state in ("ready", "restarting"):
                 # перезапуск (свой или ручной) поднял не ту версию: ещё раз — по кругу, поэтому только сообщить
                 data["state"] = "failed"
-                data["message"] = (f"после перезапуска работает {self.current}, а не {installed.get('version')}"
-                                   + (f"; бэкап базы — {installed['backup']}: amemo backup restore "
-                                      f"{installed['backup']}" if installed.get("backup") else ""))
+                data["message"] = f"After restart, amemo is running {self.current}."
+                if installed.get("version"):
+                    data["message"] += f" Expected {installed['version']}."
+                if installed.get("backup"):
+                    data["message"] += (f" Database backup: {installed['backup']}. "
+                                        f"To restore it, run amemo backup restore {installed['backup']}")
                 data["installed"] = None
                 self._journal(data, "restart failed", installed.get("version"))
             if self._latest(data) is None and data.get("state") == "available":
@@ -974,9 +985,8 @@ class Updater:
                 return False
             with self._lock, self._changing() as data:
                 data["state"] = "ready"
-                data["message"] = (f"обновление {disk} установлено — "
-                                   + ("перезапустите службу" if self.windows else "перезапуск, когда служба "
-                                                                                  "освободится"))
+                data["message"] = (f"Update {disk} installed. "
+                                   + ("Restart the service." if self.windows else "The service will restart when idle."))
                 # поставил кто-то другой: есть ли новые миграции — неизвестно, поэтому бэкап — как при них
                 data["installed"] = {"version": disk, "previous": self.current, "at": _iso(self.now()),
                                      "migrations": None, "backup": None}
@@ -1000,14 +1010,14 @@ class Updater:
                     problem = str(e)
             if problem is not None:
                 with self._lock, self._changing() as data:
-                    self._restart_failed(data, version, f"бэкап перед перезапуском на {version} не удался: {problem}"
-                                         f" — служба не перезапущена; сделайте бэкап (amemo backup create) и "
-                                         f"перезапустите службу сами", problem)
+                    self._restart_failed(data, version, f"Backup before restart into {version} failed: {problem}"
+                                         ". The service has not restarted. Run amemo backup create, then "
+                                         "restart the service manually.", problem)
                 return False
         with self._lock, self._changing() as data:
-            data["state"], data["message"] = "restarting", f"перезапуск на {version}"
+            data["state"], data["message"] = "restarting", f"Restarting into {version}."
             data["installed"] = {**installed, "backup": manifest}
-            self._journal(data, "restart", version, manifest and f"бэкап {manifest}")
+            self._journal(data, "restart", version, manifest and f"Backup: {manifest}")
         with contextlib.suppress(Exception):
             self.before_restart()
         for handler in logging.getLogger().handlers:
@@ -1017,7 +1027,7 @@ class Updater:
             self.execv(self.python, [self.python, *self.argv])
         except OSError as e:
             with self._lock, self._changing() as data:
-                self._restart_failed(data, version, f"перезапуск не удался: {e} — перезапустите службу сами", str(e))
+                self._restart_failed(data, version, f"Restart failed: {e}. Restart the service manually.", str(e))
             return False
         return True
 

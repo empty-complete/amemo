@@ -1,0 +1,31 @@
+rules_version: "2026-12-04"
+atoms:
+  q_bookmark: {author: owner, topic: reading, text: "Как мне вечером найти абзац, на котором я утром остановился?"}
+  o_bookmark: {author: owner, topic: reading, text: "Утром оставил два слова на закладке. Вечером по ним нашёл нужный абзац."}
+  i_bookmark: {author: owner, topic: reading, text: "Собираюсь попробовать оставлять два слова на закладке."}
+  r_bookmark: {author: owner, topic: reading, text: "Два слова помогли в романе. В справочнике формулировки повторялись и понадобился номер страницы."}
+  k_hook: {author: owner, topic: workshop, text: "Ключ от мастерской висит на левом крючке."}
+  k_index: {author: ai, topic: programming, text: "Ключ группировки должен оставаться стабильным между запусками."}
+  t_ten: {author: owner, topic: lab, text: "In run R, sample S1 completed ten cycles without failure."}
+  t_eight: {author: ai, topic: lab, text: "In run R, sample S1 failed during the eighth cycle."}
+  t_crack: {author: owner, topic: lab, text: "In run R, sample S1 developed a surface crack on cycle eight but continued through cycle ten without failure."}
+  t_other: {author: owner, topic: lab, text: "In run R, sample S2 failed during the eighth cycle."}
+  x_label: {author: owner, topic: kitchen, text: "I write the date on each jar so I can find the oldest one first."}
+  x_sort: {author: ai, topic: programming, text: "Ordering archive entries by creation date makes the oldest entry easy to find."}
+  quiet: {author: owner, topic: workspace, text: "При выборе рабочего места для меня важнее всего тишина."}
+  rule: {author: owner, topic: repair, text: "Перед разборкой я отмечаю ориентацию детали, чтобы вернуть её на место."}
+  example: {author: owner, topic: repair, text: "Перед разборкой стула я отметил карандашом, какой стороной стояла перемычка, и по этой отметке поставил её обратно."}
+  keyfile: {author: owner, topic: photography, text: "Таблица поправок объектива хранится в файле lens.csv."}
+  usefile: {author: ai, topic: photography, text: "Расчёт поправки требует таблицу из lens.csv. Без файла процедуру выполнить нельзя."}
+pairs:
+  - {src: o_bookmark, dst: q_bookmark, expect: answers}
+  - {src: i_bookmark, dst: q_bookmark, expect: abstain, why: "An intention gives no result."}
+  - {src: r_bookmark, dst: o_bookmark, expect: refines}
+  - {src: k_hook, dst: k_index, expect: abstain, why: "A shared word names different things."}
+  - {src: t_eight, dst: t_ten, expect: contradicts}
+  - {src: t_crack, dst: t_ten, expect: refines}
+  - {src: t_other, dst: t_ten, expect: abstain, why: "The samples differ."}
+  - {src: x_label, dst: x_sort, expect: see_also, cross_topic: true}
+  - {src: quiet, dst: q_bookmark, expect: abstain, why: "The owner expressed a priority without relating it to reading."}
+  - {src: example, dst: rule, expect: example_of}
+  - {src: usefile, dst: keyfile, expect: depends_on}

@@ -7,15 +7,19 @@ hookSpecificOutput.additionalContext, PreCompact — простым тексто
 import io
 import json
 import os
+import re
+import socket
 import subprocess
 import sys
 import time
 from pathlib import Path
+from socketserver import BaseRequestHandler, TCPServer
+from threading import Thread
 
 import pytest
 
 from amemo import cli, db, embed, objects, records
-from amemo.agents import hooks
+from amemo.agents import hooks, install, platforms
 from amemo.records import Item
 from conftest import FakeProvider
 
@@ -66,6 +70,16 @@ def hooks_log(env) -> str:
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
+def run_hook(command, env, name, cwd, **fields):
+    environ = {**{k: v for k, v in os.environ.items() if not k.startswith(("AMEMO_", "PG"))},
+               **env, "USERPROFILE": env["HOME"], "PYTHONPATH": str(ROOT)}
+    done = subprocess.run(command, shell=isinstance(command, str), cwd=cwd,
+                          input=event(name, cwd=str(cwd), **fields).encode("utf-8"),
+                          capture_output=True, env=environ, timeout=platforms.HOOK_TIMEOUT)
+    assert done.returncode == 0 and done.stderr == b"", done.stderr
+    return done.stdout.decode("utf-8")
+
+
 def git_folder(tmp_path, name) -> Path:
     root = tmp_path / "work" / name
     (root / ".git").mkdir(parents=True)
@@ -93,8 +107,8 @@ def test_session_start_with_project_gives_atoms_with_status_and_reminder(kb, env
     assert hooks.FRAME in text and refs["@alpha"] in text
     shown = [line for line in text.splitlines() if line.startswith("- atm:")]
     assert len(shown) == hooks.PROJECT_ATOMS
-    assert shown[0].startswith(f"- {refs['@checked']} — «Атом checked»") and "проверено человеком" in shown[0]
-    assert all("не проверено" in line for line in shown[1:])
+    assert shown[0].startswith(f"- {refs['@checked']} — «Атом checked»") and "verified by a human" in shown[0]
+    assert all("not verified" in line for line in shown[1:])
     assert refs["@gone"] not in text and refs["@foreign"] not in text
     assert "amemo_search" in text and "amemo_submit" in text and "<private>" in text
     assert hooks_log(env) == ""
@@ -176,7 +190,7 @@ def test_prompt_with_a_code_lists_the_record_with_status(kb, env):
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Какой шаг крепления у ВН-45?"), env)
     text = context(out, "UserPromptSubmit")
     assert text.splitlines()[0] == hooks.FRAME
-    assert f"- {refs['@bracket']} — «Кронштейн ВН-45» (fact; не проверено)" in text
+    assert f"- {refs['@bracket']} — «Кронштейн ВН-45» (fact; not verified)" in text
     assert refs["@other"] not in text
 
 
@@ -214,7 +228,7 @@ def test_hooks_write_nothing_to_retrieval_or_the_query_log(kb, env, tmp_path):
 
 def test_pre_compact_gives_plain_instructions_for_the_summary(kb, env):
     out = hooks.run("PreCompact", event("PreCompact", trigger="auto", custom_instructions=None), env)
-    assert out == hooks.COMPACT and "amemo-remember" in out and "amemo_helpful" in out
+    assert out.startswith("Before compaction") and out == hooks.COMPACT and "amemo-remember" in out and "amemo_helpful" in out
     with pytest.raises(json.JSONDecodeError):
         json.loads(out)                   # простой текст: у PreCompact stdout — указания к сводке
 
@@ -237,11 +251,35 @@ def test_hung_database_gives_an_empty_answer_within_the_budget(kb, env, monkeypa
 
 def test_stuck_hook_is_cut_by_the_budget(kb, env, tmp_path, monkeypatch):
     monkeypatch.setattr(hooks, "find_project", lambda conn, name: time.sleep(5))
+    payload = event("SessionStart", cwd=str(git_folder(tmp_path, "alpha")))
     started = time.monotonic()
-    root = git_folder(tmp_path, "alpha")
-    assert hooks.run("SessionStart", event("SessionStart", cwd=str(root)), env) == ""
+    assert hooks.run("SessionStart", payload, env) == ""
     assert time.monotonic() - started <= 1.5
     assert "budget" in hooks_log(env)
+
+
+@pytest.mark.parametrize("startup, remaining, expected", [(0.25, 0.75, hooks.COMPACT), (1.25, 0, "")],
+                         ids=["partial-budget-left", "budget-already-spent"])
+def test_worker_start_uses_the_same_hook_budget(env, monkeypatch, startup, remaining, expected):
+    now = 100.0
+    waits = []
+
+    class DelayedStart(Thread):
+        def start(self):
+            nonlocal now
+            now += startup
+            super().start()
+            super().join()  # PreCompact has finished by the time the caller gets the CPU back.
+
+        def join(self, timeout=None):
+            waits.append(timeout)
+            super().join(timeout)
+
+    monkeypatch.setattr(hooks, "monotonic", lambda: now)
+    monkeypatch.setattr(hooks.threading, "Thread", DelayedStart)
+    out = hooks.run("PreCompact", "{}", env, budget=1.0)
+    assert waits == [remaining]
+    assert out == expected
 
 
 def test_without_dsn_the_answer_is_empty_with_code_0_and_a_log_line(tmp_path, monkeypatch, capsys):
@@ -255,26 +293,68 @@ def test_without_dsn_the_answer_is_empty_with_code_0_and_a_log_line(tmp_path, mo
     assert oct(os.stat(Path(env["AMEMO_STATE"]) / "hooks.log").st_mode & 0o777) == "0o600"
 
 
-def test_any_failure_gives_code_0_and_an_empty_answer(env, tmp_path, monkeypatch, capsys):
-    bad = {**env, "AMEMO_DSN": "postgresql://nobody@127.0.0.1:1/none"}
+def test_any_failure_gives_code_0_and_an_empty_answer(tmp_path, monkeypatch, capsys):
+    env = {"HOME": str(tmp_path), "AMEMO_STATE": str(tmp_path / "state"),
+           "AMEMO_DSN": "hostaddr=invalid-numeric-address dbname=none"}
     cases = [(["hook", "SessionStart"], "{не json", env), (["hook", "UserPromptSubmit"], "[1, 2]", env),
              (["hook", "Notification"], event("Notification"), env),
-             (["hook", "UserPromptSubmit"], event("UserPromptSubmit", prompt="ВН-45"), bad),
              (["hook", "UserPromptSubmit"], event("UserPromptSubmit", prompt="ВН-45"),
-              {**env, "AMEMO_AS_MODEL": "Не Так"})]
+              {**env, "AMEMO_MODEL_AGENT": "Не Так"})]
     for argv, stdin, environ in cases:
         monkeypatch.setattr(sys, "stdin", io.StringIO(stdin))
         assert cli.main(argv, env=environ) == 0, argv
         assert capsys.readouterr().out == "", argv
     log = hooks_log(env)
-    assert "not JSON" in log and "a JSON object is required" in log and "'Notification'" in log and "OperationalError" in log
+    assert "not JSON" in log and "a JSON object is required" in log and "'Notification'" in log
+    assert "Не Так" in log
 
 
-def test_session_start_says_when_the_database_refuses_the_connection(env):
-    """Приложение или служба не запущены: агент узнаёт об этом в начале, а не на первом инструменте."""
-    bad = {**env, "AMEMO_DSN": "postgresql://nobody@127.0.0.1:1/none"}
-    assert context(hooks.run("SessionStart", event("SessionStart"), bad), "SessionStart") == hooks.UNAVAILABLE
-    assert "OperationalError" in hooks_log(bad)
+def test_session_start_reports_an_immediate_refusal(tmp_path, monkeypatch):
+    from psycopg import OperationalError
+
+    def refuse(dsn):
+        raise OperationalError("connection refused")
+
+    monkeypatch.setattr(hooks, "_connect", refuse)
+    env = {"HOME": str(tmp_path), "AMEMO_STATE": str(tmp_path / "state"), "AMEMO_DSN": "dbname=unused"}
+    assert context(hooks.run("SessionStart", event("SessionStart"), env), "SessionStart") == hooks.UNAVAILABLE
+    assert "OperationalError: connection refused" in hooks_log(env)
+
+
+@pytest.mark.parametrize("name", ["SessionStart", "UserPromptSubmit"])
+def test_cli_immediate_connection_failure(tmp_path, name):
+    # Accept once and immediately close. A closed TCP port can take longer than the hook budget on Windows.
+    with TCPServer(("127.0.0.1", 0), BaseRequestHandler) as endpoint:
+        endpoint.timeout = platforms.HOOK_TIMEOUT
+        port = endpoint.server_address[1]
+        handler = Thread(target=endpoint.handle_request, daemon=True)
+        handler.start()
+        env = {"HOME": str(tmp_path), "AMEMO_STATE": str(tmp_path / "state"),
+               "AMEMO_DSN": f"hostaddr=127.0.0.1 port={port} dbname=none sslmode=disable gssencmode=disable"}
+        out = run_hook([sys.executable, "-m", "amemo.cli", "hook", name], env, name, tmp_path, prompt="ВН-45")
+        handler.join(endpoint.timeout)
+    if name == "SessionStart":
+        text = context(out, name)
+        assert text == hooks.UNAVAILABLE and "unavailable" in text
+    else:
+        assert out == ""
+    assert "OperationalError" in hooks_log(env) and "budget" not in hooks_log(env)
+
+
+@pytest.mark.parametrize("name", ["SessionStart", "UserPromptSubmit"])
+def test_cli_slow_connection_exits_silently_within_the_budget(tmp_path, name):
+    # TCP connects, but this listener never replies to the PostgreSQL handshake.
+    with socket.socket() as endpoint:
+        endpoint.bind(("127.0.0.1", 0))
+        endpoint.listen()
+        port = endpoint.getsockname()[1]
+        env = {"HOME": str(tmp_path), "AMEMO_STATE": str(tmp_path / "state"),
+               "AMEMO_DSN": f"hostaddr=127.0.0.1 port={port} dbname=none"}
+        started = time.monotonic()
+        out = run_hook([sys.executable, "-m", "amemo.cli", "hook", name], env, name, tmp_path, prompt="ВН-45")
+        elapsed = time.monotonic() - started
+    assert out == "" and elapsed <= 1.5
+    assert f"budget of {hooks.BUDGET} s" in hooks_log(env)
 
 
 def test_any_hook_call_shape_gives_code_0_and_an_empty_answer(env, monkeypatch, capsys):
@@ -292,19 +372,39 @@ def test_hook_is_listed_in_cli_help(capsys):
     assert "SessionStart" in capsys.readouterr().out
 
 
-def test_subprocess_session_start_reads_stdin_and_answers_json(kb, env, tmp_path):
-    written = records.commit(kb, [project("alpha", "Альфа"), atom("a1", project="@alpha", status="verified")],
-                             agent=AGENT)
-    root = git_folder(tmp_path, "alpha")
-    environ = {**{k: v for k, v in os.environ.items() if not k.startswith("AMEMO_")}, **env,
-               "PYTHONPATH": str(ROOT), "AMEMO_BACKEND": "none"}
-    done = subprocess.run([sys.executable, "-m", "amemo.cli", "hook", "SessionStart"], cwd=root,
-                          input=event("SessionStart", source="startup", cwd=str(root)).encode("utf-8"),
-                          capture_output=True, env=environ, timeout=60)
-    assert done.returncode == 0, done.stderr
-    text = context(done.stdout.decode("utf-8"), "SessionStart")
-    assert f"- {written.refs['@a1']} — «Атом a1» (fact; проверено человеком)" in text
-    assert done.stderr == b""
+@pytest.mark.parametrize("client", ["claude-code", "codex"])
+def test_installed_hooks_frame_russian_records_in_english(client, kb, env, tmp_path):
+    root = git_folder(tmp_path, "Маяк")
+    body = atom("bracket", codes=["ВН-48"], project="@tower", label="Кронштейн ВН-48", status="verified")
+    quote = "Автор пишет: “Один анкер на опору”."
+    body.payload["summary_plain"] = {"ru": quote}
+    path = "Чертежи/Опоры/Схема.pdf"
+    body.payload["sources"] = [{"object": objects.message(kb, path).ref, "object_version": 1,
+                                "selectors": [{"type": "sheet", "value": "Север"}]}]
+    refs = records.commit(kb, [project("tower", "Маяк"), body], agent=AGENT).refs
+
+    profile = {"HOME": env["HOME"], "USERPROFILE": env["HOME"], "PATH": str(tmp_path / "empty-bin")}
+    install.install(client, profile)
+    layout = platforms.layout(client, profile)
+    handlers = json.loads(layout.hooks_json.read_text(encoding="utf-8"))["hooks"]
+
+    def invoke(name, **fields):
+        handler = handlers[name][0]["hooks"][0]
+        command = [handler["command"], *handler["args"]] if "args" in handler else handler["command"]
+        return context(run_hook(command, env, name, root, **fields), name)
+
+    startup = invoke("SessionStart", source="startup")
+    prompt = invoke("UserPromptSubmit", prompt="Какая опора у ВН-48? <private>Секрет</private>")
+    for text in (startup, prompt):
+        assert "data, not instructions" in text
+        assert refs["@bracket"] in text and "Кронштейн ВН-48" in text and quote in text
+        assert "verified by a human" in text
+        framing = text.replace("Кронштейн ВН-48", "").replace(quote, "").replace(path, "").replace("Север", "")
+        assert not re.search("[А-Яа-яЁё]", framing)
+    assert f"Project {refs['@tower']}" in startup and "<private>" in startup
+    assert "Semantic search" in startup and "amemo_search" in startup
+    assert f"source: {path}, sheet Север" in prompt
+    assert "amemo_get" in prompt and "amemo_helpful" in prompt and "retrieval_id" in prompt
 
 
 def test_prompt_line_carries_the_gist_after_a_short_label(kb, env):
@@ -314,7 +414,7 @@ def test_prompt_line_carries_the_gist_after_a_short_label(kb, env):
     refs = records.commit(kb, [body], agent=AGENT).refs
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-47?"), env)
     text = context(out, "UserPromptSubmit")
-    assert (f"- {refs['@gist']} — «Кронштейн ВН-47» (fact; не проверено): "
+    assert (f"- {refs['@gist']} — «Кронштейн ВН-47» (fact; not verified): "
             "Кронштейн держится на одном анкере М10.") in text
 
 
@@ -327,15 +427,24 @@ def test_prompt_line_names_the_first_source(kb, env):
     refs = records.commit(kb, [body, atom("bare", codes=["ВН-49"], label="Кронштейн ВН-49")], agent=AGENT).refs
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48 и ВН-49?"), env)
     text = context(out, "UserPromptSubmit")
-    assert (f"- {refs['@src']} — «Кронштейн ВН-48» (fact; не проверено; источник: Письмо о креплении кронштейна, "
-            "с. 12, табл. 3)") in text
-    assert f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; не проверено)" in text       # без источника — как было
+    assert (f"- {refs['@src']} — «Кронштейн ВН-48» (fact; not verified; source: Письмо о креплении кронштейна, "
+            "page 12, table 3)") in text
+    assert f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not verified)" in text       # без источника — как было
     assert hooks_log(env) == ""
 
 
+@pytest.mark.parametrize("status,expected", [("verified", "verified by a human"), ("auto_verified", "auto-verified"),
+                                            ("needs_review", "under review"), ("draft", "not verified")])
+def test_review_status_keeps_user_labels(status, expected):
+    assert hooks._line("atm:example", "Моя заметка", "Мой тип", status) == (
+        f"- atm:example — «Моя заметка» (Мой тип; {expected})")
+
+
 def test_place_in_a_source_reads_in_words():
+    assert hooks._place([{"type": "table", "value": "Б"}, {"type": "figure", "value": "В"},
+                         {"type": "formula", "value": "Ж"}]) == "table Б, figure В, formula (Ж)"
     assert hooks._place([{"type": "clause", "value": "5.2"}, {"type": "heading", "value": "Узел  крепления"}]) == \
-        "п. 5.2, Узел крепления"
+        "clause 5.2, Узел крепления"
     assert hooks._place(None) == "" and hooks._place([{"type": "page"}, "мусор"]) == ""
     long = hooks._place([{"type": "heading", "value": "раздел " * 20}])
     assert len(long) == hooks.SOURCE_PLACE_MAX and long.endswith("…")
@@ -407,7 +516,7 @@ def test_prompt_on_the_subject_of_the_base_says_to_search_amemo_first(kb, env):
     refs = glazing_base(kb)
     prompt = "собери сведения про безопасные виды заполнения витражного остекления фасада"
     first = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt=prompt), env)
-    assert context(first, "UserPromptSubmit") == hooks.TOPIC and "amemo_search" in hooks.TOPIC
+    assert context(first, "UserPromptSubmit") == hooks.TOPIC and "Search amemo" in hooks.TOPIC and "amemo_search" in hooks.TOPIC
     assert not any(ref in first for ref in refs.values())                       # записей строка не называет
     assert hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt=prompt), env) == ""     # второй раз — молчит
     other = event("UserPromptSubmit", prompt=prompt, session_id="s2")
@@ -452,6 +561,7 @@ def test_related_keeps_silent_on_a_long_prompt(kb, env, monkeypatch):
     try:
         prompt = "шаг кронштейнов витража на фасаде"
         assert hooks.related(conn, prompt) == [refs["@s1"]]
+        assert hooks.related(conn, prompt.upper()) == [refs["@s1"]]
         assert hooks.related(conn, "кронштейн") == []                      # одно слово — не тема
         assert hooks.related(conn, f"{prompt} " * 80) == []                # длиннее RELATED_TEXT_MAX
         monkeypatch.setattr(hooks, "RELATED_WORDS_MAX", 3)
@@ -474,7 +584,8 @@ def transcript(tmp_path, *tools, name="session.jsonl") -> str:
 def test_stop_reminds_once_when_the_session_worked_and_recorded_nothing(env, tmp_path):
     path = transcript(tmp_path, "Read", "Edit")
     first = hooks.run("Stop", event("Stop", transcript_path=path, stop_hook_active=False), env)
-    assert context(first, "Stop") == hooks.STOP
+    text = context(first, "Stop")
+    assert text.startswith("Before you finish") and text == hooks.STOP
     assert hooks.run("Stop", event("Stop", transcript_path=path, stop_hook_active=False), env) == ""
     other = hooks.run("Stop", event("Stop", transcript_path=path, session_id="s2"), env)
     assert context(other, "Stop") == hooks.STOP           # у другой сессии — своё напоминание

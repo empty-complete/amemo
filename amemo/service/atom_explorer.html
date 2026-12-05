@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>amemo · Atom explorer</title>
+<style>
+  :root { color-scheme: light dark; --ink: light-dark(#242523,#eeeeea); --line: light-dark(#d7d9d4,#484a46); --accent: light-dark(#335b3e,#b4d7b6); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 var(--font-sans,system-ui,sans-serif); overflow-wrap: anywhere; color: var(--color-text-primary,var(--ink)); background: var(--color-background-primary,Canvas); }
+  main { padding: 18px; max-width: 760px; margin: auto; }
+  h1 { font-size: 19px; margin: 0; }
+  h2 { font-size: 14px; margin: 0 0 6px; }
+  article h2 { font-size: 18px; }
+  article { background: var(--color-background-secondary,light-dark(#f6f7f3,#252822)); border: 1px solid var(--line); border-radius: 9px; padding: 14px; }
+  section, article, #search { margin-top: 16px; }
+  section, article { border-top: 1px solid var(--color-border-tertiary,var(--line)); padding-top: 12px; }
+  #search { display: flex; gap: 6px; }
+  input, button { font: inherit; color: inherit; }
+  input { flex: 1; min-width: 0; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; background: transparent; }
+  button { cursor: pointer; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; background: transparent; }
+  button:disabled { opacity: .65; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  ol, ul { margin: 0; padding-inline-start: 1.65rem; max-height: 12rem; overflow: auto; }
+  li { padding-block: 2px; }
+  li button { text-align: start; color: var(--accent); border: 0; padding: 2px 3px; text-decoration: underline; text-underline-offset: 3px; }
+  small { font-size: .82em; }
+  #body { white-space: pre-wrap; max-height: 19rem; overflow: auto; margin: 8px 0; }
+  #status { margin: 6px 0 0; }
+  #status:empty { display: none; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <h1 id="title">amemo · Atom explorer</h1>
+  <div id="search" role="search"><input id="query" type="search" maxlength="400" disabled aria-label="Search notes"><button id="submit" type="button" disabled>Search</button></div>
+  <p id="status" role="status">Connecting…</p>
+  <section id="matches" hidden><h2 id="matches-title"></h2><ul></ul></section>
+  <section id="assistant" hidden><h2 id="assistant-title"></h2><ol></ol></section>
+  <article id="note" hidden><h2 id="label"></h2><small id="meta"></small><p id="body" tabindex="0"></p>
+    <section id="neighbors"><h2 id="neighbors-title"></h2><ul></ul></section>
+  </article>
+  <section id="reader" hidden><h2 id="reader-title"></h2><ol></ol></section>
+</main>
+<script>
+'use strict';
+const words = {
+  en: {title:'amemo · Atom explorer', query:'Search notes', search:'Search', matches:'Search results', assistant:'Opened by the assistant', neighbors:'Linked notes', reader:'Opened by you', ready:'Search for a note to open.', waiting:'Connecting…', loading:'Loading…', empty:'No matching notes.', none:'No linked notes.', error:'Could not load notes.', unsupported:'Use amemo_browse in the conversation to open more notes.', timeout:'The host did not respond.', unavailable:'The host cancelled this request.', rev:'rev.'},
+  ru: {title:'amemo · Проводник по атомам', query:'Найти запись', search:'Найти', matches:'Результаты поиска', assistant:'Что открыл помощник', neighbors:'Связанные записи', reader:'Что открыли вы', ready:'Введите слова для поиска записи.', waiting:'Подключение…', loading:'Загрузка…', empty:'Записей не найдено.', none:'Связанных записей нет.', error:'Не удалось загрузить записи.', unsupported:'Чтобы открыть другую запись, вызовите amemo_browse в разговоре.', timeout:'Нет ответа от приложения.', unavailable:'Приложение отменило запрос.', rev:'ред.'}
+};
+const el = id => document.getElementById(id);
+let language = 'en';
+let labels = words.en;
+let canBrowse = false;
+let ready = false;
+let busy = false;
+let nextId = 0;
+let peerOrigin = '*';
+const pending = new Map();
+const myVisits = [];
+let assistantVisits = [], hits = null, note = null, neighbors = [];
+function send(message) { window.parent.postMessage({jsonrpc:'2.0', ...message}, peerOrigin); }
+function request(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(labels.timeout)); }, 30000);
+    pending.set(id, {resolve, reject, timer});
+    send({id, method, params});
+  });
+}
+function setContext(context) {
+  if (context.locale || !ready) language = (context.locale || navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+  labels = words[language];
+  document.documentElement.lang = language;
+  if (['light','dark'].includes(context.theme)) document.documentElement.style.colorScheme = context.theme;
+  for (const [key, value] of Object.entries(context.styles?.variables || {})) {
+    if (['--font-sans','--color-background-primary','--color-text-primary','--color-border-tertiary'].includes(key)) document.documentElement.style.setProperty(key, value);
+  }
+  el('query').placeholder = labels.query;
+  el('query').setAttribute('aria-label', labels.query);
+  el('submit').textContent = labels.search;
+  el('title').textContent = document.title = labels.title;
+  for (const name of ['matches','assistant','neighbors','reader']) el(name+'-title').textContent = labels[name];
+  draw();
+}
+function controls() {
+  for (const field of document.querySelectorAll('button,input')) field.disabled = !canBrowse || busy;
+}
+function term(translations, code) { return translations?.[language] || translations?.en || translations?.ru || code; }
+function list(name, rows, empty) {
+  const section = el(name);
+  section.hidden = rows === null || (!rows.length && !empty);
+  const list = section.querySelector('ol,ul');
+  list.replaceChildren();
+  if (section.hidden) return;
+  if (!rows.length) {
+    const li = document.createElement('li'); li.textContent = empty; list.append(li); return;
+  }
+  for (const item of rows) {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button'; button.textContent = item.label; button.title = item.ref;
+    button.addEventListener('click', () => browse({ref:item.ref, revision:item.revision}));
+    const context = item.rel ? (item.direction === 'out' ? ' → ' : ' ← ') + term(item.rel_label, item.rel) : '';
+    const meta = document.createElement('small'); meta.textContent = ` ${labels.rev} ${item.revision}${context}`;
+    li.append(button, meta); list.append(li);
+  }
+}
+function draw() {
+  list('assistant', assistantVisits); list('reader', myVisits); list('matches', hits, labels.empty);
+  el('note').hidden = !note;
+  if (note) {
+    el('label').textContent = note.label;
+    el('meta').textContent = [term(note.kind_label, note.kind), term(note.status_label, note.status),
+      `${labels.rev} ${note.revision}`, note.ref].join(' · ');
+    el('body').textContent = note.body;
+    list('neighbors', neighbors, labels.none);
+  }
+  controls();
+}
+function unwrap(result) {
+  if (result?.isError) throw new Error(result.structuredContent?.detail || labels.error);
+  const data = result?.structuredContent ?? JSON.parse(result.content[0].text);
+  if (!data || typeof data !== 'object') throw new Error(labels.error);
+  return data;
+}
+async function browse(args) {
+  if (!canBrowse || busy) return;
+  busy = true; controls(); el('status').textContent = labels.loading;
+  try {
+    const data = unwrap(await request('tools/call', {name:'amemo_browse', arguments:{...args, lang:language}}));
+    if (data.note) {
+      note = data.note; neighbors = data.neighbors; myVisits.push({ref:note.ref, revision:note.revision, label:note.label});
+    } else hits = data.hits;
+    draw(); el('status').textContent = '';
+  } catch (error) { el('status').textContent = error.message || labels.error; }
+  finally { busy = false; controls(); }
+}
+function searchNotes() {
+  const query = el('query').value.trim();
+  if (query) browse({query});
+}
+el('submit').addEventListener('click', searchNotes);
+el('query').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); searchNotes(); }
+});
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || (peerOrigin !== '*' && event.origin !== peerOrigin)) return;
+  const msg = event.data;
+  if (!msg || msg.jsonrpc !== '2.0') return;
+  if (!msg.method && pending.has(msg.id)) {
+    if (peerOrigin === '*' && event.origin && event.origin !== 'null') peerOrigin = event.origin;
+    const p = pending.get(msg.id); pending.delete(msg.id); clearTimeout(p.timer);
+    if (msg.error) p.reject(new Error(msg.error.message || labels.error)); else p.resolve(msg.result);
+    return;
+  }
+  if (!ready) return;
+  if (msg.method === 'ui/notifications/tool-result') {
+    try {
+      const data = unwrap(msg.params);
+      assistantVisits = data.visits || []; note = data.note; neighbors = data.neighbors || [];
+      draw(); el('status').textContent = !canBrowse ? labels.unsupported : note ? '' : labels.ready;
+    } catch (error) { el('status').textContent = error.message; }
+  } else if (msg.method === 'ui/notifications/host-context-changed') setContext(msg.params);
+  else if (msg.method === 'ui/notifications/tool-cancelled') el('status').textContent = labels.unavailable;
+  else if (msg.method === 'ping' || msg.method === 'ui/resource-teardown') send({id:msg.id,result:{}});
+});
+setContext({});
+el('status').textContent = labels.waiting;
+request('ui/initialize', {protocolVersion:'2026-01-26',appInfo:{name:'amemo-atom-explorer',version:'1.0.0'},appCapabilities:{availableDisplayModes:['inline']}})
+  .then(result => {
+    if (result.protocolVersion !== '2026-01-26') throw new Error(labels.unsupported);
+    setContext(result.hostContext || {}); canBrowse = !!result.hostCapabilities?.serverTools; ready = true; controls();
+    send({method:'ui/notifications/initialized',params:{}});
+    new ResizeObserver(() => send({method:'ui/notifications/size-changed',params:{height:Math.ceil(document.body.getBoundingClientRect().height)}})).observe(document.body);
+  }).catch(error => { el('status').textContent = error.message; });
+</script>
+</html>

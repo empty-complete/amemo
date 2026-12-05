@@ -25,7 +25,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import folders, lang as lang_, search
+from . import authorship, folders, lang as lang_, search
 from .objects import object_uuid
 from .records import (PREFIX, TARGET, RecordError, RecordNotFound, Target, as_uuid, check_target, parse_ref,
                       resolve)
@@ -273,13 +273,18 @@ def _object_ref(about: str) -> uuid.UUID | None:
 
 def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: Iterable[str] | None = None,
                  statuses: Iterable[str] | None = None, tag: str | Iterable[str] | None = None,
-                 about: str | None = None, nested: bool = True,
-                 limit: int = 50, cursor: str | None = None, lang: str | None = None) -> dict:
+                 about: str | None = None, nested: bool = True, target: Target | None = None,
+                 limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
+                 owner: str | None = None) -> dict:
     """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
+
+    author — all / mine / ai relative to owner (amemo.authorship): original author of the record, in the query
+    itself, so the page and total count only the records of that scope.
 
     Фильтры складываются (И):
     - folder — папка вместе с вложенными (nested=False — только сама папка: дерево в боковой панели);
       «-» — записи без папки; None или «» — все;
+    - target — ограничить список атомами или сущностями; по умолчанию оба;
     - kinds — коды вида атома или класса сущности (kind_or_class);
     - statuses — статусы; по умолчанию все, как в дереве папок: иначе счётчики папок и список разошлись бы;
     - tag — тег атома или несколько тегов (у записи должны быть все); about — сущность (ent: с UUID или ключом), о которой текущая ревизия атома, либо объект
@@ -302,6 +307,8 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
         raise RecordError(f"limit {limit!r}: an integer from 1 to {LIST_LIMIT} is required")
     if not isinstance(nested, bool):
         raise RecordError(f"nested {nested!r}: true or false is required")
+    if target is not None:
+        check_target(target)
     kinds = _codes(kinds, "kinds")
     statuses = _codes(statuses, "statuses")
     lang = _lang(lang)
@@ -337,8 +344,14 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                     return dict(_EMPTY)
         params |= {"about": about_id, "object": source_id}
         revision_where = {t: _revision_filters(t, tag, about_id, source_id) for t in TARGET.values()}
+        for t, where in revision_where.items():
+            authorship.scope_condition(t, f"r.{t}_id", author, owner, where, params)
         # у сущностей нет ни тегов, ни about-сущности: с этими фильтрами — только атомы
-        targets = ["atom"] if tag or about_id else list(TARGET.values())
+        targets = [target] if target else list(TARGET.values())
+        if tag or about_id:
+            if target == "entity":
+                return dict(_EMPTY)
+            targets = ["atom"]
         pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested), *revision_where[t]], after,
                             lang) for t in targets]
         # prepare=False: план — под значения фильтров. Подготовленный запрос PostgreSQL со временем исполняет общим
@@ -611,7 +624,7 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
                   file_type: str | None = None) -> dict:
     """Объекты по части имени файла, адреса страницы или пути в папке документов, без учёта регистра:
     {items: [object_view], next_cursor}. Пустой q — все объекты; порядок — от новых к старым (id — UUIDv7),
-    курсор — id последнего объекта страницы. Регистр сравнивается по lower() базы (правила LC_CTYPE сервера);
+    курсор — id последнего объекта страницы. Регистр сравнивается по правилам Unicode;
     запрос — в NFC, «\\» в нём — «/», как у путей объектов.
     file_type — только файлы одного рода (FILE_TYPES: по типу содержимого или расширению имени); неизвестный —
     RecordError."""
@@ -624,10 +637,11 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
     where = []
     if text is not None:
         # strpos, а не LIKE: «%» и «_» в запросе — обычные знаки
-        where.append("(strpos(lower(coalesce(o.original_name, '')), lower(%(q)s)) > 0 "
-                     "OR strpos(lower(coalesce(o.url, '')), lower(%(q)s)) > 0 "
+        query = lang_.unicode_lower("%(q)s")
+        where.append(f"(strpos({lang_.unicode_lower('o.original_name')}, {query}) > 0 "
+                     f"OR strpos({lang_.unicode_lower('o.url')}, {query}) > 0 "
                      "OR EXISTS (SELECT 1 FROM object_path p WHERE p.object_id = o.id "
-                     "AND strpos(lower(p.path), lower(%(q)s)) > 0))")
+                     f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0))")
     if after is not None:
         where.append("o.id < %(after)s")
     media, exts = [], ""

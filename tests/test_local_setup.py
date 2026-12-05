@@ -10,6 +10,7 @@ amemo pg stop|status|start. Без переменной тест пропуск�
 """
 import json
 import os
+import re
 import socket
 import stat
 import sys
@@ -110,6 +111,38 @@ def test_set_config_value_replaces_one_line(tmp_path):
     assert path.read_text(encoding="utf-8").count("pg_bin =") == 1 and "port = " in path.read_text(encoding="utf-8")
 
 
+def test_language_update_preserves_other_toml_values(tmp_path):
+    config = tmp_path / "amemo.toml"
+    untouched = "docs = '''a path with a newline\nlang = still part of the path\n'''\n# owner preference\n"
+    config.write_text(untouched + "\"lang\" = '''\nru'''\nauto_update = false\n", encoding="utf-8")
+    local.set_config_value(config, "lang", "en")
+    assert config.read_text(encoding="utf-8") == untouched + 'lang = "en"\nauto_update = false\n'
+
+
+@pytest.mark.parametrize(("saved", "choice"), [("ru", "en"), ("en", "ru"), (None, "ru"), ("ru", None)])
+def test_repeat_setup_language_choice(run, env, tmp_path, monkeypatch, saved, choice):
+    data = tmp_path / "data"
+    binaries = tmp_path / "pgsql" / "bin"
+    config = Path(env["HOME"]) / ".config" / "amemo" / "amemo.toml"
+    local.write_config(config, {"dsn": "postgresql://localhost/amemo", "pg_bin": str(binaries),
+                                "pg_data": str(data / "pg"), "lang": saved, "auto_update": False})
+    before = config.read_bytes()
+    monkeypatch.setattr(localpg.Cluster, "check", lambda self: 18)
+    monkeypatch.setattr(localpg.Cluster, "start", lambda self: False)
+    monkeypatch.setattr(localpg.Cluster, "port", lambda self: 5436)
+    monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
+    monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: ([], {"base_id": "test"}, data / "objects"))
+
+    flags = ["--lang", choice] if choice is not None else []
+    code, _, err = run("setup", "--pg-bin", str(binaries), "--data", str(data), "--json", *flags)
+
+    assert code == 0, err
+    assert settings.load(env).lang == (choice or saved)
+    assert settings.load(env).auto_update is False
+    if choice is None:
+        assert config.read_bytes() == before
+
+
 def test_config_round_trips_through_settings(tmp_path):
     path = tmp_path / "cfg" / "amemo.toml"
     data = tmp_path / "данные \"с кавычками\""
@@ -122,6 +155,98 @@ def test_config_round_trips_through_settings(tmp_path):
     assert loaded.dsn == localpg.dsn("pw", 5436)
     assert loaded.data == data / "objects" and loaded.pg_data == data / "pg" and loaded.pg_bin == tmp_path / "bin"
     assert loaded.auto_update is False
+
+
+@pytest.mark.parametrize(("command", "phrase"), [
+    ("init", "Prepare the database"), ("setup", "Set up local PostgreSQL"), ("serve", "HTTP service"),
+    ("mcp", "MCP server"), ("base", "base name"), ("pg", "local PostgreSQL"),
+    ("pg start", "Start the cluster"), ("pg stop", "Stop the cluster"), ("pg status", "cluster is running"),
+    ("install", "Install"), ("uninstall", "Remove"), ("hook", "hook event"),
+])
+def test_setup_command_help(run, command, phrase):
+    code, out, err = run(*command.split(), "--help", extra={"AMEMO_LANG": "ru"})
+    assert code == 0 and phrase in out, out + err
+    assert not re.search("[А-Яа-яЁё]", out)
+
+
+def test_setup_and_pg_reports(run, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    data = tmp_path / "Данные проекта"
+    config = tmp_path / "настройки.toml"
+    binaries = tmp_path / "bin"
+    monkeypatch.setattr(localpg.Cluster, "check", lambda self: 18)
+    monkeypatch.setattr(localpg.Cluster, "init", lambda self, password, port: None)
+    monkeypatch.setattr(localpg.Cluster, "start", lambda self: True)
+    monkeypatch.setattr(localpg.Cluster, "stop", lambda self: False)
+    monkeypatch.setattr(localpg.Cluster, "running", lambda self: False)
+    monkeypatch.setattr(localpg.Cluster, "port", lambda self: 5436)
+    monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
+    monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: ([], {"base_id": "test"}, data / "objects"))
+    monkeypatch.setattr("amemo.agents.install.install",
+                        lambda *args: SimpleNamespace(changes=[], commands=[], warnings=[]))
+    monkeypatch.setattr("amemo.agents.cowork.build", lambda env, path: SimpleNamespace(
+        action=None, path=data / "плагин.zip", warnings=[]))
+    monkeypatch.setattr("amemo.cli.commands.embed.enable", lambda *args: {"model": {"name": "Поиск"}})
+    monkeypatch.setattr("amemo.cli.commands.ocr.install", lambda *args: {"installed": [], "already": ["rus"]})
+
+    extra = {"AMEMO_CONFIG": str(config)}
+    code, out, err = run("setup", "--pg-bin", str(binaries), "--data", str(data), "--port", "5436", "--lang", "ru",
+                         "--agents", "codex,cowork", "--embed", "--ocr", "rus", "--progress", extra=extra)
+    assert code == 0, out + err
+    for phrase in ("PostgreSQL 18", f"Settings: {config}", f"File store: {data / 'objects'}",
+                   "Semantic search: Поиск", "OCR languages: rus", "codex: already connected",
+                   str(data / "плагин.zip"), "amemo pg start"):
+        assert phrase in out, out
+    assert [json.loads(line) for line in err.splitlines()] == [
+        {"stage": stage, "state": state}
+        for stage in ("database", "store", "search", "ocr", "agents") for state in ("running", "done")]
+    assert settings.load(extra).lang == "ru"
+    for action in ("status", "stop"):
+        code, out, err = run("pg", action, extra=extra)
+        assert code == 0 and f"PostgreSQL stopped: {data / 'pg'}, port 5436" in out, out + err
+        assert ("already stopped" in out) == (action == "stop")
+    monkeypatch.setattr(localpg.Cluster, "running", lambda self: True)
+    code, out, err = run("pg", "start", extra=extra)
+    assert code == 0 and f"PostgreSQL running: {data / 'pg'}, port 5436" in out, out + err
+
+
+def test_init_and_base_labels_preserve_names(run, tmp_path, monkeypatch):
+    from amemo import api
+    from amemo.cli.context import Context
+
+    config = tmp_path / "amemo.toml"
+    config.write_text('lang = "ru"\n', encoding="utf-8")
+    extra = {"AMEMO_CONFIG": str(config)}
+    root = tmp_path / "Файлы"
+    base = {"base_id": "test-id", "name": "Личная база", "amem_version": "1", "counts": {"atoms": 2}, "review_open": 3}
+    monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: (["001"], base, root))
+    code, out, err = run("init", "--dsn", "postgresql://localhost/test", extra=extra)
+    assert code == 0 and "Base ready: test-id (Личная база)" in out and f"File store: {root}" in out
+    assert "--dsn was not saved" in err and str(config) in err
+    monkeypatch.setattr(Context, "connect", lambda self: object())
+    monkeypatch.setattr(api, "base", lambda conn: base)
+    code, out, err = run("base", extra=extra)
+    assert code == 0 and "Base test-id" in out and "Личная база" in out and "open for review: 3" in out, out + err
+    assert run("base", "name", extra=extra)[:2] == (0, "Личная база\n")
+    base["name"] = None
+    assert run("base", "name", extra=extra)[:2] == (0, "No base name set.\n")
+
+
+def test_init_first_run_ocr_prompt(run, tmp_path, monkeypatch):
+    import io
+
+    answer = io.StringIO("rus eng\n")
+    monkeypatch.setattr(answer, "isatty", lambda: True)
+    monkeypatch.setattr(sys, "stdin", answer)
+    monkeypatch.setattr("amemo.sources.ocr_setup", lambda settings: None)
+    monkeypatch.setattr("amemo.cli.commands.setup.prepare",
+                        lambda ctx: ([], {"base_id": "test", "name": None}, tmp_path / "objects"))
+    monkeypatch.setattr("amemo.cli.commands.ocr.install", lambda ctx, languages: {
+        "data": str(tmp_path / "Языки"), "installed": [], "already": languages})
+    code, out, err = run("init", "--lang", "ru", extra={"CI": None})
+    assert code == 0 and "Recognize text in scanned PDFs?" in err
+    assert f"OCR languages: rus, eng ({tmp_path / 'Языки'})" in out
 
 
 def test_agent_cannot_ask_for_embed_or_ocr(run, tmp_path):
@@ -239,7 +364,7 @@ def test_setup_creates_cluster_base_and_config(run, env, tmp_path):
             assert code == 0, err
             switched = json.loads(out)
             assert switched["base_id"] == first["base_id"]
-            assert f"программы PostgreSQL: {moved}" in switched["steps"], switched["steps"]
+            assert f"PostgreSQL binaries: {moved}" in switched["steps"], switched["steps"]
             text = config.read_text(encoding="utf-8")
             assert f"pg_bin = {json.dumps(str(moved))}" in text and "auto_update = false" in text
 

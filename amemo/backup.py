@@ -31,6 +31,13 @@ fsync → переименование; затем манифест так же;
 Восстановление снимка сверяет копию хранилища и список версий файлов из манифеста до записи в базу. Если сверка
 после pg_restore (base_id, миграции, числа записей, версии) не сошлась, восстановление останавливается, но
 восстановленная база остаётся: её нужно пересоздать вручную.
+
+Vault backup versus portable bundle. A backup is the whole vault: original authorship, the link review store
+(proposals, verdicts with their run evidence, owner vetoes), splits with their stages and undo reports, molecules with
+their history, capture receipts and the author's exact strings come back exactly. Automatic work does not: run_credential
+rows never go into a new dump (NO_DATA), and restore (_quiesce) revokes credentials an older dump carried, fails runs
+still marked running, and releases the maintenance lease and reviewers' and agents' claims. Owner switches stay.
+A bundle (amemo/bundle.py) carries records, authorship, splits and molecules to another vault, never review evidence.
 """
 from __future__ import annotations
 
@@ -53,7 +60,7 @@ from . import lang
 from .objects import OBJECTS_LOCK
 from .portable import fsync_path
 from .ocfl_store import ObjectStore, StoreError
-from .search import SEARCH_TEXT_VERSION
+from .search import SEARCH_TEXT_VERSION, UNICODE_CASE_PROJECTION, projection_version
 
 FORMAT = 1
 KEEP = 14
@@ -62,6 +69,21 @@ NAME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$")
 COUNTED = ("atom", "atom_revision", "entity", "entity_revision", "link", "source", "object", "object_version",
            "atom_use", "changeset", "review_item", "verification", "atom_property", "import_history", "folder",
            "folder_log", "task")
+# Tables counted only once their migration is applied: a dump taken before it restores into a base without them,
+# and restore compares the manifest counts with the restored base as a whole (link review lifecycle, 0014/0015).
+COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_review", "link_veto"),
+                 "0015_maintenance.sql": ("maintenance_run",),
+                 "0016_submit_receipt.sql": ("submit_receipt",),
+                 "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event")}
+# Added to the manifest after the first dumps containing these migrations had already been written.
+EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
+                   "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
+                   "0022_kind_alias.sql": ("kind_alias",),
+                   "0025_agent_chat.sql": ("agent_chat_turn",)}
+# Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
+# runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
+NO_DATA = ("run_credential",)
+RESTORED_REASON = "restored from a backup"
 VERIFY_AGENT = "model:amemo-backup-verify"
 CHUNK = 1 << 20
 HEADER_LINES = 50               # SET в заголовке SQL от pg_restore — в первых строках, до данных
@@ -296,24 +318,28 @@ def _inside(root: Path, rel: str, what: str) -> Path:
 # Дамп и манифест
 
 
-def _facts(conn: psycopg.Connection) -> dict:
+def _facts(conn: psycopg.Connection, *, extended_counts: bool = True) -> dict:
     """base_id, миграции, числа записей и пробный запрос — в той же транзакции, что снимок дампа."""
     row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     if row is None:
         raise BackupError("the base has no base_id — this is not an amemo base, or db.prepare has not run yet")
     migrations = [{"name": name, "sha256": digest} for name, digest in
                   conn.execute("SELECT name, sha256 FROM schema_migrations ORDER BY name")]
-    counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in COUNTED}
+    applied = {m["name"] for m in migrations}
+    since = COUNTED_SINCE | EXTENDED_COUNTS if extended_counts else COUNTED_SINCE
+    counted = COUNTED + tuple(t for name, tables in since.items() if name in applied for t in tables)
+    counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in counted}
     # пробный атом — тот, чья подпись (любого языка: amemo.lang.sql) даёт непустой полнотекстовый запрос и находит
     # его поисковый документ
     label = lang.sql("r.payload->'label'")
+    # Дамп читается без обновления базы, в том числе перед переносом со старого PostgreSQL.
+    query = lang.tsquery("p.label", legacy_case=projection_version(conn) < UNICODE_CASE_PROJECTION)
     probe = conn.execute(
         f"SELECT p.atom_id, p.label FROM (SELECT r.atom_id, r.recorded_at, {label} AS label FROM atom_current r "
         "JOIN atom a ON a.id = r.atom_id "
         "WHERE a.status IN ('draft', 'needs_review', 'auto_verified', 'verified')) p "
         "JOIN search_document d ON d.target = 'atom' AND d.record_id = p.atom_id "
-        f"WHERE p.label IS NOT NULL AND numnode({lang.tsquery('p.label')}) > 0 "
-        f"AND d.search_vector @@ {lang.tsquery('p.label')} "
+        f"WHERE p.label IS NOT NULL AND numnode({query}) > 0 AND d.search_vector @@ {query} "
         "ORDER BY p.recorded_at DESC, p.atom_id LIMIT 1").fetchone()
     return {
         "base_id": row[0], "migrations": migrations, "counts": counts,
@@ -346,7 +372,8 @@ def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None
                 during(conn)                                 # первым: снимок держит блокировку объектов как можно короче
             facts = _facts(conn)
             _run([pg_dump, "--format=custom", f"--snapshot={snapshot}", "--no-password", f"--file={_arg(tmp)}",
-                  f"--dbname={conninfo}"], env, password, "pg_dump")
+                  *(f"--exclude-table-data={table}" for table in NO_DATA), f"--dbname={conninfo}"],
+                 env, password, "pg_dump")
             try:
                 conn.rollback()
             except psycopg.Error:
@@ -362,7 +389,7 @@ def _dump(dsn: str, backup_dir: Path, name: str, created_at: str, *, during=None
     _place(tmp, dump)
     data = {"format": FORMAT, "kind": "amemo.pg_dump", "file": dump.name, "size": size, "sha256": digest,
             "created_at": created_at, "pg_dump_version": _version(pg_dump),
-            "search_text_version": SEARCH_TEXT_VERSION, **facts}
+            "search_text_version": SEARCH_TEXT_VERSION, "counts_version": 2, **facts}
     try:
         _write_json(manifest, data, exclusive=True)
     except BaseException:
@@ -395,6 +422,8 @@ def check(manifest: Path) -> dict:
     data = _read_json(manifest)
     if data.get("format") != FORMAT or data.get("kind") != "amemo.pg_dump":
         raise BackupError(f"{manifest}: unknown manifest format ({data.get('kind')!r}, {data.get('format')!r})")
+    if data.get("counts_version", 1) not in (1, 2):
+        raise BackupError(f"{manifest}: unknown table-count version")
     file = data.get("file")
     if not isinstance(file, str) or PurePosixPath(file).name != file:
         raise BackupError(f"{manifest}: the dump file {file!r} is not a file name in the same folder")
@@ -611,6 +640,51 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
 # Восстановление
 
 
+def _quiesce(conn: psycopg.Connection) -> dict:
+    """Make the automatic work a copy caught in flight inert; the owner's decisions and all history stay.
+
+    A restored vault is a new place: the runner, the agent processes and their secrets of the copied moment do not
+    exist there. So every one-run credential is revoked, a run still marked running fails as interrupted by the
+    restore, the runner's lease on the maintenance pass, reviewers' claims on proposals and agents' claims on tasks
+    are released (the task is open again). Owner switches (enabled, paused, executors), verdicts, vetoes, splits and
+    molecules are not touched. Only updates: the manifest counts stay valid. Tables an older base lacks are skipped.
+    Returns the number of rows changed per kind."""
+    def present(table: str) -> bool:
+        return conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None
+
+    done = {}
+    with conn.transaction():
+        if present("run_credential"):
+            done["run_credential"] = conn.execute(
+                "UPDATE run_credential SET revoked_at = now() WHERE revoked_at IS NULL").rowcount
+        if present("maintenance_run"):
+            done["maintenance_run"] = conn.execute(
+                "UPDATE maintenance_run SET state = 'failed', reason = %s, finished_at = now() "
+                "WHERE state = 'running'", (RESTORED_REASON,)).rowcount
+        if present("maintenance_state"):
+            done["maintenance_lease"] = conn.execute(
+                "UPDATE maintenance_state SET holder = NULL, held_until = NULL WHERE holder IS NOT NULL").rowcount
+        if present("link_proposal"):
+            done["link_proposal"] = conn.execute(
+                "UPDATE link_proposal SET claimed_by = NULL, claimed_until = NULL WHERE claimed_by IS NOT NULL").rowcount
+        # A staged verdict hides a proposal from the review queue. Runs whose evidence was not sealed in the
+        # snapshot cannot finish there. Keep their verdict in history and let another reviewer claim the proposal.
+        for reviews, proposals in (("link_review", "link_proposal"), ("enrich_review", "enrich_proposal")):
+            if present(reviews):
+                count = conn.execute(
+                    f"UPDATE {reviews} r SET outcome = 'void', void_reason = 'restore_interrupted', finalized_at = now() "
+                    f"FROM {proposals} p WHERE r.proposal_id = p.id AND r.outcome = 'staged' AND NOT EXISTS "
+                    "(SELECT 1 FROM link_run a JOIN link_run b ON b.run_id = r.reviewer_run_id "
+                    "WHERE a.run_id = p.proposer_run_id)").rowcount
+                if count:
+                    done[reviews] = count
+        if present("task"):
+            done["task"] = conn.execute(
+                "UPDATE task SET state = 'open', claimed_by = NULL, claimed_until = NULL "
+                "WHERE state = 'claimed'").rowcount
+    return done
+
+
 def _require_empty_db(dsn: str) -> int:
     """Пустая база — без своих таблиц, представлений, функций и схем (объекты расширений не в счёт);
     вернуть server_version_num."""
@@ -683,13 +757,14 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
         else:
             _restore_via_sql(pg_restore, psql, manifest.parent / dump["file"], conninfo, env, password)
         with psycopg.connect(dsn, autocommit=True) as conn:
-            facts = _facts(conn)
+            quiesced = _quiesce(conn)            # first: even a restore that fails the check below hands over nothing live
+            facts = _facts(conn, extended_counts=dump.get("counts_version", 1) >= 2)
             for key in ("base_id", "migrations", "counts"):
                 if facts[key] != dump[key]:
                     raise BackupError(f"restore: {key} does not match the manifest")
             versions = _file_versions(conn)
         report = {"base_id": facts["base_id"], "migrations": [m["name"] for m in facts["migrations"]],
-                  "counts": facts["counts"], "objects": None}
+                  "counts": facts["counts"], "objects": None, "quiesced": quiesced}
         if tmp is not None:
             if versions != snap["objects"]["file_versions"]:
                 raise BackupError("restore: file versions in the base do not match the snapshot")
@@ -739,6 +814,7 @@ def verify(source: Path, dsn: str, *, provider=None, scratch: Path | None = None
             found = None
             if probe:
                 with psycopg.connect(temp_dsn, autocommit=True) as conn:
+                    search.ensure_projection(conn)   # старый дамп: обновляется только временная копия для проверки
                     row = conn.execute(
                         f"SELECT d.search_vector @@ {lang.tsquery('%(query)s')} FROM search_document d "
                         "WHERE d.target = 'atom' AND d.record_id = %(id)s",

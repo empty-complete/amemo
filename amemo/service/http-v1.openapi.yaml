@@ -30,8 +30,58 @@ tags:
   - { name: bundles }
   - { name: base }
   - { name: updates }
+  - { name: maintenance }
+  - { name: derived, description: "Reversible splits and named groups (amemo/service/http_derived.py)" }
+  - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
+
+  - { name: speech }
 
 paths:
+  /speech:
+    get:
+      tags: [speech]
+      operationId: getSpeechSettings
+      summary: Local dictation models, active language and current download (owner)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [speech]
+      operationId: setSpeechSettings
+      summary: Select an installed transcription model or spoken language (owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: string }, language: { type: string, enum: [auto, ru, en] } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /speech/models:
+    post:
+      tags: [speech]
+      operationId: downloadSpeechModel
+      summary: Download a multilingual CTranslate2 Whisper model from a public Hugging Face model repository (owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [model], properties: { model: { type: string } } }
+      responses:
+        "202": { description: Download accepted, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /speech/transcribe:
+    post:
+      tags: [speech]
+      operationId: transcribeSpeech
+      summary: Transcribe up to three minutes of mono 16 kHz 16-bit PCM WAV on the service device (owner)
+      requestBody:
+        required: true
+        content: { audio/wav: { schema: { type: string, format: binary } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [text, language], properties: { text: { type: string }, language: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /session:
     get:
       tags: [session]
@@ -54,8 +104,40 @@ paths:
         - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
         - { name: about, in: query, schema: { type: string }, description: "В пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of, до трёх уровней вниз). Атом — 400, нет такой сущности — 404" }
+        - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /thought-suggestions:
+    post:
+      tags: [read]
+      operationId: thoughtSuggestions
+      summary: "Show up to three recent or matching thoughts. Uses the vault’s local full-text index and creates no search history."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 512, description: "An empty string selects recent thoughts." }
+      responses:
+        "200":
+          description: "Current, active thoughts ordered by relevance, then recency. Private notes are excluded."
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 3
+                items:
+                  type: object
+                  required: [ref, title, recorded_at]
+                  properties:
+                    ref: { type: string }
+                    title: { type: string }
+                    recorded_at: { type: string, format: date-time }
         default: { $ref: "#/components/responses/Problem" }
 
   /similar:
@@ -67,6 +149,7 @@ paths:
         - { name: ref, in: query, schema: { type: string } }
         - { name: q, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+        - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -121,12 +204,80 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /drafts:
+    get:
+      tags: [write]
+      operationId: listDrafts
+      summary: "Quick-capture drafts saved on the device (<AMEMO_STATE>/drafts), oldest first; only the person of the local service — the model and the shared service get 403 forbidden"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drafts]
+                properties: { drafts: { type: array, items: { $ref: "#/components/schemas/Draft" } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /drafts/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{32}$" }, description: "Stable draft ID" }
+    put:
+      tags: [write]
+      operationId: saveDraft
+      summary: "Save a draft durably (fsync, then rename) bound to this vault: saved: device means it survives a crash. A text with a <private> tag — 422 private_draft (it stays in the editor); an existing version of another vault, unbound or private — 404 not_found and it stays; a bad ID, slot or empty text — 400; only the person of the local service"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, slot]
+              properties:
+                text: { type: string, description: "Verbatim text" }
+                slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
+                about: { type: [string, "null"], description: "Record the thought is about" }
+      responses:
+        "404": { $ref: "#/components/responses/Problem" }
+        "200":
+          description: Saved on the device
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, saved, updated]
+                properties:
+                  id: { type: string }
+                  saved: { type: string, enum: [device] }
+                  updated: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [write]
+      operationId: deleteDraft
+      summary: "Forget one generation of this vault's draft: the current version only while it is still the generation updated (otherwise 409 draft_changed and the newer one stays), or a held/ generation by its token. Another vault's, an unbound, a private or a delivering draft — 404 not_found and nothing changes; a missing one is already gone (204); only the person of the local service"
+      parameters:
+        - { name: updated, in: query, schema: { type: string }, description: "The generation the editor saved (PUT answer); required for the current version" }
+        - { name: file, in: query, schema: { type: string }, description: "A held/ token from the list instead of the current version" }
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records:
     get:
       tags: [read]
       operationId: listRecords
       summary: Список записей для панели папок и «Все записи»
       parameters:
+        - { name: target, in: query, schema: { type: string, enum: [atom, entity] }, description: "Только атомы или только сущности; по умолчанию оба" }
         - { name: folder, in: query, schema: { type: string }, description: "scope.folder или его начало; «-» — без папки; пусто — все" }
         - { $ref: "#/components/parameters/Kind" }
         - { $ref: "#/components/parameters/StatusFilter" }
@@ -135,6 +286,7 @@ paths:
         - { name: about, in: query, schema: { type: string }, description: "Записи о сущности или объекте (ent:… или id объекта)" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -175,6 +327,220 @@ paths:
         "200":
           description: OK
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LinkView" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-proposals:
+    get:
+      tags: [read]
+      operationId: listLinkProposals
+      summary: "Link proposal history, newest first, scoped to readable atoms before the total (amemo/link_review.py)"
+      parameters:
+        - { name: atom, in: query, schema: { type: string }, description: "atm: reference: proposals with this atom at either end" }
+        - { name: state, in: query, schema: { type: string, enum: [pending, published, rejected, stale, withdrawn, countered] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LinkProposalView" } }
+                  total: { type: integer, minimum: 0, description: "readable proposals matching the filter" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [write]
+      operationId: proposeLink
+      summary: "A linker run proposes a typed edge between two exact current revisions; one-run credential only"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rel, src, dst, reason, rules_version]
+              properties:
+                rel: { type: string, enum: [answers, refines, example_of, depends_on, contradicts, see_also] }
+                src: { $ref: "#/components/schemas/LinkEnd" }
+                dst: { $ref: "#/components/schemas/LinkEnd" }
+                reason: { type: string }
+                rules_version: { type: string }
+      responses:
+        "200":
+          description: "pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active"
+          content: { application/json: { schema: { $ref: "#/components/schemas/LinkProposeResult" } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-proposals/{id}:
+    get:
+      tags: [read]
+      operationId: getLinkProposal
+      summary: "One link proposal with its verdicts; an unreadable one is reported as absent"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/LinkProposalView" } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-proposals/{id}/resolve:
+    post:
+      tags: [write]
+      operationId: resolveLinkProposal
+      summary: "A reviewer run stages a verdict; it takes effect after the runner seals both runs; one-run credential only"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [verdict, reason]
+              properties:
+                verdict: { type: string, enum: [accept, reject, defer, counter] }
+                reason: { type: string }
+                counter:
+                  type: [object, "null"]
+                  properties:
+                    rel: { type: string }
+                    src: { $ref: "#/components/schemas/LinkEnd" }
+                    dst: { $ref: "#/components/schemas/LinkEnd" }
+                    reason: { type: string }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-proposals/{id}/release:
+    post:
+      tags: [write]
+      operationId: releaseLinkProposal
+      summary: "A reviewer run returns a claimed proposal unreviewed; one-run credential only"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-reviews/claim:
+    post:
+      tags: [write]
+      operationId: claimLinkReviews
+      summary: "A reviewer run leases pending proposals with both full revision texts; one-run credential only"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { limit: { type: integer, minimum: 1, maximum: 20, default: 1 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties: { items: { type: array, items: { type: object, additionalProperties: true } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-changes:
+    get:
+      tags: [read]
+      operationId: getLinkChanges
+      summary: "A linker run pages through every changed or new atom of its window, isolates included; the server records progress; one-run credential only"
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next, complete]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [ref, revision]
+                      properties:
+                        ref: { type: string }
+                        revision: { type: integer }
+                        kind: { type: [string, "null"] }
+                        changed_at: { type: string, format: date-time }
+                  next: { type: [string, "null"] }
+                  complete: { type: boolean }
+                  window: { type: object, additionalProperties: true }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /links/{id}/withdraw:
+    post:
+      tags: [write]
+      operationId: withdrawLink
+      summary: "The authenticated owner withdraws a link: retired now, not republished until the owner restores it"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string } } }
+      responses:
+        "200":
+          description: "veto_id — the withdrawal to restore later; retired_link_id — the link retired now (null if none was active); withdrawn — proposals closed"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [veto_id, retired_link_id, withdrawn]
+                properties:
+                  veto_id: { type: string }
+                  retired_link_id: { type: [string, "null"] }
+                  withdrawn: { type: integer, minimum: 0 }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-vetoes:
+    get:
+      tags: [read]
+      operationId: listLinkVetoes
+      summary: "Owner withdrawals, newest first, scoped to readable atoms before the total"
+      parameters:
+        - { name: atom, in: query, schema: { type: string } }
+        - { name: active, in: query, schema: { type: boolean, default: true } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/LinkVetoView" } }
+                  total: { type: integer, minimum: 0 }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /link-vetoes/{id}/restore:
+    post:
+      tags: [write]
+      operationId: restoreLinkVeto
+      summary: "The authenticated owner lifts a withdrawal; republication then needs a new review or a manual link"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [veto_id, restored]
+                properties: { veto_id: { type: string }, restored: { type: boolean } }
         default: { $ref: "#/components/responses/Problem" }
 
   /records/move:
@@ -232,9 +598,16 @@ paths:
       operationId: getGraph
       summary: "recipes.around_entity; без ref — recipes.overview (обзор базы для неба на главной)"
       parameters:
-        - { name: ref, in: query, schema: { type: string }, description: "Центр окрестности. Без ref — обзор: узлы по degree по убыванию (при равенстве — новые первыми) до limit, рёбра только между вернувшимися" }
+        - { name: ref, in: query, schema: { type: string }, description: "Центр окрестности. В одном снимке выбираются ближайшие узлы до limit и все текущие направленные рёбра между ними с учётом rels. Без ref — обзор: узлы по degree по убыванию (при равенстве — новые первыми) до limit, рёбра только между вернувшимися" }
         - { name: depth, in: query, schema: { type: integer, minimum: 1, maximum: 3, default: 1 } }
-        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 300 } }
+        - name: limit
+          in: query
+          description: "Число ограничивает обзор или окрестность. Только без ref значение all возвращает в одном снимке все узлы обзора под его фильтрами, включая изолированные, и все рёбра между ними с учётом rels. При превышении таймаута ответ — ошибка 503."
+          schema:
+            default: 300
+            oneOf:
+              - { type: integer, minimum: 1, maximum: 1000 }
+              - { type: string, enum: [all] }
         - { name: project, in: query, schema: { type: string }, description: "Записи с payload.scope.project; сущность — если связана хотя бы с одной такой записью" }
         - { name: rels, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
         - { $ref: "#/components/parameters/StatusFilter" }
@@ -243,6 +616,32 @@ paths:
         - { name: folder, in: query, schema: { type: string }, description: "Только обзор: папка с вложенными; «-» — без папки" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GraphResult" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /graph/roles:
+    get:
+      tags: [read]
+      operationId: getGraphRoles
+      summary: "Compact roles of atoms in the semantic projection of a scope (rules graph-roles/1): neighbours, stage, cyclic groups, tight cores and every bridge with counts. Witnesses — /graph/roles/bridge"
+      parameters:
+        - { $ref: "#/components/parameters/RoleScope" }
+        - { $ref: "#/components/parameters/StatusFilter" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GraphRoles" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /graph/roles/bridge:
+    get:
+      tags: [read]
+      operationId: getGraphBridge
+      summary: "Witnesses of one selected bridge on the same scope and snapshot as /graph/roles: atoms of each cyclic part, one real cycle and the shortest path from the bridge to it"
+      parameters:
+        - { name: ref, in: query, required: true, schema: { type: string }, description: "atm: reference of a bridge from GraphRoles.bridges" }
+        - { name: snapshot, in: query, schema: { type: string }, description: "snapshot of the summary; another current snapshot — 409 snapshot_stale" }
+        - { $ref: "#/components/parameters/RoleScope" }
+        - { $ref: "#/components/parameters/StatusFilter" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GraphBridgeDetail" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /changes:
@@ -576,6 +975,10 @@ paths:
                 proposals: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Proposal" } }
                 links: { type: array, items: { $ref: "#/components/schemas/LinkProposal" } }
                 reason: { type: string, description: "Причина пакета (changeset.reason)" }
+                client_key:
+                  type: string
+                  pattern: "^[A-Za-z0-9:_.-]{8,200}$"
+                  description: "Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key."
             example:
               proposals:
                 - target: entity
@@ -720,6 +1123,126 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/agents:
+    get:
+      operationId: getChatAgents
+      summary: Read the vault keeper, optional independent reviewer, installed clients and live keeper activity.
+      responses:
+        "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: configureChatAgent
+      summary: Choose the personal vault keeper or its optional independent reviewer.
+      description: Only the signed-in vault owner can choose a client. After an explicit connection, unconfigured slots stay disconnected. A single linker can submit proposals for later independent review.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [slot, profile]
+              properties:
+                slot: { $ref: "#/components/schemas/ChatSlot" }
+                profile: { type: [string, "null"], description: "client:exact-model or null to disconnect" }
+                process_new: { type: boolean, description: "Enable processing after save and the vault schedule. Omitting this keeps the existing choice." }
+      responses:
+        "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/conversations/{slot}:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+    get:
+      operationId: getAgentConversation
+      summary: Read the latest 40 exchanges for this login and agent profile.
+      parameters:
+        - { name: profile, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Conversation, content: { application/json: { schema: { $ref: "#/components/schemas/ChatHistory" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: askAgent
+      summary: Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [profile, client_key, message]
+              properties:
+                profile: { type: string }
+                client_key: { type: string, format: uuid }
+                task: { type: string, enum: [ask, statistics, organize], default: ask }
+                message: { type: string, minLength: 1, maxLength: 4000 }
+      responses:
+        "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: clearAgentConversation
+      summary: Clear this login's conversation with the selected agent.
+      parameters:
+        - { name: profile, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Empty conversation, content: { application/json: { schema: { $ref: "#/components/schemas/ChatHistory" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance:
+    get:
+      tags: [maintenance]
+      operationId: getMaintenance
+      summary: "Background maintenance status for Settings: switches, last pass, executors, publication, pending proposals; anyone with read access"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [maintenance]
+      operationId: putMaintenance
+      summary: "Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access"
+      description: >-
+        enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed
+        registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays
+        paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code or codex) or
+        null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy
+        default until an owner explicitly configures agent connections; thereafter that role stays disconnected.
+        An alias is 400 model_unpinned, another client 400 executor_unsupported.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+                paused: { type: boolean }
+                linker: { type: [string, "null"] }
+                reviewer: { type: [string, "null"] }
+                allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
+            example: { paused: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/run:
+    post:
+      tags: [maintenance]
+      operationId: runMaintenance
+      summary: "Start one pass now in the background (no body); only a person (person:) with write access"
+      description: >-
+        202 with the status; the outcome appears in last_run. 409 maintenance_running while a pass holds the lease.
+        A paused vault answers with last_run.result paused and nothing runs.
+      responses:
+        "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /bundles/export:
     post:
       tags: [bundles]
@@ -818,18 +1341,309 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Imported" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/derived:
+    get:
+      tags: [derived]
+      operationId: getRecordDerived
+      summary: "Card read (amemo/service/http_derived.py): the splits of this atom as parent and as child, the active named groups it is in, labels of every record named, the text split spans index and whether this login may change them. A private record is 404 to anyone but the owner; other private records in the answer are {ref, hidden: true}"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordDerived" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/split/preview:
+    post:
+      tags: [derived]
+      operationId: previewSplit
+      summary: "derived.split_preview: read-only check of the parts of one parent revision (default: current); owner only (403 forbidden otherwise)"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parts]
+              properties:
+                parts: { type: array, minItems: 2, maxItems: 20, items: { $ref: "#/components/schemas/SplitPartInput" } }
+                revision: { type: integer, minimum: 1 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SplitPreview" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/split:
+    post:
+      tags: [derived]
+      operationId: applySplit
+      summary: "derived.split_apply: one transaction — children with derived_from, exact spans, changeset; the parent keeps its id, text and links. Owner with a writable login only (403 forbidden / read_only; the agent comes from the session, never from the request). 409 stale_revision when the parent changed since the preview, already_split, client_key_reused; the same client_key with the same body replays (200, replayed: true)"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parts, revision]
+              properties:
+                parts: { type: array, minItems: 2, maxItems: 20, items: { $ref: "#/components/schemas/SplitPartInput" } }
+                revision: { type: integer, minimum: 1, description: "The parent revision shown in the preview" }
+                client_key: { $ref: "#/components/schemas/ClientKey" }
+                reason: { type: string }
+      responses:
+        "201": { description: Applied, content: { application/json: { schema: { $ref: "#/components/schemas/SplitOp" } } } }
+        "200": { description: Replayed retry, content: { application/json: { schema: { $ref: "#/components/schemas/SplitOp" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /splits/{id}/undo:
+    post:
+      tags: [derived]
+      operationId: undoSplit
+      summary: "derived.split_undo: the children leave the active graph in one changeset, keep their addresses and history; the report lists children edited after the split, links others attached and groups that still name them. A second undo replays. Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SplitUndo" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /molecules:
+    post:
+      tags: [derived]
+      operationId: createMolecule
+      summary: "derived.molecule_create: a named group of at least two active atoms already connected among themselves (409 not_connected otherwise — the group writes no links). Owner only; the same client_key with the same body replays (200)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, rationale, members]
+              properties:
+                name: { type: string, minLength: 1 }
+                rationale: { type: string, minLength: 1 }
+                members: { type: array, minItems: 2, items: { type: string, pattern: "^atm:" } }
+                client_key: { $ref: "#/components/schemas/ClientKey" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        "200": { description: Replayed retry, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /molecules/{id}:
+    get:
+      tags: [derived]
+      operationId: getMolecule
+      summary: "A group with labelled members, the real active links and split provenance among them, its rationale and full history"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [derived]
+      operationId: updateMolecule
+      summary: "derived.molecule_update: rename or change the rationale at the version shown (409 version_conflict when stale; with client_key a retry of the same change replays)"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1 }
+                name: { type: string }
+                rationale: { type: string }
+                client_key: { $ref: "#/components/schemas/ClientKey" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /molecules/{id}/members/add:
+    post:
+      tags: [derived]
+      operationId: addMoleculeMember
+      summary: "derived.molecule_add at the version shown; the new member must be connected to the group"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/MoleculeMember" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /molecules/{id}/members/remove:
+    post:
+      tags: [derived]
+      operationId: removeMoleculeMember
+      summary: "derived.molecule_remove at the version shown; refused when the rest would not stay a connected group of two"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/MoleculeMember" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /molecules/{id}/dissolve:
+    post:
+      tags: [derived]
+      operationId: dissolveMolecule
+      summary: "derived.molecule_dissolve: the group stops being active; membership stays for restore"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/MoleculeState" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /molecules/{id}/restore:
+    post:
+      tags: [derived]
+      operationId: restoreMolecule
+      summary: "derived.molecule_restore: back with the same members if they are still active and connected"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/MoleculeState" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Molecule" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/kind:
+    get:
+      tags: [enrichment]
+      operationId: getRecordKind
+      summary: "Card read (amemo/service/http_enrichment.py): current kind and revision, the owner's pin, the kind history (owner and machine) and, for the owner only, the classification proposals. A private record is 404 to anyone but the owner"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KindState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [enrichment]
+      operationId: setRecordKind
+      summary: "enrichment.kind_set: the owner's choice of kind for the revision shown — a new revision with only the kind changed (ID, text, author, links and history kept), pinned against automatic classification. 409 stale_revision; 409 template_unmet with issues when the new kind's template is not satisfied (the kind stays); owner only (403)"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, revision]
+              additionalProperties: false
+              properties:
+                kind: { type: string }
+                revision: { type: integer, minimum: 1 }
+                reason: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KindState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/kind/pin:
+    post:
+      tags: [enrichment]
+      operationId: pinRecordKind
+      summary: "enrichment.kind_pin: keep the current kind; automatic classification leaves the atom alone until unpinned. Owner only"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KindState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/kind/unpin:
+    post:
+      tags: [enrichment]
+      operationId: unpinRecordKind
+      summary: "enrichment.kind_unpin: let verified automatic classification propose a kind again. Owner only"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KindState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /enrichment/proposals:
+    get:
+      tags: [enrichment]
+      operationId: listEnrichmentProposals
+      summary: "enrichment.proposals: machine classification, split and group batches (newest first) with their pinned inputs, verdicts, observed models and outcome — the review and history view. Owner only (403)"
+      parameters:
+        - { name: atom, in: query, schema: { type: string, pattern: "^atm:.+" } }
+        - { name: state, in: query, schema: { type: string, enum: [pending, applied, rejected, stale, withdrawn] } }
+        - { name: op, in: query, schema: { type: string, enum: [classify, split, group, define, clarify] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /enrichment/proposals/{id}/withdraw:
+    post:
+      tags: [enrichment]
+      operationId: withdrawEnrichmentProposal
+      summary: "enrichment.withdraw: the owner closes a pending batch; a staged verdict on it is voided. 409 proposal_closed once decided. Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /enrichment/proposals/{id}/rollback:
+    post:
+      tags: [enrichment]
+      operationId: rollbackEnrichmentDefinition
+      summary: "enrichment.define_rollback: the owner rolls back an applied kind definition — the previous definition returns as a new template version, or a kind the batch created is removed when no record uses it (409 in_use, stale_version, already_rolled_back, incompatible). Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
+    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
+    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
+
+  requestBodies:
+    KindPinChange:
+      required: false
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: false, properties: { reason: { type: string } } }
+    MoleculeMember:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [ref, version, reason]
+            properties:
+              ref: { type: string, pattern: "^atm:" }
+              version: { type: integer, minimum: 1, description: "The group version shown" }
+              reason: { type: string, minLength: 1 }
+              client_key: { $ref: "#/components/schemas/ClientKey" }
+    MoleculeState:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [version, reason]
+            properties:
+              version: { type: integer, minimum: 1 }
+              reason: { type: string, minLength: 1 }
+              client_key: { $ref: "#/components/schemas/ClientKey" }
 
   responses:
     Problem:
@@ -839,6 +1653,24 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    SpeechSettings:
+      type: object
+      required: [model, language, runtime, models, downloading, failure]
+      properties:
+        model: { type: [string, "null"] }
+        language: { type: string, enum: [auto, ru, en] }
+        runtime: { type: boolean }
+        downloading: { type: [string, "null"] }
+        failure:
+          type: [object, "null"]
+          required: [model, code]
+          properties: { model: { type: string }, code: { type: string } }
+        models:
+          type: array
+          items:
+            type: object
+            required: [id, label, size_mb, installed]
+            properties: { id: { type: string }, label: { type: string }, size_mb: { type: [integer, "null"] }, installed: { type: boolean } }
     LangString:
       type: object
       description: "Текст на нескольких языках (LangString схемы v1): нужен хотя бы один из слотов ru, en"
@@ -881,7 +1713,7 @@ components:
         target: { type: string, enum: [atom, entity] }
         payload: { type: object, description: "Тело атома или сущности (AtomPayload, EntityPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
         record_id: { type: [string, "null"], format: uuid, description: "Новая запись — без record_id или null; правка существующей — её UUID" }
-        base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; без поля правка ложится поверх любой текущей" }
+        base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
 
     LinkProposal:
       type: object
@@ -919,6 +1751,7 @@ components:
         amem_version: { type: string }
         semantic: { type: string, enum: [used, unavailable] }
         can_write: { type: boolean }
+        owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
 
     Status:
       type: string
@@ -945,6 +1778,11 @@ components:
         kind: { type: string }
         entity_class: { type: string }
 
+    AuthorClass:
+      type: string
+      enum: [owner, agent, person, unknown]
+      description: "Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model; person — another human; unknown — origin not recorded (migrated or imported without an author)"
+
     SearchHit:
       type: object
       required: [ref, revision, label, snippet, status, review_state, score, matches]
@@ -958,6 +1796,9 @@ components:
         kind: { type: string }
         entity_class: { type: string }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
+        author: { $ref: "#/components/schemas/AuthorClass" }
+        part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
+        parts: { type: array, items: { type: string }, description: "Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list" }
         score: { type: number }
         matches:
           type: array
@@ -992,7 +1833,8 @@ components:
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
         tags: { type: array, items: { type: string } }
         recorded_at: { type: string, format: date-time }
-        agent: { type: string }
+        agent: { type: string, description: "Author of the shown revision" }
+        author: { $ref: "#/components/schemas/AuthorClass" }
 
     RecordList:
       type: object
@@ -1046,6 +1888,16 @@ components:
         edition: { type: string, description: "ent: редакции документа" }
         checked_at: { type: string, format: date-time }
 
+    AttachmentView:
+      type: object
+      required: [object, object_version, digest, label, media_type]
+      properties:
+        object: { type: string, description: "obj:<UUID> файла" }
+        object_version: { type: integer, minimum: 1 }
+        digest: { type: string }
+        label: { type: string }
+        media_type: { type: [string, "null"] }
+
     RecordView:
       type: object
       required: [ref, target, revision, payload, status, review_state, recorded_at, agent, sources, open_items]
@@ -1062,8 +1914,91 @@ components:
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "payload.about с подписями и классами — для строки пути и свойств" }
         ancestors: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "Цепочка part_of первой сущности about, от корня" }
         sources: { type: array, items: { $ref: "#/components/schemas/SourceView" } }
+        attachments: { type: array, items: { $ref: "#/components/schemas/AttachmentView" }, description: "Дополнительные файлы показанной ревизии" }
         open_items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
         usefulness: { type: [number, "null"] }
+
+    LinkEnd:
+      type: object
+      required: [ref, revision, quote, start, end]
+      properties:
+        ref: { type: string, description: "atm: reference" }
+        revision: { type: integer, minimum: 1 }
+        quote: { type: string, description: "exact text of the revision at [start, end)" }
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, minimum: 1 }
+
+    LinkProposeResult:
+      type: object
+      required: [proposal_id, state, link_id, warnings]
+      properties:
+        proposal_id: { type: [string, "null"] }
+        state: { type: string, enum: [pending, duplicate, exists] }
+        link_id: { type: [string, "null"] }
+        warnings: { type: array, items: { type: object, additionalProperties: true } }
+
+    LinkProposalEnd:
+      type: object
+      required: [ref, revision, quote, start, end]
+      properties:
+        ref: { type: string }
+        revision: { type: integer }
+        quote: { type: string }
+        start: { type: integer }
+        end: { type: integer }
+
+    LinkProposalView:
+      type: object
+      required: [proposal_id, rel, src, dst, reason, rules_version, origin, state, created_at, reviews]
+      properties:
+        proposal_id: { type: string }
+        rel: { type: string }
+        src: { $ref: "#/components/schemas/LinkProposalEnd" }
+        dst: { $ref: "#/components/schemas/LinkProposalEnd" }
+        reason: { type: string }
+        rules_version: { type: string }
+        origin: { type: string, enum: [linker, counter] }
+        parent_id: { type: [string, "null"] }
+        state:
+          type: string
+          enum: [pending, published, rejected, stale, withdrawn, countered]
+          description: "published — its link is active now. stale — no longer published: pending_reason says why (stale_revision — an end changed; replaced — a newer reviewed link; reverted — the publication changeset was reverted; retired — the link was retired by another operation). withdrawn — an owner veto (pending_reason owner_withdrawn), listed in /link-vetoes until restored."
+        pending_reason: { type: [string, "null"] }
+        link_id: { type: [string, "null"], description: "the link this decision published; kept as history after it is retired" }
+        proposer_model: { type: [string, "null"], description: "exact model observed on the completed proposer run" }
+        proposer_model_source: { type: string, enum: [observed, claimed, unknown] }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: [string, "null"], format: date-time }
+        reviews:
+          type: array
+          items:
+            type: object
+            required: [verdict, reason, outcome, created_at]
+            properties:
+              verdict: { type: string, enum: [accept, reject, defer, counter] }
+              reason: { type: string }
+              outcome: { type: string, enum: [staged, applied, void] }
+              void_reason: { type: [string, "null"] }
+              reviewer_model: { type: [string, "null"] }
+              reviewer_model_source: { type: [string, "null"] }
+              counter_id: { type: [string, "null"] }
+              link_id: { type: [string, "null"] }
+              created_at: { type: string, format: date-time }
+              finalized_at: { type: [string, "null"], format: date-time }
+
+    LinkVetoView:
+      type: object
+      required: [veto_id, rel, src, dst, owner, reason, created_at, lifted_at, lifted_by]
+      properties:
+        veto_id: { type: string }
+        rel: { type: string }
+        src: { type: string, description: "atm: — for symmetric relations the lower id" }
+        dst: { type: string }
+        owner: { type: string }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+        lifted_at: { type: [string, "null"], format: date-time }
+        lifted_by: { type: [string, "null"] }
 
     LinkView:
       type: object
@@ -1073,10 +2008,25 @@ components:
         rel: { type: string }
         direction: { type: string, enum: [out, in] }
         other: { $ref: "#/components/schemas/RefLabel" }
-        note: { type: [string, "null"] }
+        note:
+          description: "Сохранённое пояснение: текст в ru и/или en, строка старой записи либо null. Хотя бы один языковой слот содержит строку, второй может отсутствовать или быть null."
+          anyOf:
+            - { type: [string, "null"] }
+            - type: object
+              additionalProperties: false
+              required: [ru]
+              properties: { ru: { type: string }, en: { type: [string, "null"] } }
+            - type: object
+              additionalProperties: false
+              required: [en]
+              properties: { ru: { type: [string, "null"] }, en: { type: string } }
         confidence: { type: [number, "null"] }
         agent: { type: string, description: "Кто записал связь" }
         created_at: { type: string, format: date-time }
+        review_class:
+          type: string
+          enum: [manual, accepted, unknown]
+          description: "manual — a person's link; accepted — a machine link published after an independent review of two exact revisions; unknown — any other machine link (legacy or imported, no review record)."
 
     ChangeEvent:
       type: object
@@ -1196,6 +2146,7 @@ components:
         depth: { type: integer }
         pending: { type: boolean, description: "Есть открытый пункт проверки (queued или claimed)" }
         degree: { type: integer, description: "Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий" }
+        author: { $ref: "#/components/schemas/AuthorClass" }
 
     GraphResult:
       type: object
@@ -1211,6 +2162,89 @@ components:
             properties: { src: { type: string }, dst: { type: string }, rel: { type: string }, confidence: { type: [number, "null"] } }
         truncated: { type: boolean }
         total: { type: integer, description: "Сколько узлов было бы без предела limit" }
+
+    GraphRoles:
+      type: object
+      required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
+      properties:
+        rules: { type: string, const: graph-roles/1 }
+        scope: { type: string, enum: [all, mine, ai] }
+        snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
+        rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
+        totals:
+          type: object
+          required: [atoms, pairs, isolated, two_core_atoms, tight_core_atoms, unreviewed_pairs]
+          properties:
+            atoms: { type: integer, description: "Atoms in the scope, isolated ones included" }
+            pairs: { type: integer, description: "Distinct neighbour pairs by manual and accepted links" }
+            isolated: { type: integer }
+            two_core_atoms: { type: integer, description: "Atoms left after peeling atoms with fewer than 2 neighbours (the 2-core)" }
+            tight_core_atoms: { type: integer, description: "Distinct atoms in tight cores (at least 3 neighbours inside one cyclic block)" }
+            unreviewed_pairs: { type: integer, description: "Pairs only by old machine links without a review record; not counted" }
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [ref, label, neighbours, stage, unreviewed_neighbours]
+            properties:
+              ref: { type: string }
+              label: { type: string }
+              neighbours: { type: integer, description: "Distinct verified semantic neighbours" }
+              stage: { type: string, enum: [seed, sprout, tree] }
+              unreviewed_neighbours: { type: integer }
+        cyclic_blocks:
+          type: array
+          items:
+            type: object
+            required: [id, atoms, size, pairs, criterion]
+            properties:
+              id: { type: string }
+              atoms: { type: array, items: { type: string } }
+              size: { type: integer }
+              pairs: { type: integer }
+              criterion: { type: string }
+        tight_cores:
+          type: array
+          items:
+            type: object
+            required: [block, atoms, size, criterion]
+            properties:
+              block: { type: string }
+              atoms: { type: array, items: { type: string } }
+              size: { type: integer }
+              criterion: { type: string }
+        bridges:
+          type: array
+          description: "Every bridge of the scope, without witnesses"
+          items:
+            type: object
+            required: [ref, parts_after_removal, cyclic_groups, criterion]
+            properties:
+              ref: { type: string }
+              parts_after_removal: { type: integer }
+              cyclic_groups: { type: integer, description: "Parts that still contain a cycle after removing the atom" }
+              criterion: { type: string }
+
+    GraphBridgeDetail:
+      type: object
+      required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
+      properties:
+        rules: { type: string, const: graph-roles/1 }
+        scope: { type: string, enum: [all, mine, ai] }
+        snapshot: { type: string }
+        ref: { type: string }
+        parts_after_removal: { type: integer }
+        criterion: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [atoms, cycle, path]
+            properties:
+              atoms: { type: array, items: { type: string } }
+              cycle: { type: array, items: { type: string }, description: "A real cycle of the part, closed by its last link" }
+              path: { type: array, items: { type: string }, description: "Shortest path from the bridge to the cycle" }
+        labels: { type: object, additionalProperties: { type: string }, description: "Label of every atom named above" }
 
     ObjectVersionView:
       type: object
@@ -1235,6 +2269,7 @@ components:
         retrieved_at: { type: string, format: date, description: "У страницы сайта — дата обращения" }
         logical_paths: { type: array, items: { type: string } }
         versions: { type: array, items: { $ref: "#/components/schemas/ObjectVersionView" } }
+        uploaded_version: { type: integer, minimum: 1, description: "POST /objects — номер версии с загруженными байтами, в том числе при совпадении с прежней версией" }
         status: { type: [string, "null"], enum: [parsed, partial, skipped, null] }
         pages: { type: [integer, "null"], description: "Число страниц из кэша текста; null, пока текст не извлекался" }
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
@@ -1308,10 +2343,26 @@ components:
             last_at: { type: [string, "null"], format: date-time }
             decided: { type: integer }
 
+    Draft:
+      type: object
+      description: "A draft on the device. text, about and held go out only for this vault's drafts without a private span; a private original, another vault's draft and an unbound one are metadata only (their recovery is native)."
+      required: [v, id, slot, updated, file, state]
+      properties:
+        v: { type: integer, enum: [1] }
+        id: { type: string, pattern: "^[0-9a-f]{32}$" }
+        text: { type: string }
+        slot: { type: string, enum: [ru, en] }
+        about: { type: [string, "null"] }
+        updated: { type: [string, "null"], format: date-time }
+        file: { type: string, description: "<id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE" }
+        state: { type: string, description: "pending, private, unbound, other_vault, delivering, or the held reason: conflict, rejected, changed" }
+        held: { type: object, description: "held/ only: reason, at, and key and record for a conflict" }
+
     Submitted:
       type: object
       required: [changeset_id, complete, records, queued, report]
       properties:
+        replayed: { type: boolean, description: "true — the first response under the same client_key; nothing was written now" }
         changeset_id: { type: string }
         complete: { type: boolean }
         records: { type: array, items: { type: object }, description: "По предложению: label (как CheckIssue.ref), ref, target, record_id, revision_id, created, status, review_state" }
@@ -1347,6 +2398,7 @@ components:
         broader: { type: [string, "null"] }
         unit: { type: [string, "null"], description: "Только словарь property: единица UCUM по умолчанию" }
         family: { type: string, enum: [source, work], description: "Только у вида атома (scheme kind)" }
+        aliases: { type: array, description: "Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code", items: { type: object, required: [code, label], properties: { code: { type: string }, label: { type: object, properties: { ru: { type: string }, en: { type: string } } } } } }
 
     Base:
       type: object
@@ -1436,6 +2488,144 @@ components:
         size: { type: integer }
         kind: { type: string }
 
+    MaintenanceExecutor:
+      type: object
+      required: [client, model, source, available, reason]
+      properties:
+        client: { type: string, description: "claude-code | codex" }
+        model: { type: string, description: "Exact model ID passed with --model" }
+        source: { type: string, enum: [env, settings, default] }
+        available: { type: boolean }
+        reason: { type: [string, "null"], description: "executor_missing | executor_unsupported | model_unpinned | agent_not_connected" }
+    MaintenanceRun:
+      type: object
+      required: [id, role, client, requested_model, observed_model, model_source, evidence_sha256, state, reason, label, started_at, finished_at]
+      properties:
+        id: { type: string, format: uuid }
+        role: { type: string, enum: [linker, reviewer] }
+        client: { type: string }
+        requested_model: { type: [string, "null"] }
+        observed_model: { type: [string, "null"], description: "The exact model the client reported at completion" }
+        model_source: { type: string, enum: [observed, claimed, unknown] }
+        evidence_sha256: { type: [string, "null"], description: "sha256 of the client output; the output itself is not kept" }
+        flags: { type: array, items: { type: string } }
+        state: { type: string, enum: [running, done, failed, skipped] }
+        reason: { type: [string, "null"] }
+        label: { type: string, description: "English operation label" }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+    ChatSlot: { type: string, enum: [linker, reviewer] }
+    ChatAgents:
+      type: object
+      required: [agents, clients, enabled, paused, activity]
+      properties:
+        activity:
+          type: object
+          required: [state, reason]
+          properties:
+            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, error, background_error] }
+            reason: { type: [string, "null"] }
+        enabled: { type: boolean }
+        paused: { type: boolean }
+        clients:
+          type: array
+          items:
+            type: object
+            required: [client, model, available]
+            properties:
+              client: { type: string }
+              model: { type: string }
+              available: { type: boolean }
+        agents:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/MaintenanceExecutor" }
+              - type: object
+                required: [slot, connected]
+                properties:
+                  slot: { $ref: "#/components/schemas/ChatSlot" }
+                  connected: { type: boolean }
+    ChatTurn:
+      type: object
+      required: [id, created_at, question, answer, sources]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        question: { type: string }
+        answer: { type: string }
+        statistics:
+          type: [object, "null"]
+          required: [atoms, entities, objects, links, review_open, pending_proposals]
+          properties:
+            atoms: { type: integer }
+            entities: { type: integer }
+            objects: { type: integer }
+            links: { type: integer }
+            review_open: { type: integer }
+            pending_proposals: { type: integer }
+        sources:
+          type: array
+          items:
+            type: object
+            required: [ref, revision, label, snippet]
+            properties:
+              ref: { type: string }
+              revision: { type: integer }
+              label: { type: string }
+              snippet: { type: string }
+    ChatHistory:
+      type: object
+      required: [turns]
+      properties:
+        turns: { type: array, items: { $ref: "#/components/schemas/ChatTurn" } }
+
+    MaintenanceStatus:
+      type: object
+      required: [enabled, paused, state, checkpoint, last_success, last_run, publication, executors, pending, schedule, runs, unsupported_executors]
+      properties:
+        enabled: { type: boolean }
+        allow_clarity: { type: boolean, default: false }
+        paused: { type: boolean }
+        state: { type: string, enum: ["off", paused, idle, running] }
+        checkpoint: { type: [string, "null"], format: date-time, description: "null: the next pass reads the whole vault" }
+        last_success: { type: [string, "null"], format: date-time }
+        last_run:
+          type: [object, "null"]
+          required: [started_at, finished_at, result, label, reasons, reason_labels]
+          properties:
+            started_at: { type: [string, "null"], format: date-time }
+            finished_at: { type: [string, "null"], format: date-time }
+            result: { type: string, enum: [done, failed, skipped, refused, paused, lease_held] }
+            label: { type: string }
+            reasons: { type: array, items: { type: string } }
+            reason_labels: { type: array, items: { type: string } }
+        publication:
+          type: object
+          required: [enabled, reason, label]
+          properties:
+            enabled: { type: boolean }
+            reason: { type: [string, "null"], description: "same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | model_unpinned | agent_not_connected" }
+            label: { type: [string, "null"], description: "What the owner can do about it, in English" }
+        executors:
+          type: object
+          required: [linker, reviewer]
+          properties:
+            linker: { $ref: "#/components/schemas/MaintenanceExecutor" }
+            reviewer: { $ref: "#/components/schemas/MaintenanceExecutor" }
+        pending: { type: object, additionalProperties: { type: integer }, description: "Pending link proposals by pending_reason" }
+        schedule:
+          type: object
+          required: [installed, name, platform, error]
+          properties:
+            installed: { type: boolean }
+            name: { type: string, description: "amemo-maintain-<vault>: one daily schedule per vault" }
+            platform: { type: [string, "null"], enum: [systemd, windows, null] }
+            error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
+        runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
+        unsupported_executors:
+          type: array
+          items: { type: object, required: [client, reason], properties: { client: { type: string }, reason: { type: string } } }
     UpdateStatus:
       type: object
       required: [current, latest, channel, install, auto, state, checked_at, message]
@@ -1495,3 +2685,289 @@ components:
         collisions: { type: array, items: { type: string } }
         report: { type: object }
         complete: { type: boolean }
+
+    ClientKey:
+      type: string
+      pattern: "^[A-Za-z0-9:_.-]{8,200}$"
+      description: "Stable request id chosen by the client once per intended change; a retry with the same key and body replays the first result"
+
+    DerivedRecord:
+      type: object
+      description: "A record named in a split or a group: label and state, or only {ref, hidden: true} when it is private to someone else or missing"
+      required: [ref]
+      properties:
+        ref: { type: string }
+        hidden: { type: boolean }
+        label: { type: string }
+        status: { $ref: "#/components/schemas/Status" }
+        revision: { type: integer }
+        kind: { type: string }
+
+    SplitPartInput:
+      type: object
+      required: [start, end]
+      properties:
+        start: { type: integer, minimum: 0, description: "Code-point offset into the parent text (RecordDerived.text)" }
+        end: { type: integer, minimum: 1 }
+        text: { type: string, description: "Child text; default — the exact fragment. Shared qualifiers and negations go in here" }
+        kind: { type: string }
+
+    SplitPreview:
+      type: object
+      required: [parent, revision, parts, warnings]
+      properties:
+        parent: { type: string }
+        revision: { type: integer }
+        parts:
+          type: array
+          items:
+            type: object
+            required: [quote, start, end, text, kind]
+            properties:
+              quote: { type: string }
+              start: { type: integer }
+              end: { type: integer }
+              text: { type: string }
+              kind: { type: string }
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code]
+            properties:
+              code: { type: string, enum: [parent_inactive, stale_revision, already_split] }
+              status: { type: string }
+              current: { type: integer }
+              op_id: { type: string }
+
+    SplitChild:
+      type: object
+      required: [ref, position]
+      properties:
+        ref: { type: string }
+        position: { type: integer }
+        hidden: { type: boolean }
+        quote: { type: string }
+        start: { type: integer }
+        end: { type: integer }
+        revision: { type: integer, description: "Parent revision the fragment comes from" }
+        status: { $ref: "#/components/schemas/Status" }
+        current_revision: { type: [integer, "null"], description: "Current revision of the child — above 1 when edited after the split" }
+
+    SplitOp:
+      type: object
+      required: [op_id, parent, revision, state, agent, changeset_id, undo_changeset_id, created_at, undone_at, stale, replayed, children]
+      properties:
+        op_id: { type: string, format: uuid }
+        parent: { type: string }
+        revision: { type: integer }
+        state: { type: string, enum: [applied, undone] }
+        agent: { type: string }
+        changeset_id: { type: string, format: uuid }
+        undo_changeset_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        undone_at: { type: [string, "null"], format: date-time }
+        stale: { type: boolean, description: "The parent has a newer revision than the one split" }
+        replayed: { type: boolean }
+        children: { type: array, items: { $ref: "#/components/schemas/SplitChild" } }
+        labels: { type: object, additionalProperties: { $ref: "#/components/schemas/DerivedRecord" } }
+
+    SplitUndo:
+      type: object
+      required: [op_id, state, changeset_id, children, modified, external_links, molecules, replayed]
+      properties:
+        op_id: { type: string, format: uuid }
+        state: { type: string, enum: [undone] }
+        changeset_id: { type: string, format: uuid }
+        children: { type: array, items: { type: string } }
+        modified:
+          type: array
+          description: "Children edited after the split — their edits are kept in history"
+          items:
+            type: object
+            required: [ref, revision, changed_by]
+            properties:
+              ref: { type: string }
+              revision: { type: integer }
+              changed_by: { type: array, items: { type: string } }
+        external_links:
+          type: array
+          items:
+            type: object
+            required: [link_id, rel, child, other]
+            properties:
+              link_id: { type: string }
+              rel: { type: string }
+              child: { type: string }
+              other: { type: string }
+        molecules:
+          type: array
+          items:
+            type: object
+            required: [molecule_id, child]
+            properties:
+              molecule_id: { type: string }
+              child: { type: string }
+        replayed: { type: boolean }
+
+    SplitAsChild:
+      type: object
+      required: [parent, state]
+      properties:
+        op_id: { type: string, format: uuid }
+        parent: { type: string }
+        revision: { type: integer }
+        quote: { type: string }
+        start: { type: integer }
+        end: { type: integer }
+        state: { type: string, enum: [applied, undone] }
+        stale: { type: boolean }
+        hidden: { type: boolean }
+
+    MoleculeBrief:
+      type: object
+      required: [id, name, version, members]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        version: { type: integer }
+        members: { type: array, items: { $ref: "#/components/schemas/DerivedRecord" } }
+
+    KindPin:
+      type: object
+      required: [kind, revision, agent, pinned_at]
+      properties:
+        kind: { type: string }
+        revision: { type: integer }
+        agent: { type: string }
+        reason: { type: [string, "null"] }
+        pinned_at: { type: string, format: date-time }
+
+    KindEvent:
+      type: object
+      required: [action, before, after, revision, agent, at]
+      properties:
+        action: { type: string, enum: [set, pin, unpin, auto] }
+        before: { type: string }
+        after: { type: string }
+        revision: { type: integer }
+        agent: { type: string, description: "person:… for the owner, model:amemo-enrichment for a verified machine batch" }
+        reason: { type: [string, "null"] }
+        changeset_id: { type: [string, "null"] }
+        proposal_id: { type: [string, "null"] }
+        at: { type: string, format: date-time }
+
+    KindState:
+      type: object
+      required: [ref, kind, revision, status, pin, history, proposals, can_change]
+      properties:
+        ref: { type: string }
+        kind: { type: string }
+        revision: { type: integer, description: "Current revision — the one a kind change pins" }
+        status: { type: string }
+        pin: { oneOf: [{ $ref: "#/components/schemas/KindPin" }, { type: "null" }] }
+        history: { type: array, items: { $ref: "#/components/schemas/KindEvent" } }
+        proposals: { type: array, items: { $ref: "#/components/schemas/EnrichProposal" } }
+        can_change: { type: boolean, description: "The owner with a writable login" }
+        changeset_id: { type: [string, "null"] }
+        replayed: { type: boolean }
+
+    EnrichReview:
+      type: object
+      required: [id, verdict, reason, outcome]
+      properties:
+        id: { type: string }
+        verdict: { type: string, enum: [accept, reject, defer] }
+        reason: { type: string }
+        outcome: { type: string, enum: [staged, applied, rejected, deferred, void] }
+        void_reason: { type: [string, "null"] }
+        reviewer_run_id: { type: string }
+        reviewer_model: { type: [string, "null"] }
+        reviewer_model_source: { type: [string, "null"] }
+        proposer_model: { type: [string, "null"] }
+        proposer_model_source: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        finalized_at: { type: [string, "null"] }
+
+    EnrichProposal:
+      type: object
+      required: [id, op, state, inputs, body, reviews, created_at]
+      properties:
+        id: { type: string }
+        op: { type: string, enum: [classify, split, group, define, clarify] }
+        state: { type: string, enum: [pending, applied, rejected, stale, withdrawn] }
+        pending_reason: { type: [string, "null"], description: "same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, template_unmet, reviewer_rejected, …" }
+        inputs: { type: array, description: "the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias", items: { type: object, properties: { atom: { type: string }, revision: { type: integer }, kind: { type: string }, version: { type: [string, "null"] }, alias: { type: string }, generation: { type: integer } } } }
+        body: { type: object, additionalProperties: true, description: "classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}" }
+        result: { type: [object, "null"] }
+        proposer_run_id: { type: string }
+        proposer_model: { type: [string, "null"] }
+        proposer_model_source: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        decided_at: { type: [string, "null"] }
+        reviews: { type: array, items: { $ref: "#/components/schemas/EnrichReview" } }
+        review: { oneOf: [{ $ref: "#/components/schemas/EnrichReview" }, { type: "null" }] }
+        preview: { type: object, additionalProperties: true, description: "split only: the parent text, qualifiers and shared conditions every part keeps" }
+        labels: { type: object, additionalProperties: { $ref: "#/components/schemas/DerivedRecord" } }
+        replayed: { type: boolean }
+
+    RecordDerived:
+      type: object
+      required: [ref, revision, text, can_edit, as_parent, as_child, molecules, labels]
+      properties:
+        ref: { type: string }
+        revision: { type: integer, description: "Current revision — the one a new split pins" }
+        text: { type: string, description: "Full text of the current revision that split offsets index (code points)" }
+        can_edit: { type: boolean, description: "The owner with a writable login" }
+        as_parent: { type: array, items: { $ref: "#/components/schemas/SplitOp" } }
+        as_child: { oneOf: [{ $ref: "#/components/schemas/SplitAsChild" }, { type: "null" }] }
+        molecules: { type: array, items: { $ref: "#/components/schemas/MoleculeBrief" } }
+        labels: { type: object, additionalProperties: { $ref: "#/components/schemas/DerivedRecord" } }
+
+    Molecule:
+      type: object
+      required: [id, name, rationale, state, version, agent, created_at, members, links, provenance, history]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        rationale: { type: string }
+        state: { type: string, enum: [active, dissolved] }
+        version: { type: integer }
+        agent: { type: string }
+        created_at: { type: string, format: date-time }
+        members: { type: array, items: { $ref: "#/components/schemas/DerivedRecord" } }
+        links:
+          type: array
+          description: "Real active links among the members — the group adds none"
+          items:
+            type: object
+            required: [link_id, rel, src, dst]
+            properties:
+              link_id: { type: string }
+              rel: { type: string }
+              src: { type: string }
+              dst: { type: string }
+        provenance:
+          type: array
+          items:
+            type: object
+            required: [rel, src, dst]
+            properties:
+              rel: { type: string, enum: [derived_from] }
+              src: { type: string }
+              dst: { type: string }
+        history:
+          type: array
+          items:
+            type: object
+            required: [version, action, detail, agent, changeset_id, at]
+            properties:
+              version: { type: integer }
+              action: { type: string, enum: [create, add, remove, update, dissolve, restore] }
+              detail: { type: object, additionalProperties: true, description: "Before/after values and the reason; empty when it names a record hidden from this login" }
+              agent: { type: string }
+              changeset_id: { type: string }
+              at: { type: string, format: date-time }
+        can_edit: { type: boolean }
+        changeset_id: { type: [string, "null"] }
+        replayed: { type: boolean }

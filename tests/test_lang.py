@@ -5,8 +5,9 @@ import json
 
 import pytest
 
-from amemo import db, lang, lookup, recipes, records, search, settings
+from amemo import db, embed, lang, lookup, recipes, records, search, settings
 from amemo.records import Item, RecordError
+from conftest import FakeProvider
 
 pytest_plugins = ["test_service_write", "test_cli"]     # фикстуры kb, start, env, run
 
@@ -132,7 +133,7 @@ def test_labels_follow_language(kb):
 
 def test_fts_finds_english_slots(kb):
     both, only_en, naive = commit(kb, atom(BOTH, summary_plain=BOTH_SUMMARY), atom(ONLY_EN),
-                                  atom({"en": "Naïve calibration of the anemometer"}))
+                                  atom({"en": "NAÏVE calibration of the anemometer"}))
 
     def found(query):
         return {row["ref"] for row in search._fts(kb, query)}
@@ -140,8 +141,10 @@ def test_fts_finds_english_slots(kb):
     assert only_en in found("reading saturated")                     # английский стеммер: readings, saturation
     assert both in found("sensor reads high")                        # пояснение en, вес B
     assert both in found("погрешности влажности")                    # слот ru — русский стеммер
+    assert found("ПОГРЕШНОСТИ ВЛАЖНОСТИ") == found("погрешности влажности")
     # не-ASCII буква: russian оставил бы «naïve», english даёт «naïv» — запрос идёт на обеих конфигурациях
     assert naive in found("naïve")
+    assert found("NAÏVE") == found("naïve")
 
 
 def test_snippet_in_requested_language(kb):
@@ -154,15 +157,29 @@ def test_snippet_in_requested_language(kb):
         assert other not in hit["snippet"]
 
 
-def test_projection_rebuilt_when_outdated(kb):
-    [ref] = commit(kb, atom(ONLY_EN))
+def test_projection_rebuilt_when_outdated(kb, monkeypatch):
+    label = {"ru": "Погрешность", "en": "NAÏVE readings"}
+    [ref] = commit(kb, atom(label, codes=["Вн-45"]))
+    monkeypatch.delenv("AMEMO_BACKEND")
+    provider = FakeProvider()
+    model = embed.register_model(kb, provider)
+    assert embed.sync_embeddings(kb, model["id"], provider)["embedded"] == 1
+    fields = "SELECT record_id, revision_id, content_hash, document, codes, updated_at FROM search_document"
+    original = kb.execute(fields).fetchone()
     assert kb.execute("SELECT value FROM meta WHERE key = 'search_projection'").fetchone()[0] == search.PROJECTION
     assert search.ensure_projection(kb) is False                     # версия та же — не перестраивается
-    kb.execute("DELETE FROM search_document")
-    kb.execute("UPDATE meta SET value = '1'::jsonb WHERE key = 'search_projection'")
+    # Воспроизводим проекцию v2 с прежними лексемами, сохраняя исходную ревизию.
+    kb.execute("UPDATE search_document SET search_vector = setweight(to_tsvector('russian', %s), 'A') "
+               "|| setweight(to_tsvector('russian', 'Вн-45'), 'D') "
+               "|| setweight(to_tsvector('english', %s), 'A')", (label["ru"], label["en"]))
+    kb.execute("UPDATE meta SET value = '2'::jsonb WHERE key = 'search_projection'")
     db.prepare(kb)
     assert kb.execute("SELECT value FROM meta WHERE key = 'search_projection'").fetchone()[0] == search.PROJECTION
-    assert ref in {row["ref"] for row in search._fts(kb, "humidity reading")}
+    for query in ("погрешности", "ПОГРЕШНОСТИ", "naïve reading", "NAÏVE READING"):
+        assert ref in {row["ref"] for row in search._fts(kb, query)}
+    assert kb.execute(fields).fetchone() == original
+    assert embed.sync_embeddings(kb, model["id"], provider)["embedded"] == 0
+    assert search.ensure_projection(kb) is False
 
 
 # --- HTTP, MCP, CLI ---
@@ -178,9 +195,10 @@ def test_http_accept_language(start, kb):
     assert labels(**{"Accept-Language": "en-US,en;q=0.9"}) == {both: BOTH["en"], only_ru: ONLY_RU["ru"]}
     assert labels(**{"Accept-Language": "ru"}) == {both: BOTH["ru"], only_ru: ONLY_RU["ru"]}
     assert labels() == labels(**{"Accept-Language": "de"}) == {both: BOTH["ru"], only_ru: ONLY_RU["ru"]}
-    found = client.get(f"{V1}/search", params={"q": "humidity"}, headers={"Accept-Language": "en"}).json()
-    hit = next(item for item in found["items"] if item["ref"] == both)
-    assert hit["label"] == BOTH["en"] and BOTH_SUMMARY["en"] in hit["snippet"]
+    for query, language in (("humidity", "en"), ("погрешности", "ru"), ("ПОГРЕШНОСТИ", "ru")):
+        found = client.get(f"{V1}/search", params={"q": query}, headers={"Accept-Language": language}).json()
+        hit = next(item for item in found["items"] if item["ref"] == both)
+        assert hit["label"] == BOTH[language] and BOTH_SUMMARY[language] in hit["snippet"]
 
 
 def test_mcp_lang_argument(env, kb):

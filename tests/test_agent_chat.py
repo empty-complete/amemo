@@ -1,0 +1,227 @@
+"""Owner CLI conversations, sources, isolation and explicit one-agent maintenance."""
+import os
+import sys
+import uuid
+
+import pytest
+
+from amemo import records
+from amemo.agents import chat
+from amemo.records import Item
+
+V1 = "/api/v1"
+SAME = {"Sec-Fetch-Site": "same-origin"}
+PROFILE = "codex:gpt-5.5-codex"
+SLOT = V1 + "/chat/conversations/linker"
+AGENTS = V1 + "/chat/agents"
+
+
+@pytest.fixture
+def client(serve, tmp_path, monkeypatch):
+    # This is a local executable with deterministic replies: never start an installed model client.
+    script = tmp_path / "fake_client.py"
+    script.write_text(
+        "import json, os, sys\nfrom pathlib import Path\n"
+        "args = sys.argv[1:]\nassert 'exec' in args and '--ignore-user-config' in args and '--ignore-rules' in args\n"
+        "assert 'shell_tool' in args and 'unified_exec' in args and 'read-only' in args and 'mcp_servers={}' in args\n"
+        "catalog_arg=next(v for v in args if v.startswith('model_catalog_json='))\n"
+        "catalog=json.loads(Path(json.loads(catalog_arg.split('=',1)[1])).read_text(encoding='utf-8'))['models'][0]\n"
+        "assert catalog['shell_type']=='disabled' and catalog['apply_patch_tool_type'] is None\n"
+        "assert catalog['node_repl_disabled'] and '--json' in args and 'view_image' in args and 'apps' in args\n"
+        "assert not any(k.startswith(('AMEMO_', 'PG')) for k in os.environ)\n"
+        "prompt=sys.stdin.read()\nassert not any('widget' in s for s in args)\n"
+        "assert 'TOP-SECRET' not in prompt\n"
+        "payload=json.loads(prompt.split('\\n', 1)[1])\n"
+        "if 'search_results' in payload:\n"
+        " assert len(payload['search_results'])==1 and 'widget' in payload['search_results'][0]['label']\n"
+        " answer = 'Found your widget [1].'\n"
+        "elif payload['question']=='Again?':\n"
+        " assert payload['history'][-1]['assistant']=='Found your widget [1].'\n"
+        " answer='I remember.'\n"
+        "else: answer=json.dumps({'search':'widget'})\n"
+        "Path(args[args.index('--output-last-message')+1]).write_text(answer,encoding='utf-8')\n", encoding="utf-8")
+    if os.name == "nt":
+        (tmp_path / "codex.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n')
+    else:
+        f = tmp_path / "codex"
+        f.write_text(f"#!{sys.executable}\n" + script.read_text(encoding="utf-8"))
+        f.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    return serve()
+
+
+def start(client):
+    assert client.get(V1 + "/session", headers=SAME).json()["owner"]
+    r = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_real_local_client_search_history_retry_and_clear(client, pg):
+    state = start(client)
+    assert [(a["slot"], a["connected"]) for a in state["agents"]] == [("linker", True), ("reviewer", False)]
+    for label, scope in [("violet widget", {}), ("TOP-SECRET widget", {"visibility": "private"})]:
+        records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": label}, "body": {"en": label},
+                                         "summary_plain": {"en": label}, "scope": scope, "basis": "author"})],
+                       agent="person:ann")
+    msg = {"client_key": str(uuid.uuid4()), "message": "Where did I write about widget?", "profile": PROFILE}
+    r = client.post(SLOT, json=msg)
+    assert r.status_code == 200, r.text
+    assert r.json()["answer"] == "Found your widget [1]."
+    assert [s["label"] for s in r.json()["sources"]] == ["violet widget"]
+    assert client.post(SLOT, json=msg).json() == r.json()
+    assert client.post(SLOT, json={**msg, "message": "Changed"}).status_code == 409
+    params = {"profile": PROFILE}
+    assert client.get(SLOT, params=params).json()["turns"] == [r.json()]
+    follow = client.post(SLOT, json={**msg, "message": "Again?", "client_key": str(uuid.uuid4())})
+    assert follow.json()["answer"] == "I remember."
+    assert client.delete(SLOT, params=params).json() == {"turns": []}
+    assert client.get(SLOT, params=params).json() == {"turns": []}
+
+
+def test_only_owner_and_current_profile_can_invoke_an_agent(client):
+    body = {"slot": "linker", "profile": PROFILE}
+    assert client.get(AGENTS).status_code == 403
+    assert client.put(AGENTS, json=body).status_code == 403
+    assert client.post(SLOT, json={}).status_code == 403
+    start(client)
+    for spec in ["sh:gpt-5.5-codex", "codex:gpt-5.5 --evil", ["codex"]]:
+        assert client.put(AGENTS, json={**body, "profile": spec}).status_code == 400
+    msg = {"client_key": str(uuid.uuid4()), "message": "hi", "profile": "codex:gpt-4"}
+    assert client.post(SLOT, json=msg).json()["code"] == "agent_changed"
+    assert client.post(SLOT, json={**msg, "profile": PROFILE, "message": "a <private>x"}).json()["code"] == "private_message"
+    assert client.put(AGENTS, json={**body, "profile": None}).json()["agents"][0]["connected"] is False
+    assert client.post(SLOT, json={**msg, "profile": PROFILE}).json()["code"] == "agent_not_connected"
+
+
+def test_private_conversation_separate_by_login_and_connection(client, pg):
+    start(client)
+    def ask(conn, *, login, text):
+        return chat.respond(conn, login=login, owner="person:ann", slot="linker", profile=PROFILE, key=uuid.uuid4(),
+                            question=text, env=os.environ, complete=lambda *_: text + "!")
+    ask(pg, login="token_a", text="Ann")
+    assert chat.history(pg, "token_b", "linker", PROFILE, os.environ) == {"turns": []}
+    chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
+    assert chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ) == {"turns": []}
+
+
+def test_one_connected_codex_can_propose_without_fallback_reviewer(client, pg):
+    from test_maintenance_runner import go
+    start(client)
+    out, spawn, _ = go(pg)
+    assert out["result"] == "done"
+    assert [c["role"] for c in spawn.seen] == ["linker"]
+    assert out["publication"] == {"enabled": False, "reason": "reviewer_unavailable"}
+    assert out["reviewer"] == {"state": "skipped", "reason": "agent_not_connected"}
+
+
+def test_shared_service_restricts_chat_and_executor_selection_to_owner(serve, tmp_path):
+    from test_service_core import tokens_file
+
+    path = tokens_file(tmp_path, ("owner-ro", "person:ann", False), ("other", "person:lee", True))
+    shared = serve({"AMEMO_TOKENS": path})
+    for token in ("owner-ro", "other"):
+        shared.headers["Authorization"] = "Bearer " + token
+        assert shared.get(AGENTS).status_code == 403
+        assert shared.get(SLOT, params={"profile": PROFILE}).status_code == 403
+        assert shared.put(AGENTS, json={"profile": PROFILE, "slot": "linker"}).status_code == 403
+        assert shared.put(V1 + "/maintenance", json={"linker": PROFILE}).status_code == 403
+
+
+def test_on_save_choice_is_persisted_even_if_schedule_is_unavailable(client, tmp_path, monkeypatch):
+    from amemo.maintenance import runs, schedule
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("AMEMO_STATE", str(tmp_path / "state"))
+    def missing_scheduler(*_a, **_kw):
+        raise schedule.ScheduleError("test scheduler unavailable")
+    client.app.state.schedule_runner = missing_scheduler
+    start(client)
+    state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
+    assert state.status_code == 200 and state.json()["enabled"]
+    with client.app.state.pool.connection() as conn:
+        assert runs.state(conn)["schedule_error"]
+        runs.set_flags(conn, paused=True)
+    state = client.put(AGENTS, json={"slot": "reviewer", "profile": "claude-code:claude-opus-5-5"})
+    assert state.json()["enabled"] and state.json()["paused"]
+    assert all(a["connected"] for a in state.json()["agents"])
+
+
+def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(client, pg):
+    import json
+
+    assert start(client)["activity"]["state"] == "idle"
+    for label, scope in [("Workshop", {}), ("TOP-SECRET", {"visibility": "private"})]:
+        records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": label}, "body": {"en": label},
+                                         "summary_plain": {"en": label}, "scope": scope, "basis": "author"})],
+                       agent="person:ann")
+    progress = chat.Activity()
+    stages = []
+    def complete(_client, _model, prompt, env):
+        assert "vault keeper" in prompt and "TOP-SECRET" not in prompt
+        payload = json.loads(prompt.split("\n", 1)[1])
+        stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
+        if "statistics" in payload:
+            assert payload["statistics"]["atoms"] == 2
+            return "Counted."
+        if "search_results" in payload:
+            assert [s["label"] for s in payload["search_results"]] == ["Workshop"]
+            return "Use Workshop as a starting point [1]."
+        return json.dumps({"action": "statistics"})
+
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, complete=complete)
+    totals = chat.respond(pg, key=uuid.uuid4(), question="How many atoms?", **args)
+    assert totals["statistics"] == {"atoms": 2, "entities": 0, "objects": 0, "links": 0,
+                                   "review_open": 0, "pending_proposals": 0}
+    org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", **args)
+    assert org["statistics"] is None and org["sources"][0]["revision"] == 1
+    assert stages == ["working", "statistics", "organizing"]
+    assert chat.history(pg, "test", "linker", PROFILE, os.environ)["turns"] == [totals, org]
+    with pytest.raises(chat.ChatError, match="message key"):
+        chat.respond(pg, key=org["id"], question=org["question"], task="statistics", **args)
+
+
+def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, pg):
+    start(client)
+    progress = chat.Activity()
+    def state(login):
+        return chat.connections(pg, os.environ, login=login, activity=progress)["activity"]
+    def fail(*args):
+        raise chat.ChatError(503, "auth_required", "sign in")
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, question="Where?")
+    with pytest.raises(chat.ChatError):
+        chat.respond(pg, key=uuid.uuid4(), complete=fail, **args)
+    assert state("test") == {"state": "error", "reason": "auth_required"}
+    assert state("other") == {"state": "idle", "reason": None}
+    def search(_client, _model, prompt, _env):
+        if '"search_results":' in prompt:
+            assert state("test")["state"] == "searching"
+            return "No matching record."
+        return '{"search":"unmatched"}'
+    chat.respond(pg, key=uuid.uuid4(), complete=search, **args)
+    assert state("test") == {"state": "idle", "reason": None}
+
+
+def test_keeper_status_reflects_real_background_runs_and_missing_client(client, pg, tmp_path):
+    from amemo.maintenance import runs
+
+    def state():
+        return client.get(AGENTS).json()["activity"]
+    start(client)
+    assert chat.connections(pg, {"PATH": str(tmp_path / "absent")})["activity"] == {
+        "state": "offline", "reason": "executor_missing"}
+    with runs.lease(pg, holder="test-keeper") as got:
+        assert got
+        run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
+        assert state()["state"] == "organizing"
+        runs.finish(pg, run, state="done")
+        review = runs.start(pg, role="reviewer", client="claude-code", requested="other-model", interval_end=None)
+        assert state()["state"] == "reviewing"
+        runs.finish(pg, review, state="done")
+    assert state()["state"] == "idle"
+    with runs.lease(pg, holder="test-keeper"):
+        run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
+        runs.finish(pg, run, state="failed", reason="timeout")
+        runs.set_result(pg, "failed", ["timeout"])
+    assert state() == {"state": "background_error", "reason": "timeout"}

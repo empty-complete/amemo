@@ -211,18 +211,40 @@ def test_install_downloads_atomically_and_turns_ocr_on(run, home, fetched):
     assert sources.ocr_setup(s) == sources.OcrSetup(data_dir(home), "rus+eng")
 
     code, out, _ = run("ocr", "install", "rus")                                 # повтор ничего не качает
-    assert code == 0 and len(fetched.calls) == 2 and "уже установлен" in out
+    assert code == 0 and len(fetched.calls) == 2 and "rus: already installed" in out and "--force" in out
     code, _, _ = run("ocr", "install", "rus", "--force", "--quality", "best")
     assert code == 0 and fetched.calls[-1] == "https://github.com/tesseract-ocr/tessdata_best/raw/main/rus.traineddata"
 
 
 def test_install_creates_config_0600_and_no_config_leaves_it(run, home, fetched):
-    assert run("ocr", "install", "eng", "--no-config")[0] == 0
+    code, out, err = run("ocr", "install", "eng", "--no-config")
+    assert code == 0, err
+    assert out.splitlines() == ["eng: downloaded (0.0 MiB, fast)", f"data directory: {data_dir(home)}"]
     assert not config_of(home).exists() and (data_dir(home) / "eng.traineddata").is_file()
     assert run("ocr", "install", "deu")[0] == 0
     assert tomllib.loads(config_of(home).read_text(encoding="utf-8")) == {"ocr": "tesseract",
                                                                           "ocr_languages": ["eng", "deu"]}
     assert stat.S_IMODE(config_of(home).stat().st_mode) == 0o600
+    assert config_of(home).read_text(encoding="utf-8").splitlines()[0] == "# amemo settings"
+
+
+def test_install_and_remove_report_english_with_verbatim_paths_and_language(run, tmp_path, fetched):
+    folder = tmp_path / "Данные OCR"
+    config = tmp_path / "Настройки поиска.toml"
+    config.write_text("# Мой файл\n", encoding="utf-8")
+    extra = {"AMEMO_CONFIG": str(config), "AMEMO_OCR_DATA": str(folder), "AMEMO_OCR_LANGUAGES": "chi_sim",
+             "AMEMO_LANG": "ru"}
+    code, out, err = run("ocr", "install", "chi_sim", "--quality", "best", extra=extra)
+    assert code == 0, err
+    assert out.splitlines() == [
+        "chi_sim: downloaded (0.0 MiB, best)", f"data directory: {folder}", f"OCR enabled in {config}",
+    ]
+    assert f"environment settings override {config}: AMEMO_OCR_LANGUAGES" in err
+    assert (folder / "chi_sim.traineddata").is_file()
+    code, out, err = run("ocr", "remove", "chi_sim", extra=extra)
+    assert code == 0, err
+    assert out.splitlines() == ["removed: chi_sim", "remaining: none"]
+    assert config.read_text(encoding="utf-8") == "# Мой файл\n"
 
 
 @pytest.mark.parametrize("body, exit_code, words", [
@@ -249,7 +271,8 @@ def test_install_checks_language_codes(run, home, fetched):
     assert fetched.calls == []
 
 
-def test_model_cannot_change_installation(run, home, fetched):
+def test_model_cannot_change_installation(run, home, fetched, monkeypatch):
+    no_system(monkeypatch)
     for extra in ({"CLAUDECODE": "1"}, {"AMEMO_AS_MODEL": "bot"}):
         code, _, err = run("ocr", "install", "rus", extra=extra)
         assert code == 2 and "only a person" in err
@@ -273,7 +296,9 @@ def test_list_and_remove(run, home, fetched, monkeypatch):
     assert listed["tessdata"] == listed["data"] == str(data_dir(home))
     code, _, err = run("ocr", "remove", "deu")
     assert code == 4 and "has no languages: deu" in err
-    assert run("ocr", "remove", "eng")[0] == 0
+    code, out, err = run("ocr", "remove", "eng")
+    assert code == 0, err
+    assert out.splitlines() == ["removed: eng", "remaining: rus"]
     assert tomllib.loads(config_of(home).read_text(encoding="utf-8"))["ocr_languages"] == ["rus"]
     code, out, _ = run("ocr", "remove", "rus", "--json")
     assert code == 0 and json.loads(out)["left"] == []
@@ -284,6 +309,37 @@ def test_list_and_remove(run, home, fetched, monkeypatch):
 def test_cloud_is_reserved(run):
     code, out, _ = run("ocr", "list", "--json", extra={"AMEMO_OCR": "cloud"})
     assert code == 2 and "not supported yet" in json.loads(out)["detail"]
+
+
+def test_list_explains_missing_data_and_respects_disabled_mode(run, tmp_path, monkeypatch):
+    no_system(monkeypatch)
+    folder = tmp_path / "Данные OCR"
+    extra = {"AMEMO_OCR_DATA": str(folder), "AMEMO_OCR_LANGUAGES": "deu eng"}
+    code, out, err = run("ocr", "list", "--lang", "ru", extra=extra)
+    assert code == 0, err
+    assert out.splitlines() == [
+        "mode: none (auto)", f"installed in {folder}: none",
+        "To recognize scanned PDFs, run amemo ocr install deu eng",
+    ]
+    code, out, err = run("ocr", "list", extra={**extra, "AMEMO_OCR": "none"})
+    assert code == 0, err
+    assert out.splitlines() == ["mode: none (ocr = none)", f"installed in {folder}: none"]
+
+
+@pytest.mark.parametrize("system", [False, True])
+def test_list_shows_active_languages_and_directory(run, tmp_path, monkeypatch, system):
+    local = tmp_path / "Распознавание"
+    folder = tmp_path / "Системные языки" if system else local
+    folder.mkdir()
+    (folder / "eng.traineddata").touch()
+    monkeypatch.setattr(sources, "system_tessdata", lambda: folder if system else None)
+    code, out, err = run("ocr", "list", extra={"AMEMO_OCR_DATA": str(local), "AMEMO_LANG": "ru"})
+    assert code == 0, err
+    assert out.splitlines() == [
+        "mode: tesseract (auto)",
+        f"languages: eng from {folder}" + (" (system tesseract)" if system else ""),
+        f"installed in {local}: " + ("none" if system else "eng"),
+    ]
 
 
 def test_traineddata_header():
@@ -309,7 +365,8 @@ def doctor_ocr(run, **extra) -> dict:
 def test_doctor_ocr_line(run, home, fetched, monkeypatch):
     no_system(monkeypatch)
     found = doctor_ocr(run)
-    assert found["status"] == "ok" and "не установлено" in found["detail"]
+    assert found["status"] == "ok" and "not installed" in found["detail"]
+    assert "amemo ocr install deu eng" in doctor_ocr(run, AMEMO_OCR_LANGUAGES="deu eng")["detail"]
     found = doctor_ocr(run, AMEMO_OCR="tesseract")
     assert found["status"] == "warn" and "amemo ocr install rus eng" in found["detail"]
     assert doctor_ocr(run, AMEMO_OCR="none")["status"] == "ok"

@@ -1,0 +1,12 @@
+{
+ "_synthetic": "hand-written, not captured from a client",
+ "type": "result",
+ "subtype": "success",
+ "is_error": true,
+ "num_turns": 1,
+ "result": "Claude usage limit reached. Your limit will reset at 5pm.",
+ "modelUsage": {},
+ "terminal_reason": "completed",
+ "stop_reason": "end_turn",
+ "api_error_status": 429
+}

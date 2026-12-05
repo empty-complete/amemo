@@ -27,7 +27,10 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 from __future__ import annotations
 
 import hmac
+import re
 from urllib.parse import urlsplit
+
+import anyio
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import HTTPConnection, Request
@@ -50,10 +53,21 @@ UI_PUBLIC = ("/", "/ui")                 # статика интерфейса �
 # (dry_run: true; настоящий импорт такой токен не сделает — обработчик ответит 403 read_only); проверка обновлений
 # ничего не меняет, кроме времени последней проверки
 READ_ONLY_POSTS = frozenset({"/api/v1/bundles/export", "/api/v1/bundles/inspect", "/api/v1/bundles/import",
-                             "/api/v1/updates/check"})
+                             "/api/v1/updates/check", "/api/v1/thought-suggestions"})
 # /mcp: протокол MCP — запросы POST (и DELETE сессии) даже для чтения; токен только для чтения туда пускается,
 # а инструменты записи сами отвечают ему read_only (amemo/service/mcp.py)
 MCP = "/mcp"
+RUN_PREFIX = "amr_"                      # one-run maintenance credential (amemo/maintenance/runs.py): only /mcp
+# where a run credential is accepted (method, path); every other request with one is 403
+RUN_ROUTES = (("POST", re.compile(r"/mcp")), ("GET", re.compile(r"/mcp")), ("DELETE", re.compile(r"/mcp")),
+              ("GET", re.compile(r"/api/v1/link-changes")), ("POST", re.compile(r"/api/v1/link-proposals")),
+              ("POST", re.compile(r"/api/v1/link-reviews/claim")),
+              ("POST", re.compile(r"/api/v1/link-proposals/[^/]+/(?:resolve|release)")))
+
+
+def run_route(method: str, path: str) -> bool:
+    return any(m == method and pattern.fullmatch(path) for m, pattern in RUN_ROUTES)
+RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call__; never in request.state
 
 
 def _bracketed(host: str) -> str:
@@ -116,6 +130,8 @@ class Guard:
             await self.app(scope, receive, send)
             return
         refusal = self._refusal(scope)
+        if refusal is None and RUN_SECRET in scope:
+            refusal = await self._run_principal(scope)
         if refusal is not None:
             await refusal(scope, receive, send)
             return
@@ -148,7 +164,12 @@ class Guard:
                                      "without Origin: the service answers only its own page and AMEMO_UI_ORIGINS")
         if method in WRITE_METHODS:
             media = headers.get("content-type", "").partition(";")[0].strip().lower()
-            if path in UPLOADS and method == "POST":
+            if path == "/api/v1/speech/transcribe" and method == "POST":
+                if origin is None:
+                    return problems.response(403, "bad_origin", "dictation requires the interface Origin")
+                if media != "audio/wav":
+                    return problems.response(415, "unsupported_media_type", "dictation requires audio/wav")
+            elif path in UPLOADS and method == "POST":
                 if origin is None:
                     return problems.response(403, "bad_origin", f"{UPLOADS[path]}: the Origin header is required "
                                              "(a request from the interface page)")
@@ -160,6 +181,16 @@ class Guard:
                                          "writing accepts only application/json, not "
                                          f"{media or 'a body without a type'}")
         state = scope.setdefault("state", {})
+        state["run_principal"] = None
+        scheme, _, bearer = headers.get("authorization", "").partition(" ")
+        bearer = bearer.strip()
+        if scheme.lower() == "bearer" and bearer.startswith(RUN_PREFIX):
+            if not run_route(method, path):
+                return problems.response(403, "forbidden", "a maintenance run credential reaches only /mcp and "
+                                         "the link maintenance routes")
+            state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None)
+            scope[RUN_SECRET] = bearer
+            return None
         if self.tokens is not None:
             if path in PUBLIC or (method not in WRITE_METHODS and _ui_path(path)):
                 state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None)
@@ -181,9 +212,34 @@ class Guard:
                      grant_agent=self.settings.agent if own_page else None, token=None)
         return None
 
+    async def _run_principal(self, scope: Scope):
+        """Resolve a run credential against the database: the run must be running, the credential live and unrevoked.
+        The principal acts as its run's model agent, read-only for ordinary writes; the link tools check its role."""
+        secret = scope.pop(RUN_SECRET)
+        principal = await anyio.to_thread.run_sync(_resolve_run, scope.get("app"), secret)
+        if principal is None:
+            return problems.response(401, "run_credential_invalid", "the run credential is not valid or has expired",
+                                     headers={"WWW-Authenticate": "Bearer"})
+        scope["state"].update(agent=principal.agent, can_write=False, run_principal=principal,
+                              token=f"run:{principal.run_id}")
+        return None
+
     def _own_origin(self, origin: str, scope: Scope, host: str) -> bool:
         value = _origin(origin)
         return value in self.origins or value == f"{scope['scheme']}://{host.strip().lower()}"
+
+
+def _resolve_run(app, secret: str):
+    from ..maintenance import runs
+
+    pool = getattr(getattr(app, "state", None), "pool", None)
+    if pool is None:
+        return None
+    try:
+        with pool.connection() as conn:
+            return runs.principal(conn, secret)
+    except Exception:                       # no table yet, database down: no proof, no principal
+        return None
 
 
 def _origin(origin: str | None) -> str | None:

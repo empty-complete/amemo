@@ -240,7 +240,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     body = report.as_json(levels=levels, records=planned, templates=list(batch.templates), degraded=degraded)
     items = [records.Item(p.item.target, p.item.payload, p.item.record_id,
                           status=p.status if p.item.record_id is None else None,
-                          review_state="pending" if p.pending else "none") for p in plans]
+                          review_state="pending" if p.pending else "none",
+                          checkpoint=p.person and p.item.base_revision is not None) for p in plans]
     result = records.commit(conn, items, batch.links, agent=agent, activity=activity, reason=reason,
                             check_report=body)
     cs = result.changeset_id

@@ -219,6 +219,8 @@ enums:
         annotations: {label_ru: "нет обязательной связи", label_en: "link required", definition_ru: "Нет обязательной связи шаблона."}
       link_pair:
         annotations: {label_ru: "концы связи не подходят", label_en: "link pair", definition_ru: "Концы связи не из пар её вида."}
+      machine_link_requires_review:
+        annotations: {label_ru: "машинная связь без проверки", label_en: "machine link requires review", definition_ru: "Модель не публикует смысловую связь между атомами напрямую: её предлагают отдельной операцией и публикуют после независимой проверки."}
       retired_record:
         annotations: {label_ru: "запись снята", label_en: "retired record", definition_ru: "Правка записи со статусом deprecated или superseded."}
       record_error:
@@ -474,6 +476,22 @@ classes:
       role:
         range: SourceRole
 
+  Attachment:
+    description: Дополнительный файл ревизии без утверждения о происхождении текста. Версия и содержимое закреплены.
+    attributes:
+      name:
+        description: Имя выбранного файла в этой ревизии, даже если его содержимое уже было в хранилище под другим именем.
+      object:
+        required: true
+        pattern: '^obj:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      object_version:
+        required: true
+        range: integer
+        minimum_value: 1
+      digest:
+        description: Хэш файла. Если его нет во входном теле, сервер подставляет хэш указанной версии.
+        pattern: '^sha256:[0-9a-f]{64}$'
+
   Value:
     description: Величина (Wikidata Quantity + UCUM). property — код из словаря property.
     attributes:
@@ -660,6 +678,10 @@ classes:
         pattern: '^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$'
       sources:
         range: Source
+        multivalued: true
+        inlined_as_list: true
+      attachments:
+        range: Attachment
         multivalued: true
         inlined_as_list: true
       rank:

@@ -1,0 +1,355 @@
+"""Headless agent clients for the background pass: argv, availability, spawn, and model evidence.
+
+Only Claude Code can attest a model. Its ``--output-format json`` result names the model(s) that served the run as
+the keys of the top-level ``modelUsage`` (real capture: tests/fixtures/linking/claude_print_result.json). ``codex exec
+--json`` emits no event that carries a model ID (real capture: codex_exec_events.jsonl), so Codex runs always get
+model source ``unknown`` and are never the attested side of a publication.
+
+Nothing here touches the database or writes logs. Client output is returned only on success, so the caller can hash
+and parse it; failures carry a fixed reason code. ``Result`` never shows its output in ``repr``. Credentials reach a
+child only through its environment, never through argv or files.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .attest import ModelEvidence, Unpinned, pin
+
+SUPPORTED = ("claude-code", "codex")
+OBSERVABLE = ("claude-code",)                    # clients whose structured output names the serving model
+EXECUTABLES = {"claude-code": "claude", "codex": "codex"}
+UNSUPPORTED = {"cowork": "Cowork runs the local MCP server only in an interactive Claude-app session",
+               "claude-code-cloud": "cloud routines cannot reach the local database"}
+SKILLS = ("amemo-link", "amemo-link-review")
+CHILD_ENV_VARS = ("AMEMO_RUN_CREDENTIAL", "AMEMO_DSN", "AMEMO_CONFIG")   # names only; values stay in the env
+DETAIL_LIMIT = 200
+_POLL = 0.2
+_REAP = 5.0
+_WINDOWS = os.name == "nt"
+
+
+@dataclass(frozen=True)
+class Result:
+    state: str                                   # done | failed | skipped
+    reason: str | None                           # see spawn()
+    stdout: str = field(default="", repr=False)  # raw client output when state == "done", else ""
+    detail: str | None = None                    # fixed, non-sensitive context; never client text
+
+
+# ---------- availability and argv ----------
+
+def available(client: str, env: dict | None = None) -> str | None:
+    """None when the client's executable is on PATH of ``env`` (os.environ when None). Never spawns anything."""
+    if client not in SUPPORTED:
+        return "executor_unsupported"
+    path = (os.environ if env is None else env).get("PATH") or os.defpath
+    return None if shutil.which(EXECUTABLES[client], path=path) else "executor_missing"
+
+
+def skill_prompt(skill: str, task: str) -> str:
+    """The shipped skill text followed by the task. Headless runs get no Skill tool and no user skill folders."""
+    if skill not in SKILLS:
+        raise ValueError(f"skill {skill!r} is not a maintenance skill")
+    from ..agents.install import skill_text
+    return f"{skill_text(skill).rstrip()}\n\n---\n\n{task}"
+
+
+def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path) -> list[str]:
+    """Headless, pinned, nothing saved, no user settings or hooks, no built-in tools, only the amemo MCP server.
+
+    The permission mode stays the default: the amemo MCP tools are pre-approved and nothing else exists.
+    """
+    return [claude, "-p",
+            "--output-format", "json",
+            "--model", pin(model),
+            "--no-session-persistence",
+            "--setting-sources", "",
+            "--strict-mcp-config", "--mcp-config", str(mcp_config),
+            "--tools", "",
+            "--allowedTools", "mcp__amemo__*",
+            "--", prompt]
+
+
+def codex_argv(codex: str, *, model: str, prompt: str, amemo: list[str]) -> list[str]:
+    """Ephemeral, read-only, without user config or rules, with only the amemo stdio MCP server."""
+    if not amemo:
+        raise ValueError("the amemo command is required")
+    env_vars = "[" + ",".join(json.dumps(name) for name in CHILD_ENV_VARS) + "]"
+    return [codex, "exec", "--json",
+            "-m", pin(model),
+            "-s", "read-only",
+            "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+            "-c", f"mcp_servers.amemo.command={json.dumps(amemo[0])}",
+            "-c", f"mcp_servers.amemo.args={json.dumps([*amemo[1:], 'mcp'])}",
+            "-c", f"mcp_servers.amemo.env_vars={env_vars}",
+            "--", prompt]
+
+
+# ---------- model evidence ----------
+
+def _unique(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise ValueError("duplicate key")
+        out[key] = value
+    return out
+
+
+def _no_constant(_name):
+    raise ValueError("non-standard constant")
+
+
+def _strict_json(text: str):
+    return json.loads(text, object_pairs_hook=_unique, parse_constant=_no_constant)
+
+
+def _claude_models(text: str, requested: str) -> tuple[tuple[str, ...], str | None]:
+    """(reported models, reason). reason is None only for one clean, single-model, successful result object."""
+    try:
+        data = _strict_json(text)
+    except (ValueError, RecursionError):
+        return (), "malformed_output"
+    if not isinstance(data, dict) or data.get("type") != "result":
+        return (), "malformed_output"
+    usage = data.get("modelUsage")
+    models = tuple(usage) if isinstance(usage, dict) else ()
+    if (data.get("is_error") is not False or data.get("subtype") != "success"
+            or data.get("terminal_reason") != "completed" or data.get("errors")):
+        return models, "run_failed"
+    if not models:
+        return (), "no_model"
+    if len(models) != 1:
+        return models, "multiple_models"
+    info = usage[models[0]]
+    if models[0] != requested or not isinstance(info, dict) or info.get("canonicalModel") != models[0]:
+        return models, "model_mismatch"
+    return models, None
+
+
+def evidence(client: str, requested, stdout, *, run_id: str | None = None) -> ModelEvidence:
+    """Model evidence from one completed run's raw output. Anything but one clean exact match is ``unknown``."""
+    if isinstance(stdout, bytes):
+        raw = stdout
+        try:
+            text = stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+    elif isinstance(stdout, str):
+        raw, text = stdout.encode("utf-8", "surrogatepass"), stdout
+    else:
+        raw, text = b"", None
+    digest = hashlib.sha256(raw).hexdigest()
+
+    def unknown(reason: str, models: tuple[str, ...] = ()) -> ModelEvidence:
+        return ModelEvidence(client=client, requested=requested if isinstance(requested, str) else None,
+                             model=None, source="unknown", evidence_sha256=digest, run_id=run_id,
+                             models=models, reason=reason)
+
+    try:
+        pin(requested)
+    except Unpinned:
+        return unknown("model_unpinned")
+    if client not in OBSERVABLE:
+        return unknown("no_model")
+    if text is None:
+        return unknown("malformed_output")
+    models, reason = _claude_models(text, requested)
+    if reason:
+        return unknown(reason, models)
+    return ModelEvidence(client=client, requested=requested, model=requested, source="observed",
+                         evidence_sha256=digest, run_id=run_id, models=models)
+
+
+# ---------- failure classification and sanitizing ----------
+
+_FAILURES = (
+    ("auth_required", re.compile(r"oauth token has expired|please run /login|invalid api key|not logged in|"
+                                 r"authentication_error|\b401\b|unauthori[sz]ed|login required", re.I)),
+    ("usage_limit", re.compile(r"usage limit|rate[ _]limit|\b429\b|quota|credit balance is too low", re.I)),
+    ("model_unavailable", re.compile(r"model[^\n]{0,80}(?:is not supported|not found|does not exist|"
+                                     r"not available)|not_found_error", re.I)),
+)
+
+
+def _events(stdout: str) -> list:
+    """The whole output as one JSON document (Claude), else one document per line (Codex JSONL)."""
+    try:
+        return [_strict_json(stdout)]
+    except (ValueError, RecursionError):
+        pass
+    events = []
+    for line in stdout.splitlines():
+        try:
+            events.append(_strict_json(line))
+        except (ValueError, RecursionError):
+            continue
+    return events
+
+
+def _error_text(stdout: str) -> str:
+    """Error fields of the client's structured output only; reply text of a successful turn is ignored."""
+    parts = []
+    for event in _events(stdout):
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "result" and event.get("is_error") is not False:
+            parts += [str(event.get("result") or ""), str(event.get("api_error_status") or ""),
+                      str(event.get("errors") or "")]
+        elif event.get("type") in ("error", "turn.failed"):
+            parts += [str(event.get("message") or ""), str((event.get("error") or {}).get("message") or "")]
+    return "\n".join(parts)
+
+
+def failure_reason(stdout: str, stderr: str = "") -> str | None:
+    """auth_required | usage_limit | model_unavailable, or None when the client's error is not recognised."""
+    text = _error_text(stdout or "") + "\n" + (stderr or "")
+    for reason, pattern in _FAILURES:
+        if pattern.search(text):
+            return reason
+    return None
+
+
+def _reports_error(stdout: str) -> bool:
+    """True when an exit-0 client still reported failure (Claude is_error, Codex error / turn.failed)."""
+    return any(isinstance(e, dict) and (e.get("type") in ("error", "turn.failed") or (
+        e.get("type") == "result" and e.get("is_error") is not False)) for e in _events(stdout))
+
+
+_SECRETS = re.compile(r"amr_[A-Za-z0-9_-]+|Bearer\s+\S+|sk-[A-Za-z0-9_-]{8,}|"
+                      r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", re.I)
+_PRIVATE = re.compile(r"<private>.*?(?:</private>|\Z)", re.I | re.S)
+
+
+def sanitize(text: str) -> str:
+    """For any caller that must show client text: drop <private> spans (unclosed hides the rest), redact
+    credentials, bound the length."""
+    return _SECRETS.sub("[redacted]", _PRIVATE.sub("[private]", text or ""))[:DETAIL_LIMIT]
+
+
+# ---------- spawn ----------
+
+def _kill_tree(proc) -> None:
+    if _WINDOWS:
+        try:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=_REAP)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _reap_group(proc) -> None:
+    """After the client exits, stop anything it left in its process group (for example an MCP server)."""
+    if not _WINDOWS:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None,
+          cancel: threading.Event | None = None, input_text: str | None = None) -> Result:
+    """Run a client in its own process group, with optional text on stdin followed by EOF.
+
+    state/reason: done/None; skipped/executor_missing; failed/ timeout | cancelled | killed | spawn_failed |
+    output_undecodable | auth_required | usage_limit | model_unavailable | client_error | exit_<code>.
+    On timeout or cancel the whole process tree is killed. stderr is read only to classify the failure.
+    """
+    kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
+    try:
+        proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, **kwargs)
+    except (FileNotFoundError, NotADirectoryError):
+        return Result("skipped", "executor_missing")
+    except OSError:
+        return Result("failed", "spawn_failed")
+    # Read both pipes in threads and wait on the client itself: a leftover child that inherited stdout must not
+    # keep the run open until the timeout.
+    chunks = {"out": [], "err": []}
+    readers = [threading.Thread(target=_drain, args=(pipe, chunks[key]), daemon=True)
+               for key, pipe in (("out", proc.stdout), ("err", proc.stderr))]
+    for reader in readers:
+        reader.start()
+    if input_text is not None:
+        writer = threading.Thread(target=_write_input, args=(proc.stdin, input_text), daemon=True)
+        writer.start()
+    deadline = time.monotonic() + max(float(timeout), 0.0)
+    try:
+        while True:
+            if cancel is not None and cancel.is_set():
+                return _stop(proc, "cancelled", readers)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return _stop(proc, "timeout", readers)
+            try:
+                proc.wait(timeout=min(_POLL, left))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+    except BaseException:
+        _kill_tree(proc)
+        raise
+    _reap_group(proc)
+    for reader in readers:
+        reader.join(_REAP)
+    out, err = b"".join(chunks["out"]), b"".join(chunks["err"])
+    try:
+        stdout = out.decode("utf-8")
+    except UnicodeDecodeError:
+        return Result("failed", "output_undecodable")
+    stderr = err.decode("utf-8", "replace")
+    if proc.returncode < 0:
+        return Result("failed", "killed")
+    if proc.returncode != 0:
+        return Result("failed", failure_reason(stdout, stderr) or f"exit_{proc.returncode}")
+    if _reports_error(stdout):
+        return Result("failed", failure_reason(stdout, stderr) or "client_error")
+    return Result("done", None, stdout)
+
+
+def _drain(pipe, sink: list) -> None:
+    try:
+        for block in iter(lambda: pipe.read(65536), b""):
+            sink.append(block)
+    except (OSError, ValueError):
+        pass
+
+
+def _write_input(pipe, text: str) -> None:
+    try:
+        with pipe:
+            pipe.write(text.encode("utf-8"))
+    except (OSError, ValueError):
+        pass  # The client may have exited or been cancelled before consuming its whole prompt.
+
+
+def _stop(proc, reason: str, readers=()) -> Result:
+    _kill_tree(proc)
+    try:
+        proc.wait(timeout=_REAP)
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+    for reader in readers:
+        reader.join(_REAP)
+    return Result("failed", reason)
+

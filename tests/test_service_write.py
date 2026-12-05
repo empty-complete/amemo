@@ -241,7 +241,8 @@ def test_submit_cuts_private_before_the_check_and_warns(start, kb):
     second = fact("@b", label="Анкер М10 держит кронштейн КБ-14")
     third = fact(None, label="Анкер ставят в бетон", summary_plain={"ru": f"<private>{SECRET}</private>Бетон B25."})
     del third["ref"]
-    body = contract.check(post_submit(start(), {
+    # a person: a model may not write a semantic link directly (machine_link_requires_review)
+    body = contract.check(post_submit(start(person=True), {
         "proposals": [{"target": "atom", "payload": p} for p in (payload, second, third)],
         "links": [{"rel": "depends_on", "src": "@b", "dst": "@a",
                    "note": {"ru": f"по <private>{SECRET}</private>замеру"}}],
@@ -957,3 +958,20 @@ def test_private_marked():
     from amemo import private
     assert private.marked("a <Private> b") and private.marked("</ private >") and not private.marked("privat")
     assert not private.marked(1)
+
+
+def test_each_owner_save_is_a_revision_and_retry_replays_it(start, kb):
+    c = start(person=True)
+    seed = {"target": "atom", "payload": fact()}
+    first = post_submit(c, {"proposals": [seed]}).json()["records"][0]
+    rid = first["ref"].split(":")[1]
+    packet = {"client_key": "owner-save-version-2", "proposals": [
+        {**seed, "record_id": rid, "base_revision": 1}]}
+    saved = post_submit(c, packet)
+    assert saved.status_code == 200 and saved.json()["records"][0]["created"]
+    assert c.get(f"{V1}/records/{first['ref']}").json()["revision"] == 2
+    replayed = post_submit(c, packet).json()
+    assert replayed["replayed"] and replayed["records"] == saved.json()["records"]
+    stale = post_submit(c, {**packet, "client_key": "concurrent-owner-window"})
+    assert stale.status_code == 422 and any(i["code"] == "revision_stale" for i in stale.json()["issues"])
+    assert kb.execute("SELECT array_agg(n ORDER BY n) FROM atom_revision WHERE atom_id=%s", (rid,)).fetchone()[0] == [1, 2]

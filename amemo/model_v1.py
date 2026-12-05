@@ -192,6 +192,7 @@ class CheckCode(str, Enum):
     link_not_allowed = "link_not_allowed"
     link_required = "link_required"
     link_pair = "link_pair"
+    machine_link_requires_review = "machine_link_requires_review"
     retired_record = "retired_record"
     record_error = "record_error"
     revision_stale = "revision_stale"
@@ -400,9 +401,9 @@ class Source(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
     path: Optional[str] = Field(default=None, description="""Путь в папке документов или название письма / адрес сайта. Только во входных данных.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'FieldRule', 'TemplateUiField']} })
-    object: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
-    object_version: Optional[int] = Field(default=None, ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
-    digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'ObjectVersion']} })
+    object: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment']} })
+    object_version: Optional[int] = Field(default=None, ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment']} })
+    digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment', 'ObjectVersion']} })
     selectors: Optional[list[Selector]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     quote: Optional[str] = Field(default=None, description="""Дословная цитата в пределах одной страницы — её сверяет с файлом проверка уровня 2. Для PDF обязательна.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     edition: Optional[str] = Field(default=None, description="""Редакция документа — сущность класса edition.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
@@ -444,6 +445,44 @@ class Source(ConfiguredBaseModel):
                     raise ValueError(err_msg)
         elif isinstance(v, str) and not pattern.fullmatch(v):
             err_msg = f"Invalid edition format: {v}"
+            raise ValueError(err_msg)
+        return v
+
+
+class Attachment(ConfiguredBaseModel):
+    """
+    Дополнительный файл ревизии без утверждения о происхождении текста. Версия и содержимое закреплены.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
+
+    name: Optional[str] = Field(default=None, description="""Имя выбранного файла в этой ревизии, даже если его содержимое уже было в хранилище под другим именем.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Attachment', 'Agent']} })
+    object: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment']} })
+    object_version: int = Field(default=..., ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment']} })
+    digest: Optional[str] = Field(default=None, description="""Хэш файла. Если его нет во входном теле, сервер подставляет хэш указанной версии.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment', 'ObjectVersion']} })
+
+    @field_validator('object')
+    def pattern_object(cls, v):
+        pattern=re.compile(r"^obj:[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid object format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid object format: {v}"
+            raise ValueError(err_msg)
+        return v
+
+    @field_validator('digest')
+    def pattern_digest(cls, v):
+        pattern=re.compile(r"^sha256:[0-9a-f]{64}$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid digest format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid digest format: {v}"
             raise ValueError(err_msg)
         return v
 
@@ -757,6 +796,7 @@ class AtomPayload(ConfiguredBaseModel):
     qualifiers: Optional[list[Qualifier]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Value', 'AtomPayload', 'LinkPayload']} })
     about: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     sources: Optional[list[Source]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'CardField']} })
+    attachments: Optional[list[Attachment]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     rank: Optional[Rank] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'CardField']} })
     valid_from: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     valid_to: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
@@ -905,6 +945,7 @@ class Atom(AtomPayload):
     qualifiers: Optional[list[Qualifier]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Value', 'AtomPayload', 'LinkPayload']} })
     about: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     sources: Optional[list[Source]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'CardField']} })
+    attachments: Optional[list[Attachment]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     rank: Optional[Rank] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'CardField']} })
     valid_from: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     valid_to: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
@@ -1507,7 +1548,7 @@ class ObjectVersion(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
     n: int = Field(default=..., ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion']} })
-    digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'ObjectVersion']} })
+    digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment', 'ObjectVersion']} })
     size: Optional[int] = Field(default=None, ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion']} })
     recorded_at: Optional[datetime ] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Atom', 'Entity', 'ObjectVersion']} })
 
@@ -2187,7 +2228,7 @@ class Agent(ConfiguredBaseModel):
                        'Changeset',
                        'ReviewItem',
                        'Verification']} })
-    name: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Agent']} })
+    name: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Attachment', 'Agent']} })
 
     @field_validator('id')
     def pattern_id(cls, v):
@@ -2559,6 +2600,7 @@ class Verification(ConfiguredBaseModel):
 LangString.model_rebuild()
 Selector.model_rebuild()
 Source.model_rebuild()
+Attachment.model_rebuild()
 Value.model_rebuild()
 Qualifier.model_rebuild()
 Symbol.model_rebuild()

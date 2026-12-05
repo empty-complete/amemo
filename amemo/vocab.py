@@ -40,12 +40,18 @@ def entries(conn: psycopg.Connection, scheme: str) -> list[dict]:
     Схема без понятий — пустой список."""
     rows = conn.execute("SELECT code, data, origin FROM concept WHERE scheme = %s ORDER BY code",
                         (scheme,)).fetchall()
+    aliases: dict[str, list] = {}
+    if scheme == "kind":                 # reviewed aliases (migration 0022, amemo/enrichment.py): lookup names only
+        for alias, kind, label in conn.execute("SELECT alias, kind, label FROM kind_alias WHERE retired_at IS NULL "
+                                               "ORDER BY alias"):
+            aliases.setdefault(kind, []).append({"code": alias, "label": label})
     out = []
     for code, data, origin in rows:
         entry = {"code": code, "label": data["label"], "definition": data.get("definition"), "pack": origin,
                  "broader": data.get("broader")}
         if scheme == "kind":
             entry["family"] = data.get("family") or DEFAULT_FAMILY
+            entry["aliases"] = aliases.get(code, [])
         elif scheme == "property":
             entry["unit"] = data.get("unit")
         out.append(entry)

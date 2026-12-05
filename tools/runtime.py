@@ -218,7 +218,9 @@ def cmd_assemble(work: Path, wheels: Path, out: Path, vcredist: Path | None = No
     # колёса — файлами, а не по имени и версии: у ветки та же версия, что на PyPI, и pip взял бы колесо оттуда
     subprocess.run([str(exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
                     "--no-warn-script-location", f"{amemo}[web,embed]", str(web)], check=True)
-    installed = subprocess.run([str(exe), "-I", "-c", "import amemo.cli.commands.local, amemo; print(amemo.__file__)"],
+    installed = subprocess.run([str(exe), "-I", "-c",
+                                "import amemo.cli.commands.local, amemo; from faster_whisper import WhisperModel; "
+                                "print(amemo.__file__)"],
                                check=True, capture_output=True, text=True).stdout.strip()
     log(f"amemo из колеса ветки: {installed}")
     packages = _packages(exe)

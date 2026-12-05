@@ -93,14 +93,20 @@ class Bridge:
     """Пересылка сообщений одного клиента в /mcp службы; ответы пишутся в out по строке под замком."""
 
     def __init__(self, url: str, agent: str, out: BinaryIO, *, timeout: float = REQUEST_TIMEOUT,
-                 delays: tuple[float, ...] = RETRY_DELAYS) -> None:
+                 delays: tuple[float, ...] = RETRY_DELAYS, credential: str | None = None) -> None:
         self.endpoint = url.rstrip("/") + "/mcp"
         self.agent, self.out, self.timeout, self.delays = agent, out, timeout, delays
+        self.credential = credential          # one-run maintenance credential: forwarded as Bearer, never logged
         self.session: str | None = None
         self.protocol: str | None = None
         self.initialize: bytes | None = None     # initialize клиента — для новой сессии после перезапуска службы
         self._write = threading.Lock()
         self._renew = threading.Lock()
+
+    def _auth(self, headers: dict) -> dict:
+        if self.credential:
+            headers["Authorization"] = f"Bearer {self.credential}"
+        return headers
 
     # --- сообщения ---
 
@@ -156,8 +162,8 @@ class Bridge:
     # --- HTTP ---
 
     def _post(self, body: bytes, session: str | None):
-        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                   AGENT_HEADER: self.agent}
+        headers = self._auth({"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
+                              AGENT_HEADER: self.agent})
         if session:
             headers[SESSION_HEADER] = session
         if self.protocol:
@@ -176,7 +182,7 @@ class Bridge:
         if self.session is None:
             return
         try:
-            _http(self.endpoint, "DELETE", headers={AGENT_HEADER: self.agent, SESSION_HEADER: self.session},
+            _http(self.endpoint, "DELETE", headers=self._auth({AGENT_HEADER: self.agent, SESSION_HEADER: self.session}),
                   timeout=PROBE_TIMEOUT, connect=PROBE_TIMEOUT)
         except (OSError, http.client.HTTPException):
             pass
