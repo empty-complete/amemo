@@ -1,4 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import type { Scope } from "../../features/search/scope";
 import { api, data } from "../client";
 import type { components, paths } from "../schema";
 
@@ -8,6 +9,7 @@ export const REVIEW_LIMIT = 500;
 
 /** Фильтр списка записей (адрес страницы /records). */
 export interface RecordFilter {
+  target?: "atom";
   tag?: string[];
   kind?: string[];
   status?: components["schemas"]["Status"][];
@@ -18,6 +20,7 @@ export interface RecordFilter {
 export function recordQuery(folder: string | null, f: RecordFilter) {
   return {
     ...(folder ? { folder } : {}),
+    ...(f.target ? { target: f.target } : {}),
     ...(f.tag?.length ? { tag: f.tag } : {}),
     ...(f.kind?.length ? { kind: f.kind } : {}),
     ...(f.status?.length ? { status: f.status } : {}),
@@ -51,6 +54,14 @@ export const q = {
       queryFn: async () => data(await api.GET("/session")),
       staleTime: 5 * 60_000,
     }),
+  thoughtSuggestions: (text: string, scope: string, locale: string) =>
+    queryOptions({
+      queryKey: ["thought-suggestions", scope, locale, text],
+      queryFn: async ({ signal }) => data(await api.POST("/thought-suggestions", { body: { text }, signal })),
+      gcTime: text ? 0 : 60_000,
+      retry: false,
+      refetchOnWindowFocus: false,
+    }),
   updates: () =>
     queryOptions({
       queryKey: ["updates"],
@@ -74,6 +85,7 @@ export const q = {
   recordPages: (folder: string | null, f: RecordFilter = {}, nested = true) =>
     infiniteQueryOptions({
       queryKey: ["records", folder, "pages", f, nested],
+      ...(f.target ? { staleTime: 0 } : {}),
       initialPageParam: null as string | null,
       queryFn: async ({ pageParam }) =>
         data(
@@ -90,7 +102,7 @@ export const q = {
         ),
       getNextPageParam: (last) => last.next_cursor ?? null,
     }),
-  search: (p: { q: string; kind: string[]; status: string[]; limit: number }) =>
+  search: (p: { q: string; kind: string[]; status: string[]; limit: number; author?: Scope }) =>
     queryOptions({
       queryKey: ["search", p],
       enabled: p.q.trim().length > 0,
@@ -103,8 +115,20 @@ export const q = {
                 kind: p.kind.length ? p.kind : undefined,
                 status: p.status.length ? (p.status as never) : undefined,
                 limit: p.limit,
+                author: p.author && p.author !== "all" ? p.author : undefined,
               },
             },
+          }),
+        ),
+    }),
+  /** Newest records of one author scope: Mine before a search query is typed. */
+  recent: (author: Scope, limit = 10) =>
+    queryOptions({
+      queryKey: ["records", "recent", author, limit],
+      queryFn: async () =>
+        data(
+          await api.GET("/records", {
+            params: { query: { author: author === "all" ? undefined : author, limit } },
           }),
         ),
     }),
@@ -131,6 +155,17 @@ export const q = {
     queryOptions({
       queryKey: ["history", ref],
       queryFn: async () => data(await api.GET("/records/{ref}/history", { params: { path: { ref } } })),
+    }),
+  /** Splits and named groups of a record (card section «Parts and groups»). */
+  derived: (ref: string) =>
+    queryOptions({
+      queryKey: ["derived", ref],
+      queryFn: async () => data(await api.GET("/records/{ref}/derived", { params: { path: { ref } } })),
+    }),
+  molecule: (id: string) =>
+    queryOptions({
+      queryKey: ["molecule", id],
+      queryFn: async () => data(await api.GET("/molecules/{id}", { params: { path: { id } } })),
     }),
   links: (ref: string) =>
     queryOptions({
@@ -269,9 +304,9 @@ export const q = {
   /** Небо: окрестность записи (ref) или обзор базы; tag, kind, folder сужают только обзор. */
   graph: (p: {
     ref?: string;
-    depth: number;
+    depth?: number;
     project?: string;
-    limit?: number;
+    limit?: number | "all";
     tag?: string[];
     kind?: string;
     folder?: string;
@@ -295,6 +330,23 @@ export const q = {
           }),
         ),
       staleTime: 60_000,
+    }),
+  overview: (scope: { project?: string; tag?: string[]; kind?: string; folder?: string }) =>
+    q.graph({ ...scope, limit: "all" }),
+  /** Compact roles of the semantic graph in an author scope (rules graph-roles/1). */
+  graphRoles: (scope: "all" | "mine" | "ai" = "all") =>
+    queryOptions({
+      queryKey: ["graph-roles", scope],
+      queryFn: async () => data(await api.GET("/graph/roles", { params: { query: { scope } } })),
+      staleTime: 60_000,
+    }),
+  /** Witnesses of one selected bridge on the same scope and snapshot as graphRoles. */
+  graphBridge: (p: { ref: string; snapshot: string; scope: "all" | "mine" | "ai" }) =>
+    queryOptions({
+      queryKey: ["graph-bridge", p],
+      queryFn: async () => data(await api.GET("/graph/roles/bridge", { params: { query: p } })),
+      staleTime: 60_000,
+      retry: false,
     }),
   changes: (p: { who: "all" | "person" | "model"; since?: string }) =>
     queryOptions({

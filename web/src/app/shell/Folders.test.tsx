@@ -1,12 +1,17 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { folderApi } from "../../api/folders";
+import { savedScope, saveScope } from "../../features/sky/prefs";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
 import { Folders } from "./Folders";
+import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
+
+beforeEach(collapseAll);
 
 afterEach(() => {
   resetQueue();
@@ -33,14 +38,101 @@ const rootMenu = () => {
   fireEvent.contextMenu(area);
 };
 
+test("перенос папки с клавиатуры сохраняет раскрытую ветку и разрешает совпадение имён до запроса", async () => {
+  const user = userEvent.setup();
+  const source = "Ресурсы/Астралит";
+  db.folders.push(source, `${source}/Листы`, "Астралит");
+  const record = db.records.find((r) => !r.folder);
+  if (!record) throw new Error("нет образца");
+  record.folder = `${source}/Листы`;
+  const rename = vi.spyOn(folderApi, "rename");
+  try {
+    await renderWithApp(<Folders />);
+    const tree = within(nav());
+    const resources = await tree.findByRole("button", { name: "Раскрыть «Ресурсы»" });
+    await user.click(resources);
+    const parent = within(resources.closest("li") as HTMLElement);
+    const branch = parent.getByRole("link", { name: "Астралит 1" });
+    await user.click(parent.getByRole("button", { name: "Раскрыть «Астралит»" }));
+    await user.click(parent.getByRole("button", { name: "Раскрыть «Листы»" }));
+    branch.focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    await user.click(await screen.findByRole("menuitem", { name: "Переместить…" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const dest = dialog.getByRole("combobox");
+    expect(dialog.queryByRole("option", { name: source })).toBeNull();
+    expect(dialog.queryByRole("option", { name: `${source}/Листы` })).toBeNull();
+    await user.selectOptions(dest, dialog.getByRole("option", { name: "Корень папок" }));
+    expect(dialog.getByRole("alert")).toHaveTextContent(/уже есть/i);
+    expect(dialog.getByRole("button", { name: "Переместить" })).toBeDisabled();
+    expect(rename).not.toHaveBeenCalled();
+    const name = dialog.getByRole("textbox", { name: "Имя папки" });
+    await user.clear(name);
+    await user.type(name, "Астралит 2");
+    await user.click(dialog.getByRole("button", { name: "Переместить" }));
+    expect(await tree.findByRole("button", { name: "Свернуть «Астралит 2»" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(tree.getByRole("button", { name: "Свернуть «Листы»" })).toHaveAttribute("aria-expanded", "true");
+    expect(await tree.findByRole("link", { name: record.label })).toHaveAttribute(
+      "href",
+      expect.stringContaining(encodeURIComponent(record.ref)),
+    );
+    expect(record.folder).toBe("Астралит 2/Листы");
+    expect(rename.mock.calls).toEqual([[source, "Астралит 2"]]);
+  } finally {
+    rename.mockRestore();
+  }
+});
+
+test("свёрнутые Ресурсы скрывают Астралит, её потомков и записи", async () => {
+  const user = userEvent.setup();
+  db.folders.push("Ресурсы/Астралит", "Ресурсы/Астралит/Черновики");
+  const record = db.records.find((r) => !r.folder);
+  if (!record) throw new Error("нет образца");
+  record.folder = "Ресурсы/Астралит";
+  await renderWithApp(<Folders />);
+  const tree = within(nav());
+  const resources = await tree.findByRole("button", { name: "Раскрыть «Ресурсы»" });
+  const child = { name: "Астралит 1" };
+  expect(resources).toHaveAttribute("aria-expanded", "false");
+  expect(tree.queryByRole("link", child)).not.toBeInTheDocument();
+  resources.focus();
+  await user.keyboard("{Enter}");
+  await user.click(tree.getByRole("button", { name: "Раскрыть «Астралит»" }));
+  expect(await tree.findByRole("link", { name: record.label })).toBeVisible();
+  expect(tree.getByRole("link", { name: "Черновики 0" })).toBeVisible();
+  await user.click(resources);
+  expect(tree.queryByRole("link", child)).not.toBeInTheDocument();
+  expect(tree.queryByRole("link", { name: "Черновики 0" })).not.toBeInTheDocument();
+  expect(tree.queryByRole("link", { name: record.label })).not.toBeInTheDocument();
+});
+
+test("новая вложенная папка раскрывает родителя и сохраняет контекстное меню поля имени", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Folders />);
+  const resources = await within(nav()).findByRole("button", { name: "Раскрыть «Ресурсы»" });
+  await user.pointer({ keys: "[MouseRight]", target: resources });
+  await user.click(await screen.findByRole("menuitem", { name: /папк.*внутри/i }));
+  const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Имя новой папки" });
+  expect(resources).toHaveAttribute("aria-expanded", "true");
+  await user.type(input, "Astrolite");
+  input.select();
+  expect(fireEvent.contextMenu(input)).toBe(true);
+  expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  await user.keyboard("{Enter}");
+  expect(await within(nav()).findByRole("link", { name: "Astrolite 0" })).toBeVisible();
+});
+
 test("новая папка — правой кнопкой по пустому месту; такая уже есть — словами", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Folders />);
-  await within(nav()).findByRole("button", { name: /^Архив/ });
+  await within(nav()).findByRole("link", { name: "Архив 2" });
   rootMenu();
   await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
   await user.type(screen.getByRole("textbox", { name: "Имя новой папки" }), "Обходы{Enter}");
-  expect(await within(nav()).findByRole("button", { name: /^Обходы/ })).toBeInTheDocument();
+  expect(await within(nav()).findByRole("link", { name: "Обходы 0" })).toBeInTheDocument();
   rootMenu();
   await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
   await user.type(screen.getByRole("textbox", { name: "Имя новой папки" }), "Архив{Enter}");
@@ -50,18 +142,56 @@ test("новая папка — правой кнопкой по пустому 
 test("переименование переносит записи; непустую не удалить — правой кнопкой по папке", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Folders />);
-  const archive = await within(nav()).findByRole("button", { name: /^Архив/ });
+  const archive = await within(nav()).findByRole("link", { name: "Архив 2" });
+  expect(archive).toHaveAccessibleDescription("2 записи");
   await user.pointer({ keys: "[MouseRight]", target: archive });
   await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
   const input = screen.getByRole("textbox", { name: "Переименовать" });
   await user.clear(input);
   await user.type(input, "Старое{Enter}");
-  const old = await within(nav()).findByRole("button", { name: /^Старое/ });
+  const old = await within(nav()).findByRole("link", { name: "Старое 2" });
   expect(db.records.filter((r) => r.folder?.startsWith("Старое")).length).toBe(2);
   await user.pointer({ keys: "[MouseRight]", target: old });
   await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("В папке есть записи");
 });
+
+test.each([
+  ["Архив", "Архивы/Зима", "Старое", "Архивы/Зима"],
+  ["Архивы/Зима", "Архив", "Архивы/Зима", "Старое"],
+  ["Архив/Станция 2024", "Архив/Станция 2024", "Старое/Станция 2024", "Старое/Станция 2024"],
+])(
+  "inline rename keeps the saved scope %s and note destination %s in sync",
+  async (folder, dest, nextFolder, nextDest) => {
+    const user = userEvent.setup();
+    const scope = { tag: ["snow", "wind"], kind: "note", folder };
+    const oldScope = savedScope();
+    const oldDest = newNoteFolder();
+    saveScope(scope);
+    setNewNoteFolder(dest);
+    try {
+      await renderWithApp(<Folders />);
+      const archive = await within(nav()).findByRole("link", { name: "Архив 2" });
+      await user.pointer({ keys: "[MouseRight]", target: archive });
+      await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
+      const input = screen.getByRole("textbox", { name: "Переименовать" });
+      await user.clear(input);
+      await user.type(input, "Ресурсы{Enter}");
+      await screen.findByRole("alert");
+      expect(savedScope()).toEqual(scope);
+      expect(newNoteFolder()).toBe(dest);
+      await user.clear(input);
+      await user.type(input, "Старое{Enter}");
+      await within(nav()).findByRole("link", { name: "Старое 2" });
+      expect(savedScope()).toEqual({ ...scope, folder: nextFolder });
+      expect(newNoteFolder()).toBe(nextDest);
+      expect(JSON.parse(localStorage.getItem("amemo.folders.new") ?? "null")).toBe(nextDest);
+    } finally {
+      saveScope(oldScope);
+      setNewNoteFolder(oldDest);
+    }
+  },
+);
 
 test("«Переместить в папку» уходит сразу; «Отменить» возвращает в прежнюю папку", async () => {
   const user = userEvent.setup();
@@ -87,9 +217,9 @@ test("папка раскрывается в панели: внутри её з�
   expect(within(nav()).queryByRole("button", { name: /^Без папки/ })).not.toBeInTheDocument();
   expect(within(nav()).queryByRole("button", { name: "Показать ещё" })).not.toBeInTheDocument();
   // в самой «Архив» записей нет — они во вложенной папке
-  await user.click(await within(nav()).findByRole("button", { name: /^Архив/ }));
+  await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
   expect(await within(nav()).findByText("Пусто")).toBeInTheDocument();
-  const station = within(nav()).getByRole("button", { name: /^Станция 2024/ });
+  const station = within(nav()).getByRole("button", { name: "Раскрыть «Станция 2024»" });
   expect(station).toHaveAttribute("aria-expanded", "false");
   await user.click(station);
   expect(station).toHaveAttribute("aria-expanded", "true");
@@ -103,7 +233,8 @@ test("папка раскрывается в панели: внутри её з�
 test("заметки в дереве: Ctrl добавляет к выбору, правая кнопка — «Поделиться» с исходными файлами", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Folders />);
-  const station = await within(nav()).findByRole("button", { name: /^Станция 2024/ });
+  await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
+  const station = await within(nav()).findByRole("button", { name: "Раскрыть «Станция 2024»" });
   await user.click(station);
   const inside = db.records.filter((r) => r.folder === "Архив/Станция 2024");
   const [a, b] = inside;
@@ -126,9 +257,9 @@ test("заметки в дереве: Ctrl добавляет к выбору, �
 test("Shift выбирает диапазон от прошлой выбранной, без Ctrl — заменяет выбор", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Folders />);
-  const station = await within(nav()).findByRole("button", { name: /^Станция 2024/ });
-  // раскрытость папок живёт на устройстве и переходит из теста в тест: раскрываем, только если свёрнута
-  if (station.getAttribute("aria-expanded") !== "true") await user.click(station);
+  await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
+  const station = await within(nav()).findByRole("button", { name: "Раскрыть «Станция 2024»" });
+  await user.click(station);
   // заметки, которые дерево показывает в папке (заменённые версии в нём не стоят)
   const box = station.closest("li") as HTMLElement;
   await waitFor(() => expect(box.querySelectorAll("li[data-ref]").length).toBeGreaterThan(1));

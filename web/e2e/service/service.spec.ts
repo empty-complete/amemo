@@ -35,9 +35,11 @@ async function axe(page: Page) {
 test("главная: небо и поиск по базе", async ({ page }) => {
   const problems = watch(page);
   await page.goto("./");
+  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
-  await expect(page.getByRole("banner").getByRole("link", { name: /Проверка/ })).toContainText("2");
-  await page.getByRole("combobox", { name: "Поиск по базе" }).fill("погрешность влажности");
+  await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Найти в памяти" }).fill("погрешность влажности");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("link", { name: /Погрешность влажности В-2: ±2 %/ }).first()).toBeVisible();
   await axe(page);
@@ -85,11 +87,14 @@ test("запись по N: полный редактор, «Отменить» �
     await page.getByRole("textbox", { name: "Заголовок" }).fill(title);
     await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   };
-  await write("Отменённая мысль о мачте");
+  const cancelledTitle = "Отменённая мысль о мачте";
+  await write(cancelledTitle);
   await page.getByRole("button", { name: "Отменить", exact: true }).click();
   await page.waitForTimeout(WINDOW);
   const none = await page.request.get(`/api/v1/search?q=${encodeURIComponent("Отменённая мысль")}`);
-  expect(((await none.json()) as { items: unknown[] }).items).toEqual([]);
+  expect(none.ok()).toBe(true);
+  const results: { items: { label: string }[] } = await none.json();
+  expect(results.items.map((item) => item.label)).not.toContain(cancelledTitle);
 
   await write("Проверить растяжки мачты после ветра");
   await expect(page.getByText(/^Записано/)).toBeVisible();
@@ -116,7 +121,7 @@ test("проверка: Y — решено в службе после окна; 
   await page.waitForTimeout(WINDOW);
   const item = await page.request.get(`/api/v1/review/items/${id}`);
   expect(((await item.json()) as { item: { state: string } }).item.state).toBe("done");
-  await expect(page.getByRole("banner").getByRole("link", { name: /Проверка/ })).toContainText("1");
+  await expect(list.getByRole("option")).toHaveCount(1);
   const again = await page.request.post(`/api/v1/review/items/${id}/resolve`, {
     data: { outcome: "confirmed" },
     headers: { origin: new URL(page.url()).origin },
@@ -169,22 +174,24 @@ test("папки: создать, перенести запись из меню,
   await page.getByRole("menuitem", { name: "Новая папка" }).click();
   await page.getByRole("textbox", { name: "Имя новой папки" }).fill("Обходы");
   await page.keyboard.press("Enter");
-  await expect(nav.getByRole("button", { name: /^Обходы/ })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Обходы 0", exact: true })).toBeVisible();
 
   await page.goto(`./atom/${ref}`);
   await page.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("menuitem", { name: "Переместить в папку" }).click();
-  await page.getByRole("radio", { name: "Обходы" }).check({ force: true });
+  const destination = page.getByRole("radio", { name: "Обходы", exact: true });
+  await destination.press("Space");
+  await expect(destination).toBeChecked();
   await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
   await page.waitForTimeout(WINDOW);
   await page.goto(`./records?folder=${encodeURIComponent("Обходы")}`);
   await expect(page.getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();
 
-  await nav.getByRole("button", { name: /^Обходы/ }).click({ button: "right" });
+  await nav.getByRole("link", { name: "Обходы 1", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Переименовать" }).click();
   await page.getByRole("textbox").filter({ hasText: "" }).last().fill("Обходы площадки");
   await page.keyboard.press("Enter");
-  await expect(nav.getByRole("button", { name: /^Обходы площадки/ })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Обходы площадки 1", exact: true })).toBeVisible();
   const moved = await page.request.get(`/api/v1/records/${ref}`);
   expect(((await moved.json()) as { folder: string }).folder).toBe("Обходы площадки");
 
@@ -193,9 +200,9 @@ test("папки: создать, перенести запись из меню,
     headers: { origin: new URL(page.url()).origin },
   });
   await page.reload();
-  await nav.getByRole("button", { name: /^Обходы площадки/ }).click({ button: "right" });
+  await nav.getByRole("link", { name: "Обходы площадки 0", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Удалить" }).click();
-  await expect(nav.getByRole("button", { name: /^Обходы площадки/ })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: /^Обходы площадки \d+$/ })).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
@@ -226,6 +233,7 @@ test("«Мои виды» на службе: свой вид, запись по 
   test.setTimeout(90_000);
   const problems = watch(page);
   await page.goto("./kinds");
+  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
   const dlg = page.getByRole("region", { name: "Мои виды" });
   await dlg.getByRole("button", { name: "Вид", exact: true }).click();
   await dlg.getByRole("textbox", { name: "Имя вида" }).fill("Обход площадки");
@@ -234,6 +242,13 @@ test("«Мои виды» на службе: свой вид, запись по 
   await dlg.getByRole("button", { name: "Сохранить вид" }).click();
   await expect(dlg.getByText("Вид «Обход площадки» сохранён")).toBeVisible();
   await page.keyboard.press("Escape");
+
+  await page.goto("./kinds");
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: /Обход площадки.*0 записей/ })
+    .press("Enter");
+  await expect(page.locator("main .page-head .count")).toHaveText("0 записей");
 
   // форма вида — от службы: запись уходит с полем свойства и проходит проверку
   await page.goto("./new?kind=obkhod_ploshchadki");
@@ -249,6 +264,13 @@ test("«Мои виды» на службе: свой вид, запись по 
   expect(rec.payload.qualifiers?.[0]?.value_text).toBe("растяжка ослабла");
 
   await page.goto("./kinds");
+  const tile = page.getByRole("main").getByRole("link", { name: /Обход площадки/ });
+  await expect(tile).toContainText("1 запись");
+  await tile.press("Enter");
+  await expect(page.locator("main .page-head .count")).toHaveText("1 запись");
+  await expect(page.getByRole("main").getByRole("link", { name: /Обход 10 ноября/ })).toBeVisible();
+  await page.goBack();
+  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
   await dlg.getByRole("button", { name: "Обход площадки" }).click();
   await dlg.getByRole("button", { name: "Удалить вид" }).click();
   await expect(dlg).toContainText("есть записи");

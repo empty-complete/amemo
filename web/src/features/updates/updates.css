@@ -27,6 +27,18 @@
 .upd__msg[data-state="failed"] {
   color: var(--danger);
 }
+.upd__details {
+  margin: 0;
+  font-size: var(--t-label);
+}
+.upd__details dt {
+  color: var(--muted);
+}
+.upd__details dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .upd > div:last-of-type {
   margin-top: var(--s-2xs);
 }

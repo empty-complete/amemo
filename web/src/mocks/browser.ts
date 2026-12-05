@@ -4,9 +4,13 @@ import manualPdfUrl from "./fixtures/manual.pdf?url";
 import { handlers } from "./handlers";
 import { handlersB } from "./handlers-b";
 import { handlersC } from "./handlers-c";
+import { chatHandlers } from "./handlers-chat";
 import { handlersD } from "./handlers-d";
+import { handlersDerived } from "./handlers-derived";
 import { handlersE } from "./handlers-e";
 import { handlersF } from "./handlers-f";
+import { handlersLinking } from "./handlers-linking";
+import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
 
 const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
@@ -14,8 +18,12 @@ const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 export const worker = setupWorker(
   ...handlersF(async () => (await fetch(bundleZipUrl)).arrayBuffer()),
   ...handlersU,
+  ...chatHandlers(),
+  ...handlersLinking,
   ...handlersE,
   ...handlersD,
+  ...handlersDerived,
+  ...handlersRoles,
   ...handlersC,
   ...handlersB(pdf),
   ...handlers,

@@ -15,7 +15,11 @@ import { applyTheme, readTheme, type Theme } from "../../app/theme";
 import { agentName } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { MOD } from "../../ui/platform";
+import { AgentSettings } from "../chat/AgentSettings";
+import { MaintenanceSection } from "../maintenance/MaintenanceSection";
+import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
+import { useProfileName } from "./profile";
 import { CORE_PLUGINS, type CorePlugin, setCorePlugin, settingsWindow, useCorePlugin } from "./store";
 import "./settings.css";
 
@@ -32,6 +36,23 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
       </span>
       <span className="settings__ctl">{children}</span>
     </div>
+  );
+}
+
+function DisplayName() {
+  const { t } = useTranslation();
+  const profile = useProfileName();
+  return (
+    <input
+      className="fld"
+      aria-label={t("settings.displayName")}
+      maxLength={64}
+      autoComplete="given-name"
+      placeholder={t("settings.namePlaceholder")}
+      disabled={!profile.ready}
+      value={profile.value}
+      onChange={(e) => profile.setName(e.target.value)}
+    />
   );
 }
 
@@ -173,7 +194,7 @@ function KindsLink() {
         void navigate({ to: "/kinds" });
       }}
     >
-      {t("edit.kind_configure")}
+      {t("catalogue.open")}
     </Button>
   );
 }
@@ -219,6 +240,19 @@ function useSections(): Section[] {
   const { t } = useTranslation();
   return [
     {
+      id: "profile",
+      icon: "user",
+      title: t("settings.profile"),
+      items: [
+        {
+          id: "display-name",
+          label: t("settings.displayName"),
+          hint: t("settings.nameHint"),
+          render: () => <DisplayName />,
+        },
+      ],
+    },
+    {
       id: "general",
       icon: "user",
       title: t("settings.s_general"),
@@ -227,6 +261,12 @@ function useSections(): Section[] {
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
       ],
+    },
+    {
+      id: "speech",
+      icon: "mic",
+      title: t("speech.title"),
+      items: [{ id: "speech", label: t("speech.models"), wide: true, render: () => <SpeechSection /> }],
     },
     {
       id: "appearance",
@@ -250,8 +290,38 @@ function useSections(): Section[] {
     {
       id: "kinds",
       icon: "stack",
-      title: t("kinds.title"),
-      items: [{ id: "kinds", label: t("kinds.title"), hint: t("kinds.intro"), render: () => <KindsLink /> }],
+      title: t("catalogue.title"),
+      items: [
+        { id: "kinds", label: t("catalogue.title"), hint: t("catalogue.hint"), render: () => <KindsLink /> },
+      ],
+    },
+    {
+      id: "linking",
+      icon: "link",
+      title: t("maintenance.title"),
+      items: [
+        {
+          id: "maintenance",
+          label: t("maintenance.title"),
+          hint: t("maintenance.lead"),
+          wide: true,
+          render: () => <MaintenanceSection embedded />,
+        },
+      ],
+    },
+    {
+      id: "agents",
+      icon: "chat",
+      title: t("chat.settings"),
+      items: [
+        {
+          id: "chat-agents",
+          label: t("chat.settings"),
+          hint: t("chat.connectionsHelp"),
+          wide: true,
+          render: () => <AgentSettings />,
+        },
+      ],
     },
     {
       id: "hotkeys",

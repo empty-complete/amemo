@@ -1,0 +1,222 @@
+.agent-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 1.15rem;
+  color: var(--foreground);
+  background: var(--surface);
+}
+.chat-header,
+.chat-actions,
+.chat-clear,
+.chat-compose {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.chat-header {
+  justify-content: space-between;
+}
+.chat-header h2 {
+  font-size: 1.14rem;
+  margin: 0;
+}
+.chat-slot label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.86rem;
+}
+.chat-log {
+  flex: 1;
+  min-height: 4rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.chat-turns {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chat-turn {
+  margin-block: 0.6rem 1.25rem;
+}
+.chat-turn__answer,
+.chat-turn__question {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-turn__question {
+  margin-inline-start: 1.2rem;
+  background: var(--surface-secondary);
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.8rem;
+}
+.chat-turn__answer {
+  margin-block: 0.7rem;
+}
+.chat-sources {
+  padding-inline-start: 1.4rem;
+  font-size: 0.82rem;
+}
+.chat-sources a {
+  color: var(--accent);
+}
+.chat-compose {
+  align-items: end;
+}
+.chat-compose textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  min-height: 3.2rem;
+  max-height: 12rem;
+}
+.chat-link {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  padding: 0.3rem;
+  text-decoration: underline;
+  font: inherit;
+}
+.chat-clear {
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+.chat-error {
+  overflow-wrap: anywhere;
+  color: var(--danger);
+}
+.chat-settings {
+  display: grid;
+  gap: 1rem;
+}
+.chat-slot {
+  min-width: 0;
+  display: grid;
+  gap: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 0.85rem;
+}
+.chat-slot legend {
+  font-weight: 600;
+  padding-inline: 0.3rem;
+}
+.chat-slot .chat-check {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+.keeper-profile {
+  margin: -0.5rem 0 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.keeper-counts {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.85rem;
+}
+.keeper-counts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.keeper-counts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.keeper-tools {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.keeper-tools button {
+  border: 1px solid var(--separator);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: inherit;
+  padding: 0.3rem 0.5rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.keeper-tools button:disabled {
+  opacity: 0.55;
+}
+.keeper-status {
+  display: flex;
+  align-items: center;
+  border-block-start: 1px solid var(--separator);
+  background: var(--background);
+  min-width: 0;
+  padding-inline: var(--s-lg);
+}
+.keeper-status__button {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  min-height: 1.8rem;
+  padding: 0.15rem 0;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.76rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.keeper-status__name {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.keeper-status__client::after {
+  content: "·";
+  margin-inline-start: 0.45rem;
+}
+.keeper-status__light {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.keeper-status:is(
+    [data-state="working"],
+    [data-state="searching"],
+    [data-state="organizing"],
+    [data-state="reviewing"],
+    [data-state="statistics"]
+  )
+  .keeper-status__light {
+  background: var(--accent);
+}
+.keeper-status[data-state="error"] .keeper-status__light {
+  background: var(--danger);
+}
+.keeper-reviewer summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.keeper-reviewer[open] summary {
+  margin-block-end: 0.6rem;
+}
+.keeper-run-info {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.keeper-status[data-state="background_error"] .keeper-status__light {
+  background: var(--danger);
+}

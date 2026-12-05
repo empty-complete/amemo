@@ -8,7 +8,10 @@ test("параметры поиска валидны и переживают с�
     kind: ["parameter"],
     status: ["verified"],
     limit: 10,
+    author: "all",
   });
   expect(searchParams.parse({ q: "x", limit: "999" }).limit).toBe(100);
-  expect(searchParams.parse({})).toEqual({ q: "", kind: [], status: [], limit: 10 });
+  expect(searchParams.parse({})).toEqual({ q: "", kind: [], status: [], limit: 10, author: "all" });
+  expect(searchParams.parse({ author: "mine" }).author).toBe("mine");
+  expect(searchParams.parse({ author: "others" }).author).toBe("all");
 });

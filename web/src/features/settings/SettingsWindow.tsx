@@ -13,7 +13,7 @@ export default function SettingsWindow() {
       isOpen={section != null}
       onOpenChange={(o) => !o && settingsWindow.close()}
       isDismissable
-      className="modal-overlay"
+      className="modal-overlay settings-backdrop"
     >
       <Modal className="modal setwin">
         <Dialog className="setwin__in" aria-label={t("settings.title")}>

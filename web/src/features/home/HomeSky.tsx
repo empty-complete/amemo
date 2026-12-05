@@ -1,7 +1,7 @@
-import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -11,13 +11,26 @@ import { RegionState } from "../../ui/RegionState";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
 import type { Family, Filter } from "../sky/model";
-import { buildSky } from "../sky/model";
 import { hasScope, type SkyScope, savedScope, saveScope } from "../sky/prefs";
-import { Sky } from "../sky/Sky";
-import { StarCard } from "../sky/StarCard";
+import { AUTHOR_SCOPES, type AuthorScope, vaultStats } from "../sky/roles";
+import { Sky, type SkySummary } from "../sky/Sky";
+import type { SkyView } from "../sky/view";
+import { placeStore } from "../write/place";
 import "./home.css";
+import { useMoleculeHighlight } from "./moleculeHighlight";
 
 const FAM: Family[] = ["source", "work", "object"];
+
+type HomeVisit = {
+  key: string;
+  selected: string | null;
+  depth: number;
+  view?: SkyView;
+  focus: "map" | "search" | { href: string };
+};
+// One small snapshot per Home history slot in this document. A push after Back
+// can reuse an index, so also check the router's unique entry key.
+const visits = new Map<number, HomeVisit>();
 
 type Folder = components["schemas"]["Folder"];
 const flatFolders = (fs: Folder[], depth = 0): { path: string; name: string; depth: number }[] =>
@@ -40,9 +53,30 @@ export function HomeSky({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const router = useRouter();
+  const [visit] = useState(() => {
+    const state = router.state.location.state;
+    const saved = visits.get(state.__TSR_index);
+    return saved && saved.key === state.__TSR_key ? saved : undefined;
+  });
+  const readView = useRef<() => SkyView>(null);
+  const home = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(visit?.focus);
   const base = useQuery(q.base());
-  const [selected, setSelected] = useState<string | null>(null);
-  const [summary, setSummary] = useState<{ records: number; objects: number; pending: number } | null>(null);
+  const [selected, setSelected] = useState<string | null>(visit?.selected ?? null);
+  const [depth, setDepth] = useState(visit?.depth ?? 2);
+  const [summary, setSummary] = useState<SkySummary | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+  // All / Mine / AI by original author: ?author=mine|ai in the address (validated by the route), absent — All
+  const authorScope = useRouterState({
+    select: (s) => (s.location.search as { author?: AuthorScope }).author ?? "all",
+  });
+  const roles = useQuery({ ...q.graphRoles(authorScope), enabled: statsOpen });
+  // ?molecule=<id>: highlight a named group on the same map (Sky narrows it to visible members)
+  const group = useMoleculeHighlight();
+  const filtersId = useId();
+  const filtersButton = useRef<HTMLButtonElement>(null);
   const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
   const kinds = useQuery(q.vocab("kind"));
@@ -54,9 +88,11 @@ export function HomeSky({
   // biome-ignore lint/correctness/useExhaustiveDependencies: один раз при открытии главной
   useEffect(() => {
     const saved = savedScope();
-    if (!scoped && !center && hasScope(saved))
-      navigate({ to: "/", search: (s: object) => ({ ...s, ...saved }) as never, replace: true });
+    if (!visit && !scoped && !center && hasScope(saved))
+      navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...saved }) as never, replace: true });
   }, []);
+  const set = (patch: SkyScope & { f?: string; pending?: boolean; center?: string; author?: AuthorScope }) =>
+    navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...patch }) as never, replace: true });
   const setScope = (next: SkyScope) => {
     const clean: SkyScope = {
       tag: next.tag?.length ? next.tag : undefined,
@@ -64,175 +100,336 @@ export function HomeSky({
       folder: next.folder || undefined,
     };
     saveScope(clean);
-    navigate({ to: "/", search: (s: object) => ({ ...s, ...clean }) as never, replace: true });
+    set(clean);
   };
-  const graph = useQuery(q.graph({ ref: center, depth: 2, project, ...(center ? {} : scope) }));
-  const star = useMemo(() => {
-    if (!selected || !graph.data) return null;
-    return buildSky(graph.data).byId.get(selected) ?? null;
-  }, [selected, graph.data]);
+  const graph = useQuery(
+    center ? q.graph({ ref: center, depth, project }) : q.overview({ project, ...scope }),
+  );
 
-  const set = (patch: { f?: string; pending?: boolean; center?: string }) =>
-    navigate({ to: "/", search: (s: object) => ({ ...s, ...patch }) as never, replace: true });
-  const onSummary = useCallback((s: typeof summary) => setSummary(s), []);
+  useLayoutEffect(
+    () =>
+      router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
+        const state = fromLocation?.state;
+        if (!state?.__TSR_key || state.__TSR_index === toLocation.state.__TSR_index) return;
+        const active = document.activeElement;
+        const href = active?.closest(".home__card a")?.getAttribute("href");
+        visits.set(state.__TSR_index, {
+          key: state.__TSR_key,
+          selected,
+          depth,
+          view: readView.current?.(),
+          focus:
+            returnFocus.current ??
+            (href ? { href } : active?.matches('[role="search"] input') ? "search" : "map"),
+        });
+      }),
+    [router, selected, depth],
+  );
 
-  if (graph.data && graph.data.nodes.length === 0 && !center) {
+  useLayoutEffect(() => {
+    if (graph.isFetching || !home.current) return;
+    if (
+      graph.data &&
+      selected &&
+      selected === visit?.selected &&
+      !graph.data.nodes.some((n) => n.ref === selected)
+    )
+      setSelected(null);
+    const focus = returnFocus.current;
+    if (!focus) return;
+    returnFocus.current = undefined;
+    const target =
+      focus === "search"
+        ? document.querySelector<HTMLElement>('[role="search"] input')
+        : typeof focus === "object"
+          ? Array.from(home.current.querySelectorAll<HTMLAnchorElement>(".home__card a")).find(
+              (a) => a.getAttribute("href") === focus.href,
+            )
+          : null;
+    (
+      target ??
+      home.current.querySelector<HTMLElement>('[role="application"]') ??
+      home.current.querySelector("button")
+    )?.focus({ preventScroll: true });
+  }, [graph.data, graph.isFetching, selected, visit]);
+
+  if (graph.data && graph.data.nodes.length === 0 && !center && !scoped && !fams.size && !pending) {
     return (
-      <div className="home home--empty">
+      <div ref={home} className="home home--empty">
         <RegionState
           state="empty"
           text={t("home.empty")}
-          action={{ label: t("home.write"), onPress: () => navigate({ to: "/new" }) }}
+          action={{ label: t("home.write"), onPress: placeStore.openCapture }}
         />
       </div>
     );
   }
 
+  const folders = flatFolders(tree.data?.folders ?? []);
   const line = summary
-    ? [
-        t("home.summary", {
-          records: t("home.records", { count: summary.records - summary.objects }),
-          objects: t("home.objects", { count: summary.objects }),
-        }),
-        summary.pending ? t("home.waiting", { count: summary.pending }) : "",
-      ]
-        .filter(Boolean)
-        .join(", ")
+    ? t("home.summary", {
+        scope: center ? t("sky.around") : scoped ? t("home.filtered") : t("sky.name"),
+        atoms: t("home.atoms", { count: summary.atoms }),
+        objects: t("home.objects", { count: summary.objects }),
+        links: t("sky.links", { count: summary.links }),
+      })
     : "";
 
+  const kindOptions = [...(kinds.data ?? []), ...(classes.data ?? [])];
+  const highlights = [...fams].map((f) => t(`home.f_${f}`));
+  if (pending) highlights.push(t("home.f_pending"));
+  const active = [];
+  if (highlights.length) active.push(t("home.highlighted", { names: highlights.join(", ") }));
+  if (!center) {
+    if (scope.tag?.length) active.push(scope.tag.map((tag) => `#${tag}`).join(", "));
+    if (scope.kind)
+      active.push(
+        t("home.active_value", {
+          label: t("filters.kind"),
+          value: kindLabel(kindOptions, scope.kind, i18n.language),
+        }),
+      );
+    if (scope.folder)
+      active.push(
+        t("home.active_value", {
+          label: t("home.folder"),
+          value: scope.folder === "-" ? t("folders.unfiled") : scope.folder,
+        }),
+      );
+  }
+  const clearFilters = () => {
+    const patch = center ? {} : { tag: undefined, kind: undefined, folder: undefined };
+    if (!center) saveScope({});
+    set({ ...patch, f: undefined, pending: undefined });
+    filtersButton.current?.focus();
+  };
+
   return (
-    <div className="home">
-      <Sky
-        height="100%"
-        centerRef={center}
-        project={project}
-        filter={filter}
-        card="none"
-        selected={selected}
-        onSelect={setSelected}
-        onSummary={onSummary}
-        scope={center ? undefined : scope}
-      />
-      <div className="home__head">
-        <h1>{base.data?.name ?? "amemo"}</h1>
-        {line && <p className="home__line">{line}</p>}
-        <ToggleButtonGroup
-          size="sm"
-          selectionMode="multiple"
-          selectedKeys={new Set([...fams, ...(pending ? ["pending"] : [])])}
-          onSelectionChange={(keys) => {
-            const k = [...keys].map(String);
-            set({
-              f: k.filter((x) => x !== "pending").join(",") || undefined,
-              pending: k.includes("pending") || undefined,
-            });
-          }}
-          aria-label={t("home.filters")}
-          className="home__filters"
-        >
-          {[...FAM, "pending"].map((f, i) => (
-            <ToggleButton key={f} id={f} className="home__chip" data-family={f}>
-              {i > 0 && <ToggleButtonGroup.Separator />}
-              <i aria-hidden="true" />
-              {t(`home.f_${f}`)}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
-        {center && (
-          <button type="button" className="navlink" onClick={() => set({ center: undefined })}>
-            {t("sky.all")}
-          </button>
-        )}
-        {!center && (
-          // фильтры неба — строкой из компактных списков под семьями: пустые места строки пропускают щелчок к звёздам
-          // biome-ignore lint/a11y/useSemanticElements: строка фильтров неба, не поля формы
-          <div className="home__scope" role="group" aria-label={t("home.scope")}>
-            <PillSelect
-              className="pillsel--sky"
-              label={t("filters.tag")}
-              value={scope.tag?.[0] ?? ""}
-              onChange={(v) => setScope({ ...scope, tag: v ? [v] : [] })}
-            >
-              <option value="">{t("home.tag_any")}</option>
-              {[...new Set([...(tags.data?.map((x) => x.tag) ?? []), ...(scope.tag ?? [])])].map((tag) => (
-                <option key={tag} value={tag}>
-                  #{tag}
-                </option>
-              ))}
-            </PillSelect>
-            <PillSelect
-              className="pillsel--sky"
-              label={t("filters.kind")}
-              value={scope.kind ?? ""}
-              onChange={(v) => setScope({ ...scope, kind: v })}
-            >
-              <option value="">{t("filters.kind_any")}</option>
-              <optgroup label={t("filters.kinds")}>
-                {kinds.data?.map((k) => (
-                  <option key={k.code} value={k.code}>
-                    {kindLabel(kinds.data, k.code, i18n.language)}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label={t("filters.classes")}>
-                {classes.data?.map((k) => (
-                  <option key={k.code} value={k.code}>
-                    {kindLabel(classes.data, k.code, i18n.language)}
-                  </option>
-                ))}
-              </optgroup>
-            </PillSelect>
-            <PillSelect
-              className="pillsel--sky"
-              label={t("home.folder")}
-              value={scope.folder ?? ""}
-              onChange={(v) => setScope({ ...scope, folder: v })}
-            >
-              <option value="">{t("home.folder_any")}</option>
-              {flatFolders(tree.data?.folders ?? []).map((f) => (
-                <option key={f.path} value={f.path}>
-                  {"  ".repeat(f.depth)}
-                  {f.name}
-                </option>
-              ))}
-              <option value="-">{t("folders.unfiled")}</option>
-            </PillSelect>
-            {scoped && (
-              <button
-                type="button"
-                className="pillsel pillsel--sky pillsel--reset"
-                onClick={() => setScope({})}
-              >
-                <Icon name="cross" size={12} />
-                {t("filters.reset")}
-              </button>
-            )}
+    <div ref={home} className="home">
+      <header className="home__head">
+        <div className="home__intro">
+          <h1>{base.data?.name ?? "amemo"}</h1>
+          {line && <p className="home__line">{line}</p>}
+        </div>
+        <div className="home__actions">
+          {center && (
+            <button type="button" className="navlink" onClick={() => set({ center: undefined })}>
+              {t("sky.all")}
+            </button>
+          )}
+          {/* biome-ignore lint/a11y/useSemanticElements: a segmented control; native radios inside */}
+          <div className="home__author" role="radiogroup" aria-label={t("roles.author")}>
+            {AUTHOR_SCOPES.map((value) => (
+              <label key={value} data-checked={value === authorScope || undefined}>
+                <input
+                  type="radio"
+                  name={`${filtersId}-author`}
+                  value={value}
+                  checked={value === authorScope}
+                  onChange={() => set({ author: value === "all" ? undefined : value })}
+                />
+                {t(`roles.toggle_${value}`)}
+              </label>
+            ))}
+          </div>
+          <Button
+            size="sm"
+            variant="tertiary"
+            className="home__disclosure"
+            aria-expanded={statsOpen}
+            aria-controls={`${filtersId}-stats`}
+            onPress={() => setStatsOpen(!statsOpen)}
+          >
+            {t("roles.stats")}
+            <Icon name="down" size={14} />
+          </Button>
+          <Button
+            ref={filtersButton}
+            size="sm"
+            variant="tertiary"
+            className="home__disclosure"
+            aria-expanded={filtersOpen}
+            aria-controls={filtersId}
+            aria-describedby={active.length ? `${filtersId}-active` : undefined}
+            onPress={() => setFiltersOpen(!filtersOpen)}
+          >
+            {t("filters.title")}
+            <Icon name="down" size={14} />
+          </Button>
+        </div>
+        {active.length > 0 && (
+          <div className="home__current">
+            <span id={`${filtersId}-active`}>{active.join(" · ")}</span>
+            <Button size="sm" variant="ghost" className="home__reset" onPress={clearFilters}>
+              {t("home.clear")}
+            </Button>
           </div>
         )}
-      </div>
-      {star && (
-        <div className="home__card">
-          <StarCard star={star} floating onAround={(id) => set({ center: id })} />
-        </div>
-      )}
-      <div className="home__foot">
-        <ul className="legend" aria-label={t("home.legend")}>
-          {FAM.map((f) => (
-            <li key={f} data-family={f}>
+        <section
+          id={`${filtersId}-stats`}
+          hidden={!statsOpen}
+          className="home__panel home__stats"
+          aria-label={t("roles.stats")}
+        >
+          {roles.data ? (
+            <>
+              <dl>
+                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
+                  <div key={key}>
+                    <dt>{t(`roles.stat_${key}`)}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="home__label">
+                {t("roles.rule", { scope: t(`roles.scope_${authorScope}`), rules: roles.data.rules })}
+              </p>
+            </>
+          ) : roles.isError ? (
+            <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
+          ) : statsOpen ? (
+            <p className="home__label">{t("region.loading")}</p>
+          ) : null}
+        </section>
+        <section
+          id={filtersId}
+          hidden={!filtersOpen}
+          className="home__panel"
+          aria-label={t("home.scope")}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setFiltersOpen(false);
+              filtersButton.current?.focus();
+            }
+          }}
+        >
+          <p className="home__label" id={`${filtersId}-highlight`}>
+            {t("home.filters")}
+          </p>
+          <ToggleButtonGroup
+            size="sm"
+            selectionMode="multiple"
+            selectedKeys={new Set([...fams, ...(pending ? ["pending"] : [])])}
+            onSelectionChange={(keys) => {
+              const k = [...keys].map(String);
+              set({
+                f: k.filter((x) => x !== "pending").join(",") || undefined,
+                pending: k.includes("pending") || undefined,
+              });
+            }}
+            aria-labelledby={`${filtersId}-highlight`}
+            className="home__filters"
+          >
+            {[...FAM, "pending"].map((f, i) => (
+              <ToggleButton key={f} id={f} className="home__chip" data-family={f}>
+                {i > 0 && <ToggleButtonGroup.Separator />}
+                <i aria-hidden="true" />
+                {t(`home.f_${f}`)}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+          {!center && (
+            // biome-ignore lint/a11y/useSemanticElements: строка фильтров неба, не поля формы
+            <div className="home__scope" role="group" aria-label={t("home.scope")}>
+              <PillSelect
+                label={t("filters.tag")}
+                value={scope.tag?.[0] ?? ""}
+                onChange={(v) => setScope({ ...scope, tag: v ? [v] : [] })}
+              >
+                <option value="">{t("home.tag_any")}</option>
+                {[...new Set([...(tags.data?.map((x) => x.tag) ?? []), ...(scope.tag ?? [])])].map((tag) => (
+                  <option key={tag} value={tag}>
+                    #{tag}
+                  </option>
+                ))}
+              </PillSelect>
+              <PillSelect
+                label={t("filters.kind")}
+                value={scope.kind ?? ""}
+                onChange={(v) => setScope({ ...scope, kind: v })}
+              >
+                <option value="">{t("filters.kind_any")}</option>
+                {scope.kind && !kindOptions.some((k) => k.code === scope.kind) && (
+                  <option value={scope.kind}>{scope.kind}</option>
+                )}
+                <optgroup label={t("filters.kinds")}>
+                  {kinds.data?.map((k) => (
+                    <option key={k.code} value={k.code}>
+                      {kindLabel(kinds.data, k.code, i18n.language)}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label={t("filters.classes")}>
+                  {classes.data?.map((k) => (
+                    <option key={k.code} value={k.code}>
+                      {kindLabel(classes.data, k.code, i18n.language)}
+                    </option>
+                  ))}
+                </optgroup>
+              </PillSelect>
+              <PillSelect
+                label={t("home.folder")}
+                value={scope.folder ?? ""}
+                onChange={(v) => setScope({ ...scope, folder: v })}
+              >
+                <option value="">{t("home.folder_any")}</option>
+                {scope.folder && scope.folder !== "-" && !folders.some((f) => f.path === scope.folder) && (
+                  <option value={scope.folder}>{scope.folder}</option>
+                )}
+                {folders.map((f) => (
+                  <option key={f.path} value={f.path}>
+                    {"  ".repeat(f.depth)}
+                    {f.name}
+                  </option>
+                ))}
+                <option value="-">{t("folders.unfiled")}</option>
+              </PillSelect>
+            </div>
+          )}
+          <ul className="legend" aria-label={t("home.legend")}>
+            {FAM.map((f) => (
+              <li key={f} data-family={f}>
+                <i aria-hidden="true" />
+                {t(`home.f_${f}`)}
+              </li>
+            ))}
+            <li data-ring="object">
               <i aria-hidden="true" />
-              {t(`home.f_${f}`)}
+              {t("home.l_object")}
             </li>
-          ))}
-          <li data-ring="object">
-            <i aria-hidden="true" />
-            {t("home.l_object")}
-          </li>
-          <li data-ring="pending">
-            <i aria-hidden="true" />
-            {t("home.l_pending")}
-          </li>
-        </ul>
+            <li data-ring="pending">
+              <i aria-hidden="true" />
+              {t("home.l_pending")}
+            </li>
+          </ul>
+        </section>
+      </header>
+      <div className="home__stage">
+        <Sky
+          viewRef={readView}
+          initialView={visit?.key === router.state.location.state.__TSR_key ? visit?.view : undefined}
+          height="100%"
+          centerRef={center}
+          project={project}
+          filter={filter}
+          card="floating"
+          depth={depth}
+          onDepthChange={setDepth}
+          onAround={(id) => set({ center: id })}
+          selected={selected}
+          onSelect={setSelected}
+          onSummary={setSummary}
+          scope={center ? undefined : scope}
+          author={authorScope}
+          group={group}
+        />
+      </div>
+      <div className="home__foot">
         <span className="home__keys">{t("home.keys")}</span>
+        <Link className="navlink" to="/" search={{}}>
+          {t("capture.backToCapture")}
+        </Link>
         <Link className="navlink" to="/records">
           {t("home.all")}
         </Link>

@@ -1,0 +1,74 @@
+// Моки фонового связывания и истории связей: /maintenance — снимок синтетического режима службы
+// (amemo.maintenance.status.synthetic), /link-proposals и /link-vetoes — пустая история. Тесты подставляют свои ответы.
+import { HttpResponse, http } from "msw";
+import synthetic from "../features/maintenance/synthetic.json";
+
+let state = structuredClone(synthetic.idle);
+
+const SAMPLE = {
+  proposal_id: "0193b7c2-5e1a-7d40-9f2e-0000000000f1",
+  rel: "see_also",
+  src: {
+    ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000018",
+    revision: 1,
+    quote: "Нужен ли обогрев датчика В-2 зимой, если он обмерзает при влажности выше 90 %?",
+    start: 0,
+    end: 78,
+  },
+  dst: {
+    ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
+    revision: 3,
+    quote: "Погрешность влажности В-2 растёт при обмерзании чувствительного элемента",
+    start: 0,
+    end: 71,
+  },
+  reason:
+    "Обе записи об одном датчике и одном условии — обмерзании; вопрос об обогреве продолжает наблюдение.",
+  rules_version: "linking/1",
+  origin: "linker",
+  parent_id: null,
+  state: "published",
+  pending_reason: null,
+  link_id: "ln-1",
+  proposer_model: "claude-opus-5-5",
+  proposer_model_source: "observed",
+  created_at: "2026-12-04T03:30:00+00:00",
+  decided_at: "2026-12-04T03:35:00+00:00",
+  reviews: [
+    {
+      verdict: "accept",
+      reason: "Переход объясним: общее условие, разные вопросы.",
+      outcome: "applied",
+      void_reason: null,
+      reviewer_model: "claude-sonnet-5-5",
+      reviewer_model_source: "observed",
+      counter_id: null,
+      link_id: "ln-1",
+      created_at: "2026-12-04T03:33:00+00:00",
+      finalized_at: "2026-12-04T03:35:00+00:00",
+    },
+  ],
+};
+export const resetMaintenance = () => {
+  state = structuredClone(synthetic.idle);
+};
+
+export const handlersLinking = [
+  http.get("/api/v1/maintenance", () => HttpResponse.json(state)),
+  http.put("/api/v1/maintenance", async ({ request }) => {
+    const body = (await request.json()) as { enabled?: boolean; paused?: boolean; allow_clarity?: boolean };
+    if (typeof body.enabled === "boolean") state.enabled = body.enabled;
+    if (typeof body.allow_clarity === "boolean") state.allow_clarity = body.allow_clarity;
+    if (typeof body.paused === "boolean") state.paused = body.paused;
+    state.state = state.paused ? "paused" : state.enabled ? "idle" : "off";
+    return HttpResponse.json(state);
+  }),
+  http.post("/api/v1/maintenance/run", () => HttpResponse.json(state, { status: 202 })),
+  // у записи образца «история» связь ln-1 прошла независимую проверку — для вида «Почему?» в режиме моков
+  http.get("/api/v1/link-proposals", ({ request }) => {
+    const atom = new URL(request.url).searchParams.get("atom");
+    const items = atom === SAMPLE.dst.ref ? [SAMPLE] : [];
+    return HttpResponse.json({ items, total: items.length });
+  }),
+  http.get("/api/v1/link-vetoes", () => HttpResponse.json({ items: [], total: 0 })),
+];

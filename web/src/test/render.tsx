@@ -37,5 +37,5 @@ export async function renderWithApp(ui: ReactNode, path = "/") {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { ...result, router };
+  return { ...result, router, client };
 }

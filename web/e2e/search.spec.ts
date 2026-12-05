@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("поиск из верхней строки: точное совпадение кода первым", async ({ page, isMobile }) => {
   await page.goto("./records");
-  const box = page.getByRole("combobox", { name: "Поиск по базе" });
+  const box = page.getByRole("combobox", { name: "Найти в памяти" });
   await box.fill("погрешность");
   await box.press("Enter");
   await expect(page).toHaveURL(/\/search\?.*q=/);
@@ -14,6 +14,7 @@ test("поиск из верхней строки: точное совпаден
 
 test("фильтр вида попадает в URL", async ({ page }) => {
   await page.goto("./search?q=погрешность");
+  await page.getByText("Фильтры", { exact: true }).click();
   await page.getByRole("button", { name: "Урок" }).click();
   await expect(page).toHaveURL(/kind=lesson(&|$)/);
   await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
@@ -24,7 +25,7 @@ test("клавиша / ставит курсор в поиск", async ({ page, 
   await page.goto("./records");
   await expect(page.getByRole("link", { name: /Диапазон температуры Т-1/ })).toBeVisible();
   await page.keyboard.press("/");
-  await expect(page.getByRole("combobox", { name: "Поиск по базе" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Найти в памяти" })).toBeFocused();
 });
 
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {

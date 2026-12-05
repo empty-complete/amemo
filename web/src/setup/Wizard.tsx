@@ -404,13 +404,20 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
               </Button>
             </li>
           </ol>
-          <p
-            className="wz__meta wz__plugin-state"
-            role="status"
-            data-state={plugin?.synced ? "done" : "waiting"}
-          >
-            {plugin?.synced ? t("plugin.synced") : t("plugin.waiting")}
-          </p>
+          {plugin &&
+            ("error" in plugin ? (
+              <p className="wz__error" role="alert">
+                {plugin.error}
+              </p>
+            ) : (
+              <p
+                className="wz__meta wz__plugin-state"
+                role="status"
+                data-state={plugin.synced ? "done" : "waiting"}
+              >
+                {plugin.synced ? t("plugin.synced") : t("plugin.waiting")}
+              </p>
+            ))}
         </div>
         <PluginHowTo file={file} />
       </div>

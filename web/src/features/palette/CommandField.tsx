@@ -18,6 +18,7 @@ import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { MOD_KEY } from "../../ui/platform";
 import { recordPath } from "../records/RecordList";
+import { readScope } from "../search/scope";
 import "./palette.css";
 
 type Hit = components["schemas"]["SearchHit"];
@@ -38,8 +39,17 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
   const navigate = useNavigate();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   const [text, setText] = useState("");
+  // a leading ! switches the field to Mine; the mark stays visible until removed or Backspace on an empty field
+  const [mine, setMine] = useState(false);
   const [hits, setHits] = useState<Hit[]>([]);
   const query = useDebounced(text.trim(), 150);
+  const type = (value: string) => {
+    const read = readScope(value);
+    if (read.scope === "mine") {
+      setMine(true);
+      setText(read.q);
+    } else setText(value);
+  };
 
   useEffect(() => {
     if (!query) {
@@ -49,13 +59,13 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
     let live = true;
     const src = registry.dataSources.get("amemo.records");
     src
-      ?.search(query)
+      ?.search(query, mine ? { author: "mine" } : undefined)
       .then((r) => live && setHits((r.items as Hit[]).slice(0, 6)))
       .catch(() => live && setHits([]));
     return () => {
       live = false;
     };
-  }, [query]);
+  }, [query, mine]);
 
   const commands = useMemo(() => {
     const s = text.trim().toLowerCase();
@@ -79,14 +89,23 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
     const it = all.find((i) => i.id === key);
     if (!it) return;
     setText("");
+    setMine(false);
     if (it.kind === "record") navigate(recordPath(it.hit.ref));
     else it.cmd.run({ navigate: (to) => navigate({ to: to as never }) });
   };
   const toResults = () => {
     const v = text.trim();
-    if (v) navigate({ to: "/search", search: { q: v, kind: [], status: [], limit: 10 } });
+    if (!v && !mine) return;
+    navigate({
+      to: "/search",
+      search: { q: v, kind: [], status: [], limit: 10, author: mine ? "mine" : "all" },
+    });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && mine && !e.currentTarget.value) {
+      setMine(false);
+      return;
+    }
     // Enter без подсвеченного варианта — к странице результатов
     if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) toResults();
   };
@@ -96,7 +115,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       className="bar__search"
       aria-label={t("nav.search")}
       inputValue={text}
-      onInputChange={setText}
+      onInputChange={type}
       onSelectionChange={pick}
       selectedKey={null}
       allowsCustomValue
@@ -105,6 +124,17 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       items={sections}
     >
       <Icon name="search" />
+      {mine && (
+        <button
+          type="button"
+          className="bar__scope"
+          aria-label={t("palette.mineRemove")}
+          title={t("search.scopeHint")}
+          onClick={() => setMine(false)}
+        >
+          {t("search.scopeMine")}
+        </button>
+      )}
       <Input ref={ref} type="search" placeholder={t("nav.search")} onKeyDown={onKeyDown} />
       <kbd>{MOD_KEY}</kbd>
       <kbd>K</kbd>

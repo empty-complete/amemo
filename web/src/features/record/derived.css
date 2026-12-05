@@ -1,0 +1,133 @@
+/* «Parts and groups» on the card and its dialogs (Derived.tsx) */
+.derived p {
+  margin: 0 0 var(--s-xs);
+}
+.derived__h3 {
+  margin: var(--s-sm) 0 var(--s-2xs);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.derived__quote {
+  display: block;
+  margin-top: var(--s-3xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+}
+.derived__note {
+  display: block;
+  color: var(--warning);
+  font-size: var(--t-meta);
+}
+.derived__parts,
+.derived__groups,
+.derived__links,
+.derived__segs,
+.derived__edit {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-xs);
+  padding-left: var(--s-md);
+  overflow-wrap: anywhere;
+}
+.derived__groups {
+  padding-left: 0;
+  list-style: none;
+}
+.derived__groups li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-xs);
+}
+.derived__group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.derived__group .name {
+  text-decoration: underline;
+}
+.derived__map {
+  font-size: var(--t-label);
+}
+.derived__cut {
+  display: block;
+  margin: var(--s-3xs) 0;
+  border: 1px dashed var(--separator);
+  border-radius: var(--r-panel);
+  padding: 0 var(--s-xs);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-meta);
+  cursor: pointer;
+}
+.derived__cut[aria-pressed="true"] {
+  border-style: solid;
+  color: inherit;
+}
+.derived__field {
+  display: grid;
+  gap: var(--s-3xs);
+  font-size: var(--t-label);
+}
+.derived__field input,
+.derived__field textarea,
+.derived__row select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--separator);
+  border-radius: var(--r-field, 6px);
+  padding: var(--s-2xs) var(--s-xs);
+  background: var(--field-background, transparent);
+  color: inherit;
+  font: inherit;
+}
+.derived__skip {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  font-size: var(--t-label);
+}
+.derived__edit .is-skipped textarea {
+  opacity: 0.5;
+}
+.derived__label {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.derived__pick {
+  display: grid;
+  gap: var(--s-2xs);
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.derived__actions,
+.derived__row {
+  display: grid;
+  gap: var(--s-xs);
+}
+.derived__error {
+  color: var(--danger);
+  font-size: var(--t-label);
+}
+.derived__report {
+  border-left: 3px solid var(--separator);
+  padding-left: var(--s-sm);
+}
+.derived-modal {
+  width: min(640px, calc(100% - 2 * var(--s-md)));
+  max-height: calc(100dvh - 2 * var(--s-lg));
+  overflow: auto;
+}

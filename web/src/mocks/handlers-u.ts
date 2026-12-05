@@ -31,12 +31,18 @@ export const handlersU = [
     return HttpResponse.json(st);
   }),
   http.post("/api/v1/updates/install", () => {
-    if (st.state === "installing") return problem("update_busy", "Уже ставится", "Установка уже идёт.");
-    if (!st.latest) return problem("no_update", "Ставить нечего", "Новее текущей версии нет.");
+    if (st.state === "installing")
+      return problem("update_busy", "Update in progress", "An update is already being installed.");
+    if (!st.latest)
+      return problem(
+        "no_update",
+        "No updates",
+        "No updates available. Run amemo update check to check again.",
+      );
     const to = st.latest.version;
-    st = { ...st, state: "installing", message: `Ставится ${to}…` };
+    st = { ...st, state: "installing", message: `Installing ${to}.` };
     setTimeout(() => {
-      st = { ...st, state: "ready", message: `${to} установлена — перезапуск, когда служба освободится.` };
+      st = { ...st, state: "ready", message: `Update ${to} installed. The service will restart when idle.` };
     }, 600);
     return HttpResponse.json(st, { status: 202 });
   }),

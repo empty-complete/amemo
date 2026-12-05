@@ -305,8 +305,19 @@ a.pill:hover {
   display: grid;
   min-width: 0;
 }
+.src.attached-file {
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  text-decoration: none;
+}
+.attached-file .name {
+  overflow-wrap: anywhere;
+}
 .src .name {
   font-weight: 500;
+}
+.attached-file:is(:hover, :focus-visible) .name {
+  text-decoration: underline;
 }
 .src .place {
   color: var(--muted);
@@ -482,6 +493,12 @@ a.pill:hover {
 .side__panel--sky {
   padding: var(--s-sm) var(--s-md) var(--s-md);
 }
+.side__panel--sky > .skywin {
+  height: 100%;
+  grid-template-rows: minmax(min(12rem, 100%), 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: auto;
+}
 .side--collapsed {
   display: grid;
   align-content: start;
@@ -651,4 +668,13 @@ a.pill:hover {
   font-size: var(--t-meta);
   line-height: 1.45;
   text-wrap: pretty;
+}
+
+.hist__compare {
+  grid-column: 1 / -1;
+}
+.hist__compare select {
+  display: inline-block;
+  max-width: 10em;
+  width: auto;
 }

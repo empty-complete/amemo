@@ -3,6 +3,85 @@ import { expect, type Page, test } from "@playwright/test";
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
+test.describe("English memory map", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({ page }) => {
+    await page.goto("./");
+    await page.getByRole("link", { name: "Memory Map", exact: true }).click();
+    await expect(page.getByText("Memory Map · 23 atoms · 8 objects · 35 links")).toBeVisible();
+    const filters = page.getByRole("button", { name: "Filters", exact: true });
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+    const review = page.getByRole("button", { name: "Awaiting a decision" });
+    const folder = page.getByRole("combobox", { name: "Folder" });
+    const legend = page.getByRole("list", { name: "Legend" });
+    for (const control of [review, folder, legend]) await expect(control).toBeHidden();
+    await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "3D", exact: true })).toBeVisible();
+    await filters.press("Enter");
+    for (const control of [review, folder, legend]) await expect(control).toBeVisible();
+    await folder.press("Escape");
+    await expect(filters).toBeFocused();
+    await expect(filters).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("overview and selection name the records shown", async ({ page }) => {
+    await page.goto("./?view=map");
+    await expect(page.getByText("Memory Map · 23 atoms · 8 objects · 35 links")).toBeVisible();
+    await expect(page.getByRole("application")).toMatchAriaSnapshot(
+      '- application "Memory Map. 31 records, 35 links. Arrow keys follow links, Enter opens the record, Esc clears the selection"',
+    );
+    for (const [ref, card] of [
+      [A3, "Selected atom"],
+      [E3, "Selected object"],
+    ]) {
+      await page.goto(`./?center=${ref}`);
+      const map = page.getByRole("application", { name: /^Memory Map\. \d+ records/ });
+      await map.press("ArrowRight");
+      await expect(page.getByRole("region", { name: card })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Whole memory map" })).toBeVisible();
+    }
+    await page.goto("./review");
+    await expect(page.getByRole("heading", { name: /Review/, level: 1 })).toBeVisible();
+  });
+
+  test("a filter with no matches reports an empty map", async ({ page }) => {
+    await page.goto("./?kind=absent-test-kind");
+    await expect(page.getByText("Filtered map · 0 atoms · 0 objects · 0 links")).toBeVisible();
+    await expect(page.getByRole("application")).toHaveAccessibleName(/^Memory Map\. 0 records, 0 links\./);
+    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await expect(page.getByText("Kind · absent-test-kind", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAccessibleDescription(
+      "Kind · absent-test-kind",
+    );
+    await page.getByRole("button", { name: "Clear filters" }).press("Enter");
+    await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
+    await expect(page.getByText("Memory Map · 23 atoms · 8 objects · 35 links")).toBeVisible();
+    expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
+  });
+
+  test("clearing a neighbourhood highlight preserves the overview folder", async ({ page }) => {
+    await page.goto(`./?center=${E3}&folder=Archive&f=object&pending=true`);
+    await expect(page.getByText("Highlighted · Objects, Awaiting a decision")).toBeVisible();
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await expect(page.getByRole("button", { name: "Clear filters" })).toBeHidden();
+    const query = new URL(page.url()).searchParams;
+    expect(query.get("center")).toBe(E3);
+    expect(query.get("folder")).toBe("Archive");
+    expect(query.has("pending")).toBe(false);
+    expect(query.has("f")).toBe(false);
+    await page.getByRole("button", { name: "Whole memory map" }).click();
+    await expect(page.getByText("Folder · Archive")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+  });
+});
+
 type Handle = {
   screen: (id: string) => { x: number; y: number } | null;
   count: () => number;
@@ -46,12 +125,15 @@ async function star(page: Page, id: string) {
   return prev;
 }
 
-test("главная — небо: итог, звезда открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
-  await page.goto("./");
-  await expect(page.getByText("23 записи о 8 объектах, 3 ждут решения")).toBeVisible();
+test("карта памяти: звезда открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
+  await page.goto("./?view=map");
+  await expect(page.getByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeVisible();
+  await expect(page.getByRole("application")).toMatchAriaSnapshot(
+    '- application "Карта памяти. 31 запись, 35 связей. Стрелки — переход по связям, Enter — открыть запись, Esc — снять выбор"',
+  );
   const p = await star(page, A3);
   await page.mouse.click(p.x, p.y);
-  const card = page.getByRole("region", { name: "Выбранная звезда" });
+  const card = page.getByRole("region", { name: "Выбранный атом" });
   await expect(card).toContainText("Погрешность влажности В-2: ±2 %");
   await card.getByRole("link", { name: "Открыть" }).click();
   await expect(
@@ -60,30 +142,34 @@ test("главная — небо: итог, звезда открывает к�
 });
 
 test("фильтр «Объекты» приглушает записи и попадает в адрес", async ({ page }) => {
-  await page.goto("./");
+  await page.goto("./?view=map");
   await star(page, E3);
+  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
   await page.getByRole("button", { name: "Объекты" }).click();
   await expect(page).toHaveURL(/f=object/);
   const dim = await page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.dim());
   expect(dim).toContain(A3);
   expect(dim).not.toContain(E3);
+  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
+  await expect(page.getByText("Выделено · Объекты")).toBeVisible();
+  await expect(page.getByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeVisible();
 });
 
 test("клавиатура: фокус на небе, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto(`./entity/${E3}`);
   await star(page, E3);
-  await page.getByRole("application", { name: /^Небо:/ }).focus();
+  await page.getByRole("application", { name: /^Карта памяти\./ }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("region", { name: "Выбранная звезда" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Выбранный объект" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("region", { name: "Выбранная звезда" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Выбранный объект" })).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/(atom|entity)\//);
 });
 
-test("глубина 1 уменьшает окрестность; большая база — честная строка", async ({ page }) => {
+test("глубина 1 уменьшает окрестность; главная загружает весь проект одним запросом", async ({ page }) => {
   await page.goto(`./entity/${E3}`);
   await star(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count());
@@ -91,8 +177,15 @@ test("глубина 1 уменьшает окрестность; большая
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count()))
     .toBeLessThan(before);
+  const graphRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/v1/graph") graphRequests.push(url.searchParams.toString());
+  });
   await page.goto("./?project=big");
-  await expect(page.getByText("Показано 300 звёзд из 420", { exact: false })).toBeVisible();
+  await expect(page.getByRole("application", { name: /^Карта памяти\. 420 / })).toBeVisible();
+  expect(graphRequests).toHaveLength(1);
+  expect(new URLSearchParams(graphRequests[0]).get("limit")).toBe("all");
 });
 
 test("запись: «Окрестность» — вкладка правой панели, небо видно без прокрутки", async ({
@@ -105,9 +198,81 @@ test("запись: «Окрестность» — вкладка правой �
   if (isMobile) await tab.scrollIntoViewIfNeeded();
   await tab.click();
   const w = page.getByRole("tabpanel", { name: "Окрестность" });
-  const sky = w.getByRole("application", { name: /^Небо: 8 звёзд/ });
+  const sky = w.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
   if (isMobile) await sky.scrollIntoViewIfNeeded();
-  await expect(sky).toBeInViewport();
+  const canvas = sky.locator("canvas").first();
+  await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(200);
+  await expect(canvas).toBeInViewport({ ratio: 0.9 });
+  const depth = w.getByRole("radio", { name: "Глубина 1" });
+  await depth.click();
+  await expect(depth).toBeChecked();
+  expect(
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      return root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight;
+    }),
+  ).toBe(true);
+});
+
+test("Вписать оставляет поля для всех записей большого 2D-графа в узком окне", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const graph = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/graph");
+  await page.goto("./?project=big");
+  const canvas = page.locator(".sky__canvas canvas").first();
+  await expect(canvas).toBeVisible();
+  await page.getByRole("button", { name: "Вписать" }).press("Enter");
+  const data = (await (await graph).json()) as { nodes: { ref: string }[] };
+  const ids = data.nodes.map((node) => node.ref);
+  expect(ids).toHaveLength(420);
+  await expect
+    .poll(() =>
+      canvas.evaluate((el, refs) => {
+        const sky = (window as unknown as { __amemoSky: Handle }).__amemoSky;
+        const box = el.getBoundingClientRect();
+        const padding = Math.min(96, Math.min(box.width, box.height) * 0.15) - 1;
+        return refs.filter((ref) => {
+          const point = sky.screen(ref);
+          return (
+            point &&
+            point.x >= box.left + padding &&
+            point.x <= box.right - padding &&
+            point.y >= box.top + padding &&
+            point.y <= box.bottom - padding
+          );
+        }).length;
+      }, ids),
+    )
+    .toBe(ids.length);
+});
+
+test("клавиша Вписать восстанавливает кадр после увеличения в 3D", async ({ page, isMobile }) => {
+  test.skip(isMobile, "масштабирование колесом на компьютере");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./?view=map");
+  const mode = page.getByRole("button", { name: "3D", exact: true });
+  await mode.press("Enter");
+  const canvas = page.locator(".sky__canvas canvas[data-engine]").first();
+  await expect(canvas).toBeVisible();
+  const fit = page.getByRole("button", { name: "Вписать" });
+  await fit.focus();
+  // Дождаться двух одинаковых кадров: камера и WebGL уже показали исходную укладку.
+  let framed = await canvas.screenshot();
+  await expect
+    .poll(async () => {
+      const frame = await canvas.screenshot();
+      const stable = frame.equals(framed);
+      framed = frame;
+      return stable;
+    })
+    .toBe(true);
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("3D canvas is missing");
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.7);
+  await page.mouse.wheel(0, -600);
+  await expect.poll(async () => (await canvas.screenshot()).equals(framed)).toBe(false);
+  await fit.press("Space");
+  await expect.poll(async () => (await canvas.screenshot()).equals(framed)).toBe(true);
 });
 
 test("правая панель: ширина стрелками, свёрнутость и вкладка переживают перезагрузку", async ({
@@ -159,13 +324,13 @@ test("новая запись загорается звездой", async ({ pag
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count()))
     .toBe(before + 1);
-  await expect(page.getByRole("region", { name: "Выбранная звезда" })).toContainText("Новая заметка");
+  await expect(page.getByRole("region", { name: "Выбранный атом" })).toContainText("Новая заметка");
 });
 
 test("небо светлое в светлой теме и тёмное в тёмной", async ({ page }) => {
   const lightness = () =>
     page.evaluate(() => {
-      // цвет фона неба на главной: из токена --sky, приведённого браузером
+      // цвет фона карты из токена --sky, приведённого браузером
       const el = document.createElement("div");
       el.style.color = "var(--sky)";
       document.body.append(el);
@@ -177,7 +342,7 @@ test("небо светлое в светлой теме и тёмное в тё
       return rgb?.[1] ? Number(rgb[1]) / 255 : -1;
     });
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("./");
+  await page.goto("./?view=map");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   expect(await lightness()).toBeGreaterThan(0.85);
   await page.emulateMedia({ colorScheme: "dark" });
@@ -186,15 +351,15 @@ test("небо светлое в светлой теме и тёмное в тё
   expect(await lightness()).toBeLessThan(0.25);
 });
 
-test("небо главной сужается видом; выбор переживает возврат на главную", async ({ page }) => {
+test("карта памяти запоминает фильтр по виду при повторном открытии", async ({ page }) => {
   const count = () =>
     page.evaluate(() => (window as unknown as { __amemoSky?: Handle }).__amemoSky?.count() ?? 0);
-  await page.goto("./");
+  await page.goto("./?view=map");
   await expect.poll(count).toBeGreaterThan(0);
   const all = await count();
-  // фильтры — строкой компактных списков под семьями
+  await page.getByRole("button", { name: "Фильтры", exact: true }).click();
   await page
-    .getByRole("group", { name: "Что показать на небе" })
+    .getByRole("group", { name: "Фильтры карты памяти" })
     .getByRole("combobox", { name: "Вид" })
     .selectOption("parameter");
   await expect(page).toHaveURL(/kind=parameter/);
@@ -202,12 +367,13 @@ test("небо главной сужается видом; выбор переж
   const some = await count();
   expect(some).toBeGreaterThan(0);
   await page.goto("./records");
-  await page.goto("./");
+  await page.goto("./?view=map");
   await expect(page).toHaveURL(/kind=parameter/);
   await expect.poll(count).toBe(some);
-  await page
-    .getByRole("group", { name: "Что показать на небе" })
-    .getByRole("button", { name: "Сбросить" })
-    .click();
+  await expect(page.getByRole("button", { name: "Фильтры", exact: true })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await page.getByRole("button", { name: "Сбросить фильтры" }).click();
   await expect.poll(count).toBe(all);
 });

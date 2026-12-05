@@ -103,12 +103,10 @@ fn on_path(names: &[&str]) -> bool {
     env::split_paths(&path).any(|dir| names.iter().any(|name| dir.join(name).is_file()))
 }
 
-/// Языки интерфейса amemo — ru и en: прежний выбор из amemo.toml, иначе язык Windows.
+/// Use the saved setup language, defaulting to English for a new profile.
 fn lang() -> String {
     match paths::config_value("lang").as_deref() {
         Some("ru") => "ru".into(),
-        Some("en") => "en".into(),
-        _ if winpath::prefers_russian() => "ru".into(),
         _ => "en".into(),
     }
 }
@@ -273,6 +271,32 @@ pub fn amemo(runtime: &Path) -> Command {
     }
     no_window(&mut command);
     command
+}
+
+/// Keep the command's Problem detail or stderr tail on failure. Each caller decodes the stdout it needs.
+pub(super) fn amemo_stdout(runtime: &Path, args: &[&str], stderr_lines: usize) -> Result<Vec<u8>, String> {
+    let name = args.join(" ");
+    let output = amemo(runtime)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("amemo {name}: {e}"))?;
+    stdout_or_detail(output, stderr_lines).map_err(|e| format!("amemo {name}: {e}"))
+}
+
+fn stdout_or_detail(output: std::process::Output, stderr_lines: usize) -> Result<Vec<u8>, String> {
+    if output.status.success() {
+        return Ok(output.stdout);
+    }
+    if let Ok(problem) = serde_json::from_slice::<serde_json::Value>(&output.stdout) {
+        if let Some(detail) = problem.get("detail").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            return Err(detail.to_owned());
+        }
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lines: Vec<_> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    let tail = lines[lines.len().saturating_sub(stderr_lines)..].join("\n");
+    Err(if tail.is_empty() { output.status.to_string() } else { tail })
 }
 
 pub fn no_window(command: &mut Command) {
@@ -475,20 +499,13 @@ pub fn plugin_path() -> PathBuf {
 /// (`amemo install claude-code --unless-synced`, спецификация п. 10). Ответ — загружен ли плагин.
 pub fn reconcile_claude(paths: &Paths) -> Result<bool, String> {
     let runtime = paths.current().ok_or("комплект amemo не найден")?;
-    let output = amemo(&runtime)
-        .args(["install", "claude-code", "--unless-synced", "--json"])
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("amemo install claude-code: {e}"))?;
-    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    if !output.status.success() {
-        let text = String::from_utf8_lossy(&output.stderr);
-        let detail = reply.get("detail").and_then(|d| d.as_str()).map(str::to_string);
-        return Err(format!("amemo install claude-code --unless-synced: {}", detail.unwrap_or_else(|| {
-            text.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string()
-        })));
-    }
-    let synced = reply.get("synced").and_then(|v| v.as_bool()).unwrap_or(false);
+    let stdout = amemo_stdout(&runtime, &["install", "claude-code", "--unless-synced", "--json"], 1)?;
+    plugin_synced(&stdout).map_err(|e| format!("amemo install claude-code --unless-synced: {e}"))
+}
+
+fn plugin_synced(stdout: &[u8]) -> Result<bool, String> {
+    let reply: serde_json::Value = serde_json::from_slice(stdout).map_err(|e| format!("invalid JSON: {e}"))?;
+    let synced = reply.get("synced").and_then(|v| v.as_bool()).ok_or("expected a boolean synced field")?;
     if reply.get("changed").and_then(|v| v.as_bool()).unwrap_or(false) {
         crate::log!("Claude Code: {}", if synced { "плагин из аккаунта загружен — прямая установка снята" }
                                        else { "прямая установка amemo поставлена" });
@@ -497,24 +514,27 @@ pub fn reconcile_claude(paths: &Paths) -> Result<bool, String> {
 }
 
 #[derive(Serialize)]
-pub struct PluginInfo {
-    path: String,
-    synced: bool,
+#[serde(untagged)]
+pub enum PluginInfo {
+    Checked { path: String, synced: bool },
+    Failed { path: String, error: String },
 }
 
 /// Шаг мастера «плагин»: где лежит zip и загружен ли уже плагин в Claude Code (заодно — снятие прямой установки).
 #[tauri::command]
-pub async fn setup_plugin(app: AppHandle) -> Result<PluginInfo, String> {
+pub async fn setup_plugin(app: AppHandle) -> PluginInfo {
     let paths = app.state::<crate::App>().paths.clone();
     let path = paths.state().plugin.unwrap_or_else(|| plugin_path().to_string_lossy().into_owned());
-    let synced = tauri::async_runtime::spawn_blocking(move || reconcile_claude(&paths))
+    let result = tauri::async_runtime::spawn_blocking(move || reconcile_claude(&paths))
         .await
-        .map_err(|e| e.to_string())?
-        .unwrap_or_else(|e| {
-            crate::log!("{e}");
-            false
-        });
-    Ok(PluginInfo { path, synced })
+        .unwrap_or_else(|e| Err(e.to_string()));
+    match result {
+        Ok(synced) => PluginInfo::Checked { path, synced },
+        Err(error) => {
+            crate::log!("{error}");
+            PluginInfo::Failed { path, error }
+        }
+    }
 }
 
 /// Открыть приложение Claude: его exe в обычной установке, иначе ссылка claude:// (её регистрирует приложение).
@@ -550,4 +570,48 @@ pub fn setup_show_file(path: String) -> Result<(), String> {
         command.arg(file.parent().unwrap_or(Path::new(".")));
     }
     command.spawn().map(|_| ()).map_err(|e| format!("{path}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nonzero_exit_preserves_the_problem_or_stderr() {
+        #[cfg(unix)]
+        use std::os::unix::process::ExitStatusExt;
+        #[cfg(windows)]
+        use std::os::windows::process::ExitStatusExt;
+        use std::process::{ExitStatus, Output};
+
+        let failed = |stdout: &[u8]| Output {
+            status: ExitStatus::from_raw(256),
+            stdout: stdout.to_vec(),
+            stderr: b"first\nsecond\nthird\nfourth\n".to_vec(),
+        };
+        assert_eq!(stdout_or_detail(failed(br#"{"detail":"original problem"}"#), 3), Err("original problem".into()));
+        assert_eq!(stdout_or_detail(failed(br#"{"manifest":"a.json"}"#), 3), Err("second\nthird\nfourth".into()));
+        assert_eq!(stdout_or_detail(failed(b"broken"), 1), Err("fourth".into()));
+    }
+
+    #[test]
+    fn reconciliation_requires_an_explicit_boolean() {
+        assert_eq!(plugin_synced(br#"{"synced":true,"changed":true}"#), Ok(true));
+        assert_eq!(plugin_synced(br#"{"synced":false}"#), Ok(false));
+        for reply in ["", "broken", "null", "[]", "{}", r#"{"synced":"false"}"#] {
+            assert!(plugin_synced(reply.as_bytes()).is_err(), "{reply:?}");
+        }
+    }
+
+    #[test]
+    fn plugin_info_keeps_the_zip_path_on_failure() {
+        let info = PluginInfo::Failed {
+            path: "amemo-plugin.zip".into(),
+            error: "sync failed".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(info).unwrap(),
+            serde_json::json!({"path": "amemo-plugin.zip", "error": "sync failed"})
+        );
+    }
 }

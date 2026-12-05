@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -34,11 +34,14 @@ import { ColumnGrip } from "../../ui/ColumnGrip";
 import { Icon } from "../../ui/icons";
 import { MOD } from "../../ui/platform";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
-import { collapseAll, treePick, useOpen, useTreePick } from "./folderTree";
+import { useFolderMove } from "./FolderMove";
+import { collapseAll, setFolderOpen, treePick, useOpen, useTreePick } from "./folderTree";
 import { menuStore, useMenuOpen } from "./menu";
 
 type Folder = components["schemas"]["Folder"];
 export const RECORD_MIME = "application/x-amemo-ref";
+const FOLDER_MIME = "application/x-amemo-folder";
+type DropFolder = (from: string, parent: string | null) => Promise<void>;
 const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
 
 /** Имя папки на месте: Enter — готово, Esc — отмена; ошибки службы словами под полем. */
@@ -56,7 +59,10 @@ function NameInput({
   const [v, setV] = useState(initial);
   const [err, setErr] = useState<string | null>(null);
   const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") onCancel();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onCancel();
+    }
     if (e.key !== "Enter") return;
     e.preventDefault();
     const name = v.trim();
@@ -72,6 +78,7 @@ function NameInput({
         aria-label={label}
         value={v}
         onChange={(e) => setV(e.target.value)}
+        onContextMenu={(e) => e.stopPropagation()}
         onKeyDown={onKey}
         onBlur={() => !v.trim() && onCancel()}
       />
@@ -160,15 +167,28 @@ function PointMenu({
   );
 }
 
-/** Перенос перетаскиванием на папку (to — путь, null — корень): одна заметка или все выбранные сразу. */
-function useRecordDrop(ref: RefObject<HTMLElement | null>, to: string | null, name: string) {
+/** Перенос в папку или корень: целая ветка, одна запись или выбранные записи. */
+function useTreeDrop(
+  ref: RefObject<HTMLElement | null>,
+  to: string | null,
+  name: string,
+  dropFolder?: DropFolder,
+) {
   const { t } = useTranslation();
   const move = useMoveRecord();
   const moveMany = useMoveRecords();
   return useDrop({
     ref,
-    getDropOperation: (types) => (types.has(RECORD_MIME) ? "move" : "cancel"),
+    getDropOperation: (types) =>
+      types.has(RECORD_MIME) || (dropFolder && types.has(FOLDER_MIME)) ? "move" : "cancel",
     async onDrop(e) {
+      const folder = e.items.find(
+        (it): it is TextDropItem => it.kind === "text" && it.types.has(FOLDER_MIME),
+      );
+      if (folder) {
+        await dropFolder?.(await folder.getText(FOLDER_MIME), to);
+        return;
+      }
       const refs = await Promise.all(
         (e.items as DropItem[])
           .filter((it): it is TextDropItem => it.kind === "text" && it.types.has(RECORD_MIME))
@@ -318,26 +338,47 @@ function TreeDialogs({
 
 function FolderItem({
   f,
-  current,
   edit,
   setEdit,
   error,
   onMenu,
+  dropFolder,
+  renameFolder,
 }: {
   f: Folder;
-  current: string | null;
   edit: Edit | null;
   setEdit: (e: Edit | null) => void;
   error: { path: string; text: string } | null;
   onMenu: (m: MenuAt) => void;
+  dropFolder?: DropFolder;
+  renameFolder: (from: string, to: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
   const [open, toggle] = useOpen(f.path);
-  const qc = useQueryClient();
   const ref = useRef<HTMLLIElement>(null);
-  const { dropProps, isDropTarget } = useRecordDrop(ref, f.path, f.name);
+  const { dropProps, isDropTarget } = useTreeDrop(ref, f.path, f.name, dropFolder);
+  const { dragProps } = useDrag({
+    isDisabled: !dropFolder,
+    hasDragButton: true,
+    getItems: () => [{ [FOLDER_MIME]: f.path }],
+    getAllowedDropOperations: () => ["move"],
+  });
   const mode = edit?.path === f.path ? edit.mode : "idle";
-  const listed = current === f.path;
+  const menuProps = {
+    "aria-keyshortcuts": "Shift+F10",
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      if (e.key !== "ContextMenu" && !(e.shiftKey && e.key === "F10")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = e.currentTarget.getBoundingClientRect();
+      onMenu({ at: { x: rect.left + 16, y: rect.bottom }, on: "folder", f });
+    },
+    onContextMenu: (e: MouseEvent<HTMLElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onMenu({ at: pointOf(e), on: "folder", f });
+    },
+  };
   return (
     <li ref={ref} {...dropProps} data-drop={isDropTarget || undefined}>
       {mode === "rename" ? (
@@ -348,9 +389,8 @@ function FolderItem({
           onDone={async (name) => {
             const to = f.path.includes("/") ? `${f.path.slice(0, f.path.lastIndexOf("/"))}/${name}` : name;
             try {
-              await folderApi.rename(f.path, to);
+              await renameFolder(f.path, to);
               setEdit(null);
-              for (const k of ["folders", "records"]) qc.invalidateQueries({ queryKey: [k] });
               return null;
             } catch (e) {
               return problemText(e);
@@ -358,40 +398,47 @@ function FolderItem({
           }}
         />
       ) : (
-        <button
-          type="button"
-          className="frow-btn ftoggle"
-          aria-expanded={open}
-          data-listed={listed || undefined}
-          onClick={toggle}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onMenu({ at: pointOf(e), on: "folder", f });
-          }}
-        >
-          <Icon name="chev" size={12} className="ftoggle__chev" />
-          <Icon name="folder" />
-          <span>{f.name}</span>
-          <span className="n">{f.count}</span>
-        </button>
+        <div className="folder-row">
+          <button
+            {...menuProps}
+            type="button"
+            className="frow-btn ftoggle"
+            aria-label={t(open ? "folders.collapse_folder" : "folders.expand_folder", { name: f.name })}
+            aria-expanded={open}
+            onClick={toggle}
+          >
+            <Icon name="chev" size={12} className="ftoggle__chev" />
+          </button>
+          <Link
+            {...dragProps}
+            {...menuProps}
+            to="/records"
+            search={{ folder: f.path }}
+            data-folder-path={f.path}
+            title={t("records.count", { count: f.count })}
+          >
+            <Icon name="folder" />
+            <span title={f.name}>{f.name}</span> <span className="n">{f.count}</span>
+          </Link>
+        </div>
       )}
       {error?.path === f.path && (
         <span className="fielderr" role="alert">
           {error.text}
         </span>
       )}
-      {(f.children.length > 0 || mode === "child") && (
+      {open && (f.children.length > 0 || mode === "child") && (
         <ul>
           {f.children.map((c) => (
             <FolderItem
               key={c.path}
               f={c}
-              current={current}
               edit={edit}
               setEdit={setEdit}
               error={error}
               onMenu={onMenu}
+              dropFolder={dropFolder}
+              renameFolder={renameFolder}
             />
           ))}
           {mode === "child" && (
@@ -436,8 +483,6 @@ export function Folders() {
   const tree = useQuery(q.folders());
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:");
-  const search = useSearch({ strict: false }) as { folder?: string };
-  const current = search.folder ?? null;
   const navigate = useNavigate();
   const qc = useQueryClient();
   const menuOpen = useMenuOpen();
@@ -450,7 +495,9 @@ export function Folders() {
   const [sharing, setSharing] = useState<string[] | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const area = useRef<HTMLDivElement>(null);
-  const { dropProps, isDropTarget } = useRecordDrop(area, null, t("folders.unfiled"));
+  const folderMove = useFolderMove(tree.data?.folders);
+  const dropFolder = person && session.data?.can_write ? folderMove.drop : undefined;
+  const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"), dropFolder);
   const base = useQuery(q.base());
   const count = useTreePick().size;
   const items = (() => {
@@ -468,6 +515,7 @@ export function Folders() {
         ...(person ? [{ id: "child", label: t("folders.new_inside") }] : []),
         { id: "list", label: t("folders.open_list") },
         ...(person ? ["-" as const, { id: "rename", label: t("folders.rename") }] : []),
+        ...(dropFolder ? [{ id: "move_folder", label: t("folders.move_action") }] : []),
         ...(person ? [{ id: "delete", label: t("folders.delete") }] : []),
       ];
     return [
@@ -491,8 +539,12 @@ export function Folders() {
       return;
     }
     if (k === "note") navigate({ to: "/new", search: { folder: f?.path ?? "-" } as never });
-    if (k === "child") setEdit({ path: f?.path ?? null, mode: "child" });
+    if (k === "child") {
+      if (f) setFolderOpen(f.path, true);
+      setEdit({ path: f?.path ?? null, mode: "child" });
+    }
     if (k === "rename" && f) setEdit({ path: f.path, mode: "rename" });
+    if (k === "move_folder" && f && dropFolder) folderMove.choose(f.path);
     if (k === "list") navigate({ to: "/records", search: { folder: f?.path } as never });
     if (k === "all") navigate({ to: "/records" });
     if (k === "import") navigate({ to: "/bundles", search: { tab: "import" } as never });
@@ -513,7 +565,13 @@ export function Folders() {
         ? t("tree.menu", { count })
         : t("folders.root_menu");
   return (
-    <nav id="folders" className="folders" aria-label={t("folders.title")} data-open={menuOpen || undefined}>
+    <nav
+      id="folders"
+      className="folders"
+      tabIndex={-1}
+      aria-label={t("folders.title")}
+      data-open={menuOpen || undefined}
+    >
       {/* край панели — внутри панели (ориентир страницы), но держится за сетку .body: у .folders нет position,
           поэтому прокрутка панели его не двигает и не обрезает, а курсор не попадает на полосу прокрутки */}
       <ColumnGrip
@@ -524,39 +582,98 @@ export function Folders() {
         initial={248}
         className="foldersgrip"
       />
-      {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
-          заметка, папка, импорт; перетаскивание сюда — в корень */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
-      <div
-        ref={area}
-        {...dropProps}
-        className="ftree"
-        data-drop={isDropTarget || undefined}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setMenu({ at: pointOf(e), on: "root" });
-        }}
-      >
-        <ul>
-          {tree.data?.folders.map((f) => (
-            <FolderItem
-              key={f.path}
-              f={f}
-              current={current}
-              edit={edit}
-              setEdit={setEdit}
-              error={error}
-              onMenu={setMenu}
-            />
-          ))}
-          {edit?.mode === "child" && edit.path === null && (
-            <li>
-              <NewFolder parent={null} onClose={() => setEdit(null)} />
-            </li>
-          )}
+      <div className="folders__content">
+        {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
+            заметка, папка, импорт; перетаскивание сюда — в корень */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
+        <div
+          ref={area}
+          {...dropProps}
+          className="ftree"
+          data-drop={isDropTarget || undefined}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu({ at: pointOf(e), on: "root" });
+          }}
+        >
+          {dropFolder && <span className="ftree__root">{t("folders.root")}</span>}
+          <ul>
+            {tree.data?.folders.map((f) => (
+              <FolderItem
+                key={f.path}
+                f={f}
+                edit={edit}
+                setEdit={setEdit}
+                error={error}
+                onMenu={setMenu}
+                dropFolder={dropFolder}
+                renameFolder={folderMove.rename}
+              />
+            ))}
+            {edit?.mode === "child" && edit.path === null && (
+              <li>
+                <NewFolder parent={null} onClose={() => setEdit(null)} />
+              </li>
+            )}
+          </ul>
+          <TreeRecords folder="-" onMenu={setMenu} />
+        </div>
+        <ul className="sep folders__sections">
+          <li>
+            <Link to="/kinds">
+              <Icon name="stack" />
+              <span>{t("catalogue.title")}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <Link to="/review">
+              <Icon name="check" />
+              <span>{t("nav.review")}</span>
+              <span className="n">{base.data?.review_open || ""}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <Link to="/changes">
+              <Icon name="history" />
+              <span>{t("nav.changes")}</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/base">
+              <Icon name="archive" />
+              <span>{t("nav.base")}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <Link to="/bundles">
+              <Icon name="archive" />
+              <span>{t("nav.bundles")}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <button type="button" className="frow-btn" onClick={toggleTheme}>
+              <Icon name="theme" />
+              <span>{t("nav.theme")}</span>
+            </button>
+          </li>
         </ul>
-        <TreeRecords folder="-" onMenu={setMenu} />
       </div>
+      <PointMenu
+        at={menu?.at ?? null}
+        label={label}
+        items={items}
+        onAction={onAction}
+        onClose={() => setMenu(null)}
+      />
+      <TreeDialogs
+        sharing={sharing}
+        moving={moving}
+        onClose={() => {
+          setSharing(null);
+          setMoving(null);
+        }}
+      />
+      {folderMove.dialog}
       {/* низ панели, как в Obsidian: импорт и настройки (окно с разделами) */}
       <div className="folders__actions">
         <Link className="newf" to="/bundles" search={{ tab: "import" } as never}>
@@ -574,60 +691,6 @@ export function Folders() {
           {t("settings.open")}
         </button>
       </div>
-      <PointMenu
-        at={menu?.at ?? null}
-        label={label}
-        items={items}
-        onAction={onAction}
-        onClose={() => setMenu(null)}
-      />
-      <TreeDialogs
-        sharing={sharing}
-        moving={moving}
-        onClose={() => {
-          setSharing(null);
-          setMoving(null);
-        }}
-      />
-      <ul className="sep show-s">
-        <li>
-          <Link to="/review">
-            <Icon name="check" />
-            <span>{t("nav.review")}</span>
-            <span className="n">{base.data?.review_open || ""}</span>
-          </Link>
-        </li>
-        <li>
-          <Link to="/changes">
-            <Icon name="history" />
-            <span>{t("nav.changes")}</span>
-          </Link>
-        </li>
-        <li>
-          <Link to="/base">
-            <Icon name="shield" />
-            <span>{t("nav.base")}</span>
-          </Link>
-        </li>
-        <li>
-          <Link to="/bundles">
-            <Icon name="archive" />
-            <span>{t("nav.bundles")}</span>
-          </Link>
-        </li>
-        <li>
-          <button type="button" className="frow-btn" onClick={() => settingsWindow.open()}>
-            <Icon name="user" />
-            <span>{t("nav.settings")}</span>
-          </button>
-        </li>
-        <li>
-          <button type="button" className="frow-btn" onClick={toggleTheme}>
-            <Icon name="theme" />
-            <span>{t("nav.theme")}</span>
-          </button>
-        </li>
-      </ul>
     </nav>
   );
 }

@@ -1,12 +1,42 @@
 import { expect, test } from "@playwright/test";
 
-test("настройки: версия и обновления; установка — значок в верхней строке", async ({ page, isMobile }) => {
-  await page.goto("./settings");
-  const sec = page.getByRole("region", { name: "Версия и обновления" });
-  await expect(sec.getByText("amemo 0.1.0a1")).toBeVisible();
-  await expect(sec.getByRole("switch", { name: "Обновляться автоматически" })).toBeChecked();
-  await expect(sec.getByRole("link", { name: "Доступна 0.1.0a2" })).toBeVisible();
-  await sec.getByRole("button", { name: "Обновить сейчас" }).click();
-  await expect(sec.getByText(/установлена — перезапуск/)).toBeVisible();
-  if (!isMobile) await expect(page.getByRole("link", { name: "Обновление установлено" })).toBeVisible();
-});
+for (const ui of [
+  {
+    locale: "ru",
+    title: "Версия и обновления",
+    auto: "Обновляться автоматически",
+    available: "Доступна 0.1.0a2",
+    install: "Обновить сейчас",
+    ready: "Обновление установлено",
+    details: "Сведения службы",
+  },
+  {
+    locale: "en",
+    title: "Version and updates",
+    auto: "Update automatically",
+    available: "0.1.0a2 is available",
+    install: "Update now",
+    ready: "Update installed",
+    details: "Service details",
+  },
+]) {
+  test(`Settings and badge show the installed update in ${ui.locale}`, async ({ page, isMobile }) => {
+    await page.addInitScript((locale) => localStorage.setItem("amemo.locale", locale), ui.locale);
+    await page.goto("./settings");
+    const section = page.getByRole("region", { name: ui.title });
+    await expect(section.getByText("amemo 0.1.0a1")).toBeVisible();
+    await expect(section.getByRole("switch", { name: ui.auto })).toBeChecked();
+    await expect(section.getByRole("link", { name: ui.available })).toBeVisible();
+    await section.getByRole("button", { name: ui.install }).click();
+    await expect(section.getByRole("status")).toHaveText(ui.ready);
+    await expect(section.getByText(ui.details)).toBeVisible();
+    await expect(
+      section.getByText("Update 0.1.0a2 installed. The service will restart when idle."),
+    ).toBeVisible();
+    if (!isMobile) {
+      const badge = page.getByRole("link", { name: ui.ready });
+      await expect(badge).toBeVisible();
+      await expect(badge).toHaveAttribute("href", /\/settings$/);
+    }
+  });
+}

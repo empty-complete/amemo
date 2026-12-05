@@ -1,64 +1,173 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef } from "react";
+import { HttpResponse, http } from "msw";
 import { setNewNoteFolder } from "../../app/shell/folderTree";
+import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { CardPage } from "../card/CardPage";
 import { draftKey, loadDraft } from "./drafts";
-import { placeStore } from "./place";
-import { QuickWrite } from "./QuickWrite";
+import { readQuickDrafts } from "./quickDrafts";
 import { resetQueue, UNDO_MS } from "./submitQueue";
-import { UndoToasts } from "./UndoToast";
 
 vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
 
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
-function Harness() {
-  const btn = useRef<HTMLButtonElement>(null);
-  return (
-    <>
-      <button ref={btn} type="button">
-        Записать
-      </button>
-      <QuickWrite trigger={btn} />
-      <UndoToasts />
-    </>
-  );
-}
-
 afterEach(() => {
+  vi.restoreAllMocks();
   window.localStorage.clear();
   resetQueue();
-  placeStore.openQuick(false);
-  placeStore.setStar(null);
+  setNewNoteFolder("");
   vi.useRealTimers();
 });
 
-test("окно N: вид из текста, «О чём» из места, Enter — тост, отмена — ничего", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<Harness />, `/entity/${E3}`);
-  act(() => placeStore.openQuick(true));
-  const dlg = await screen.findByRole("dialog", { name: "Новая запись" });
-  expect(await within(dlg).findByText("О чём: Датчик влажности В-2")).toBeInTheDocument();
-  await user.type(within(dlg).getByRole("textbox", { name: "Текст записи" }), "Нужен ли обогрев зимой?");
-  expect(within(dlg).getByRole("button", { name: /Вид: Вопрос/ })).toBeInTheDocument();
-  await user.keyboard("{Enter}");
-  expect(await screen.findByText("Записано: вопрос")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Отменить" }));
-  expect(screen.queryByText("Записано: вопрос")).not.toBeInTheDocument();
+async function startCapture() {
+  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  const sheet = await screen.findByRole("dialog");
+  return within(sheet).getByRole("textbox");
+}
+
+test("plain capture sends a note verbatim in its original context and configured folder", async () => {
+  const text = "  Вопрос?  #тема @влажности  \n\n  Следующая строка  ";
+  setNewNoteFolder("Архив");
+  await renderWithApp(<TopBar />, `/entity/${E3}`);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: text } });
+  const done = screen.getByRole("button", { name: "Готово" });
+  expect(within(done).getByText("Ctrl+Enter")).toBeVisible();
+  expect(done).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+  await userEvent.click(done);
+  await waitFor(() => {
+    const made = db.records.find(
+      (r) =>
+        r.kind_or_class === "note" &&
+        (db.views[r.ref]?.payload as { body?: { ru?: string } })?.body?.ru === text,
+    );
+    expect(made?.about.map((a) => a.ref)).toContain(E3);
+    expect(made?.folder).toBe("Архив");
+  });
 });
 
-test("плашка вида меняет выведенный вид одним нажатием", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<Harness />, "/");
-  act(() => placeStore.openQuick(true));
-  const dlg = await screen.findByRole("dialog", { name: "Новая запись" });
-  await user.type(within(dlg).getByRole("textbox", { name: "Текст записи" }), "Проверить отвес");
-  await user.click(within(dlg).getByRole("button", { name: /Вид: Заметка/ }));
-  await user.click(await screen.findByRole("button", { name: "Урок" }));
-  expect(within(dlg).getByRole("button", { name: /Вид: Урок/ })).toBeInTheDocument();
+test("successive shortcuts keep both local drafts across remount, independent of the full editor", async () => {
+  const { unmount } = await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Первая мысль" } });
+  fireEvent.keyDown(field, { code: "KeyN", ctrlKey: true, repeat: true });
+  expect(field).toHaveValue("Первая мысль");
+  fireEvent.keyDown(field, { code: "KeyN", ctrlKey: true });
+  await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue(""));
+  fireEvent.change(within(screen.getByRole("dialog")).getByRole("textbox"), {
+    target: { value: "Вторая мысль" },
+  });
+  unmount();
+  expect(loadDraft(draftKey("new", null))).toBeNull();
+  await renderWithApp(<TopBar />);
+  await startCapture();
+  await userEvent.click(screen.getByText("Черновики", { exact: true }));
+  expect(screen.getByRole("button", { name: "Вторая мысль" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Первая мысль" }));
+  expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("Первая мысль");
+  expect(db.submits).toBe(0);
+});
+
+test("private spans stay in the local original; only an explicit public copy reaches submit", async () => {
+  const text = " До < Private >скрыто <private>@тайна</private>!</private> после <private>хвост";
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  expect(db.submits).toBe(0);
+  expect(field).toHaveValue(text);
+  const publish = screen.getByRole("button", { name: "Записать без скрытого текста" });
+  expect(publish).not.toHaveAttribute("aria-keyshortcuts");
+  expect(within(publish).queryByText("Ctrl+Enter")).toBeNull();
+  await userEvent.click(publish);
+  await waitFor(() => expect(db.submits).toBe(1));
+  expect(JSON.stringify(db.views)).not.toContain("тайна");
+  expect(
+    Object.values(db.views).some((r) => (r.payload as { body?: { ru?: string } }).body?.ru === " До  после "),
+  ).toBe(true);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await startCapture();
+  await userEvent.click(screen.getByText("Черновики", { exact: true }));
+  await userEvent.click(screen.getByRole("button", { name: /^До\s/ }));
+  expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue(text);
+});
+
+test("failed local storage keeps the field open for retry, including when starting another thought", async () => {
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  fireEvent.change(field, { target: { value: "Ещё в поле" } });
+  await userEvent.keyboard("{Escape}");
+  fireEvent.keyDown(field, { code: "KeyN", ctrlKey: true });
+  expect(field).toHaveValue("Ещё в поле");
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(db.submits).toBe(0);
+  write.mockRestore();
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("an untouched empty capture closes even when the browser denies storage", async () => {
+  await renderWithApp(<TopBar />);
+  vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+    throw new Error("storage denied");
+  });
+  const field = await startCapture();
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(db.submits).toBe(0);
+});
+
+test("a service failure keeps the draft accessible with an unconfirmed status", async () => {
+  server.use(http.post("/api/v1/submit", () => HttpResponse.error()));
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Оставить черновик" } });
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await screen.findByRole("alert");
+  expect(screen.getAllByText(/Доставка не подтверждена/)).toHaveLength(1);
+  expect(readQuickDrafts()[0]?.delivery).toBe("unconfirmed");
+  expect(screen.getByRole("button", { name: "Повторить" })).not.toHaveAttribute("title", "Ctrl+Enter");
+  expect(field).toHaveValue("Оставить черновик");
+  expect(db.submits).toBe(0);
+});
+
+test.each(["session", "rejection"])("%s failure keeps the same unsent capture for Retry", async (failure) => {
+  if (failure === "session") {
+    server.use(http.get("/api/v1/session", () => HttpResponse.error(), { once: true }));
+  } else {
+    server.use(
+      http.post(
+        "/api/v1/submit",
+        () =>
+          HttpResponse.json(
+            { type: "about:blank", title: "Rejected by the check", code: "check_rejected", status: 422 },
+            { status: 422, headers: { "content-type": "application/problem+json" } },
+          ),
+        { once: true },
+      ),
+    );
+  }
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Синтетический черновик" } });
+  const [original] = readQuickDrafts();
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await screen.findByRole("alert");
+  expect(screen.queryByText(/Доставка не подтверждена/)).toBeNull();
+  expect(readQuickDrafts()).toEqual([original]);
+  expect(db.submits).toBe(0);
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(db.submits).toBe(1);
+  expect(readQuickDrafts()).toEqual([]);
 });
 
 test("объект: пустое обязательное поле — значение → «известно», «Не знаю» → «Вопрос открыт», «Принять» умолчание", async () => {
@@ -88,63 +197,4 @@ test("объект: «Добавить заметку» — строка не п
   expect(router.state.location.search).toMatchObject({ about: E3, kind: "decision" });
   expect(db.records.length).toBe(before);
   expect(loadDraft(draftKey("new", E3))?.label).toBe("Решили поставить козырёк");
-});
-
-test("@объект ищется по всей базе: без выбора из подсказки — первая находка поиска", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<Harness />, "/");
-  act(() => placeStore.openQuick(true));
-  const dlg = await screen.findByRole("dialog", { name: "Новая запись" });
-  const box = within(dlg).getByRole("textbox", { name: "Текст записи" });
-  await user.type(box, "Смазали узел @влажности");
-  await act(() => vi.advanceTimersByTimeAsync(300));
-  // подсказка открыта — Esc закрывает её, окно остаётся; Enter записывает
-  await user.keyboard("{Escape}");
-  expect(screen.getByRole("dialog", { name: "Новая запись" })).toBeInTheDocument();
-  await user.keyboard("{Enter}");
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
-  const made = db.records.find((r) => r.label.startsWith("Смазали узел"));
-  expect(made?.about.map((a) => a.ref)).toContain(E3);
-});
-
-test("подсказки: @ — объект плашкой «О чём», # — тег с частотой, вид с причиной", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<Harness />, "/");
-  act(() => placeStore.openQuick(true));
-  const dlg = await screen.findByRole("dialog", { name: "Новая запись" });
-  const box = within(dlg).getByRole("textbox", { name: "Текст записи" });
-  await user.type(box, "Проверили @влаж");
-  const opt = await within(dlg).findByRole("option", { name: /Датчик влажности В-2/ });
-  await user.click(opt);
-  expect(within(dlg).getByText("О чём: Датчик влажности В-2")).toBeInTheDocument();
-  expect(box).toHaveValue("Проверили ");
-  await user.type(box, "#мет");
-  expect(await within(dlg).findByRole("option", { name: /#метео/ })).toBeInTheDocument();
-  await user.keyboard("{Enter}");
-  expect(box).toHaveValue("Проверили #метео ");
-  expect(within(dlg).getByText("правило не подошло — нажмите, чтобы сменить")).toBeInTheDocument();
-  await user.clear(box);
-  await user.type(box, "Нужен ли обогрев?");
-  expect(within(dlg).getByText("в конце «?»")).toBeInTheDocument();
-});
-
-test("новая запись ложится в папку из настроек «куда класть новые записи»", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  setNewNoteFolder("Архив");
-  const before = new Set(db.records.map((r) => r.ref));
-  await renderWithApp(<Harness />, `/entity/${E3}`);
-  act(() => placeStore.openQuick(true));
-  const dlg = await screen.findByRole("dialog", { name: "Новая запись" });
-  await user.type(within(dlg).getByRole("textbox", { name: "Текст записи" }), "Проверить растяжки весной");
-  await user.keyboard("{Enter}");
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
-  await waitFor(() => {
-    const made = db.records.filter((r) => !before.has(r.ref));
-    expect(made.length).toBe(1);
-    expect(made[0]?.folder).toBe("Архив");
-  });
-  setNewNoteFolder("");
 });

@@ -1,0 +1,133 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { changeLocale } from "../../app/i18n";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { settingsWindow } from "../settings/store";
+import type { SpeechSettings } from "./api";
+import { DictationButton } from "./DictationButton";
+import { SpeechSection } from "./SpeechSection";
+
+vi.mock("./audio", () => ({
+  pcmWav: async () => new Blob(["pcm"], { type: "audio/wav" }),
+  recordingSeconds: 180,
+}));
+const model = "Systran/faster-whisper-tiny";
+const initial: SpeechSettings = {
+  model,
+  language: "auto",
+  runtime: true,
+  downloading: null,
+  failure: null,
+  models: [{ id: model, label: "Whisper Tiny", installed: true, size_mb: 78 }],
+};
+const originalMedia = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+function device(getUserMedia: () => Promise<unknown>) {
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  vi.stubGlobal("OfflineAudioContext", class {});
+  vi.stubGlobal(
+    "MediaRecorder",
+    class {
+      state = "inactive";
+      mimeType = "audio/webm";
+      onstop?: () => void;
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.state = "inactive";
+        this.onstop?.();
+      }
+    },
+  );
+}
+function state(value = initial) {
+  server.use(http.get("/api/v1/speech", () => HttpResponse.json(value)));
+}
+beforeEach(async () => {
+  await changeLocale("en");
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  if (originalMedia) Object.defineProperty(navigator, "mediaDevices", originalMedia);
+  else Reflect.deleteProperty(navigator, "mediaDevices");
+});
+
+it("opens dictation settings before asking for the mic when no model is installed", async () => {
+  state({ ...initial, model: null, models: [] });
+  const open = vi.spyOn(settingsWindow, "open");
+  const ask = vi.fn();
+  device(ask);
+  await renderWithApp(<DictationButton onTranscript={vi.fn()} />);
+  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith("speech"));
+  expect(ask).not.toHaveBeenCalled();
+});
+
+it("stops the track if microphone permission arrives after cancellation", async () => {
+  state();
+  let grant!: (stream: unknown) => void;
+  const track = { stop: vi.fn() };
+  device(
+    () =>
+      new Promise((resolve) => {
+        grant = resolve;
+      }),
+  );
+  const onTranscript = vi.fn();
+  await renderWithApp(<DictationButton onTranscript={onTranscript} />);
+  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await waitFor(() => expect(grant).toBeTypeOf("function"));
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await act(async () => grant({ getTracks: () => [track] }));
+  expect(track.stop).toHaveBeenCalled();
+  expect(onTranscript).not.toHaveBeenCalled();
+});
+
+it("delivers only the returned text and releases the mic before awaiting transcription", async () => {
+  state();
+  const stop = vi.fn();
+  const onTranscript = vi.fn();
+  const busy = vi.fn();
+  device(async () => ({ getTracks: () => [{ stop }] }));
+  server.use(
+    http.post("/api/v1/speech/transcribe", async ({ request }) => {
+      expect(stop).toHaveBeenCalled();
+      expect(request.headers.get("content-type")).toBe("audio/wav");
+      return HttpResponse.json({ text: "Оставить исходные слова", language: "ru" });
+    }),
+  );
+  await renderWithApp(<DictationButton onTranscript={onTranscript} onBusyChange={busy} />);
+  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Finish dictation" }));
+  await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Оставить исходные слова"));
+  expect(busy.mock.calls).toEqual([[true], [false]]);
+});
+
+it("only downloads the custom repository on explicit request and saves the language", async () => {
+  let value = initial;
+  const models: string[] = [];
+  server.use(
+    http.get("/api/v1/speech", () => HttpResponse.json(value)),
+    http.post("/api/v1/speech/models", async ({ request }) => {
+      const body = (await request.json()) as { model: string };
+      models.push(body.model);
+      return HttpResponse.json(value, { status: 202 });
+    }),
+    http.put("/api/v1/speech", async ({ request }) => {
+      const body = (await request.json()) as { language: "ru" };
+      value = { ...value, ...body };
+      return HttpResponse.json(value);
+    }),
+  );
+  await renderWithApp(<SpeechSection />);
+  const language = await screen.findByRole("combobox", { name: "Spoken language" });
+  await userEvent.selectOptions(language, "ru");
+  await waitFor(() => expect(language).toHaveValue("ru"));
+  await userEvent.type(screen.getByRole("textbox"), "other/voice");
+  expect(models).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Download" }));
+  await waitFor(() => expect(models).toEqual(["other/voice"]));
+});

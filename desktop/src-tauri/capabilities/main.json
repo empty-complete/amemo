@@ -21,6 +21,8 @@
     "allow-setup-show-file",
     "allow-app-start",
     "allow-app-resume",
-    "allow-app-status"
+    "allow-app-status",
+    "allow-drafts-list",
+    "allow-drafts-save"
   ]
 }

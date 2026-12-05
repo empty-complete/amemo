@@ -2,10 +2,25 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithApp } from "../../test/render";
 import { SourcePicker } from "./SourcePicker";
+import { uploadObject } from "./uploadObject";
+
+vi.mock("./uploadObject", () => ({ uploadObject: vi.fn() }));
 
 vi.mock("../source/PdfPage", () => ({
-  default: ({ page, onSelectText }: { page: number; onSelectText?: (s: string) => void }) => (
-    <button type="button" onClick={() => onSelectText?.("Погрешность ±2 % в диапазоне от 10 до 90 %")}>
+  default: ({
+    page,
+    url,
+    onSelectText,
+  }: {
+    page: number;
+    url: string;
+    onSelectText?: (s: string) => void;
+  }) => (
+    <button
+      type="button"
+      data-url={url}
+      onClick={() => onSelectText?.("Погрешность ±2 % в диапазоне от 10 до 90 %")}
+    >
       выделить на странице {page}
     </button>
   ),
@@ -25,7 +40,9 @@ test("PDF: найти файл, выделить цитату на страни�
   await user.click(screen.getByRole("button", { name: "Готово" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({
+      object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
       object_version: 2,
+      digest: "sha256:4be7…a91",
       selectors: [{ type: "page", value: "2" }],
       quote: "Погрешность ±2 % в диапазоне от 10 до 90 %",
     }),
@@ -55,7 +72,29 @@ test("таблица: протяжка по ячейкам — лист и ди�
   );
 });
 
-// загрузку файла (multipart) проверяет e2e в браузере: в jsdom/undici MSW обрывает поток FormData
+test("повторная загрузка прежней версии показывает и прикрепляет загруженный файл", async () => {
+  const user = userEvent.setup();
+  const id = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
+  const older = { n: 1, digest: `sha256:${"a".repeat(64)}`, size: 12, recorded_at: "2026-03-01T00:00:00Z" };
+  vi.mocked(uploadObject).mockResolvedValueOnce({
+    id,
+    kind: "file",
+    original_name: "Руководство.pdf",
+    media_type: "application/pdf",
+    versions: [older, { ...older, n: 2, digest: `sha256:${"b".repeat(64)}` }],
+    uploaded_version: 1,
+  });
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  const file = new File(["old pdf"], "Руководство.pdf", { type: "application/pdf" });
+  await user.upload(screen.getByLabelText("Загрузить файл", { selector: "input" }), file);
+  expect(uploadObject).toHaveBeenCalledWith(file);
+  const preview = await screen.findByRole("button", { name: "выделить на странице 1" });
+  expect(preview).toHaveAttribute("data-url", `${location.origin}/api/v1/objects/${id}/versions/1/content`);
+  await user.click(preview);
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({ object_version: 1, digest: older.digest }));
+});
 
 test("род файла: «PDF» оставляет в списке только PDF", async () => {
   const user = userEvent.setup();

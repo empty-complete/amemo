@@ -10,5 +10,14 @@ test("массивы — повтором ключа, умолчания и пу
 
 test("туда и обратно через схему параметров поиска", () => {
   const s = stringifySearch({ q: "x", kind: ["lesson"], status: [], limit: 30 });
-  expect(searchParams.parse(parseSearch(s))).toEqual({ q: "x", kind: ["lesson"], status: [], limit: 30 });
+  expect(searchParams.parse(parseSearch(s))).toEqual({
+    q: "x",
+    kind: ["lesson"],
+    status: [],
+    limit: 30,
+    author: "all",
+  });
+  // the default scope stays out of the address; Mine survives a reload and Back
+  expect(stringifySearch({ q: "x", author: "all" })).toBe("?q=x");
+  expect(searchParams.parse(parseSearch(stringifySearch({ q: "x", author: "mine" }))).author).toBe("mine");
 });

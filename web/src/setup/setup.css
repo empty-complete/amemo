@@ -814,3 +814,38 @@ li[data-state="done"] .wz__num-dot {
     animation: none;
   }
 }
+
+/* Offline drafts while amemo is stopped (OfflineDrafts.tsx) */
+.st__main:has(.st__drafts) {
+  gap: var(--s-xl);
+  align-content: center;
+}
+.st__drafts {
+  gap: var(--s-sm);
+}
+.st__drafts h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.st__draft {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 7rem;
+  padding: var(--s-sm);
+  font: inherit;
+  white-space: pre-wrap;
+  resize: vertical;
+}
+.st__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+}
+.st__list button {
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+}

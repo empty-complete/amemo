@@ -15,7 +15,6 @@ use crate::{download, paths, paths::Paths, setup};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Stdio,
 };
 
 /// Начатый переход на новый комплект: чем закончить или как откатить.
@@ -48,23 +47,15 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// `amemo …` из комплекта; ошибка — последние строки stderr или detail ответа JSON.
-fn amemo(runtime: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
-    let output = setup::amemo(runtime)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("amemo {}: {e}", args.join(" ")))?;
-    let reply: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    if output.status.success() {
-        return Ok(reply);
-    }
-    let detail = reply.get("detail").and_then(|d| d.as_str()).map(str::to_string).unwrap_or_else(|| {
-        let text = String::from_utf8_lossy(&output.stderr);
-        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-        lines[lines.len().saturating_sub(3)..].join("\n")
-    });
-    Err(format!("amemo {}: {detail}", args.first().copied().unwrap_or("")))
+fn backup_path(stdout: &[u8]) -> Result<String, String> {
+    let reply: serde_json::Value = serde_json::from_slice(stdout)
+        .map_err(|e| format!("amemo backup create: invalid JSON: {e}"))?;
+    ["manifest", "path"]
+        .iter()
+        .filter_map(|field| reply.get(*field)?.as_str())
+        .find(|path| !path.trim().is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "amemo backup create: expected a nonempty manifest or path string".into())
 }
 
 /// Нужен ли переход: текущий комплект не этой версии и эту версию ещё не откатывали.
@@ -91,11 +82,12 @@ pub fn prepare(paths: &Paths, version: &str, old: PathBuf, step: &dyn Fn(&str)) 
     crate::log!("переход на комплект {version} с {}", pending.old.display());
 
     step("backup");
-    amemo(&pending.old, &["pg", "start", "--json"])?;
-    let backup = amemo(&pending.old, &["backup", "create", "--json"]);
-    let _ = amemo(&pending.old, &["pg", "stop", "--json"]);
-    let backup = backup?;
-    crate::log!("бэкап перед обновлением: {}", backup.get("manifest").or(backup.get("path")).unwrap_or(&backup));
+    setup::amemo_stdout(&pending.old, &["pg", "start", "--json"], 3)?;
+    let backup = setup::amemo_stdout(&pending.old, &["backup", "create", "--json"], 3)
+        .and_then(|stdout| backup_path(&stdout));
+    let _ = setup::amemo_stdout(&pending.old, &["pg", "stop", "--json"], 3);
+    let path = backup?;
+    crate::log!("бэкап перед обновлением: {path}");
 
     step("download");
     let runtime = paths.runtime(version);
@@ -122,7 +114,9 @@ pub fn prepare(paths: &Paths, version: &str, old: PathBuf, step: &dyn Fn(&str)) 
             .map_err(|e| format!("{}: {e}", pending.config_copy.display()))?;
         let pg_bin = paths::pg_bin(&runtime).to_string_lossy().into_owned();
         let data = data.to_string_lossy().into_owned();
-        amemo(&runtime, &["setup", "--pg-bin", &pg_bin, "--data", &data, "--no-auto-update", "--json"])?;
+        setup::amemo_stdout(
+            &runtime, &["setup", "--pg-bin", &pg_bin, "--data", &data, "--no-auto-update", "--json"], 3,
+        )?;
         paths.set_current(version).map_err(|e| format!("runtime\\current: {e}"))
     })();
     if let Err(e) = migrated {
@@ -155,7 +149,7 @@ impl Pending {
         crate::log!("комплект {}: откат — {why}", self.version);
         let new = paths.runtime(&self.version);
         if paths::complete(&new) {
-            let _ = amemo(&new, &["pg", "stop", "--json"]);
+            let _ = setup::amemo_stdout(&new, &["pg", "stop", "--json"], 3);
         }
         if self.snapshot.join(SNAPSHOT_DONE).is_file() {
             let _ = fs::remove_dir_all(&self.cluster);
@@ -198,6 +192,20 @@ pub fn cleanup(paths: &Paths) {
                 Ok(()) => crate::log!("удалён прежний комплект {}", path.display()),
                 Err(e) => crate::log!("прежний комплект {} пока занят: {e}", path.display()),
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::backup_path;
+
+    #[test]
+    fn backup_requires_a_current_or_legacy_location() {
+        assert_eq!(backup_path(br#"{"dump":"a.dump","manifest":"a.json"}"#).as_deref(), Ok("a.json"));
+        assert_eq!(backup_path(br#"{"path":"old.json"}"#).as_deref(), Ok("old.json"));
+        for reply in ["", "broken", "null", "[]", r#"{"dump":"a.dump"}"#, r#"{"manifest":" "}"#, r#"{"path":1}"#] {
+            assert!(backup_path(reply.as_bytes()).is_err(), "{reply:?}");
         }
     }
 }

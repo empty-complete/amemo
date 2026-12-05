@@ -60,6 +60,41 @@ test("ревизия: record_id, своё свойство в qualifiers, неи
   expect(links).toEqual([{ src: A3, dst: "atm:14", rel: "see_also" }]);
 });
 
+test("обычная правка сохраняет закреплённые версии источника и вложения", () => {
+  const pin = {
+    object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+    object_version: 2,
+    digest: `sha256:${"a".repeat(64)}`,
+  };
+  const base = {
+    kind: "note",
+    label: { ru: "Старый заголовок" },
+    sources: [
+      {
+        ...pin,
+        edition: "ent:manual",
+        role: "secondary",
+        selectors: [{ type: "page", value: "2", label: "II" }],
+        quote: "Точность ±2 %",
+      },
+    ],
+    attachments: [{ ...pin, digest: `sha256:${"b".repeat(64)}`, object_version: 1 }],
+  };
+  const draft = fromPayload(base, T("note"), "atom", "ru");
+  draft.label = "Новый заголовок";
+  draft.sources = draft.sources.map((s) => ({
+    ...s,
+    object_name: "Руководство.pdf",
+    media_type: "application/pdf",
+  }));
+  const { payload } = toProposal(draft, T("note"), {
+    base,
+    recordId: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
+  }).proposal;
+  expect(payload.sources).toEqual(base.sources);
+  expect(payload.attachments).toEqual(base.attachments);
+});
+
 test("английский интерфейс: новое — в en, правка — в показанный слот, другой язык сохраняется", () => {
   const d = { ...emptyDraft("note"), label: "Check the mast", body: "after the wind" };
   expect(toProposal(d, T("note"), { lang: "en" }).proposal.payload).toMatchObject({
@@ -136,4 +171,60 @@ test("форма ядра: значение параметра — в content.va
   const e = toProposal(ent, T("artifact")).proposal.payload;
   expect(e).not.toHaveProperty("part_of");
   expect(e.codes).toEqual(["м-3"]);
+});
+
+// Requirement L1: the language of a thought is its own, the interface language only shows it.
+test("new text takes the slot of its own letters under either interface, mixed notes stay one text", () => {
+  const nfd = "Кафе\u0301 у моста  \n\n  второй абзац  ";
+  for (const lang of ["en", "ru"]) {
+    const ru = toProposal({ ...emptyDraft("note"), label: "Кафе\u0301", body: nfd }, T("note"), { lang });
+    expect(ru.proposal.payload).toMatchObject({ label: { ru: "Кафе\u0301" }, body: { ru: nfd } });
+    expect(Object.keys(ru.proposal.payload.body as object)).toEqual(["ru"]);
+    const en = toProposal(
+      { ...emptyDraft("note"), label: "Check the mast", body: "after the wind" },
+      T("note"),
+      {
+        lang,
+      },
+    );
+    expect(en.proposal.payload).toMatchObject({
+      label: { en: "Check the mast" },
+      body: { en: "after the wind" },
+    });
+    const mixed = toProposal(
+      { ...emptyDraft("note"), label: "Deploy", body: "Проверить API endpoint после релиза" },
+      T("note"),
+      { lang },
+    );
+    expect(mixed.proposal.payload).toMatchObject({
+      label: { en: "Deploy" },
+      body: { ru: "Проверить API endpoint после релиза" },
+    });
+  }
+  const digits = toProposal({ ...emptyDraft("note"), label: "42", body: "12:30" }, T("note"), { lang: "en" });
+  expect(digits.proposal.payload).toMatchObject({ label: { en: "42" }, body: { en: "12:30" } });
+});
+
+test("an edit keeps the slot shown at opening after an interface switch; the other language and NFD survive", () => {
+  const base = {
+    kind: "note",
+    label: { ru: "Проверить мачту", en: "Check the mast" },
+    body: { ru: "Кафе\u0301 у моста", en: "Cafe\u0301 by the bridge" },
+    basis: "author",
+  };
+  const opened = fromPayload(base, T("note"), "atom", "en");
+  expect(opened.slots).toEqual({ label: "en", body: "en" });
+  // the stored draft survives a reload as JSON, then the interface becomes Russian before saving
+  const d = JSON.parse(JSON.stringify(opened)) as typeof opened;
+  d.label = "Check the mast after the wind";
+  const out = toProposal(d, T("note"), { recordId: "atm:x", base, lang: "ru" }).proposal.payload;
+  expect(out.label).toEqual({ ru: "Проверить мачту", en: "Check the mast after the wind" });
+  expect(out.body).toEqual({ ru: "Кафе\u0301 у моста", en: "Cafe\u0301 by the bridge" });
+  // a Russian-only record opened under the English interface is edited in ru, never copied into en
+  const ruOnly = { kind: "note", label: { ru: "Мачта" }, body: { ru: "Тело" }, basis: "author" };
+  const e = fromPayload(ruOnly, T("note"), "atom", "en");
+  e.body = "Тело\u0301 правка";
+  const out2 = toProposal(e, T("note"), { recordId: "atm:y", base: ruOnly, lang: "en" }).proposal.payload;
+  expect(out2.body).toEqual({ ru: "Тело\u0301 правка" });
+  expect(out2.label).toEqual({ ru: "Мачта" });
 });

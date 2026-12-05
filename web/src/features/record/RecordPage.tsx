@@ -14,18 +14,22 @@ import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { useCopy } from "../../ui/useCopy";
 import { kindLabel, recordPath } from "../records/RecordList";
-import { draftKey, loadDraft } from "../write/drafts";
+import { DiffFields } from "../review/DiffFields";
+import { fieldDiff } from "../review/diff";
+import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
-import { type Draft, type FieldIssues, fromPayload } from "../write/proposal";
+import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
 import { RecordEditor } from "../write/RecordEditor";
 import { usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { Body, type WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
+import { type DerivedDialog, DerivedWidget } from "./Derived";
 import { recordToDocument } from "./doc";
+import { KindWidget } from "./Kind";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { SidePanel } from "./SidePanel";
-import { HistoryWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
+import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 
 const SourceView = lazy(() => import("./SourceView"));
@@ -83,10 +87,42 @@ function Crumbs({ view }: { view: View }) {
   );
 }
 
+function DraftConflict({
+  view,
+  draft,
+  template,
+  resume,
+  discard,
+}: {
+  view: View;
+  draft: Draft;
+  template?: Template;
+  resume: () => void;
+  discard: () => void;
+}) {
+  const { t } = useTranslation();
+  const base = view.payload as Record<string, unknown>;
+  const changes = fieldDiff(base, toProposal(draft, template, { recordId: view.ref, base }).proposal.payload);
+  return (
+    <section className="widget" aria-label={t("record.draft_conflict")}>
+      <h2>{t("record.draft_conflict")}</h2>
+      <p>{t("record.draft_conflict_help", { n: view.revision })}</p>
+      {changes.length ? <DiffFields changes={changes} /> : <p>{t("record.same_versions")}</p>}
+      <div className="hist__acts">
+        <Button onPress={resume}>{t("record.resume_draft")}</Button>
+        <Button variant="outline" onPress={discard}>
+          {t("record.drop_old_draft")}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
+  const qc = useQueryClient();
   // правка в окне отмены уже видна на странице: иначе 6 с показывалась прежняя версия, и казалось, что
   // «Записать» не сработало
   const queue = usePending();
@@ -102,11 +138,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const session = useQuery(q.session());
   // человек правит любую запись и сущность: правка — новая ревизия от его имени, история остаётся; правка записи
   // модели статус не меняет (подтверждают проверкой)
-  const person = !!session.data?.agent.startsWith("person:");
+  const person = !!session.data?.can_write && session.data.agent.startsWith("person:");
   const own = person && session.data?.agent === view.agent;
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
   const [moving, setMoving] = useState(false);
+  const [derived, setDerived] = useState<DerivedDialog>(null);
+  // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
+  const owner = person && !!session.data?.can_write && view.target === "atom" && mode === "human";
   const [rejected, setRejected] = useState<{ draft: Draft; issues: FieldIssues } | null>(null);
   const templates = useQuery({ ...q.templates(view.target), enabled: person });
   const kindCode = String(
@@ -116,6 +155,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   );
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
+  const draft = editing ? (rejected?.draft ?? loadDraft(editKey)) : null;
+  const conflict = draft && draft.revision !== saved.revision ? draft : null;
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
@@ -208,6 +249,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "ref") copy(view.ref, t("record.copied"));
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
+                    if (key === "split" || key === "group") setDerived(key);
                   }}
                 >
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
@@ -222,6 +264,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   <Dropdown.Item id="move" textValue={t("folders.move_to")}>
                     <Label>{t("folders.move_to")}</Label>
                   </Dropdown.Item>
+                  {owner && (
+                    <Dropdown.Item id="split" textValue={t("derived.menu_split")}>
+                      <Label>{t("derived.menu_split")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {owner && (
+                    <Dropdown.Item id="group" textValue={t("derived.menu_group")}>
+                      <Label>{t("derived.menu_group")}</Label>
+                    </Dropdown.Item>
+                  )}
                   {!own && (
                     <Dropdown.Item id="enqueue" textValue={t("edit.enqueue")}>
                       <Label>{t("edit.enqueue")}</Label>
@@ -246,33 +298,51 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             {!own && (
               <p className="muted note__foreign">{t("edit.foreign", { who: agentName(view.agent, lang) })}</p>
             )}
-            <RecordEditor
-              key={`${view.ref}-${view.revision}`}
-              initial={
-                rejected?.draft ??
-                loadDraft(editKey) ?? {
-                  ...fromPayload(view.payload as never, tpl, view.target),
-                  revision: view.revision,
+            {conflict ? (
+              <DraftConflict
+                view={saved}
+                draft={conflict}
+                template={tpl}
+                resume={() => {
+                  const current = { ...conflict, revision: saved.revision };
+                  saveDraft(editKey, current);
+                  setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
+                }}
+                discard={() => {
+                  dropDraft(editKey);
+                  setRejected(null);
+                  setEditing(false);
+                }}
+              />
+            ) : (
+              <RecordEditor
+                key={`${view.ref}-${view.revision}`}
+                initial={
+                  draft ?? {
+                    ...fromPayload(view.payload as never, tpl, view.target),
+                    revision: view.revision,
+                  }
                 }
-              }
-              labels={Object.fromEntries((view.about ?? []).map((a) => [a.ref, a.label]))}
-              recordId={view.ref}
-              base={view.payload as never}
-              draftKey={editKey}
-              issues={rejected?.issues}
-              onQueued={() => {
-                setRejected(null);
-                setEditing(false);
-              }}
-              onCancel={() => {
-                setRejected(null);
-                setEditing(false);
-              }}
-              onRejected={(draft, issues) => {
-                setRejected({ draft, issues });
-                setEditing(true);
-              }}
-            />
+                labels={Object.fromEntries((view.about ?? []).map((a) => [a.ref, a.label]))}
+                recordId={view.ref}
+                base={view.payload as never}
+                draftKey={editKey}
+                issues={rejected?.issues}
+                onQueued={() => {
+                  setRejected(null);
+                  setEditing(false);
+                }}
+                onCancel={() => {
+                  setRejected(null);
+                  setEditing(false);
+                }}
+                onRejected={(draft, issues) => {
+                  if (issues.stale) void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
+                  setRejected({ draft, issues });
+                  setEditing(true);
+                }}
+              />
+            )}
           </>
         ) : (
           <>
@@ -308,8 +378,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 )}
                 <div className="widgets">
                   <SourcesWidget sources={view.sources} active={active} onActive={setActive} />
+                  <AttachmentsWidget files={view.attachments ?? []} />
                   <LinksWidget recordRef={view.ref} />
-                  <HistoryWidget recordRef={view.ref} view={view} />
+                  {view.target === "atom" && <KindWidget recordRef={view.ref} />}
+                  {view.target === "atom" && (
+                    <DerivedWidget recordRef={view.ref} dialog={derived} onDialog={setDerived} />
+                  )}
+                  <HistoryWidget recordRef={saved.ref} view={saved} />
                   <SimilarWidget recordRef={view.ref} />
                 </div>
               </>

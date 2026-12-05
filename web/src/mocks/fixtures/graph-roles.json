@@ -1,0 +1,399 @@
+{
+  "all": {
+    "scope": "all",
+    "rules": "graph-roles/1",
+    "snapshot": "sha256:47b636f42a5b0082da43dd8ae8986e88f790ce44ddac7ff08fcbefd5405a2707",
+    "rels": ["answers", "contradicts", "depends_on", "example_of", "refines"],
+    "totals": {
+      "atoms": 32,
+      "pairs": 9,
+      "isolated": 24,
+      "two_core_atoms": 7,
+      "tight_core_atoms": 0,
+      "unreviewed_pairs": 0
+    },
+    "nodes": [
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000009",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Диапазон температуры Т-1: −40…+60 °C"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000a",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Погрешность температуры Т-1: ±0,3 °C"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Погрешность влажности В-2: ±2 %"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000c",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Диапазон давления Д-3: 300…1100 гПа"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000d",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Высота датчиков: не ниже 2 м"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000e",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Интервал опроса: 60 с"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000f",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Напряжение питания МС-1: 12 В"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000010",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Степень защиты МС-1: IP65"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000011",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Ниже −40 °C показания Т-1 не нормируются"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000012",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Диапазон Т-1 по паспорту 2019 года: −30…+50 °C"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000013",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Погрешность температуры не хуже ±0,5 °C"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000014",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Точка росы"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000015",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Ставим мачту на 2 м"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000016",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "В-2 завышает влажность при обмерзании"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000017",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Поверка Т-1 по эталонному термометру"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000018",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Нужен ли обогрев В-2 зимой?"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000019",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Данные МС-1 передаются по RS-485"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001a",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Ток потребления МС-1: 0,4 А"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001b",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Опрос раз в минуту достаточен"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001c",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Корпус МС-1 из алюминия"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001d",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Диапазон влажности В-2: 0…100 %"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Проверить крепление мачты после ветра"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001f",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Иней на корпусе искажает показания"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+        "neighbours": 3,
+        "stage": "tree",
+        "unreviewed_neighbours": 0,
+        "label": "Почему датчик врёт ночью"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Конденсат на плате"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+        "neighbours": 3,
+        "stage": "tree",
+        "unreviewed_neighbours": 0,
+        "label": "Нагрев корпуса днём"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+        "neighbours": 3,
+        "stage": "tree",
+        "unreviewed_neighbours": 0,
+        "label": "Калибровка по эталону"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Дрейф нуля"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Поправка на температуру"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094c",
+        "neighbours": 1,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Фото платы"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094f",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Отдельная мысль о питании"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Вывод агента: влажность и температура связаны"
+      }
+    ],
+    "cyclic_blocks": [
+      {
+        "id": "block:1",
+        "atoms": [
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000943"
+        ],
+        "size": 3,
+        "pairs": 3,
+        "criterion": "biconnected block of the 2-core with at least 3 atoms"
+      },
+      {
+        "id": "block:2",
+        "atoms": [
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000946"
+        ],
+        "size": 3,
+        "pairs": 3,
+        "criterion": "biconnected block of the 2-core with at least 3 atoms"
+      }
+    ],
+    "tight_cores": [],
+    "bridges": [
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+        "parts_after_removal": 2,
+        "cyclic_groups": 2,
+        "criterion": "removing the atom leaves at least two parts that each contain a cycle"
+      }
+    ]
+  },
+  "mine": {
+    "scope": "mine",
+    "rules": "graph-roles/1",
+    "snapshot": "sha256:b46734c08b224603d519230e11ccd7e1ad7d87ee837eac5fd9b88f92afb5ba67",
+    "rels": ["answers", "contradicts", "depends_on", "example_of", "refines"],
+    "totals": {
+      "atoms": 8,
+      "pairs": 7,
+      "isolated": 1,
+      "two_core_atoms": 6,
+      "tight_core_atoms": 0,
+      "unreviewed_pairs": 0
+    },
+    "nodes": [
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+        "neighbours": 3,
+        "stage": "tree",
+        "unreviewed_neighbours": 0,
+        "label": "Почему датчик врёт ночью"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Конденсат на плате"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Нагрев корпуса днём"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Калибровка по эталону"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Дрейф нуля"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
+        "neighbours": 2,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Поправка на температуру"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094c",
+        "neighbours": 1,
+        "stage": "sprout",
+        "unreviewed_neighbours": 0,
+        "label": "Фото платы"
+      },
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094f",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Отдельная мысль о питании"
+      }
+    ],
+    "cyclic_blocks": [
+      {
+        "id": "block:1",
+        "atoms": [
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000943"
+        ],
+        "size": 3,
+        "pairs": 3,
+        "criterion": "biconnected block of the 2-core with at least 3 atoms"
+      },
+      {
+        "id": "block:2",
+        "atoms": [
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
+          "atm:0193b7c2-5e1a-7d40-9f2e-000000000946"
+        ],
+        "size": 3,
+        "pairs": 3,
+        "criterion": "biconnected block of the 2-core with at least 3 atoms"
+      }
+    ],
+    "tight_cores": [],
+    "bridges": []
+  },
+  "ai": {
+    "scope": "ai",
+    "rules": "graph-roles/1",
+    "snapshot": "sha256:f05d18713d4a12c217cd81d63f497072d384981b3f9b4a163ecb63231a757ab0",
+    "rels": ["answers", "contradicts", "depends_on", "example_of", "refines"],
+    "totals": {
+      "atoms": 1,
+      "pairs": 0,
+      "isolated": 1,
+      "two_core_atoms": 0,
+      "tight_core_atoms": 0,
+      "unreviewed_pairs": 0
+    },
+    "nodes": [
+      {
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
+        "neighbours": 0,
+        "stage": "seed",
+        "unreviewed_neighbours": 0,
+        "label": "Вывод агента: влажность и температура связаны"
+      }
+    ],
+    "cyclic_blocks": [],
+    "tight_cores": [],
+    "bridges": []
+  }
+}

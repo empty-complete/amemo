@@ -2,8 +2,8 @@
 
 То же содержание, что у моков веба (web/src/mocks/fixtures): метеостанция МС-1 с датчиками, руководство PDF с
 цитатами на страницах, журнал наблюдений xlsx, заметки человека, папки PARA и очередь проверки с открытыми
-пунктами. Всё пишется через amemo.api, как пишут агенты и человек, — значит, проходит автопроверку, а статусы и
-очередь получаются настоящие.
+пунктами. Записи проходят автопроверку через amemo.api. В образце также есть одна историческая машинная
+связь без решения рецензента для проверки совместимости и отображения статуса.
 
 Настройки — те же, что у службы (settings.load: AMEMO_DSN, AMEMO_DATA, AMEMO_DOCS, AMEMO_AGENT, amemo.toml). Пакет образца
 tools/sample-pack/meteo (датчики с профилями) должен быть в AMEMO_PACKS и у образца, и у службы.
@@ -139,9 +139,7 @@ def facts() -> list[dict]:
 
 def links() -> list[dict]:
     part = [("@t1", "@ms1"), ("@v2", "@ms1"), ("@d3", "@ms1"), ("@mast", "@ms1"), ("@ms1", "@site")]
-    return [{"rel": "part_of", "src": s, "dst": d} for s, d in part] + [
-        {"rel": "contradicts", "src": "@frost", "dst": "@v2_range", "note": ru("при инее шкала врёт у верхнего края")},
-    ]
+    return [{"rel": "part_of", "src": s, "dst": d} for s, d in part]
 
 
 def person_notes(refs: dict[str, str]) -> list[dict]:
@@ -188,12 +186,16 @@ FOLDERS = {
 
 
 def seed(conn, store, docs: Path, person: str) -> dict:
-    from amemo import api
+    from amemo import api, records
 
     write_docs(docs)
     first = api.submit(conn, store, docs, agent=MODEL, proposals=entities() + facts(), links=links(),
                        reason="разбор руководства МС-1 и журнала В-2")
     refs = {p["payload"]["ref"]: r["ref"] for p, r in zip(entities() + facts(), first["records"], strict=True)}
+    # Historical fixture from a vault that predates independent pair review. Keep its original author and class.
+    records.commit(conn, [], [{"rel": "contradicts", "src": refs["@frost"], "dst": refs["@v2_range"],
+                               "note": ru("при инее шкала врёт у верхнего края")}],
+                   agent=MODEL, reason="sample history before independent link review")
     second = api.submit(conn, store, docs, agent=person, proposals=person_notes(refs), reason="заметки с обхода")
     refs |= {p["payload"]["ref"]: r["ref"] for p, r in zip(person_notes(refs), second["records"], strict=True)}
 

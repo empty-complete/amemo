@@ -153,7 +153,7 @@ export function RecordList({
   // выбор: набор ссылок или «все отобранные» (все записи под фильтром, не только загруженные)
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
-  const anchor = useRef<number | null>(null);
+  const anchor = useRef<string | null>(null);
   const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState<string[] | null>(null);
   const moveMany = useMoveRecords();
@@ -167,21 +167,24 @@ export function RecordList({
   const clear = () => {
     setSel(new Set());
     setAll(false);
+    anchor.current = null;
   };
   const pick = (i: number, p: Pick) => {
     const ref = items[i]?.ref;
     if (!ref) return;
+    const previous = anchor.current;
+    const rangeStart = p.range && previous !== null ? items.findIndex((row) => row.ref === previous) : -1;
+    anchor.current = ref;
     setAll(false);
     setSel((prev) => {
       const next = new Set(prev);
-      if (p.range && anchor.current != null) {
-        const [a, b] = [Math.min(anchor.current, i), Math.max(anchor.current, i)];
+      if (rangeStart >= 0) {
+        const [a, b] = [Math.min(rangeStart, i), Math.max(rangeStart, i)];
         for (const r of items.slice(a, b + 1)) next.add(r.ref);
       } else if (next.has(ref)) next.delete(ref);
       else next.add(ref);
       return next;
     });
-    anchor.current = i;
   };
   const chosen = all ? total : sel.size;
   const refs = () => (all ? allRecordRefs(folder, filter) : Promise.resolve([...sel]));

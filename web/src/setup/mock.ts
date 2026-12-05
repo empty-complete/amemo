@@ -1,10 +1,19 @@
-import { type Bridge, type Choices, PAUSED, type Progress, STAGES, type Stage } from "./bridge";
+import {
+  type Bridge,
+  type Choices,
+  type DeviceDraft,
+  type DeviceEntry,
+  PAUSED,
+  type Progress,
+  STAGES,
+  type Stage,
+} from "./bridge";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
 
 /** Заглушка моста для браузера, тестов и снимков. Параметры адреса:
- * - `lang=en` — язык по умолчанию;
+ * - `lang=ru|en` — ранее выбранный язык;
  * - `step=data|docs|features|agents|install|done` — начать с шага (снимки);
  * - `freeze=<шаг установки>` — установка останавливается на этом шаге (снимок экрана установки);
  * - `fail=<шаг установки>` — шаг завершается ошибкой;
@@ -24,11 +33,12 @@ export function mockBridge(params: URLSearchParams): Bridge {
   let startFailed = false;
   let picked = 0;
   let failed = false; // ошибка — один раз: «Повторить» проходит
+  const deviceDrafts = new Map<string, DeviceDraft>();
   return {
     inApp: false,
     async defaults() {
       return {
-        lang: params.get("lang") === "en" ? "en" : "ru",
+        lang: params.get("lang") === "ru" ? "ru" : "en",
         dataDir:
           params.get("nonansi") === "1" ? "C:\\Users\\Анна\\amemo-data" : "C:\\Users\\anna\\amemo-data",
         docsDir: "C:\\Users\\anna\\Documents",
@@ -115,6 +125,19 @@ export function mockBridge(params: URLSearchParams): Bridge {
         startFailed = true;
         throw "PostgreSQL amemo не запустился: pg_ctl: could not start server\nЖурнал — C:\\Users\\anna\\amemo-data\\pg\\log";
       }
+    },
+    drafts: {
+      async list(): Promise<DeviceEntry[]> {
+        return [...deviceDrafts.values()]
+          .sort((a, b) => (b.updated ?? "").localeCompare(a.updated ?? ""))
+          .map((d) => ({ ...d, file: `${d.id}.json`, state: "pending" }));
+      },
+      async save(draft) {
+        await wait(50);
+        const saved: DeviceDraft = { v: 1, ...draft, updated: new Date().toISOString() };
+        deviceDrafts.set(draft.id, saved);
+        return saved;
+      },
     },
     window: { minimize() {}, toggleMaximize() {}, close() {} },
   };

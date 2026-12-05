@@ -95,29 +95,38 @@ export const handlersE = [
   }),
   http.get("/api/v1/review/stats", ({ request }) => {
     const days = Number(new URL(request.url).searchParams.get("days") ?? 7);
-    const byReason: Record<string, { open: number; claimed: number }> = {};
+    const byReason: Record<string, { queued: number; claimed: number }> = {};
     for (const i of open()) {
-      const b = byReason[i.reason] ?? { open: 0, claimed: 0 };
-      b[i.state === "claimed" ? "claimed" : "open"] += 1;
+      const b = byReason[i.reason] ?? { queued: 0, claimed: 0 };
+      b[i.state === "claimed" ? "claimed" : "queued"] += 1;
       byReason[i.reason] = b;
     }
     const done = db.reviewItems.filter((i) => i.state === "done" && i.closed_at);
-    const mins = done
-      .map((i) => (Date.parse(i.closed_at as string) - Date.parse(i.created_at)) / 60000)
-      .sort((a, b) => a - b);
-    const records: Record<string, number> = {};
-    for (const r of db.records) records[r.status] = (records[r.status] ?? 0) + 1;
+    const byDoneReason: Record<string, { count: number; median_s: number }> = {};
+    for (const reason of new Set(done.map((i) => i.reason))) {
+      const seconds = done
+        .filter((i) => i.reason === reason)
+        .map((i) => (Date.parse(i.closed_at as string) - Date.parse(i.created_at)) / 1000)
+        .sort((a, b) => a - b);
+      const middle = Math.floor(seconds.length / 2);
+      byDoneReason[reason] = {
+        count: seconds.length,
+        median_s: ((seconds[middle] ?? 0) + (seconds[Math.floor((seconds.length - 1) / 2)] ?? 0)) / 2,
+      };
+    }
+    const records: Record<"atoms" | "entities", Record<string, number>> = { atoms: {}, entities: {} };
+    for (const r of db.records) {
+      const group = records[r.target === "atom" ? "atoms" : "entities"];
+      group[r.status] = (group[r.status] ?? 0) + 1;
+    }
     const verdicts: Record<string, number> = {};
     for (const o of Object.values(objectsFx))
       for (const c of o.cited_by) verdicts[c.verdict ?? "none"] = (verdicts[c.verdict ?? "none"] ?? 0) + 1;
     return HttpResponse.json({
       now: new Date().toISOString(),
       days,
-      queue: { open: open().length, by_reason: byReason },
-      done: {
-        count: done.length,
-        median_minutes: mins.length ? Math.round(mins[Math.floor(mins.length / 2)] as number) : null,
-      },
+      queue: byReason,
+      done: { by_reason: byDoneReason },
       records,
       verdicts,
       changesets: { approved: db.events.length, rejected: 0, error_codes: {} },
@@ -132,6 +141,14 @@ export const handlersE = [
   http.get("/api/v1/base", () =>
     HttpResponse.json({
       ...baseFx,
+      counts: {
+        atoms: db.records.filter((r) => r.target === "atom").length,
+        entities: db.records.filter((r) => r.target === "entity").length,
+        objects: Object.keys(db.objects).length,
+        links:
+          baseFx.counts.links +
+          db.graph.edges.filter((e) => e.rel !== "about" && e.rel !== "derived_from").length,
+      },
       packs: [
         ...baseFx.packs,
         ...(db.templates.some((t) => t.pack === "mine")

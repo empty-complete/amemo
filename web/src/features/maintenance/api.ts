@@ -1,0 +1,61 @@
+// Фоновое связывание (обслуживание): GET/PUT /maintenance и POST /maintenance/run службы
+// (amemo/service/maintenance_http.py, схема MaintenanceStatus в контракте v1). Своей политики здесь нет: кто может
+// менять и что значит каждое состояние, решает служба.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, data } from "../../api/client";
+import { ApiError } from "../../api/errors";
+import type { components } from "../../api/schema";
+
+export type MaintenanceStatus = components["schemas"]["MaintenanceStatus"];
+export type MaintenanceExecutor = components["schemas"]["MaintenanceExecutor"];
+export type MaintenanceRun = components["schemas"]["MaintenanceRun"];
+/** Тело PUT: флаги и исполнители («client:exact-model» или null — по умолчанию). */
+export type MaintenanceChange = {
+  enabled?: boolean;
+  paused?: boolean;
+  allow_clarity?: boolean;
+  linker?: string | null;
+  reviewer?: string | null;
+};
+
+export const MAINTENANCE_KEY = ["maintenance"] as const;
+
+/** Пока проход идёт — спрашивать часто, иначе раз в минуту: итог прохода появляется без перезагрузки. */
+export function pollEvery(s: MaintenanceStatus | undefined): number {
+  return s?.state === "running" ? 3_000 : 60_000;
+}
+
+/** Состояние обслуживания. Ответ 4xx (старая служба без /maintenance — 404) не повторяется. */
+export function useMaintenance() {
+  return useQuery({
+    queryKey: MAINTENANCE_KEY,
+    queryFn: async () => data(await api.GET("/maintenance")),
+    refetchInterval: (query) => pollEvery(query.state.data),
+    refetchOnWindowFocus: true,
+    retry: (n, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && n < 2,
+  });
+}
+
+/** Включить, выключить, приостановить, продолжить, сменить исполнителя, запустить проход — обычным входом. */
+export function useMaintenanceActions() {
+  const qc = useQueryClient();
+  const put = (s: MaintenanceStatus) => qc.setQueryData(MAINTENANCE_KEY, s);
+  return {
+    change: useMutation({
+      mutationFn: async (body: MaintenanceChange) => data(await api.PUT("/maintenance", { body })),
+      onSuccess: put,
+    }),
+    run: useMutation({
+      mutationFn: async () => data(await api.POST("/maintenance/run")),
+      onSuccess: put,
+      // проход уже идёт (409 maintenance_running) — свежий статус покажет его
+      onError: () => qc.invalidateQueries({ queryKey: MAINTENANCE_KEY }),
+    }),
+  };
+}
+
+/** Код причины может нести уточнение после двоеточия, exit_N — код выхода клиента: подпись — по основе. */
+export const reasonBase = (code: string) => {
+  const base = code.split(":", 1)[0] ?? code;
+  return /^exit_\d+$/.test(base) ? "exit" : base;
+};

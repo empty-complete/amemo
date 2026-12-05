@@ -23,6 +23,8 @@ export const russian = (s: string) => count(s, /[А-Яа-яЁё]/g) > count(s, /
  * журналы; в русском интерфейсе показываем свой перевод по постоянному code. Перевода нет — текст службы. */
 export function issueText(issue: IssueLike): string {
   const message = issue.message ?? "";
+  // Both field-rule codes can carry an author's instruction, selected by the service using Accept-Language.
+  if (message && (issue.code === "template" || issue.code === "ucum")) return message;
   if (i18n.language !== "ru" || !issue.code || russian(message)) return message;
   const own = i18n.t(`issue.code.${issue.code}`, { defaultValue: "" });
   if (!own) return message;

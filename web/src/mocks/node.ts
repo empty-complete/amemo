@@ -4,9 +4,13 @@ import { setupServer } from "msw/node";
 import { handlers } from "./handlers";
 import { handlersB } from "./handlers-b";
 import { handlersC } from "./handlers-c";
+import { chatHandlers } from "./handlers-chat";
 import { handlersD } from "./handlers-d";
+import { handlersDerived } from "./handlers-derived";
 import { handlersE } from "./handlers-e";
 import { handlersF } from "./handlers-f";
+import { handlersLinking } from "./handlers-linking";
+import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
 
 const pdf = async () => {
@@ -20,8 +24,12 @@ export const server = setupServer(
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   }),
   ...handlersU,
+  ...chatHandlers(),
+  ...handlersLinking,
   ...handlersE,
   ...handlersD,
+  ...handlersDerived,
+  ...handlersRoles,
   ...handlersC,
   ...handlersB(pdf),
   ...handlers,

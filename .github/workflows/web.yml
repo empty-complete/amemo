@@ -79,6 +79,8 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
+        env:
+          VITE_E2E_HANDLE: "1"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
