@@ -1,4 +1,6 @@
 import { HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
+import { facets, filterItems } from "../features/review/groups";
 import { db } from "./db";
 import backups from "./fixtures/backups.json";
 import baseFx from "./fixtures/base.json";
@@ -11,6 +13,21 @@ const ago = (iso: string) => {
   const m = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 60000));
   return m < 60 ? `${m} мин назад` : `${Math.round(m / 60)} ч назад`;
 };
+
+function withContext(i: (typeof db.reviewItems)[number]) {
+  const v = (db.views[i.ref] ?? db.reviewViews[i.id]?.record) as
+    | {
+        sources?: { object?: string; object_name?: string }[];
+        about?: { ref: string; label: string }[];
+      }
+    | undefined;
+  const src = v?.sources?.[0];
+  return {
+    ...i,
+    source: src?.object ? { object: src.object, object_name: src.object_name ?? src.object } : null,
+    about: i.ref.startsWith("ent:") ? [] : (v?.about ?? []),
+  };
+}
 
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
 export const handlersE = [
@@ -25,22 +42,47 @@ export const handlersE = [
       .filter((i) => !reason || i.reason === reason)
       .filter((i) => !record || i.ref === record)
       .sort((a, b) => b.created_at.localeCompare(a.created_at))
-      // как служба: документ (первый источник записи) и о ком запись — из самой записи
-      .map((i) => {
-        const v = (db.views[i.ref] ?? db.reviewViews[i.id]?.record) as
-          | {
-              sources?: { object?: string; object_name?: string }[];
-              about?: { ref: string; label: string }[];
-            }
-          | undefined;
-        const src = v?.sources?.[0];
-        return {
-          ...i,
-          source: src?.object ? { object: src.object, object_name: src.object_name ?? src.object } : null,
-          about: i.ref.startsWith("ent:") ? [] : (v?.about ?? []),
-        };
-      });
+      .map(withContext);
     return HttpResponse.json(items);
+  }),
+  http.get("/api/v1/review/queue", ({ request }) => {
+    const p = new URL(request.url).searchParams;
+    const state = p.get("state") ?? "open";
+    const who = p.get("who") ?? (state === "done" ? "all" : "person");
+    const find = (p.get("q") ?? "").trim().toLowerCase();
+    const rows = db.reviewItems
+      .map(withContext)
+      .filter(
+        (it) =>
+          (state === "done" ? it.state === "done" : ["claimed", "queued"].includes(it.state)) &&
+          (!p.get("reason") || it.reason === p.get("reason")) &&
+          (!find || it.label.toLowerCase().includes(find) || it.ref.toLowerCase().includes(find)),
+      )
+      .sort(
+        (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
+      ) as components["schemas"]["ReviewItem"][];
+    const doc = p.get("object") || undefined;
+    const about = p.get("about") || undefined;
+    const visible = (it: components["schemas"]["ReviewItem"]) =>
+      who === "all" || (who === "model") === (it.reason === "semantic");
+    const scope = filterItems(rows, { object: doc, about });
+    const filtered = scope.filter(visible);
+    const offset = Number(p.get("cursor"));
+    const limit = Number(p.get("limit") ?? 50);
+    const names = { none: "-", entities: "ent" };
+    return HttpResponse.json({
+      items: filtered.slice(offset, offset + limit),
+      next_cursor: offset + limit < filtered.length ? String(offset + limit) : null,
+      counts: {
+        total: filtered.length,
+        person: scope.filter((it) => it.reason !== "semantic").length,
+        model: scope.filter((it) => it.reason === "semantic").length,
+      },
+      facets: {
+        docs: facets(filterItems(rows.filter(visible), { about }), names).docs,
+        about: facets(filterItems(rows.filter(visible), { object: doc }), names).about,
+      },
+    });
   }),
   http.get("/api/v1/review/items/:id", ({ params }) => {
     const v = db.reviewViews[String(params.id)];

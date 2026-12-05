@@ -913,6 +913,7 @@
     "type_tags": "Tags"
   },
   "review": {
+    "find": "Find in the queue",
     "tabs": "Whose queue",
     "tab_you": "Waiting for you",
     "tab_model": "The model handles",

@@ -601,6 +601,31 @@ def test_review_items_know_document_and_about(start, queue, kb):
     assert "source" not in single["item"]
 
 
+def test_review_queue_cursor_and_full_scope_filters(start, queue, kb):
+    # Identical timestamps exercise the id tie-breaker, on both sides of the page boundary.
+    for ref, count, reason, age in [(queue["semantic"], 501, "audit", 0), (queue["source_changed"], 1, "semantic", 1)]:
+        kb.execute("""
+            INSERT INTO review_item(id,target,record_id,atom_revision_id,reason,state,created_at,created_by,closed_at)
+            SELECT new_id,target,record_id,atom_revision_id,%s,'done',now()-(%s * interval '1 day'),created_by,now()
+            FROM review_item CROSS JOIN unnest(%s::uuid[]) AS u(new_id) WHERE id=%s
+        """, (reason, age, [uuid7() for _ in range(count)], ref))
+    client = start()
+
+    def page(**filters):
+        return contract.check(client.get(f"{V1}/review/queue", params={"state": "done", **filters}), "/review/queue")
+
+    first = page(limit=500)
+    assert first["counts"] == {"total": 502, "person": 501, "model": 1}
+    assert len(first["items"]) == 500
+    rest = page(limit=500, cursor=first["next_cursor"])
+    assert len(rest["items"]) == 2 and rest["next_cursor"] is None
+    assert len({i["id"] for i in [*first["items"], *rest["items"]]}) == 502
+    rare = next(d for d in first["facets"]["docs"] if d["count"] == 1)
+    filtered = page(who="model", object=rare["key"], q="Закладная")
+    assert filtered["counts"] == {"total": 1, "person": 0, "model": 1}
+    assert [i["ref"] for i in filtered["items"]] == [queue["other"]]
+
+
 def test_review_item_edit_has_current_and_proposed(start, queue):
     body = contract.check(start().get(f"{V1}/review/items/{queue['edit']}"), "/review/items/{id}")
     assert (body["item"]["id"], body["item"]["reason"]) == (queue["edit"], "edit")

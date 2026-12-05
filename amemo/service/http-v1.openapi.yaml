@@ -843,6 +843,26 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /review/queue:
+    get:
+      tags: [review]
+      operationId: listReviewQueue
+      summary: Operator queue with scoped totals and cursor pagination
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [open, done] } }
+        - { name: who, in: query, schema: { type: string, enum: [person, model, all] } }
+        - { name: reason, in: query, schema: { $ref: "#/components/schemas/ReviewReason" } }
+        - { name: object, in: query, schema: { type: string } }
+        - { name: about, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      responses:
+        "200":
+          description: A page of matching items and filter choices across the whole queue
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReviewQueuePage" } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /review/items:
     get:
       tags: [review]
@@ -2285,6 +2305,32 @@ components:
         quote: { type: [string, "null"] }
         verdict: { type: [string, "null"], enum: [ok, moved, fuzzy, by_locator, unresolved, not_found, no_file, no_text, external, error, null] }
 
+    ReviewQueueFacet:
+      type: object
+      required: [key, name, count]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        count: { type: integer }
+    ReviewQueuePage:
+      type: object
+      required: [items, next_cursor, counts, facets]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
+        next_cursor: { type: [string, "null"] }
+        counts:
+          type: object
+          required: [total, person, model]
+          properties:
+            total: { type: integer }
+            person: { type: integer }
+            model: { type: integer }
+        facets:
+          type: object
+          required: [docs, about]
+          properties:
+            docs: { type: array, items: { $ref: "#/components/schemas/ReviewQueueFacet" } }
+            about: { type: array, items: { $ref: "#/components/schemas/ReviewQueueFacet" } }
     ReviewItem:
       type: object
       required: [id, ref, reason, state, created_at]

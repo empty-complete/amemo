@@ -439,6 +439,15 @@ def list_review_items(request: Request) -> JSONResponse:
                                              record=_q(request, "record"), limit=_q(request, "limit")))
 
 
+def list_review_queue(request: Request) -> JSONResponse:
+    with _heavy(request, snapshot=True) as conn:
+        return JSONResponse(api.review_queue_page(
+            conn, state=_q(request, "state"), reason=_q(request, "reason"), who=_q(request, "who"),
+            object_ref=_q(request, "object"), about=_q(request, "about"), query=_q(request, "q"),
+            limit=_q(request, "limit"), cursor=_q(request, "cursor"),
+            owner=request.state.agent == request.app.state.settings.agent and not getattr(request.state, "run_principal", None)))
+
+
 def get_review_item(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.review_item(conn, request.path_params["id"]))
@@ -932,6 +941,7 @@ ROUTES = [
     Route(f"{API}/objects/{{id}}/versions/{{n}}/content", get_object_content, methods=["GET"]),
     Route(f"{API}/objects/{{id}}/versions/{{n}}/text", get_object_text, methods=["GET"]),
     Route(f"{API}/objects/{{id}}/versions/{{n}}/sheet", get_object_sheet, methods=["GET"]),
+    Route(f"{API}/review/queue", list_review_queue, methods=["GET"]),
     Route(f"{API}/review/items", list_review_items, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}", get_review_item, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}/resolve", resolve_review_item, methods=["POST"]),

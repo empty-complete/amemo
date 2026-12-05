@@ -1299,6 +1299,28 @@ def review_items(conn: psycopg.Connection, *, state=None, reason=None, record=No
     rows = review.items(conn, state=_enum(state, "state", review.STATES),
                         reason=_enum(reason, "reason", review.REASONS), record=record,
                         limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=100))
+    return _review_rows(conn, rows)
+
+
+def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=None, about=None, query=None,
+                      limit=None, cursor=None, owner=False):
+    from . import review_queue
+
+    state = _enum(state, "state", ("open", "done"), default="open")
+    tab = _enum(who, "who", ("person", "model", "all"), default="person" if state == "open" else "all")
+    rows, following, counts, docs, abouts = review_queue.page(
+        conn, states=list(review.OPEN) if state == "open" else ["done"], reason=_enum(reason, "reason", review.REASONS),
+        who=tab, doc=_str(object_ref, "object") or None, about=_str(about, "about") or None,
+        query=(_str(query, "q") or "").strip(), limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=50),
+        cursor=cursor, owner=owner)
+    labels = _labels(conn, [item["key"] for item in abouts])
+    for item in abouts:
+        item["name"] = labels[item["key"]]["label"]
+    return {"items": _review_rows(conn, rows), "next_cursor": following, "counts": counts,
+            "facets": {"docs": docs, "about": abouts}}
+
+
+def _review_rows(conn, rows):
     sources, abouts = _item_context(conn, rows)
     labels = _labels(conn, [row["ref"] for row in rows] + [ref for refs in abouts.values() for ref in refs])
     return [_review_item(row, labels, sources[row["id"]], abouts[row["id"]]) for row in rows]

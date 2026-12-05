@@ -683,6 +683,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/review/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Operator queue with scoped totals and cursor pagination */
+        get: operations["listReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/items": {
         parameters: {
             query?: never;
@@ -2025,6 +2042,24 @@ export interface components {
             quote?: string | null;
             /** @enum {string|null} */
             verdict?: "ok" | "moved" | "fuzzy" | "by_locator" | "unresolved" | "not_found" | "no_file" | "no_text" | "external" | "error" | null;
+        };
+        ReviewQueueFacet: {
+            key: string;
+            name: string;
+            count: number;
+        };
+        ReviewQueuePage: {
+            items: components["schemas"]["ReviewItem"][];
+            next_cursor: string | null;
+            counts: {
+                total: number;
+                person: number;
+                model: number;
+            };
+            facets: {
+                docs: components["schemas"]["ReviewQueueFacet"][];
+                about: components["schemas"]["ReviewQueueFacet"][];
+            };
         };
         ReviewItem: {
             /** Format: uuid */
@@ -4156,6 +4191,36 @@ export interface operations {
                 };
             };
             413: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReviewQueue: {
+        parameters: {
+            query?: {
+                state?: "open" | "done";
+                who?: "person" | "model" | "all";
+                reason?: components["schemas"]["ReviewReason"];
+                object?: string;
+                about?: string;
+                q?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of matching items and filter choices across the whole queue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueuePage"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

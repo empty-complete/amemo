@@ -4,9 +4,6 @@ import { api, data } from "../client";
 import type { components, paths } from "../schema";
 
 /** Фабрики запросов: компоненты не знают путей API, только эти функции. */
-/** Пунктов очереди в одном запросе — предел контракта (/review/items, limit до 500). */
-export const REVIEW_LIMIT = 500;
-
 /** Фильтр списка записей (адрес страницы /records). */
 export interface RecordFilter {
   target?: "atom";
@@ -269,25 +266,31 @@ export const q = {
       queryKey: ["tasks", object],
       queryFn: async () => data(await api.GET("/tasks", { params: { query: { object } } })),
     }),
-  reviewItems: (p: { state: "open" | "done"; reason?: string }) =>
-    queryOptions({
+  reviewQueue: (p: {
+    state: "open" | "done";
+    who?: "person" | "model" | "all";
+    reason?: string;
+    object?: string;
+    about?: string;
+    q?: string;
+  }) =>
+    infiniteQueryOptions({
       queryKey: ["review-items", p],
-      // без state служба отдаёт пункты в любом состоянии (контракт); открытые для человека — queued и claimed
-      queryFn: async () => {
-        const states = p.state === "done" ? (["done"] as const) : (["queued", "claimed"] as const);
-        const lists = await Promise.all(
-          states.map(async (state) =>
-            data(
-              await api.GET("/review/items", {
-                // предел контракта: без limit служба отдаёт 100, и длинная очередь молча обрезалась бы
-                params: { query: { state, reason: (p.reason || undefined) as never, limit: REVIEW_LIMIT } },
-              }),
-            ),
-          ),
-        );
-        return lists.flat().sort((a, b) => b.created_at.localeCompare(a.created_at));
-      },
-      refetchOnWindowFocus: true,
+      initialPageParam: null as string | null,
+      queryFn: async ({ pageParam }) =>
+        data(
+          await api.GET("/review/queue", {
+            params: {
+              query: {
+                ...p,
+                reason: p.reason as components["schemas"]["ReviewReason"] | undefined,
+                cursor: pageParam ?? undefined,
+                limit: 50,
+              },
+            },
+          }),
+        ),
+      getNextPageParam: (last) => last.next_cursor ?? null,
     }),
   reviewItem: (id: string) =>
     queryOptions({
