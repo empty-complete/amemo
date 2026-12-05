@@ -41,6 +41,7 @@ NOT_ENUM = {
     ("revision_verbatim", "target"),
     ("object_text", "text_source"),  # откуда взят текст страницы в кэше
     ("task", "state"),  # состояние задачи службы (TaskView)
+    ("agent_chat_turn", "task"),  # режим обращения к хранителю: вопрос, статистика или реорганизация
     # Фоновый обход: полномочия запуска, источник сведений о модели и результат выполнения.
     ("maintenance_run", "role"),
     ("maintenance_run", "model_source"),
