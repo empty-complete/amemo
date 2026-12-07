@@ -72,6 +72,7 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   for (let i = 0; i <= (nodes === 1138 ? 24 : 5); i++) {
     await page.evaluate(() => {
       performance.clearMarks("capture-key");
+      performance.clearMarks("capture-focused");
       document.addEventListener(
         "keydown",
         function listener(e) {
@@ -81,21 +82,22 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
         },
         true,
       );
+      document.addEventListener(
+        "focusin",
+        function listener(e) {
+          if (!(e.target instanceof HTMLTextAreaElement) || !e.target.closest('[role="dialog"],dialog'))
+            return;
+          performance.mark("capture-focused");
+          document.removeEventListener("focusin", listener, true);
+        },
+        true,
+      );
     });
-    const focused = page.evaluate(
-      () =>
-        new Promise<number>((resolve) => {
-          const listener = (e: FocusEvent) => {
-            if (!(e.target instanceof HTMLTextAreaElement) || !e.target.closest('[role="dialog"],dialog'))
-              return;
-            document.removeEventListener("focusin", listener, true);
-            resolve(performance.now() - (performance.getEntriesByName("capture-key")[0]?.startTime ?? 0));
-          };
-          document.addEventListener("focusin", listener, true);
-        }),
-    );
     await page.keyboard.press("Control+n");
-    const focusMs = await focused;
+    await expect(page.getByRole("dialog").locator("textarea")).toBeFocused();
+    const focusMs = await page.evaluate(
+      () => performance.measure("key-to-focus", "capture-key", "capture-focused").duration,
+    );
     await page.keyboard.press("Escape");
     const label = `Memo${String(i).padStart(5, "0")}`;
     await input.focus();
@@ -106,16 +108,23 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
       }),
     );
     await input.fill(label);
-    const searchMs = await page.evaluate(async (wanted) => {
-      while (
-        !Array.from(document.querySelectorAll(".palette__label")).some(
-          (el) => el.textContent === wanted && el.getBoundingClientRect().width > 0,
+    await page.waitForFunction(
+      (wanted) => {
+        if (
+          !Array.from(document.querySelectorAll(".palette__label")).some(
+            (el) => el.textContent === wanted && el.getBoundingClientRect().width > 0,
+          )
         )
-      ) {
-        await new Promise((r) => requestAnimationFrame(r));
-      }
-      return performance.now() - (performance.getEntriesByName("search-entry").at(-1)?.startTime ?? 0);
-    }, label);
+          return false;
+        performance.mark("visible-hit");
+        return true;
+      },
+      label,
+      { polling: "raf", timeout: 5000 },
+    );
+    const searchMs = await page.evaluate(
+      () => performance.measure("entry-to-hit", "search-entry", "visible-hit").duration,
+    );
     if (i) {
       focus.push(focusMs);
       search.push(searchMs);
@@ -150,5 +159,32 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
     expect(metrics.focusP95).toBeLessThanOrEqual(200);
     expect(metrics.searchP95).toBeLessThanOrEqual(500);
     expect(pan.fps).toBeGreaterThanOrEqual(30);
+  }
+});
+
+test("capture and local search remain usable while the full map is arriving", async ({ page }) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/api\/v1\/graph\?/, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  const fetching = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/v1/graph");
+  try {
+    await page.goto("./?view=map", { waitUntil: "domcontentloaded" });
+    await fetching;
+    await page.keyboard.press("Control+n");
+    const editor = page.getByRole("dialog").getByRole("textbox").first();
+    await expect(editor).toBeFocused();
+    await page.keyboard.press("Escape");
+    const input = page.getByRole("search").getByRole("combobox");
+    await input.fill("Memo00003");
+    await expect(page.getByRole("option").filter({ hasText: "Memo00003" }).first()).toBeVisible();
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
   }
 });
