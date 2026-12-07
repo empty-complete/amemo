@@ -350,7 +350,18 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let paths = Paths::new();
     log::init(paths.logs().join("app.log"));
-    let context = tauri::generate_context!();
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // Tauri always passes its own WebView2 browser arguments, and those replace
+    // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS. Carry the variable into the window so a debugger or the
+    // installed acceptance run can still attach; wry's default switches stay in front.
+    #[cfg(windows)]
+    if let Some(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok().filter(|v| !v.trim().is_empty()) {
+        for window in context.config_mut().app.windows.iter_mut() {
+            window.additional_browser_args =
+                Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"));
+        }
+    }
     let version = paths::amemo_version(&context.package_info().version.to_string());
     if let Some(i) = args.iter().position(|a| a == UNATTENDED) {
         std::process::exit(unattended(&paths, &version, args.get(i + 1).map(String::as_str)));
