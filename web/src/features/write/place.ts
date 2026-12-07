@@ -3,7 +3,6 @@ import { useRouterState } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 
 let star: { ref: string; label: string } | null = null;
-let quickOpen = false;
 const subs = new Set<() => void>();
 const emit = () => {
   for (const s of subs) s();
@@ -13,39 +12,29 @@ const sub = (fn: () => void) => {
   return () => subs.delete(fn);
 };
 
-/** Новая заметка — сразу в редакторе на всю страницу, как Ctrl+N в Obsidian; «о чём» — объект места. */
-let navigateNew: ((about: string | null) => void) | null = null;
-let currentPlace: string | null = null;
+interface Editors {
+  capture: () => void;
+  full: () => void;
+}
+let editors: Editors | null = null;
 
 export const placeStore = {
-  /** Оболочка регистрирует переход на /new; место (объект страницы или звезду) — useWritePlace. */
-  bindNew(fn: ((about: string | null) => void) | null) {
-    navigateNew = fn;
+  bindEditors(next: Editors | null) {
+    editors = next;
   },
-  setPlace(ref: string | null) {
-    currentPlace = ref;
+  openCapture() {
+    editors?.capture();
   },
   setStar(s: { ref: string; label: string } | null) {
     star = s;
     emit();
   },
+  // Legacy bare-N entry point shared with the graph.
   openQuick(open = true) {
-    // окно в углу больше не открывается: новая заметка — в полном редакторе
-    if (open && navigateNew) {
-      navigateNew(currentPlace?.startsWith("ent:") ? currentPlace : null);
-      return;
-    }
-    quickOpen = open;
-    emit();
+    if (open) editors?.full();
   },
 };
 
-export const useQuickOpen = () =>
-  useSyncExternalStore(
-    sub,
-    () => quickOpen,
-    () => quickOpen,
-  );
 const useStar = () =>
   useSyncExternalStore(
     sub,

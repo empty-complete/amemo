@@ -31,16 +31,16 @@ ID_MIN = 6                          # не короче — для revoke
 
 
 def register(sub, shared) -> None:
-    _, inner = group(sub, shared, "token", "токены общей службы (AMEMO_TOKENS)")
-    p = add(inner, shared, "create", "выдать токен (показывается один раз)", run_create)
-    p.add_argument("token_agent", metavar="AGENT", help="кто входит по токену: person:<имя> или model:<имя>")
-    p.add_argument("--read-only", action="store_true", help="только чтение (без права записи)")
-    p.add_argument("--file", help="файл токенов (по умолчанию AMEMO_TOKENS)")
-    p = add(inner, shared, "list", "выданные токены (без хэшей)", run_list)
-    p.add_argument("--file", help="файл токенов (по умолчанию AMEMO_TOKENS)")
-    p = add(inner, shared, "revoke", "отозвать токен по id (начало хэша)", run_revoke)
-    p.add_argument("token_id", metavar="ID", help="id из amemo token list")
-    p.add_argument("--file", help="файл токенов (по умолчанию AMEMO_TOKENS)")
+    _, inner = group(sub, shared, "token", "Manage access tokens for the shared service (AMEMO_TOKENS).")
+    p = add(inner, shared, "create", "Issue a token and display it once.", run_create)
+    p.add_argument("token_agent", metavar="AGENT", help="token identity (person:<name> or model:<name>)")
+    p.add_argument("--read-only", action="store_true", help="grant read-only access")
+    p.add_argument("--file", help="token file (default AMEMO_TOKENS)")
+    p = add(inner, shared, "list", "List issued tokens by their short IDs.", run_list)
+    p.add_argument("--file", help="token file (default AMEMO_TOKENS)")
+    p = add(inner, shared, "revoke", "Revoke a token by its ID (hash prefix).", run_revoke)
+    p.add_argument("token_id", metavar="ID", help="ID from amemo token list")
+    p.add_argument("--file", help="token file (default AMEMO_TOKENS)")
 
 
 def _path(ctx, args) -> Path:
@@ -105,7 +105,7 @@ def _toml(value) -> str:
 
 
 def _write(path: Path, entries: list[dict]) -> None:
-    lines = ["# Токены общей службы amemo: только sha256, сами токены не хранятся (amemo token create).", ""]
+    lines = ["# amemo service tokens (amemo token create). This file stores SHA-256 hashes only.", ""]
     for entry in entries:
         lines.append("[[token]]")
         lines += [f"{key} = {_toml(value)}" for key, value in entry.items()]
@@ -144,16 +144,16 @@ def run_create(ctx, args) -> int:
     with _locked(path):
         _write(path, [*_entries(path), entry])
     result = {**_view(entry), "token": token, "file": str(path)}
-    ctx.emit(result, lambda r: f"{r['token']}\nтокен для {r['agent']} ({'запись' if r['write'] else 'чтение'}), "
-                               f"id {r['id']}: показан один раз, в {r['file']} — только его хэш")
+    ctx.emit(result, lambda r: f"{r['token']}\nToken for {r['agent']} ({'read/write' if r['write'] else 'read-only'}), "
+                               f"ID {r['id']}. The token is shown once. Only its hash is stored in {r['file']}.")
     return 0
 
 
 def run_list(ctx, args) -> int:
     entries = [_view(entry) for entry in _entries(_path(ctx, args))]
     ctx.emit(entries, lambda found: "\n".join(
-        f"{t['id']}  {t['agent']}  {'запись' if t['write'] else 'чтение'}  {t['created_at'] or ''}".rstrip()
-        for t in found) or "Токенов нет.")
+        f"{t['id']}  {t['agent']}  {'read/write' if t['write'] else 'read-only'}  {t['created_at'] or ''}".rstrip()
+        for t in found) or "No tokens.")
     return 0
 
 
@@ -176,5 +176,5 @@ def run_revoke(ctx, args) -> int:
                                                          for v in map(_view, found)])
         _write(path, [e for e in entries if e is not found[0]])
     gone = _view(found[0])
-    ctx.emit({**gone, "revoked": True}, f"Токен {gone['id']} ({gone['agent']}) отозван.")
+    ctx.emit({**gone, "revoked": True}, f"Revoked token {gone['id']} ({gone['agent']}).")
     return 0

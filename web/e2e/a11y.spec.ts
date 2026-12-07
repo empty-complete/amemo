@@ -6,6 +6,7 @@ const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const pages = [
   "./",
+  "./?view=map",
   "./records",
   `./?center=${E3}`,
   "./search?q=погрешность",
@@ -59,7 +60,16 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     `./atom/${N1}`,
     async (p) => p.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click(),
   ],
-  ["конструктор видов", "./kinds", async () => {}],
+  [
+    "служебные сведения",
+    "./base",
+    async (p) => {
+      await p.getByText("Служебные сведения", { exact: true }).click();
+      await p.getByRole("table", { name: "Очередь по причинам" }).waitFor();
+    },
+  ],
+  ["виды атомов", "./kinds", async () => {}],
+  ["конструктор видов", "./kinds?view=templates", async () => {}],
   [
     "«+ Источник»",
     `./new?about=${E3}`,

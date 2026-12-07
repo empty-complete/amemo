@@ -1,0 +1,87 @@
+"""The linker run's scan of the changed window, recorded server-side (migration 0015, maintenance_run.scan_*).
+
+The window is (interval_start, interval_end] of a run: interval_start is the checkpoint the pass started from (NULL —
+backfill, every active atom), interval_end is window_end() at the start of the pass. An atom is in the window when its
+current revision was recorded, or reviewed, inside it. Revisions are stamped inside their write transaction, which may
+commit after a reader's snapshot; window_end() therefore lies before the start of every transaction open in this
+database and SAFETY before now, so everything at or before it is committed and visible.
+
+changed() returns one page in a stable keyset order and moves the run's server-side cursor. A client cursor must be
+the one the server gave last (else cursor_stale): pages cannot be skipped. The scan is complete only after the server
+has returned the last page; runs.finish requires that before a linker moves the checkpoint.
+"""
+from __future__ import annotations
+
+import base64
+import json
+from datetime import datetime, timedelta
+
+from .. import api
+
+SAFETY = timedelta(minutes=2)
+LIMIT_MAX = 200
+INACTIVE = ("rejected", "deprecated", "superseded")
+
+
+def window_end(conn, *, lag: timedelta | None = None) -> datetime:
+    """The latest instant whose revisions are all committed: before every open transaction and lag before now."""
+    return conn.execute(
+        "SELECT least(clock_timestamp() - %s, "
+        "  (SELECT min(xact_start) FROM pg_stat_activity WHERE datname = current_database() "
+        "     AND pid <> pg_backend_pid() AND xact_start IS NOT NULL AND backend_type = 'client backend'))",
+        (SAFETY if lag is None else lag,)).fetchone()[0]
+
+
+def _encode(changed_at: datetime, atom_id) -> str:
+    return base64.urlsafe_b64encode(json.dumps([changed_at.isoformat(), str(atom_id)]).encode()).decode().rstrip("=")
+
+
+def _decode(cursor: str):
+    raw = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    return datetime.fromisoformat(raw[0]), raw[1]
+
+
+def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> dict:
+    if getattr(principal, "role", None) != "linker":
+        raise api.Forbidden("only a linker run reads the changed window")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= LIMIT_MAX:
+        raise api.BadRequest(f"limit: from 1 to {LIMIT_MAX}")
+    with conn.transaction():
+        run = conn.execute("SELECT interval_start, interval_end, scan_cursor FROM maintenance_run "
+                           "WHERE id = %s AND state = 'running' AND role = 'linker' FOR UPDATE",
+                           (principal.run_id,)).fetchone()
+        if run is None:
+            raise api.Forbidden("the run is no longer running")
+        since, until, stored = run
+        if until is None:
+            raise api.Conflict("this linker run has no scan window", code="scan_window_missing")
+        if cursor is None:
+            position = None                                   # (re)start from the beginning of the window
+            conn.execute("UPDATE maintenance_run SET scan_seen = 0, scan_complete_at = NULL WHERE id = %s",
+                         (principal.run_id,))
+        elif cursor != stored:
+            raise api.Conflict("the cursor is not the last one this run received; continue from that one or "
+                               "start again without a cursor", code="cursor_stale")
+        else:
+            position = _decode(cursor)
+        rows = conn.execute(
+            "SELECT c.atom_id, c.n, a.kind, greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) AS t "
+            "FROM atom_current c JOIN atom a ON a.id = c.atom_id "
+            "WHERE a.status <> ALL(%s) "
+            "  AND greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) <= %s "
+            "  AND (%s::timestamptz IS NULL OR greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) > %s) "
+            "  AND (%s::timestamptz IS NULL "
+            "       OR (greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)), c.atom_id) > (%s, %s::uuid)) "
+            "ORDER BY t, c.atom_id LIMIT %s",
+            (list(INACTIVE), until, since, since, position and position[0], position and position[0],
+             position and position[1], limit + 1)).fetchall()
+        more = len(rows) > limit
+        rows = rows[:limit]
+        nxt = _encode(rows[-1][3], rows[-1][0]) if more else None
+        conn.execute("UPDATE maintenance_run SET scan_cursor = %s, scan_seen = scan_seen + %s, "
+                     "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END WHERE id = %s",
+                     (nxt, len(rows), more, principal.run_id))
+    return {"items": [{"ref": f"atm:{r[0]}", "revision": r[1], "kind": r[2], "changed_at": r[3].isoformat()}
+                      for r in rows],
+            "next": nxt, "complete": not more,
+            "window": {"since": since.isoformat() if since else None, "until": until.isoformat()}}

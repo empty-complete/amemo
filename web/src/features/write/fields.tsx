@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { unitLabel } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { langOf, pickText, useText } from "../../ui/lang";
+import { CreateObject } from "./CreateObject";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
 import "../record/record.css";
@@ -39,6 +40,15 @@ function RefField({
   const [text, setText] = useState("");
   const query = useDebounced(text);
   const target = f.type === "object" ? "entity" : "atom";
+  const session = useQuery({ ...q.session(), enabled: target === "entity" });
+  const input = useRef<HTMLInputElement>(null);
+  const [newName, setNewName] = useState<string | null>(null);
+  const [restoreFocus, setRestoreFocus] = useState(false);
+  useEffect(() => {
+    if (!restoreFocus) return;
+    input.current?.focus({ preventScroll: true });
+    setRestoreFocus(false);
+  }, [restoreFocus]);
   const hits = useQuery(q.pick(target, query));
   const classes = f.accepts?.entity_classes ?? [];
   const kinds = f.accepts?.kinds ?? [];
@@ -48,6 +58,16 @@ function RefField({
       (!classes.length || !h.entity_class || classes.includes(h.entity_class)) &&
       (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
+  const choices = items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+  if (target === "entity" && session.data?.can_write && session.data.agent.startsWith("person:"))
+    choices.push({ ref: "create", label: t("edit.create_object") });
+
+  function closeCreate() {
+    setNewName(null);
+    // The option that opened the dialog unmounts with the popover.
+    setRestoreFocus(true);
+  }
+
   return (
     <span className="refs">
       {value.map((r) => (
@@ -67,14 +87,21 @@ function RefField({
           </button>
         </span>
       ))}
+      {/* The input holds a search query. Only choosing a record adds its ref to the chips. */}
       <ComboBox
         aria-label={pickText(f.label, lang)}
         inputValue={text}
         onInputChange={setText}
-        items={items}
-        menuTrigger="focus"
+        items={choices}
+        selectedKey={null}
+        menuTrigger={restoreFocus ? "input" : "focus"}
+        allowsCustomValue
         allowsEmptyCollection
         onSelectionChange={(k) => {
+          if (k === "create") {
+            setNewName(text.trim());
+            return;
+          }
           const h = items.find((x) => x.ref === k);
           if (!h) return;
           onChange([...value, h.ref], { ...labels, [h.ref]: h.label ?? h.ref });
@@ -83,12 +110,19 @@ function RefField({
         className="refs__box"
       >
         <Input
+          ref={input}
+          onKeyDown={(e) => {
+            // React Aria closes the list; the editor handles Escape only when it was already closed.
+            if (e.key === "Escape" && e.currentTarget.getAttribute("aria-expanded") === "true") {
+              e.stopPropagation();
+            }
+          }}
           className="fld fld--inline"
           placeholder={f.type === "object" ? t("edit.add_object") : t("edit.add_record")}
         />
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
-            {(h: (typeof items)[number]) => (
+            {(h: (typeof choices)[number]) => (
               <ListBoxItem id={h.ref} textValue={h.label ?? h.ref} className="palette__opt">
                 <span className="palette__label">{h.label}</span>
               </ListBoxItem>
@@ -96,6 +130,18 @@ function RefField({
           </ListBox>
         </Popover>
       </ComboBox>
+      {newName !== null && (
+        <CreateObject
+          initialName={newName}
+          allowedClasses={classes}
+          onClose={closeCreate}
+          onCreated={(ref, label) => {
+            onChange([...value, ref], { ...labels, [ref]: label });
+            setText("");
+            closeCreate();
+          }}
+        />
+      )}
     </span>
   );
 }

@@ -1,20 +1,35 @@
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  type Ref,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { placeStore } from "../write/place";
 import { skyBus } from "./bus";
 import { useReducedMotion, useSkyColors } from "./colors";
 import { arrowNeighbour, buildSky, dimmed, type Filter } from "./model";
 import { type SkyScope, useLabelMax } from "./prefs";
+import { type AuthorScope, authorHidden } from "./roles";
 import type { SkyCanvasApi } from "./SkyCanvas";
 import { StarCard } from "./StarCard";
+import type { SkyView } from "./view";
 import "./sky.css";
 
 const SkyCanvas = lazy(() => import("./SkyCanvas"));
@@ -38,29 +53,45 @@ const webgl = () => {
   return gl;
 };
 
+export interface SkySummary {
+  atoms: number;
+  objects: number;
+  links: number;
+}
+
 export interface SkyProps {
+  initialView?: SkyView;
+  viewRef?: Ref<() => SkyView>;
   centerRef?: string;
   project?: string;
   depth?: number;
+  onDepthChange?: (depth: number) => void;
   height: number | string;
   filter?: Filter;
-  /** «below» — панель звезды под небом; «none» — её рисует страница (главная). */
-  card?: "below" | "none";
+  card?: "below" | "floating" | "none";
   selected?: string | null;
   onSelect?: (id: string | null) => void;
   onAround?: (id: string) => void;
-  onSummary?: (s: { records: number; objects: number; pending: number }) => void;
+  onSummary?: (s: SkySummary | null) => void;
   label?: string;
   showDepth?: boolean;
   /** Фильтры обзора (главная): теги, вид, папка; к окрестности записи не применяются. */
   scope?: SkyScope;
+  /** All / Mine / AI by original author: dims other atoms on the same map, positions stay shared. */
+  author?: AuthorScope;
+  /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
+   * and only the real links among them; positions, selection and the camera stay as they are. */
+  group?: MoleculeHighlight;
 }
 
 /** Окно неба (разд. 4.4): одно на главной, объекте, записи и в проверке — отличается только центром. */
 export function Sky(props: SkyProps) {
   const { t, i18n } = useTranslation();
+  const partialNoteId = useId();
   const navigate = useNavigate();
-  const [depth, setDepth] = useState(props.depth ?? 2);
+  const [ownDepth, setOwnDepth] = useState(props.depth ?? 2);
+  const depth = props.onDepthChange ? props.depth : ownDepth;
+  const setDepth = props.onDepthChange ?? setOwnDepth;
   const [own, setOwn] = useState<string | null>(null);
   const selected = props.selected !== undefined ? props.selected : own;
   const select = useCallback(
@@ -71,13 +102,23 @@ export function Sky(props: SkyProps) {
     [props.onSelect],
   );
   const [full, setFull] = useState(false);
-  const [three, setThree] = useState(false);
+  const [view, setView] = useState<SkyView>(() =>
+    props.initialView?.mode === "3d" && !webgl() ? { mode: "2d" } : (props.initialView ?? { mode: "2d" }),
+  );
+  const three = view.mode === "3d";
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<SkyCanvasApi>(null);
+  const canvas3D = useRef<Pick<SkyCanvasApi, "fit" | "positions" | "view">>(null);
+  const renderer = three ? canvas3D : canvas;
+  useImperativeHandle(props.viewRef, () => () => renderer.current?.view?.() ?? view, [renderer, view]);
   const colors = useSkyColors(host);
   const reduced = useReducedMotion();
   const [labelMax] = useLabelMax();
-  const graph = useQuery(q.graph({ ref: props.centerRef, depth, project: props.project, ...props.scope }));
+  const graph = useQuery(
+    props.centerRef
+      ? q.graph({ ref: props.centerRef, depth, project: props.project })
+      : q.overview({ project: props.project, ...props.scope }),
+  );
   const [extra, setExtra] = useState<
     { star: import("./model").Star; links: { source: string; target: string; rel: string }[] }[]
   >([]);
@@ -111,7 +152,44 @@ export function Sky(props: SkyProps) {
     () => (sky ? dimmed(sky, props.filter ?? NO_FILTER) : new Set<string>()),
     [sky, props.filter],
   );
-  const star = selected ? sky?.byId.get(selected) : undefined;
+  // All / Mine / AI: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
+  const hidden = useMemo(
+    () => (sky ? authorHidden(sky, props.author ?? "all") : new Set<string>()),
+    [sky, props.author],
+  );
+  // the visible induced graph: what the owner sees and counts in this scope
+  // (the card and its follow action read it; the renderers keep the full sky for coordinates)
+  const shown = useMemo(() => {
+    if (!sky) return null;
+    if (!hidden.size) return sky;
+    const nodes = sky.nodes.filter((n) => !hidden.has(n.id));
+    const links = sky.links.filter((l) => !hidden.has(l.source) && !hidden.has(l.target));
+    const neighbours = new Map(
+      [...sky.neighbours].flatMap(([id, set]) =>
+        hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
+      ),
+    );
+    return { ...sky, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
+  }, [sky, hidden]);
+  // the group's visible part: members on this map and not hidden by the author scope, real links between them
+  const group = useMemo(() => {
+    const g = props.group;
+    if (!sky || !g || g.state !== "active") return undefined;
+    const members = new Set([...g.members].filter((id) => sky.byId.has(id) && !hidden.has(id)));
+    const links = new Set(
+      sky.links
+        .filter(
+          (l) => members.has(l.source) && members.has(l.target) && g.links.has(linkKey(l.source, l.target)),
+        )
+        .map((l) => linkKey(l.source, l.target)),
+    );
+    return { members, links };
+  }, [sky, hidden, props.group]);
+  // a selected record that the scope hides is no longer selected
+  useEffect(() => {
+    if (selected && hidden.has(selected)) select(null);
+  }, [selected, hidden, select]);
+  const star = selected && !hidden.has(selected) ? sky?.byId.get(selected) : undefined;
   // выбранная звезда — место для «N»: запись о ней
   useEffect(() => {
     placeStore.setStar(star ? { ref: star.id, label: star.label } : null);
@@ -120,10 +198,14 @@ export function Sky(props: SkyProps) {
   const vocab = useQuery(q.vocab(star?.object ? "entity_class" : "kind"));
 
   useEffect(() => {
-    if (!sky || !props.onSummary) return;
-    const objects = sky.nodes.filter((n) => n.object).length;
-    props.onSummary({ records: sky.total, objects, pending: sky.nodes.filter((n) => n.pending).length });
-  }, [sky, props.onSummary]);
+    if (!props.onSummary) return;
+    if (!shown) {
+      props.onSummary(null);
+      return;
+    }
+    const objects = shown.nodes.filter((n) => n.object).length;
+    props.onSummary({ atoms: shown.nodes.length - objects, objects, links: shown.links.length });
+  }, [shown, props.onSummary]);
 
   // вспышка новой звезды по событию части D
   useEffect(
@@ -139,16 +221,19 @@ export function Sky(props: SkyProps) {
 
   useEffect(() => skyBus.onRetract((id) => setExtra((x) => x.filter((e) => e.star.id !== id))), []);
 
-  // ручка для e2e — только в сборке с моками
+  // ручка для e2e — только в сборке с моками или в сборке e2e службы (VITE_E2E_HANDLE)
   useEffect(() => {
-    if (!import.meta.env.VITE_MOCK || !sky) return;
+    if (!(import.meta.env.VITE_MOCK || import.meta.env.VITE_E2E_HANDLE) || !sky) return;
     (window as unknown as { __amemoSky?: object }).__amemoSky = {
       screen: (id: string) => canvas.current?.screen(id) ?? null,
+      positions: (ids: string[]) => Object.fromEntries(renderer.current?.positions(ids) ?? []),
       count: () => sky.nodes.length,
       dim: () => [...dim],
+      hidden: () => [...hidden],
+      group: () => ({ members: [...(group?.members ?? [])], links: [...(group?.links ?? [])] }),
       emit: skyBus.emit,
     };
-  }, [sky, dim]);
+  }, [sky, dim, hidden, group, renderer]);
 
   const open = useCallback((id: string) => navigate(recordPath(id)), [navigate]);
 
@@ -156,11 +241,20 @@ export function Sky(props: SkyProps) {
     if (!sky || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
-      const from = selected ?? sky.center ?? sky.nodes.find((n) => n.object)?.id ?? sky.nodes[0]?.id ?? null;
+      const visible = (id: string | null | undefined) => (id && !hidden.has(id) ? id : null);
+      const from =
+        visible(selected) ??
+        visible(sky.center) ??
+        shown?.nodes.find((n) => n.object)?.id ??
+        shown?.nodes[0]?.id ??
+        null;
       if (!from) return;
-      if (!selected) return select(from);
-      const pos = canvas.current?.positions() ?? new Map();
-      const next = arrowNeighbour(from, sky.neighbours.get(from) ?? new Set(), pos, e.key);
+      if (!visible(selected)) return select(from);
+      // arrows follow only visible links: a hidden record is never reached from the keyboard
+      const neighbours = new Set([...(sky.neighbours.get(from) ?? [])].filter((id) => !hidden.has(id)));
+      if (!neighbours.size || !renderer.current) return;
+      const pos = renderer.current.positions([from, ...neighbours]);
+      const next = arrowNeighbour(from, neighbours, pos, e.key);
       if (next) {
         select(next);
         canvas.current?.focus(next);
@@ -207,9 +301,13 @@ export function Sky(props: SkyProps) {
     <Suspense fallback={<div className="sky__skeleton" />}>
       {three ? (
         <Sky3D
+          ref={canvas3D}
+          initialCamera={view === props.initialView && view.mode === "3d" ? view.camera : undefined}
           sky={sky}
           selected={selected}
           dim={dim}
+          hidden={hidden}
+          group={group}
           colors={colors}
           reducedMotion={reduced}
           onSelect={select}
@@ -218,9 +316,12 @@ export function Sky(props: SkyProps) {
       ) : (
         <SkyCanvas
           ref={canvas}
+          initialCamera={view === props.initialView && view.mode === "2d" ? view.camera : undefined}
           sky={sky}
           selected={selected}
           dim={dim}
+          hidden={hidden}
+          group={group}
           colors={colors}
           reducedMotion={reduced}
           onSelect={select}
@@ -239,8 +340,15 @@ export function Sky(props: SkyProps) {
         style={{ height: full ? undefined : props.height }}
         role="application"
         aria-roledescription={t("sky.role")}
+        aria-describedby={sky?.truncated ? partialNoteId : undefined}
         aria-label={
-          props.label ?? t("sky.label", { stars: sky?.nodes.length ?? 0, links: sky?.links.length ?? 0 })
+          props.label ??
+          (sky
+            ? t("sky.label", {
+                records: t("home.records", { count: shown?.nodes.length ?? 0 }),
+                links: t("sky.links", { count: shown?.links.length ?? 0 }),
+              })
+            : t("sky.name"))
         }
         // biome-ignore lint/a11y/noNoninteractiveTabindex: небо — приложение внутри страницы, управляется с клавиатуры
         tabIndex={0}
@@ -273,7 +381,7 @@ export function Sky(props: SkyProps) {
             aria-pressed={three}
             isDisabled={!three && !webgl()}
             aria-label={webgl() ? t("sky.three") : t("sky.three_off")}
-            onPress={() => setThree((x) => !x)}
+            onPress={() => setView({ mode: three ? "2d" : "3d" })}
           >
             3D
           </Button>
@@ -281,7 +389,8 @@ export function Sky(props: SkyProps) {
             size="sm"
             variant="ghost"
             className="sky__btn"
-            onPress={() => canvas.current?.fit()}
+            isDisabled={!sky?.nodes.length}
+            onPress={() => renderer.current?.fit()}
             aria-label={t("sky.fit")}
           >
             <Icon name="search" />
@@ -297,14 +406,31 @@ export function Sky(props: SkyProps) {
             <Icon name={full ? "cross" : "external"} />
           </Button>
         </div>
+        {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
         {sky?.truncated && (
-          <p className="sky__note">{t("sky.truncated", { shown: sky.nodes.length, total: sky.total })}</p>
+          <p id={partialNoteId} className="sky__note">
+            {t("sky.truncated", { shown: sky.nodes.length, count: sky.total })}
+          </p>
         )}
       </div>
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      {props.card !== "none" && star && <StarCard star={star} onAround={props.onAround} />}
+      {props.card !== "none" && shown && star && (
+        <StarCard
+          key={star.id}
+          star={star}
+          sky={shown}
+          floating={props.card === "floating"}
+          authorScope={props.author}
+          onAround={props.onAround}
+          onFollow={(id) => {
+            select(id);
+            canvas.current?.focus(id);
+            host.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
     </div>
   );
 }

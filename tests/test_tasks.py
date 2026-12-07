@@ -1,6 +1,5 @@
 """Задачи агентам (подпроект 4, часть 4d; спецификация разд. 6a.5–6a.6): постановка, аренда, возврат, закрытие,
 отмена, права и миграция 0012 — на настоящей базе (PostgreSQL 18)."""
-import shutil
 from datetime import datetime, timedelta, timezone
 
 import psycopg
@@ -192,18 +191,13 @@ def test_api_task_operations(kb, note):
 
 # --- миграция 0012 ---
 
-def test_migration_0012_over_base_with_data(pg, tmp_path, monkeypatch, store, docs):
+def test_migration_0012_over_base_with_data(pg, migrations_before, store, docs):
     """База на 0011 с объектом: 0012 добавляет пустую таблицу task, задачи ставятся о прежних версиях; task — в
     счётчиках бэкапа."""
-    old = tmp_path / "sql"
-    shutil.copytree(db.SQL_DIR, old)
-    (old / "0012_tasks.sql").unlink()
-    (old / "0013_rename_amemo.sql").unlink()        # база на 0011: обе позже
-    with monkeypatch.context() as m:
-        m.setattr(db, "SQL_DIR", old)
+    with migrations_before("0012_tasks.sql") as pending:
         db.prepare(pg)
         version = objects.ingest(pg, store, docs, "Заметки/узел.md", agent=PERSON)
-    assert db.prepare(pg) == ["0012_tasks.sql", "0013_rename_amemo.sql"]
+    assert db.prepare(pg) == pending
     assert pg.execute("SELECT count(*) FROM task").fetchone()[0] == 0
     task, created = tasks.create(pg, "parse", version.object_id, version.n, agent=PERSON)
     assert created and "task" in backup.COUNTED

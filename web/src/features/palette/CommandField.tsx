@@ -1,7 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
-import { forwardRef, type KeyboardEvent, useEffect, useMemo, useState } from "react";
+import { forwardRef, type KeyboardEvent, useContext, useEffect, useMemo, useState } from "react";
 import {
   ComboBox,
+  ComboBoxStateContext,
   Header,
   Input,
   type Key,
@@ -18,6 +19,7 @@ import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { MOD_KEY } from "../../ui/platform";
 import { recordPath } from "../records/RecordList";
+import { readScope } from "../search/scope";
 import "./palette.css";
 
 type Hit = components["schemas"]["SearchHit"];
@@ -32,14 +34,37 @@ function useDebounced<T>(v: T, ms: number) {
   return d;
 }
 
+/** Record hits arrive after the keystroke, when the combo box has already decided to stay closed on an empty
+ *  list: a pasted or quickly typed query would never show them. Open the list when new hits reach a focused field. */
+function OpenOnHits({ hits, settled }: { hits: readonly unknown[]; settled: boolean }) {
+  const state = useContext(ComboBoxStateContext);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new result set may open the list
+  useEffect(() => {
+    if (state && hits.length && !settled && state.isFocused && !state.isOpen && state.inputValue.trim())
+      state.open(null, "input");
+  }, [hits]);
+  return null;
+}
+
 /** Поле поиска и командная строка: записи по запросу и команды реестра; Enter без выбора — все результаты. */
 export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_, ref) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   const [text, setText] = useState("");
+  // a leading ! switches the field to Mine; the mark stays visible until removed or Backspace on an empty field
+  const [mine, setMine] = useState(false);
   const [hits, setHits] = useState<Hit[]>([]);
+  // the text at which the person pressed Enter or Escape: hits for it arriving later must not reopen the list
+  const [settled, setSettled] = useState<string | null>(null);
   const query = useDebounced(text.trim(), 150);
+  const type = (value: string) => {
+    const read = readScope(value);
+    if (read.scope === "mine") {
+      setMine(true);
+      setText(read.q);
+    } else setText(value);
+  };
 
   useEffect(() => {
     if (!query) {
@@ -49,13 +74,13 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
     let live = true;
     const src = registry.dataSources.get("amemo.records");
     src
-      ?.search(query)
+      ?.search(query, mine ? { author: "mine" } : undefined)
       .then((r) => live && setHits((r.items as Hit[]).slice(0, 6)))
       .catch(() => live && setHits([]));
     return () => {
       live = false;
     };
-  }, [query]);
+  }, [query, mine]);
 
   const commands = useMemo(() => {
     const s = text.trim().toLowerCase();
@@ -79,16 +104,29 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
     const it = all.find((i) => i.id === key);
     if (!it) return;
     setText("");
+    setMine(false);
     if (it.kind === "record") navigate(recordPath(it.hit.ref));
     else it.cmd.run({ navigate: (to) => navigate({ to: to as never }) });
   };
   const toResults = () => {
     const v = text.trim();
-    if (v) navigate({ to: "/search", search: { q: v, kind: [], status: [], limit: 10 } });
+    if (!v && !mine) return;
+    navigate({
+      to: "/search",
+      search: { q: v, kind: [], status: [], limit: 10, author: mine ? "mine" : "all" },
+    });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Backspace" && mine && !e.currentTarget.value) {
+      setMine(false);
+      return;
+    }
+    if (e.key === "Escape") setSettled(e.currentTarget.value);
     // Enter без подсвеченного варианта — к странице результатов
-    if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) toResults();
+    if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) {
+      setSettled(e.currentTarget.value);
+      toResults();
+    }
   };
 
   return (
@@ -96,7 +134,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       className="bar__search"
       aria-label={t("nav.search")}
       inputValue={text}
-      onInputChange={setText}
+      onInputChange={type}
       onSelectionChange={pick}
       selectedKey={null}
       allowsCustomValue
@@ -104,7 +142,19 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       menuTrigger="input"
       items={sections}
     >
+      <OpenOnHits hits={hits} settled={settled === text} />
       <Icon name="search" />
+      {mine && (
+        <button
+          type="button"
+          className="bar__scope"
+          aria-label={t("palette.mineRemove")}
+          title={t("search.scopeHint")}
+          onClick={() => setMine(false)}
+        >
+          {t("search.scopeMine")}
+        </button>
+      )}
       <Input ref={ref} type="search" placeholder={t("nav.search")} onKeyDown={onKeyDown} />
       <kbd>{MOD_KEY}</kbd>
       <kbd>K</kbd>

@@ -1,0 +1,97 @@
+import { expect, type Page, test } from "@playwright/test";
+
+async function findRef(page: Page, query: string, prefix: string) {
+  const search = await page.request.get("/api/v1/search", { params: { q: query } });
+  expect(search.ok()).toBe(true);
+  const { items } = await search.json();
+  const hit = items.find((item: { ref: string }) => item.ref.startsWith(prefix));
+  expect(hit, query).toBeDefined();
+  return hit.ref as string;
+}
+
+test("write a linked note from an atom and return to the same map selection", async ({ page }) => {
+  const source = await findRef(page, "Погрешность влажности", "atm:");
+  await page.goto(`./?center=${encodeURIComponent(source)}`);
+  const mapUrl = page.url();
+  await expect(page.locator(".home canvas").first()).toBeVisible();
+  await page.getByRole("application").press("ArrowRight");
+  const card = page.getByRole("region", { name: "Выбранный атом" });
+  const action = card.getByRole("link", { name: /заметк/i });
+  await action.press("Enter");
+  await expect(page).toHaveURL((url) => url.searchParams.get("related") === source);
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Связанная мысль о точности");
+  await page.getByRole("textbox", { name: "Текст записи" }).fill("Сравнить показания при той же влажности.");
+  const submitted = page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
+  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  await expect(page).toHaveURL(mapUrl);
+  await expect(action).toBeFocused();
+  const response = await submitted;
+  expect(response.status()).toBe(200);
+  const [{ ref: note }] = (await response.json()).records;
+  const links = await page.request.get(`/api/v1/records/${note}/links`);
+  expect(await links.json()).toEqual([
+    expect.objectContaining({
+      rel: "see_also",
+      direction: "out",
+      other: expect.objectContaining({ ref: source }),
+    }),
+  ]);
+  const graph = await page.request.get("/api/v1/graph", { params: { ref: source, depth: 1 } });
+  expect((await graph.json()).edges).toContainEqual(
+    expect.objectContaining({ src: note, dst: source, rel: "see_also" }),
+  );
+  await page.goto(`./?center=${encodeURIComponent(note)}`);
+  await expect(page.locator(".home canvas").first()).toBeVisible();
+  await page.getByRole("application").press("ArrowRight");
+  await expect(card).toContainText("Сравнить показания при той же влажности.");
+  await expect(card).not.toContainText("Проверено");
+});
+
+test("an object remains a subject and an old atom draft keeps its other subjects", async ({ page }) => {
+  const object = await findRef(page, "Датчик температуры", "ent:");
+  const source = await findRef(page, "Погрешность влажности", "atm:");
+  await page.goto(`./?center=${encodeURIComponent(object)}`);
+  await expect(page.locator(".home canvas").first()).toBeVisible();
+  await page.getByRole("application").press("ArrowRight");
+  const action = page
+    .getByRole("region", { name: "Выбранный объект" })
+    .getByRole("link", { name: /заметк/i });
+  await action.press("Enter");
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("about") === object && !url.searchParams.has("related"),
+  );
+  await page.getByRole("button", { name: "Отменить правку", exact: true }).click();
+  await expect(action).toBeFocused();
+
+  await page.evaluate(
+    ({ source, object }) => {
+      localStorage.setItem(
+        `amemo.draft:new:${source}`,
+        JSON.stringify({
+          kind: "note",
+          target: "atom",
+          label: "Старый черновик",
+          body: "Моя прежняя запись",
+          summary: "",
+          extra: [],
+          sources: [],
+          values: { about: [object, source] },
+        }),
+      );
+    },
+    { source, object },
+  );
+  await page.goto(`./new?about=${encodeURIComponent(source)}`);
+  await expect(page.getByRole("textbox", { name: "Текст записи" })).toHaveText("Моя прежняя запись");
+  const submitted = page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
+  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  const response = await submitted;
+  expect(response.status()).toBe(200);
+  const [{ ref: note }] = (await response.json()).records;
+  const record = await page.request.get(`/api/v1/records/${note}`);
+  expect((await record.json()).payload.about).toEqual([object]);
+  const graph = await page.request.get("/api/v1/graph", { params: { ref: source, depth: 1 } });
+  expect((await graph.json()).edges).toContainEqual(
+    expect.objectContaining({ src: note, dst: source, rel: "see_also" }),
+  );
+});

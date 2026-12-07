@@ -2,6 +2,7 @@
 человека, общая служба по токенам, перевод исключений в problem+json — starlette.testclient на настоящей базе
 (PostgreSQL 18), порт не слушается."""
 import hashlib
+import json
 import logging
 import os
 from datetime import datetime, timezone
@@ -256,6 +257,13 @@ def test_private_strip(text, expected):
     assert private.strip(text) == expected
 
 
+@pytest.mark.parametrize("name, text, expected", json.loads(
+    (Path(__file__).resolve().parents[1] / "web/src/test/quick-privacy.json").read_text(encoding="utf-8")
+))
+def test_quick_capture_privacy_contract(name, text, expected):
+    assert private.strip(text) == expected, name
+
+
 @pytest.mark.parametrize("tail", [" ", "\n", "\t ", "< "])
 def test_private_strip_is_linear_on_long_whitespace(tail):
     """«<» с длинным хвостом пробелов или переводов строк разбирается без перебора (захватывающие квантификаторы)."""
@@ -390,7 +398,7 @@ def test_session_without_cookie_is_the_model(serve, pg):
     assert response.status_code == 200
     assert "set-cookie" not in response.headers
     assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
-                               "amem_version": __version__, "semantic": "unavailable", "can_write": True}
+                               "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False}
 
 
 def test_session_cookie_from_own_page_makes_the_person(serve):
@@ -398,6 +406,7 @@ def test_session_cookie_from_own_page_makes_the_person(serve):
     response = client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     assert response.status_code == 200
     assert response.json()["agent"] == "person:ann"           # выдача cookie — уже запрос человека
+    assert response.json()["owner"] is True
     cookie = response.headers["set-cookie"]
     attributes = {part.strip().lower() for part in cookie.split(";")[1:]}
     assert {"httponly", "samesite=strict", "path=/"} <= attributes
@@ -480,6 +489,8 @@ def test_shared_service_requires_token(serve, tmp_path):
     assert client.get("/health").status_code == 200           # проверка живости — без входа
 
     read = {"Authorization": "Bearer t-read"}
+    is_problem(client.get("/api/v1/graph?limit=all"), 401, "auth_required")
+    assert client.get("/api/v1/graph?limit=all", headers=read).status_code == 200
     view = client.get("/api/v1/session", headers=read).json()
     assert (view["agent"], view["can_write"]) == ("model:bot", False)
     is_problem(client.post("/api/v1/submit", json={}, headers=read), 403, "read_only")

@@ -229,13 +229,13 @@ def ensure_database(admin_dsn: str) -> list[str]:
             if conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (DATABASE,)).fetchone() is None:
                 conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(DATABASE),
                                                                           sql.Identifier(ROLE)))
-                made.append(f"база {DATABASE}")
+                made.append(f"Created database {DATABASE}")
         for name in (DATABASE, "template1"):
             with psycopg.connect(make_conninfo(admin_dsn, dbname=name), autocommit=True, connect_timeout=10) as conn:
                 for ext in EXTENSIONS:
                     if conn.execute("SELECT 1 FROM pg_extension WHERE extname = %s", (ext,)).fetchone() is None:
                         conn.execute(sql.SQL("CREATE EXTENSION {}").format(sql.Identifier(ext)))
-                        made.append(f"{ext} в {name}")
+                        made.append(f"Created extension {ext} in {name}")
     except psycopg.Error as e:
         hint = (" — pg_bin has no pgvector: PostgreSQL with the vector extension built in is required"
                 if "vector" in str(e) and "control" in str(e) else "")

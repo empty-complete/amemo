@@ -14,10 +14,18 @@ project — обоих. Условия другого вида запись не
 rejected), since и приватность ограничивают всегда; visibility: private исключается, пока не задано
 include_private. Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.REF_FIELDS: about,
 scope.project, sources[].edition, edition_of, derived_from, content.formula.symbols[].term) у записей подборки и
-у записей, пришедших замыканием; связи с обоими концами в подборке (и выведенные из оборота); объекты источников;
+у записей, пришедших замыканием; связи с обоими концами в подборке (и выведенные из оборота); объекты источников и приложенные файлы;
 пакеты кодов и понятия агентов. Записи замыкания идут с любым статусом и вне since — ради целостности ссылок:
 иначе получатель не примет подборку (ref_unknown). Исключение — атом rejected или приватный (без include_private):
 выгрузить его молча нельзя, и подборка отклоняется с их перечнем.
+
+Personal-memory data (optional parts, absent from older bundles, which import as before): each record names its
+original author (author); splits.jsonl holds every split whose parent and children all travel, bound to the parent
+revision by content_hash, with stage, confirming owner and undo report — a split of a parent left out (private) is
+left out with its quotes; molecules.jsonl holds molecules whose current members all travel, with their history. A
+bundle never carries review evidence: a link not written by a person is imported as an unreviewed machine link
+(IMPORTED_MACHINE_LINK, class unknown), whatever review accepted it at the source, and a local owner veto always wins.
+The whole-vault copy with that evidence is a backup (amemo/backup.py).
 """
 from __future__ import annotations
 
@@ -31,6 +39,7 @@ import tempfile
 import unicodedata
 import uuid
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -40,7 +49,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import __version__, canon, lookup, mine, model_v1, objects, packs, records, review
+from . import __version__, authorship, canon, lookup, mine, model_v1, objects, packs, records, review, verbatim
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
@@ -49,6 +58,13 @@ FORMAT = "amem.bundle/1"
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
 PARTS = ("entities.jsonl", "atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
+# Optional parts (migration 0017, amemo/derived.py): owner-confirmed splits and molecules whose atoms all travel in the
+# bundle. A bundle without them (older ones) imports as before; an older reader lists them as unexpected files.
+DERIVED_PARTS = ("splits.jsonl", "molecules.jsonl")
+# Agent of the changeset that writes a machine link from a bundle: no model acted in this base, and the review that
+# accepted the link elsewhere did not happen here, so the link stays an unreviewed machine link (link_review
+# review_classes: unknown) until this base's own review accepts it. The source agent stays in the changeset report.
+IMPORTED_MACHINE_LINK = "model:amemo-bundle-import"
 _CODE = {"atom": "kind", "entity": "entity_class"}      # столбец вида записи — из закрытого набора
 _TARGET = {prefix: target for target, prefix in PREFIX.items()}
 # пределы распаковки zip: подборка из чужих рук не должна заполнить диск или зависнуть на миллионе записей
@@ -224,7 +240,7 @@ def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]
 
 
 def _body_refs(target: Target, payload: dict) -> dict[str, set[uuid.UUID]]:
-    """Ссылки тела на атомы и сущности — по полям canon.REF_FIELDS (ссылки на объекты идут через sources.jsonl)."""
+    """Ссылки тела на атомы и сущности — по полям canon.REF_FIELDS (файлы собираются отдельно)."""
     out: dict[str, set[uuid.UUID]] = {"atm": set(), "ent": set()}
     for path, prefix in canon.REF_FIELDS[target].items():
         if prefix in out:
@@ -284,17 +300,26 @@ def _revision(row: dict) -> dict:
 
 
 def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_history: bool) -> list[dict]:
-    """Строки atoms.jsonl / entities.jsonl: запись и её текущая ревизия как есть; история — остальные ревизии."""
+    """Строки atoms.jsonl / entities.jsonl: запись и её текущая ревизия как есть; история — остальные ревизии.
+    author — original author of the record (amemo.authorship; None — unknown), not the author of the shown revision:
+    the importing base keeps it in provenance.origin_agent."""
     out = []
+    origins = authorship.origins(conn, [f"{PREFIX[target]}:{record_id}" for record_id in current])
     for record_id in sorted(current):
         row = current[record_id]
         item = {"id": str(record_id), "key": row["key"], _CODE[target]: row["code"], "status": row["status"],
-                "revision": _revision(row)}
+                "author": origins.get(f"{PREFIX[target]}:{record_id}"), "revision": _revision(row)}
         if row.get("folder"):
             item["folder"] = row["folder"]          # папка — метаданные, не часть ревизии: импорт ставит её новым
         if with_history:
             item["history"] = [_revision(h) for h in lookup.history(conn, target, record_id) if h["id"] != row["id"]]
         out.append(item)
+    # the author's exact strings beside each canonical body (amemo.verbatim): optional, older readers ignore them
+    revisions = [r for item in out for r in [item["revision"], *item.get("history", [])]]
+    exact = verbatim.load(conn, target, [uuid.UUID(r["id"]) for r in revisions])
+    for r in revisions:
+        if exact.get(uuid.UUID(r["id"])):
+            r["verbatim"] = exact[uuid.UUID(r["id"])]
     return out
 
 
@@ -434,6 +459,56 @@ def _zip(work: Path, out: Path) -> None:
             z.write(work / name, name, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED)
 
 
+def _iso(value) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _splits(conn, atoms: set[uuid.UUID]) -> list[dict]:
+    """splits.jsonl: every split (applied or undone) whose parent and children are all in the bundle, bound to the
+    parent revision by its content_hash. A split of a parent left out — private, rejected or not selected — is left
+    out with its quotes: a quote is a fragment of the parent's text and never travels without it."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        ops = cur.execute(
+            "SELECT o.id, o.parent_atom, o.parent_revision, r.content_hash, o.agent, o.reason, o.digest, o.state, "
+            "o.undo_report, o.created_at, o.undone_at FROM derived_op o JOIN atom_revision r "
+            "ON r.atom_id = o.parent_atom AND r.n = o.parent_revision WHERE o.parent_atom = ANY(%s) "
+            "ORDER BY o.created_at, o.id", (list(atoms),)).fetchall()
+        out = []
+        for op in ops:
+            parts = cur.execute("SELECT position, atom_id, span_start, span_end, quote FROM derived_part "
+                                "WHERE op_id = %s ORDER BY position", (op["id"],)).fetchall()
+            if not parts or any(p["atom_id"] not in atoms for p in parts):
+                continue
+            out.append({"id": str(op["id"]), "parent": f"atm:{op['parent_atom']}",
+                        "parent_revision": op["parent_revision"], "parent_hash": op["content_hash"],
+                        "agent": op["agent"], "reason": op["reason"], "digest": op["digest"], "state": op["state"],
+                        "created_at": _iso(op["created_at"]), "undone_at": _iso(op["undone_at"]),
+                        "undo_report": op["undo_report"],
+                        "parts": [{"position": p["position"], "ref": f"atm:{p['atom_id']}", "start": p["span_start"],
+                                   "end": p["span_end"], "quote": p["quote"]} for p in parts]})
+    return out
+
+
+def _molecules(conn, atoms: set[uuid.UUID]) -> list[dict]:
+    """molecules.jsonl: every molecule whose current members are all in the bundle, with its history of events."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute(
+            "SELECT m.id, m.name, m.rationale, m.state, m.version, m.agent, m.created_at, "
+            "array(SELECT mm.atom_id FROM molecule_member mm WHERE mm.molecule_id = m.id AND mm.removed_at IS NULL "
+            "ORDER BY mm.atom_id) AS members FROM molecule m ORDER BY m.created_at, m.id").fetchall()
+        out = []
+        for m in rows:
+            if not m["members"] or any(a not in atoms for a in m["members"]):
+                continue
+            events = cur.execute("SELECT version, action, detail, agent, at FROM molecule_event WHERE molecule_id = %s "
+                                 "ORDER BY version", (m["id"],)).fetchall()
+            out.append({"id": str(m["id"]), "name": m["name"], "rationale": m["rationale"], "state": m["state"],
+                        "version": m["version"], "agent": m["agent"], "created_at": _iso(m["created_at"]),
+                        "members": [f"atm:{a}" for a in m["members"]],
+                        "history": [{**e, "at": _iso(e["at"])} for e in events]})
+    return out
+
+
 def gather(conn: psycopg.Connection, selection: Selection) -> tuple[dict[uuid.UUID, dict], dict[uuid.UUID, dict]]:
     """Отбор и его замыкание по ссылкам тел: текущие ревизии атомов и сущностей (общее у подборки и заметок
     Markdown, notes_md). С проектом — и то, во что входят его сущности (датчик → стойка)."""
@@ -471,6 +546,9 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
         for target, rows in (("atom", atom_rows), ("entity", entity_rows)):
             found = lookup.revisions_sources(conn, target, [r["revision"]["id"] for r in rows])
             for row in rows:
+                for revision in [row["revision"], *row.get("history", [])]:
+                    for attachment in revision["payload"].get("attachments", []):
+                        object_ids.add(_ref_uuid(attachment["object"]))
                 for s in found[uuid.UUID(row["revision"]["id"])]:
                     source_rows.append({"revision_id": row["revision"]["id"], "target": target, **s})
                     object_ids.add(_ref_uuid(s["object"]))
@@ -480,7 +558,9 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
         base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         if base_id is None:
             raise BundleError("the base has no base_id — run prepare")
-        for name, rows in zip(PARTS, (entity_rows, atom_rows, link_rows, object_rows, source_rows, concept_rows)):
+        split_rows, molecule_rows = _splits(conn, set(atoms)), _molecules(conn, set(atoms))
+        for name, rows in zip(PARTS + DERIVED_PARTS, (entity_rows, atom_rows, link_rows, object_rows, source_rows,
+                                                      concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
         if with_files:
             _copy_files(store, object_rows, work / "objects" / "sha256")
@@ -491,7 +571,8 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
                     "packs": pack_rows,
                     "counts": {"atoms": len(atom_rows), "entities": len(entity_rows), "links": len(link_rows),
                                "objects": len(object_rows), "sources": len(source_rows),
-                               "concepts": len(concept_rows)},
+                               "concepts": len(concept_rows), "splits": len(split_rows),
+                               "molecules": len(molecule_rows)},
                     "parts": {name: _sha256(work / name) for name in _files(work)},
                     "with_files": with_files, "with_history": with_history, "with_packs": with_packs}
         try:
@@ -690,6 +771,11 @@ def _read_jsonl(root: Path, name: str) -> list[dict]:
     return rows
 
 
+def _optional_jsonl(root: Path, manifest: dict, name: str) -> list[dict]:
+    """An optional part (DERIVED_PARTS): its rows, or none for a bundle written before it."""
+    return _read_jsonl(root, name) if name in manifest["parts"] else []
+
+
 def install_packs(conn, manifest: dict, root: Path, folder: Path) -> list[str]:
     """Поставить недостающие пакеты видов, которые лежат в подборке (packs/<имя>, with_packs): копия — в
     packs.installed_root(), затем db.load_vocab. Ставится пакет, которого нет в базе или который загружен другой
@@ -829,9 +915,17 @@ def _check_row(target: Target, row: dict, part: str) -> uuid.UUID:
     except (KeyError, TypeError, ValueError, AttributeError) as e:
         raise BundleError(f"{part}: record {row.get('id')!r} — an incomplete line ({e})") from e
     ref = f"{PREFIX[target]}:{record_id}"
+    author = row.get("author")
+    if author is not None and not (isinstance(author, str) and _AGENT.fullmatch(author)):
+        raise BundleError(f"{part}: {ref}: the author {author!r} is not person:<name> or model:<name>")
     if row.get("status") not in STATUSES:
         raise BundleError(f"{part}: {ref}: the status {row.get('status')!r} is not in the list")
     _check_hash(rev.get("payload"), rev.get("content_hash"), f"{part}: {ref}")
+    for r in [rev, *history]:
+        exact = r.get("verbatim")
+        if exact is not None and not (isinstance(exact, dict) and all(
+                isinstance(k, str) and isinstance(v, str) for k, v in exact.items())):
+            raise BundleError(f"{part}: {ref}: verbatim of revision {r.get('n')} is not an object of strings")
     for h in history:
         _check_hash(h.get("payload"), h.get("content_hash"), f"{part}: {ref}: history, revision {h.get('n')}")
     return record_id
@@ -849,14 +943,20 @@ def _swap(value, mapping: dict[str, str]):
 
 
 def _map_sources(payload: dict, vmap: dict[SourceKey, SourceKey]) -> dict:
-    """Тело, где источники на сопоставленные объекты подборки ведут на локальные объект и версию."""
-    if not vmap or not payload.get("sources"):
+    """Map the pinned versions of both cited and supplemental objects to their local versions."""
+    if not vmap:
         return payload
-    out = []
-    for s in payload["sources"]:
-        to = vmap.get((s.get("object"), s.get("object_version"))) if isinstance(s, dict) else None
-        out.append({**s, "object": to[0], "object_version": to[1]} if to else s)
-    return {**payload, "sources": out}
+    result = dict(payload)
+    for name in ("sources", "attachments"):
+        if not payload.get(name):
+            continue
+        out = []
+        for source in payload[name]:
+            key = (source.get("object"), source.get("object_version")) if isinstance(source, dict) else None
+            to = vmap.get(key)
+            out.append({**source, "object": to[0], "object_version": to[1]} if to else source)
+        result[name] = out
+    return result
 
 
 def _without_origin(payload: dict) -> dict:
@@ -870,7 +970,8 @@ def _referenced(recs: list["_Rec"]) -> set[SourceKey]:
     """Версии объектов, на которые ссылаются источники записей подборки."""
     out = set()
     for r in recs:
-        for s in r.row["revision"]["payload"].get("sources") or []:
+        payload = r.row["revision"]["payload"]
+        for s in [*(payload.get("sources") or []), *(payload.get("attachments") or [])]:
             if isinstance(s, dict) and isinstance(s.get("object"), str) and isinstance(s.get("object_version"), int):
                 out.add((s["object"], s["object_version"]))
     return out
@@ -962,6 +1063,20 @@ def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], fil
     return adopt, vmap, new
 
 
+_AGENT = re.compile(r"(person|model):[a-z0-9_.-]+")
+
+
+def _original_author(row: dict) -> str | None:
+    """Original author of a bundle record. A bundle written before the author field credits only a revision 1
+    agent (the shown revision or the history), never a later editor; otherwise the author is unknown."""
+    if "author" in row:
+        return row["author"]
+    for rev in [row["revision"], *(row.get("history") or [])]:
+        if rev.get("n") == 1:
+            return rev.get("agent")
+    return None
+
+
 def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_base: str, own_base: str,
                  trust: str, person: bool, warnings: list[str], collisions: list[str]) -> None:
     """Действие для записи (разд. 4.3, шаг 6): created / unchanged / pending / skipped — тело, статус и пункты.
@@ -985,10 +1100,12 @@ def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_ba
         owner = lookup.by_key(conn, t, key)
         if owner is not None and owner != rec.ref:
             collisions.append(f"{t} {key}: locally {owner}, in the bundle {rec.ref}")
-    body = dict(incoming)
+    # exact strings come back only where their NFC is the body value: the hash checked above still holds
+    body = verbatim.apply(dict(incoming), rev.get("verbatim"))
+    body = dict(body)
     if t == "atom" and origin_base != own_base:          # provenance — только у атома (схема сущности его не знает)
         body["provenance"] = {**(incoming.get("provenance") or {}), "origin_base": origin_base,
-                              "origin_revision_hash": incoming_hash, "origin_agent": rev.get("agent")}
+                              "origin_revision_hash": incoming_hash, "origin_agent": _original_author(rec.row)}
         body["provenance"] = {k: v for k, v in body["provenance"].items() if v is not None}
     details = {"origin_base": origin_base, "origin_status": rec.row["status"]}
     if local is None:
@@ -1060,6 +1177,164 @@ def _link_ends(conn, link: dict) -> tuple[str, uuid.UUID, uuid.UUID, bool]:
     return rel, src, dst, bool(data and data[0].get("symmetric"))
 
 
+def _withdrawn(conn, rel: str, src: uuid.UUID, dst: uuid.UUID, symmetric: bool) -> bool:
+    """An active owner veto on this relation between these atoms (amemo/link_review.py, table link_veto): an import
+    never resurrects a link the owner withdrew."""
+    from . import link_review
+
+    return link_review._vetoed(conn, rel, src, dst, symmetric)
+
+
+def _machine_links(rows: list[dict]) -> dict[str, str | None]:
+    """Bundle links not written by a person: link id → source agent (None — not recorded). Whatever review accepted
+    them in the source base, its evidence (the runs and their models) does not travel, so here they are written as
+    unreviewed machine links (IMPORTED_MACHINE_LINK), never as the importer's own manual links."""
+    out = {}
+    for link in rows:
+        who = link.get("agent")
+        if not (isinstance(who, str) and who.startswith("person:")) and isinstance(link.get("id"), str):
+            out[link["id"]] = who if isinstance(who, str) else None
+    return out
+
+
+def _parse_time(value, where: str) -> datetime:
+    try:
+        at = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as e:
+        raise BundleError(f"{where}: the time {value!r} is not ISO 8601") from e
+    if at.tzinfo is None:
+        raise BundleError(f"{where}: the time {value!r} has no time zone")
+    return at
+
+
+def _bundle_uuid7(value, where: str) -> uuid.UUID:
+    try:
+        found = uuid.UUID(value)
+    except (TypeError, ValueError, AttributeError) as e:
+        raise BundleError(f"{where}: {value!r} is not an id") from e
+    if found.version != 7:
+        raise BundleError(f"{where}: {value!r} is not a UUIDv7")
+    return found
+
+
+def _ensure_agent(conn, who, where: str) -> str:
+    if not (isinstance(who, str) and _AGENT.fullmatch(who)):
+        raise BundleError(f"{where}: the agent {who!r} is not person:<name> or model:<name>")
+    conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (who,))
+    return who
+
+
+def _write_split(conn, row: dict, changeset: Callable[[], uuid.UUID], warnings: list[str]) -> bool:
+    """One split from splits.jsonl. It is bound to the local revision of the parent with the same content_hash, and
+    every span must cut the same quote out of that revision's text; otherwise it is skipped with a warning and the
+    children keep only derived_from. The stage (applied or undone), the confirming owner, the times and the undo
+    report come from the source; the local import changeset stands for both changesets of the source."""
+    from . import derived
+
+    where = f"split {row.get('id')!r}"
+    op_id = _bundle_uuid7(row.get("id"), where)
+    if conn.execute("SELECT 1 FROM derived_op WHERE id = %s", (op_id,)).fetchone():
+        return False                                          # imported before: nothing changes
+    try:
+        parent = _ref_uuid(row["parent"])
+        parts = [(int(p["position"]), _ref_uuid(p["ref"]), int(p["start"]), int(p["end"]), p["quote"])
+                 for p in row["parts"]]
+        state, digest = row["state"], row["digest"]
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        raise BundleError(f"{where}: an incomplete line ({e})") from e
+    if state not in ("applied", "undone") or not parts:
+        raise BundleError(f"{where}: the state {state!r} or the parts are not valid")
+    # the same content here: the same hash in this base, or an import of it (provenance.origin_revision_hash)
+    local = conn.execute("SELECT n FROM atom_revision WHERE atom_id = %(a)s AND (content_hash = %(h)s "
+                         "OR payload->'provenance'->>'origin_revision_hash' = %(h)s) "
+                         "ORDER BY content_hash = %(h)s DESC, n LIMIT 1",     # a later local edit may keep provenance
+                         {"a": parent, "h": row.get("parent_hash")}).fetchone()
+    if local is None:
+        warnings.append(f"{where}: atm:{parent} has no revision with the content that was split here — the children "
+                        "keep only derived_from")
+        return False
+    spans = [{"start": start, "end": end, "quote": quote} for _, _, start, end, quote in parts]
+    valid = all(isinstance(quote, str) and 0 <= start < end and len(quote) == end - start
+                for _, _, start, end, quote in parts)
+    if not valid or derived.matching_payload(conn, parent, local[0], spans) is None:
+        warnings.append(f"{where}: a span does not cut its quote out of atm:{parent} — skipped")
+        return False
+    children = [child for _, child, _, _, _ in parts]
+    taken = conn.execute("SELECT atom_id FROM derived_part WHERE atom_id = ANY(%s)", (children,)).fetchall()
+    known = conn.execute("SELECT count(*) FROM atom WHERE id = ANY(%s)", (children,)).fetchone()[0]
+    if taken or known != len(set(children)):
+        warnings.append(f"{where}: a child is missing or already belongs to another split here — skipped")
+        return False
+    if state == "applied" and conn.execute("SELECT 1 FROM derived_op WHERE parent_atom = %s AND parent_revision = %s "
+                                           "AND state = 'applied'", (parent, local[0])).fetchone():
+        warnings.append(f"{where}: revision {local[0]} of atm:{parent} is already split here — skipped")
+        return False
+    agent = _ensure_agent(conn, row.get("agent"), where)
+    created = _parse_time(row.get("created_at"), where)
+    undone = _parse_time(row.get("undone_at"), where) if state == "undone" else None
+    report = row.get("undo_report") if state == "undone" else None
+    if state == "undone" and not isinstance(report, dict):
+        raise BundleError(f"{where}: an undone split without its undo report")
+    cs = changeset()
+    conn.execute("INSERT INTO derived_op (id, parent_atom, parent_revision, agent, reason, digest, state, "
+                 "changeset_id, undo_changeset_id, undo_report, created_at, undone_at) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (op_id, parent, local[0], agent, row.get("reason"), digest, state, cs,
+                  cs if state == "undone" else None, Jsonb(report) if report is not None else None, created, undone))
+    for position, child, start, end, quote in parts:
+        conn.execute("INSERT INTO derived_part (op_id, position, atom_id, span_start, span_end, quote) "
+                     "VALUES (%s, %s, %s, %s, %s, %s)", (op_id, position, child, start, end, quote))
+    return True
+
+
+def _write_molecule(conn, row: dict, changeset: Callable[[], uuid.UUID], warnings: list[str]) -> bool:
+    """One molecule from molecules.jsonl with its id, name, rationale, state, version, creator and event history;
+    current members open in the import changeset. A molecule this base already has is left as it is."""
+    where = f"molecule {row.get('id')!r}"
+    molecule_id = _bundle_uuid7(row.get("id"), where)
+    if conn.execute("SELECT 1 FROM molecule WHERE id = %s", (molecule_id,)).fetchone():
+        return False
+    try:
+        members = sorted({_ref_uuid(m) for m in row["members"]})
+        name, rationale, state, version = row["name"], row["rationale"], row["state"], int(row["version"])
+        history = [(int(e["version"]), e["action"], e["detail"], e["agent"], e["at"]) for e in row["history"]]
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+        raise BundleError(f"{where}: an incomplete line ({e})") from e
+    known = conn.execute("SELECT count(*) FROM atom WHERE id = ANY(%s)", (members,)).fetchone()[0]
+    if len(members) < 2 or known != len(members):
+        warnings.append(f"{where}: its members are not all here — skipped")
+        return False
+    agent = _ensure_agent(conn, row.get("agent"), where)
+    created = _parse_time(row.get("created_at"), where)
+    cs = changeset()
+    at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (cs,)).fetchone()[0]
+    conn.execute("INSERT INTO molecule (id, name, rationale, state, version, agent, created_at) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s)", (molecule_id, name, rationale, state, version, agent, created))
+    for atom_id in members:
+        conn.execute("INSERT INTO molecule_member (molecule_id, atom_id, added_by, added_at) VALUES (%s, %s, %s, %s)",
+                     (molecule_id, atom_id, cs, max(at, created)))
+    for n, action, detail, who, when in history:
+        conn.execute("INSERT INTO molecule_event (id, molecule_id, version, action, detail, agent, changeset_id, at) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                     (uuid7(), molecule_id, n, action, Jsonb(detail), _ensure_agent(conn, who, where), cs,
+                      _parse_time(when, where)))
+    return True
+
+
+def _write_derived(conn, split_rows: list[dict], molecule_rows: list[dict], cs: uuid.UUID | None,
+                   warnings: list[str], agent: str, reason: str) -> tuple[uuid.UUID | None, dict]:
+    """Reuse the records' changeset, or create one when the first derived item is actually written."""
+    def changeset() -> uuid.UUID:
+        nonlocal cs
+        if cs is None:
+            cs = records.new_changeset(conn, agent=agent, reason=reason)
+        return cs
+
+    counts = {"splits": sum(_write_split(conn, row, changeset, warnings) for row in split_rows),
+              "molecules": sum(_write_molecule(conn, row, changeset, warnings) for row in molecule_rows)}
+    return cs, counts
+
+
 def _plan_links(conn, rows: list[dict], warnings: list[str],
                 collisions: list[str]) -> tuple[list[dict], list[uuid.UUID]]:
     """Связи (шаг 8): какие создать (тело с id подборки) и какие действующие локальные вывести из оборота.
@@ -1094,7 +1369,10 @@ def _plan_links(conn, rows: list[dict], warnings: list[str],
                 continue
             mine = other
         if mine is None:
-            if not retired:
+            if not retired and _withdrawn(conn, rel, src, dst, symmetric):
+                warnings.append(f"{where}: withdrawn locally by the owner — it stays withdrawn until the owner "
+                                f"restores it")
+            elif not retired:
                 create.append({"id": link["id"], **{k: link[k] for k in ("rel", "src", "dst", "note", "qualifiers",
                                                                          "confidence") if link.get(k) is not None}})
         elif retired and mine[1] is None:
@@ -1320,6 +1598,9 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             _plan_record(conn, rec, vmap, origin_base=origin_base, own_base=own_base, trust=trust, person=person,
                          warnings=warnings, collisions=collisions)
         new_links, retire = _plan_links(conn, link_rows, warnings, collisions)
+        machine = _machine_links(link_rows)
+        split_rows = _optional_jsonl(root, manifest, "splits.jsonl")
+        molecule_rows = _optional_jsonl(root, manifest, "molecules.jsonl")
         counts = {a: sum(r.action == a for r in recs) for a in ("created", "unchanged", "pending", "skipped")}
         counts |= {"links": len(new_links), "objects": new_objects}
         if kinds or pack_collisions:
@@ -1370,9 +1651,12 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             with conn.transaction():
                 if kinds:                                    # свои виды — до записей: записи их видов проверяются
                     _adopt_kinds(conn, kinds, agent=agent)
+                reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
-                                    agent=agent, origin_base=origin_base,
-                                    reason=f"import {origin_base} {manifest['created_at']}")
+                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine)
+                if split_rows or molecule_rows:
+                    cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
+                    counts.update(derived_counts)
         except objects.ObjectError as e:                     # отметка объекта (objects.mark)
             raise BundleError(f"the bundle is not accepted: {e}") from e
         except RecordError as e:
@@ -1436,7 +1720,8 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
 
 def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID], object_rows: list[dict],
            concepts: list[dict], history: list[tuple], vmap: dict[SourceKey, SourceKey], warnings: list[str], *,
-           agent: str, origin_base: str, reason: str) -> tuple[uuid.UUID | None, list[dict]]:
+           agent: str, origin_base: str, reason: str,
+           machine: dict[str, str | None] | None = None) -> tuple[uuid.UUID | None, list[dict]]:
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -1480,8 +1765,14 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
                           review_state="none" if r.action == "created" else "pending") for r in writing]
     cs: uuid.UUID | None = None
     queued: list[dict] = []
+    machine = machine or {}
+    machine_links = [link for link in new_links if link["id"] in machine]
+    new_links = [link for link in new_links if link["id"] not in machine]
     if items or new_links:
-        done = records.commit(conn, items, new_links, agent=agent, reason=reason, keep_ids=True)
+        authors = {f"{PREFIX[r.target]}:{r.record_id}": _original_author(r.row) for r in writing
+                   if r.action == "created"}
+        done = records.commit(conn, items, new_links, agent=agent, reason=reason, keep_ids=True,
+                              check_report=authorship.import_report(origin_base, authors))
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):
             r.revision = rev
@@ -1503,6 +1794,12 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
                                       details=details, agent=agent, at=at)
             if item is not None:
                 queued.append({**item, "ref": r.ref})
+    if machine_links:
+        report = {**authorship.import_report(origin_base, {}),
+                  "link_agents": {link["id"]: machine[link["id"]] for link in machine_links}}
+        written = records.commit(conn, [], machine_links, agent=IMPORTED_MACHINE_LINK, keep_ids=True,
+                                 reason=f"{reason}: machine links, not reviewed in this base", check_report=report)
+        cs = cs or written.changeset_id
     for link_id in retire:
         records.retire_link(conn, link_id, agent=agent, reason="импорт: связь выведена из оборота в базе-источнике")
     for target, record_id, n, content_hash, payload, recorded_at, by in history:

@@ -1,11 +1,21 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { ApiError, problemTitle } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { canInstall, useUpdateActions, useUpdates } from "./updates";
 import "./updates.css";
+
+function ServiceDetails({ message }: { message: string }) {
+  const { t } = useTranslation();
+  return (
+    <dl className="upd__details">
+      <dt>{t("updates.details")}</dt>
+      <dd>{message}</dd>
+    </dl>
+  );
+}
 
 /** «Настройки → Версия и обновления»: текущая версия, итог проверки, доступная версия, переключатель. */
 export function UpdatesSection() {
@@ -18,6 +28,11 @@ export function UpdatesSection() {
   const write = session.data?.can_write !== false;
   const busy = s.state === "checking" || s.state === "installing" || s.state === "restarting";
   const err = act.toggle.error ?? act.check.error ?? act.install.error;
+  const releaseLabel =
+    s.latest &&
+    t(s.state === "available" ? "updates.available" : "updates.release", {
+      v: s.latest.version,
+    });
   return (
     <section className="upd" aria-labelledby="upd-title">
       <h2 id="upd-title">{t("updates.title")}</h2>
@@ -29,7 +44,6 @@ export function UpdatesSection() {
         {s.checked_at ? (
           <>
             {t("updates.checked")} <RelativeTime at={s.checked_at} />
-            {s.latest ? "" : ` · ${t("updates.none")}`}
           </>
         ) : (
           t("updates.never")
@@ -40,10 +54,10 @@ export function UpdatesSection() {
           <p>
             {s.latest.url ? (
               <a href={s.latest.url} target="_blank" rel="noopener noreferrer">
-                {t("updates.available", { v: s.latest.version })}
+                {releaseLabel}
               </a>
             ) : (
-              t("updates.available", { v: s.latest.version })
+              releaseLabel
             )}
           </p>
           {canInstall(s) && s.state === "available" && write && (
@@ -57,11 +71,12 @@ export function UpdatesSection() {
           )}
         </div>
       )}
-      {s.message && s.state !== "idle" && (
+      {s.state !== "available" && (
         <p className="upd__msg" role="status" data-state={s.state}>
-          {s.message}
+          {t(`updates.state_${s.state}`)}
         </p>
       )}
+      {s.message && <ServiceDetails message={s.message} />}
       {s.auto_locked ? (
         // службу обновляет тот, кто её ставил (приложение для Windows): переключатель здесь не действует
         <p className="muted upd__locked">{t("updates.locked")}</p>
@@ -92,9 +107,14 @@ export function UpdatesSection() {
         </Button>
       </div>
       {err && (
-        <p className="fielderr" role="alert">
-          {errorText(err, t("region.offline"))}
-        </p>
+        <div className="fielderr" role="alert">
+          <p>
+            {err instanceof ApiError && err.status
+              ? problemTitle(err.code, err.status, err.title)
+              : t("region.offline")}
+          </p>
+          {err instanceof ApiError && err.detail && <ServiceDetails message={err.detail} />}
+        </div>
       )}
     </section>
   );

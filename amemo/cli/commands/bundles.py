@@ -15,28 +15,28 @@ from . import add
 
 
 def register(sub, shared) -> None:
-    p = add(sub, shared, "export", "выгрузить подборку в zip", run_export)
-    p.add_argument("out", metavar="FILE.zip", help="куда записать подборку (существующий файл не перезаписывается)")
-    p.add_argument("--tag", action="append", help="записи с тегом (можно несколько раз)")
-    p.add_argument("--project", help="сущность-проект ent:…")
-    p.add_argument("--kind", action="append", help="вид атома")
-    p.add_argument("--class", dest="entity_class", action="append", help="класс сущности")
-    p.add_argument("--ref", action="append", help="запись atm:/ent:")
-    p.add_argument("--status", action="append", help="статус (по умолчанию все, кроме rejected)")
-    p.add_argument("--since", help="изменённые с момента ISO 8601 (с часовым поясом)")
-    p.add_argument("--include-private", action="store_true", help="включить записи с пометкой private")
-    p.add_argument("--with-files", action="store_true", help="с копиями файлов объектов")
-    p.add_argument("--with-packs", action="store_true", help="с пакетами онтологии")
-    p.add_argument("--anthology", action="store_true", help="антология с отчётом HTML")
-    p.add_argument("--title", help="заголовок антологии")
+    p = add(sub, shared, "export", "Export a bundle to a zip file.", run_export)
+    p.add_argument("out", metavar="FILE.zip", help="new file for the bundle (must not already exist)")
+    p.add_argument("--tag", action="append", help="filter by tag (repeatable)")
+    p.add_argument("--project", help="filter by project entity (ent:…)")
+    p.add_argument("--kind", action="append", help="filter by atom kind")
+    p.add_argument("--class", dest="entity_class", action="append", help="filter by entity class")
+    p.add_argument("--ref", action="append", help="include a record by its atm: or ent: reference")
+    p.add_argument("--status", action="append", help="filter by status (default: all except rejected)")
+    p.add_argument("--since", help="include records changed since this ISO 8601 timestamp (with time zone)")
+    p.add_argument("--include-private", action="store_true", help="include records marked private")
+    p.add_argument("--with-files", action="store_true", help="include copies of object files")
+    p.add_argument("--with-packs", action="store_true", help="include ontology packs")
+    p.add_argument("--anthology", action="store_true", help="create an anthology with an HTML report")
+    p.add_argument("--title", help="title of the anthology")
 
-    p = add(sub, shared, "inspect", "проверить zip подборки без базы", run_inspect)
+    p = add(sub, shared, "inspect", "Check a bundle zip file without a database connection.", run_inspect)
     p.add_argument("file", metavar="FILE.zip")
 
-    p = add(sub, shared, "import", "влить подборку в базу (по умолчанию — пробно, без записи)", run_import)
+    p = add(sub, shared, "import", "Import a bundle (preview by default).", run_import)
     p.add_argument("file", metavar="FILE.zip")
-    p.add_argument("--trust", choices=("keep", "review"), help="keep — статусы как есть, review — всё на проверку")
-    p.add_argument("--apply", action="store_true", help="настоящий импорт (только человек)")
+    p.add_argument("--trust", choices=("keep", "review"), help="keep existing statuses or send all records for review")
+    p.add_argument("--apply", action="store_true", help="write the changes to the database (person only)")
 
 
 def _selection(args) -> dict:
@@ -80,8 +80,8 @@ def run_export(ctx, args) -> int:
 
     def text(done):
         counts = ", ".join(f"{k} {v}" for k, v in done["summary"]["counts"].items())
-        line = f"Подборка записана: {done['file']} ({counts})"
-        return line + (f"\nотчёт: {done['report_file']}" if done["report_file"] else "")
+        line = f"Bundle written to {done['file']} ({counts})"
+        return line + (f"\nReport: {done['report_file']}" if done["report_file"] else "")
     ctx.emit(result, text)
     return 0
 
@@ -96,8 +96,8 @@ def run_inspect(ctx, args) -> int:
     def text(done):
         r = done["report"]
         counts = ", ".join(f"{k} {v}" for k, v in (r.get("counts") or {}).items())
-        state_line = "целая" if r["ok"] else f"повреждены части: {', '.join(r['damaged'])}"
-        return f"Подборка {r.get('format')} из базы {r.get('base_id')}: {counts}; {state_line}"
+        state_line = "intact" if r["ok"] else f"damaged parts: {', '.join(r['damaged'])}"
+        return f"Bundle {r.get('format')} from database {r.get('base_id')}: {counts} ({state_line})"
     ctx.emit({"report": report}, text)
     return 0
 
@@ -121,13 +121,13 @@ def run_import(ctx, args) -> int:
         shutil.rmtree(Path(state) / api.UPLOADS / upload_id, ignore_errors=True)
 
     def text(done):
-        head = "План импорта (без записи)" if not args.apply else f"Влито пакетом {done['changeset_id']}"
+        head = "Import preview (no changes written)" if not args.apply else f"Imported in changeset {done['changeset_id']}"
         counts = ", ".join(f"{k} {v}" for k, v in (done.get("counts") or {}).items())
         lines = [f"{head}: {counts}"]
-        lines += [f"  предупреждение: {w}" for w in done.get("warnings") or []]
-        lines += [f"  коллизия: {c}" for c in done.get("collisions") or []]
+        lines += [f"  Warning: {w}" for w in done.get("warnings") or []]
+        lines += [f"  Collision: {c}" for c in done.get("collisions") or []]
         if not args.apply:
-            lines.append("влить: тот же вызов с --apply")
+            lines.append("To import, repeat this command with --apply.")
         return "\n".join(lines)
     ctx.emit(result, text)
     return 0

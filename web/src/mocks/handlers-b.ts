@@ -1,4 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
 import { type LangString, pickText } from "../ui/lang";
 import { db } from "./db";
 import changes from "./fixtures/changes.json";
@@ -17,13 +18,18 @@ export const problem = (status: number, title: string, detail?: string) =>
 
 const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
-/** Сдвиг дат ленты так, чтобы последнее событие было сегодня: «Сегодня» и «Вчера» в образце не стареют. */
+/** Keep each demo event's calendar day and wall-clock time relative to today in the viewer's time zone. */
 function freshEvents() {
-  const last = Math.max(...changes.events.map((e) => Date.parse(e.at)));
-  const now = new Date();
-  const shift =
-    Math.round((now.setHours(12, 0, 0, 0) - new Date(last).setHours(12, 0, 0, 0)) / 86_400_000) * 86_400_000;
-  const shifted = changes.events.map((e) => ({ ...e, at: new Date(Date.parse(e.at) + shift).toISOString() }));
+  const dayMs = 86_400_000;
+  const lastDay = Math.max(...changes.events.map((e) => Math.floor(Date.parse(e.at) / dayMs)));
+  const today = new Date();
+  const shifted = changes.events.map((e) => {
+    const time = new Date(e.at);
+    const daysFromLast = Math.floor(time.getTime() / dayMs) - lastDay;
+    const local = new Date(today.getFullYear(), today.getMonth(), today.getDate() + daysFromLast);
+    local.setHours(time.getUTCHours(), time.getUTCMinutes(), time.getUTCSeconds(), time.getUTCMilliseconds());
+    return { ...e, at: local.toISOString() };
+  });
   // записанное в этой сессии — с настоящим временем
   return [...shifted, ...db.events] as typeof shifted;
 }
@@ -86,6 +92,21 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
           },
     ),
   ),
+  http.get("/api/v1/records/:ref/kind", ({ params }) => {
+    const ref = String(params.ref);
+    const record = db.views[ref];
+    if (!record || !("kind" in record.payload)) return problem(404, `Записи ${ref} нет`);
+    return HttpResponse.json({
+      ref,
+      kind: record.payload.kind,
+      revision: record.revision,
+      status: record.status,
+      pin: null,
+      history: [],
+      proposals: [],
+      can_change: false,
+    } satisfies components["schemas"]["KindState"]);
+  }),
   http.get("/api/v1/records/:ref/links", ({ params }) =>
     HttpResponse.json(params.ref === history.ref ? links : []),
   ),

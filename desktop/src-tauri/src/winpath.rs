@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 mod sys {
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::Path, ptr};
     use windows_sys::Win32::{
-        Globalization::{GetUserDefaultUILanguage, WideCharToMultiByte, CP_ACP, WC_NO_BEST_FIT_CHARS},
+        Globalization::{WideCharToMultiByte, CP_ACP, WC_NO_BEST_FIT_CHARS},
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetShortPathNameW},
     };
 
@@ -58,12 +58,6 @@ mod sys {
         let ok = unsafe { GetDiskFreeSpaceExW(dir.as_ptr(), &mut free, ptr::null_mut(), ptr::null_mut()) };
         (ok != 0).then_some(free)
     }
-
-    /// Основной язык интерфейса Windows (LANGID & 0x3ff).
-    pub fn ui_language() -> u16 {
-        let id = unsafe { GetUserDefaultUILanguage() };
-        id & 0x3ff
-    }
 }
 
 #[cfg(not(windows))]
@@ -82,10 +76,6 @@ mod sys {
     pub fn free_space(_path: &Path) -> Option<u64> {
         None
     }
-
-    pub fn ui_language() -> u16 {
-        0x09
-    }
 }
 
 /// Ближайшая существующая папка на пути (сам путь, если он есть).
@@ -96,11 +86,6 @@ pub fn existing_ancestor(path: &Path) -> Option<PathBuf> {
 /// Свободно на томе папки, байт.
 pub fn free_space(path: &Path) -> Option<u64> {
     sys::free_space(&existing_ancestor(path)?)
-}
-
-/// Русский интерфейс Windows (и близкие: украинский, белорусский, казахский) — мастер по-русски.
-pub fn prefers_russian() -> bool {
-    matches!(sys::ui_language(), 0x19 | 0x22 | 0x23 | 0x3f)
 }
 
 /// Откроют ли программы PostgreSQL этот путь: сам он в кодовой странице ANSI или у него есть короткое имя из

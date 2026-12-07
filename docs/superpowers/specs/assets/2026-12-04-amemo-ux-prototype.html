@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>amemo · Карта памяти</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:var(--foreground,#202e28);background:var(--background,#fafbf8);font:15px/1.45 var(--font-sans,system-ui,sans-serif)}button,input,textarea{font:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.5}button,input,textarea{color:inherit}button:focus-visible,input:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:2px solid #2a8774;outline-offset:3px}button{-webkit-tap-highlight-color:transparent}.demo{--map-surface:#f5f7f3;--map-ink:#1d3029;--map-muted:#51615a;--card-bg:#fdfefa;--line:#d5ddd6;--pine:#215548;--light:#e8f0e9;--second:#f2f5ef;--accent-fg:#fff;--shade:0 12px 32px #1c3e2d18;position:relative;max-width:1460px;margin:auto;color:var(--map-ink);background:var(--map-surface);border:1px solid var(--line);border-radius:11px;font-family:Inter,"Segoe UI",system-ui,sans-serif;overflow:hidden;color-scheme:light}
+.demo.dark{--map-surface:#101619;--map-ink:#e4eeea;--map-muted:#a3b2b4;--card-bg:#182123;--line:#354245;--pine:#a5d6be;--light:#35493c;--second:#28382e;--accent-fg:#10251c;--shade:0 12px 32px #0005;color-scheme:dark}
+.bar{height:56px;display:grid;grid-template-columns:1fr minmax(110px,330px) 1fr;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line);background:var(--card-bg)}.brand-box,.actions,.legend,.keys,.dialog-title,.title-row,.switch,.bar button,.status{display:flex;align-items:center}.brand-box,.actions,.legend,.keys,.dialog-title,.title-row,.status{gap:8px}.actions{justify-self:end}.brand,.icon,.search-open,.create,.plain,.chip,.btn,.item,.linkrow,.kind,.scope button{border:0;background:transparent}.brand,.search-open,.create{gap:7px}.brand{font-weight:730;font-size:20px;letter-spacing:-.9px;padding:0}.mark{width:26px;height:26px;display:grid;place-items:center;border-radius:8px;background:var(--pine);color:var(--accent-fg)}svg{display:block;width:17px;height:17px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}.mark svg{width:19px;height:19px}.icon,.plain,.btn,.chip,.scope button,.kind,.item,.linkrow,.search-open,.create{border-radius:7px}.icon{width:32px;height:32px;display:inline-grid!important;place-items:center;padding:0;color:var(--map-muted)}.icon:hover,.btn:hover,.plain:hover,.item:hover,.linkrow:hover,.kind:hover{background:var(--light)}.search-open{height:33px;width:100%;padding:0 9px;background:var(--second);color:var(--map-muted);border:1px solid var(--line);text-align:left;font-size:13px}.search-open kbd{margin-left:auto}.create,.primary{background:var(--pine);color:var(--accent-fg);font-weight:650}.create{padding:7px 10px;font-size:13px}.create:hover,.primary:hover{filter:brightness(.93)}kbd{font:10.5px/1.3 "Cascadia Mono",ui-monospace,monospace;white-space:nowrap;letter-spacing:0;border:1px solid var(--line);padding:2px 4px;border-radius:3px;background:var(--card-bg);color:var(--map-muted)}.create kbd{background:transparent;color:inherit;border-color:currentColor;opacity:.75}.stage{height:clamp(460px,66vw,760px);position:relative;isolation:isolate;overflow:hidden}.canvas-box{position:absolute;inset:62px 0 42px;transition:right .17s ease}.canvas-box.sided{right:min(340px,42%)}canvas{display:block;width:100%;height:100%;touch-action:pan-y}.map-top,.map-bottom{position:absolute;z-index:1;left:20px;right:20px;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;gap:8px}.map-top{top:14px}.map-bottom{bottom:11px;align-items:center}.map-top>* , .map-bottom>*{pointer-events:auto}.map-bottom.sided{right:calc(min(340px,42%) + 12px)}h1,h2,h3,p{margin:0}.map-top h1{font-size:clamp(19px,2.4vw,27px);line-height:1.1;letter-spacing:-.8px;font-weight:650}.sub,.eyebrow,.legend,.footnote,.minitext{color:var(--map-muted);font-size:12px}.sub{margin-top:4px;font-variant-numeric:tabular-nums}.scope,.map-tools,.tab-back{display:inline-flex;align-items:center;background:var(--card-bg);border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px}.scope button{padding:3px 9px;font-size:12px;color:var(--map-muted)}.scope button[aria-pressed=true]{background:var(--light);color:var(--map-ink);font-weight:650}.map-tools .icon{height:27px;width:28px}.legend{gap:12px;font-size:11px;background:var(--map-surface)}.legend span{display:inline-flex;align-items:center;gap:5px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;border:1.4px solid var(--pine);flex:none}.dot.fill{background:var(--pine)}.map-top .btn{font-size:12px}.btn,.plain{padding:6px 9px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px}.btn{border:1px solid var(--line);background:var(--card-bg)}.btn.primary{border-color:var(--pine);background:var(--pine);color:var(--accent-fg)}.plain{color:var(--map-muted)}.user-label{font-size:11px;color:var(--map-muted);display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.muted{color:var(--map-muted)}.panel,.dialog,.menu,.toast{background:var(--card-bg);border:1px solid var(--line);box-shadow:var(--shade)}.panel{position:absolute;z-index:2;right:0;bottom:0;top:65px;width:min(340px,42%);padding:15px 19px;overflow:auto;border-radius:11px 0 0 0;overscroll-behavior:contain}.panel h2,.dialog h2{font-size:23px;line-height:1.18;letter-spacing:-.55px;font-weight:650;margin:10px 0}.panel h3,.dialog h3{margin:17px 0 4px;font-size:15px;font-weight:650}.panel-copy{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.52;margin:9px 0 14px}.panel-nav,.dialog-title,.dialog-footer,.row-between{display:flex;align-items:center;justify-content:space-between;gap:8px}.panel-nav .plain{margin-left:-7px}.panel h2,.result-title{overflow-wrap:anywhere}.linkrow,.item{width:100%;text-align:left;border-top:1px solid var(--line);border-radius:0;padding:10px 3px}.rel{font-size:11px;color:var(--pine);font-weight:650}.linkrow strong,.item strong{display:block;font-weight:640;font-size:14px}.linkrow small,.item small{display:block;color:var(--map-muted);font-size:12px;margin-top:3px;line-height:1.4}.menu{position:absolute;z-index:5;right:12px;top:48px;padding:5px;width:206px;border-radius:10px}.menu button{width:100%;justify-content:flex-start}.menu .plain{color:var(--map-ink)}.shade{position:absolute;inset:0;z-index:3;display:grid;place-items:start center;padding:clamp(16px,5vw,63px) 12px 12px;background:#1d362729}.shade[hidden],.panel[hidden],.menu[hidden],.toast[hidden],.btn[hidden],.scope[hidden],.legend[hidden]{display:none}.dialog{width:min(510px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;border-radius:13px;padding:18px 22px}.dialog-title h2{margin:3px 0}.dialog-footer{margin:12px 0 0;padding-top:10px;border-top:1px solid var(--line)}textarea,.query{width:100%;border-radius:6px;color:var(--map-ink);background:var(--card-bg)}textarea{border:none;resize:vertical;min-height:110px;max-height:170px;padding:8px 0;line-height:1.55;display:block;font-size:17px}textarea::placeholder,.query::placeholder{color:var(--map-muted);opacity:.85}.query{border:1px solid var(--line);padding:8px 10px;margin:12px 0 8px;font-size:16px}.items{margin-top:10px;max-height:225px;overflow:auto;overscroll-behavior:contain}.item.active{background:var(--light)}.item .row-between strong{max-width:82%}.item{padding:9px;border-radius:5px}.item small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.empty{padding:16px 3px;color:var(--map-muted)}.tile-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.kind{padding:12px;border:1px solid var(--line);text-align:left;color:var(--map-ink)}.kind-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.kind small{display:block;color:var(--map-muted);margin-top:5px;line-height:1.4}.kind .tile-count{font:12px ui-monospace,monospace;color:var(--pine)}.kv{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.kv strong{font-variant-numeric:tabular-nums}.toast{position:absolute;z-index:6;left:50%;bottom:11px;transform:translateX(-50%);border-radius:8px;align-items:center;display:flex;gap:9px;padding:6px 11px;font-size:12px;white-space:nowrap}.footnote{font:12px/1.45 var(--font-sans,system-ui,sans-serif);max-width:1460px;margin:7px auto 0;color:var(--muted-foreground,#58655f);padding:0 3px}.local-head{display:flex;align-items:center;gap:7px}.local-head .icon{border:1px solid var(--line);background:var(--card-bg);width:29px;height:29px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.dialog [role=status]{min-height:1em}.segline{height:9px;background:var(--light);border-radius:10px;overflow:hidden;margin:12px 0 7px}.segline i{background:var(--pine);height:100%;display:block}
+@media(min-width:1000px){.bar{padding:0 28px}.map-top,.map-bottom{left:28px;right:28px}.panel{width:355px}.canvas-box.sided{right:355px}.map-bottom.sided{right:367px}.panel{padding:18px 22px}.items{max-height:272px}}
+@media(max-width:600px){.bar{grid-template-columns:auto minmax(59px,1fr) auto;gap:6px;padding:0 8px;height:48px}.brand{font-size:16px;gap:4px}.mark{width:22px;height:22px}.actions{gap:2px}.bar kbd,.create svg{display:none}.create{font-size:12px;padding:7px}.search-open{font-size:12px;gap:5px;padding:0 6px}.map-top,.map-bottom{left:10px;right:10px}.map-top{top:12px}.panel{bottom:0;top:auto;width:100%;height:55%;border-radius:12px 12px 0 0}.canvas-box.sided{right:0;bottom:53%}.map-bottom.sided{right:9px;bottom:56%}.map-bottom.sided .legend{display:none}.dialog{padding:13px}.shade{padding:18px 8px 9px}.map-top h1{font-size:19px}.legend{gap:8px}.scope button{padding:3px 6px}.stage{height:459px}.map-top .sub{font-size:11px}.scope{flex-shrink:0}.items{max-height:223px}.tile-grid{gap:5px}.dialog-title h2{font-size:20px}}
+@media(max-width:370px){.search-open .search-label{display:none}.bar{grid-template-columns:auto 1fr auto}.bar .search-open{justify-content:center}.stage{height:475px}.map-bottom{gap:3px}.legend{font-size:10px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+</style></head>
+<body><main id="demo" class="demo" aria-label="Интерактивный макет amemo">
+<header class="bar"><div class="brand-box"><button type="button" class="brand" id="home" aria-label="amemo, на главную"><span class="mark" data-icon="brand"></span>amemo</button></div><button class="search-open" id="searchOpen" aria-label="Найти в памяти"><span data-icon="search"></span><span class="search-label">Найти в памяти</span><kbd>Ctrl K</kbd></button><div class="actions"><button class="create" id="create"><span data-icon="plus"></span>Записать <kbd>Ctrl N</kbd></button><button class="icon" id="more" aria-label="Разделы и тема" aria-expanded="false"><span data-icon="more"></span></button></div></header>
+<nav class="menu" id="menu" hidden aria-label="Разделы"><button class="plain" data-open="types">Виды атомов</button><button class="plain" data-open="stats">О хранилище</button><button class="plain" id="theme"></button></nav>
+<section class="stage" id="stage" aria-label="Карта"><div class="canvas-box" id="canvasBox"><canvas id="canvas" tabindex="0" aria-label="Карта атомов. Стрелки выбирают узел. Enter открывает его. Ctrl+K ищет по тексту."></canvas></div><div class="map-top"><div><div class="local-head"><button class="icon" id="localBack" aria-label="Назад из окрестности" style="display:none!important"><span data-icon="back"></span></button><h1 id="pageTitle">Граф памяти</h1></div><p class="sub" id="total"></p></div><div class="scope" id="mapScope" aria-label="Область карты"></div></div><div class="map-bottom" id="mapBottom"><div class="legend"><span><i class="dot fill"></i>Мои атомы</span><span><i class="dot"></i>Атомы ИИ</span></div><div class="map-tools"><button class="icon" id="smaller" aria-label="Отдалить"><span data-icon="minus"></span></button><button class="icon" id="fit" aria-label="Вместить граф"><span data-icon="fit"></span></button><button class="icon" id="bigger" aria-label="Приблизить"><span data-icon="plus"></span></button></div></div><aside class="panel" id="panel" hidden aria-label="Карточка атома"></aside>
+<div class="shade" id="shade" hidden><section class="dialog" id="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section></div><div class="toast" id="toast" hidden></div></section>
+</main><p class="footnote">Макет на вымышленных данных. Введённые здесь заметки живут до перезагрузки страницы.</p><div id="announce" class="sr" aria-live="polite"></div>
+<script>
+(() => {
+  const groups = ['Внимание', 'Наблюдения', 'Чтение', 'Сравнение идей', 'Короткие заметки', 'Рисунок'];
+  const kinds = ['Заметка', 'Вопрос', 'Наблюдение', 'Решение'];
+  const pages = [
+    [
+      ['quiet-start', 'Тихое начало', 'Хочу начать утро с одного дела. Почта может подождать, пока я не закончу первый абзац.', 'self', 0, true],
+      ['one-window', 'Оставить одно окно', 'Пока набрасываю текст, оставлю на экране только страницу с черновиком.', 'self', 3],
+      ['pause-mark', 'Знак на месте паузы', 'Перед тем как отвлечься, ставлю короткую черту там, откуда хочу продолжить.', 'self', 2],
+      ['return-phrase', 'Слово для возвращения', 'Можно оставить возле черты одно слово о следующей мысли. Тогда после перерыва проще вспомнить намерение.', 'ai', 0],
+      ['first-minute', 'С чего начать минуту?', 'Когда времени совсем мало, успею ли я хотя бы написать первую фразу?', 'self', 1],
+      ['soft-bell', 'Мягкий сигнал', 'Попробую перевернуть песочные часы. Так я увижу окончание времени, когда подниму глаза.', 'self', 3],
+      ['window-sill', 'Минута у окна', 'Пока ждал чай, заметил, в какой момент солнечное пятно дошло до края стола.', 'self', 2],
+      ['attention-trace', 'Что отвлекло?', 'Записать причину одного конкретного отвлечения. Интересно, захочется ли что-то поменять завтра.', 'ai', 1],
+    ],
+    [
+      ['walk-twice', 'Пройти той же дорогой', 'Пройти один переулок утром и вечером. Хочу узнать, что увижу во второй раз.', 'self', 0, true],
+      ['shadow-length', 'Тень под скамейкой', 'Утром ножки скамейки отбрасывали тени поперёк дорожки. Вечером тень спряталась под сиденьем.', 'self', 2],
+      ['same-point', 'Та же точка обзора', 'Для двух зарисовок встану у одного дерева, чтобы менялись прежде всего свет и тени.', 'self', 3],
+      ['sound-route', 'Маршрут на слух', 'Как бы я описал дорогу, если на минуту перестану замечать вывески и стану слушать?', 'self', 1],
+      ['three-sounds', 'Три звука у арки', 'Под аркой я различил звон ключей, колесо чемодана и далёкий свист чайника.', 'self', 2],
+      ['unexpected-detail', 'Что заметил во второй раз?', 'При повторной прогулке стоит назвать одну вещь, мимо которой в прошлый раз прошёл взгляд.', 'ai', 1],
+      ['weather-margin', 'Погода на полях', 'К двум прогулочным наброскам добавить ветер и облачность. Иначе легко приписать перемену только времени суток.', 'ai', 0],
+      ['red-mitten', 'Варежка на ветке', 'На нижней ветке кто-то оставил красную детскую варежку ладонью к дорожке.', 'self', 2],
+    ],
+    [
+      ['read-margin', 'Вопрос на полях', 'Вместо подчёркивания целой страницы хочу оставить один вопрос, с которым потом открою книгу.', 'self', 0, true],
+      ['page-number', 'Оставить страницу', 'Рядом с выпиской запишу номер страницы. Через неделю хочу найти тот же абзац.', 'self', 3],
+      ['my-words', 'Пересказать своими словами', 'Закрою книгу и попробую одной фразой пересказать то, что только что прочёл.', 'self', 3],
+      ['quote-edge', 'Где кончается цитата?', 'Стоит отделять кавычками точные слова автора. Рядом можно записать, что именно из них я вынес.', 'ai', 1],
+      ['reread-stop', 'На чём я остановился', 'Открыл старую закладку и вспомнил свой вопрос по двум словам на её обороте.', 'self', 2],
+      ['chapter-gap', 'Между двумя главами', 'Какой вопрос остался открытым после главы? Проверить, отвечает ли на него следующая.', 'self', 1],
+      ['one-example', 'Найти собственный пример', 'К пересказанной мысли подобрать случай из жизни. Он покажет, где объяснение пока расплывчато.', 'ai', 0],
+      ['reading-pause', 'Задержаться на абзаце', 'Перечитал один абзац вечером. Теперь в нём заинтересовала последняя строка, которую утром пропустил.', 'self', 2],
+    ],
+    [
+      ['pair-ideas', 'Сопоставить две идеи', 'Положить рядом две старые мысли и спросить, что одна позволяет увидеть в другой. Иногда именно разница даёт следующую идею.', 'self', 0, true],
+      ['same-question', 'Один вопрос к двум идеям', 'Перед сравнением сформулировать вопрос, на который могла бы ответить каждая запись.', 'ai', 0],
+      ['different-detail', 'Найти одно различие', 'Выпишу только то место, где ответы расходятся. Общее уже есть в исходных заметках.', 'self', 3],
+      ['comparison-example', 'Две зарисовки скамейки', 'На утреннем и вечернем рисунках скамейка занимает одну и ту же часть листа. Разное направление теней меняет весь рисунок.', 'self', 2],
+      ['third-note', 'Когда появляется третья мысль?', 'Как понять, что сравнение дало самостоятельную идею, которую стоит записать отдельно?', 'self', 1],
+      ['keep-both', 'Сохранить оба оригинала', 'У вывода от сравнения оставлю два перехода к исходным мыслям. Захочу перечитать обе в контексте.', 'self', 3],
+      ['counter-example', 'Что могло бы возразить?', 'Можно найти заметку, где тот же приём дал другой результат. Расхождение стоит подписать в двух словах.', 'ai', 1],
+      ['comparison-label', 'Дать разнице имя', 'Если отличие удаётся назвать короткой фразой, она может стать первой строкой новой заметки.', 'ai', 0],
+    ],
+    [
+      ['one-line', 'Одна фраза до чая', 'Пока кипятится чайник, могу успеть записать мысль. Даже одной строки достаточно, чтобы к ней вернуться.', 'self', 0, true],
+      ['verbatim', 'Оставить как сказано', 'Сначала запишу фразу ровно так, как она прозвучала в голове. Отредактировать успею потом.', 'self', 3],
+      ['unfinished', 'Оставить вопрос открытым', 'Иногда всё, что я хочу сохранить сегодня, — это формулировка вопроса.', 'self', 0],
+      ['retrieve-word', 'По какому слову искать?', 'Какое слово из этой заметки я действительно вспомню через неделю?', 'self', 1],
+      ['evening-return', 'Вчерашняя строка', 'Вечером открыл утреннюю запись про свет и наконец понял, зачем запомнил край стола.', 'self', 2],
+      ['split-thoughts', 'Разделить две просьбы', 'Если в одной записи два разных намерения, каждому можно дать отдельный адрес и сохранить переход к исходной фразе.', 'ai', 0],
+      ['short-title', 'Заголовок из первой строки', 'Для маленькой мысли можно оставить её первые слова названием. По ним узнаётся собственный голос.', 'ai', 0],
+      ['paper-slip', 'Фраза на обороте билета', 'Записал мысль на старом билете и позже нашёл её только потому, что помнил первое слово.', 'self', 2],
+    ],
+    [
+      ['draw-light', 'Рисовать пятно света', 'Хочу попробовать начать набросок с самого светлого места на бумаге и уже вокруг него находить предметы.', 'self', 0, true],
+      ['three-tones', 'Три тона графита', 'Оставлю в зарисовке белый лист, серую штриховку и одну тёмную тень.', 'self', 3],
+      ['empty-space', 'Пустое место между ветками', 'Очертание светлого промежутка между двумя ветками помогло мне увидеть их наклон.', 'self', 2],
+      ['thumbnail', 'Набросок размером с марку', 'До большого рисунка попробую собрать свет и тень в маленьком прямоугольнике.', 'self', 3],
+      ['two-palettes', 'Тёплый лист, холодная тень', 'Что изменится, если нарисовать тот же предмет на охристой и голубой бумаге?', 'self', 1],
+      ['light-direction', 'Откуда падает свет?', 'Направление тени можно отметить стрелкой на отдельном наброске, прежде чем подбирать штрих.', 'ai', 1],
+      ['line-weight', 'Толщина одной линии', 'В эскизе окна усилил только нижнюю линию рамы. Она сразу стала ближе к зрителю.', 'self', 2],
+      ['series', 'Два листа рядом', 'Разложить два маленьких наброска одинакового формата и сравнить, куда взгляд попадает сначала.', 'ai', 0],
+    ],
+  ];
+  const notes = pages.flatMap((page, group) => page.map(([id, title, body, owner, kind, anchor]) =>
+    ({id, title, body, owner, group, kind: kinds[kind], ...(anchor ? {anchor: true} : {})})));
+  const pairs = [
+    ['one-window','quiet-start','уточняет','Открытая страница даёт конкретное первое дело для тихого утра.'],
+    ['return-phrase','pause-mark','дополняет','Слово возле черты напоминает, какую мысль хотелось продолжить.'],
+    ['first-minute','quiet-start','ставит вопрос','Обе записи касаются момента, когда работа только начинается.'],
+    ['one-window','attention-trace','отвечает','Одно окно предлагает убрать одну из возможных причин отвлечения.'],
+    ['soft-bell','quiet-start','дополняет','Песочные часы позволяют начать утро без звука уведомления.'],
+    ['window-sill','soft-bell','перекликается','Световое пятно и песок дают два способа заметить течение времени.'],
+    ['pause-mark','quiet-start','дополняет','После перерыва короткая метка помогает вернуться к начатому абзацу.'],
+    ['attention-trace','pause-mark','дополняет','Одно наблюдение фиксирует причину паузы, другое — место возврата.'],
+    ['shadow-length','walk-twice','пример','Смена тени видна на двух прогулках по одному маршруту.'],
+    ['same-point','walk-twice','уточняет','Одна точка обзора позволяет сравнить детали двух прогулок.'],
+    ['three-sounds','sound-route','отвечает','Три услышанных звука дают конкретное описание одного места.'],
+    ['sound-route','walk-twice','дополняет','На знакомом маршруте можно сменить зрение на слух.'],
+    ['unexpected-detail','walk-twice','уточняет','Вопрос задаёт цель второй прогулки.'],
+    ['shadow-length','unexpected-detail','отвечает','Изменившаяся тень оказалась деталью, замеченной при возвращении.'],
+    ['weather-margin','shadow-length','дополняет','Облачность помогает объяснить, почему тень могла измениться.'],
+    ['weather-margin','same-point','дополняет','Запись погоды сохраняет ещё одно условие для сравнения зарисовок.'],
+    ['page-number','read-margin','дополняет','Номер страницы возвращает к месту, где возник вопрос.'],
+    ['my-words','quote-edge','отвечает','Пересказ после закрытия книги помогает выделить собственную формулировку.'],
+    ['reread-stop','read-margin','пример','Два слова на закладке напомнили вопрос, оставленный при чтении.'],
+    ['chapter-gap','read-margin','уточняет','Открытый вопрос между главами можно записать на полях.'],
+    ['one-example','my-words','дополняет','Свою формулировку проще проверить, если придумать для неё пример.'],
+    ['reading-pause','reread-stop','перекликается','Обе записи описывают возвращение к уже прочитанному месту.'],
+    ['quote-edge','page-number','дополняет','У дословной цитаты полезно сохранить страницу для сверки.'],
+    ['reading-pause','chapter-gap','дополняет','Повторное чтение может уточнить вопрос к следующей главе.'],
+    ['same-question','pair-ideas','уточняет','Общий вопрос задаёт основание, по которому можно сравнить обе мысли.'],
+    ['different-detail','pair-ideas','уточняет','Поиск одного различия превращает сопоставление в короткое действие.'],
+    ['comparison-example','pair-ideas','пример','Две зарисовки одного места показывают, как при сравнении обнаруживается перемена света.'],
+    ['third-note','pair-ideas','ставит вопрос','После сравнения важно понять, появился ли самостоятельный вывод.'],
+    ['keep-both','third-note','дополняет','Новая мысль сохраняет контекст двух записей, из которых возникла.'],
+    ['counter-example','different-detail','дополняет','Противоположный результат даёт конкретное различие для сравнения.'],
+    ['comparison-label','third-note','отвечает','Короткое название разницы предлагает способ выделить самостоятельную мысль.'],
+    ['different-detail','same-question','дополняет','Сначала нужен общий вопрос, чтобы затем точно указать различие.'],
+    ['comparison-label','different-detail','дополняет','Найденное различие можно выразить собственным коротким названием.'],
+    ['verbatim','one-line','уточняет','Дословная запись сокращает время между мыслью и первой строкой.'],
+    ['unfinished','one-line','дополняет','В одну строку может уместиться и вопрос без готового ответа.'],
+    ['paper-slip','retrieve-word','пример','Первое слово помогло опознать фразу на билете.'],
+    ['evening-return','one-line','пример','Быстрая утренняя запись пригодилась для вечернего возвращения.'],
+    ['short-title','retrieve-word','отвечает','Первые слова можно использовать как подсказку для будущего поиска.'],
+    ['split-thoughts','verbatim','дополняет','Разделение сохраняет ссылку на фразу в её первоначальном виде.'],
+    ['short-title','verbatim','перекликается','Обе записи опираются на узнаваемую исходную формулировку.'],
+    ['paper-slip','one-line','пример','Маленький билет оставил место буквально для одной строки.'],
+    ['three-tones','draw-light','уточняет','Белая бумага задаёт самое светлое место, а графит оставляет два других тона.'],
+    ['empty-space','draw-light','пример','Светлый просвет между ветками задал очертания предметов вокруг.'],
+    ['thumbnail','draw-light','дополняет','На маленьком листе можно быстро проверить положение светового пятна.'],
+    ['light-direction','three-tones','дополняет','Стрелка задаёт сторону, где в трёхтонном рисунке окажется тень.'],
+    ['two-palettes','series','ставит вопрос','Два листа разного цвета дают повод сравнить их рядом.'],
+    ['series','thumbnail','дополняет','Два наброска малого формата удобно разложить рядом.'],
+    ['line-weight','three-tones','перекликается','И толщина линии, и переход между тонами меняют акцент наброска.'],
+    ['light-direction','draw-light','дополняет','Направление тени помогает восстановить положение светлого пятна.'],
+    ['series','pair-ideas','пример','Два рисунка рядом дают тот же приём сопоставления в видимой форме.'],
+    ['comparison-example','shadow-length','уточняет','Смена направления тени со скамейки стала сюжетом для двух рисунков.'],
+    ['same-point','comparison-example','дополняет','Постоянная точка обзора позволяет связать различие рисунков с освещением.'],
+    ['window-sill','evening-return','пример','Свет у края стола — то самое наблюдение, к которому удалось вернуться вечером.'],
+    ['return-phrase','reread-stop','перекликается','Слово у паузы и короткая пометка на закладке служат ориентирами для возврата.'],
+    ['first-minute','one-line','перекликается','Обе мысли предлагают проверить, что удаётся сохранить за короткую паузу.'],
+    ['chapter-gap','unfinished','пример','Между главами можно записать вопрос, ответ на который ещё впереди.'],
+    ['one-example','comparison-example','перекликается','Зарисовки дают конкретный случай для общей идеи сравнения.'],
+    ['split-thoughts','keep-both','перекликается','При разделении и при сопоставлении остаётся путь назад к исходным словам.'],
+    ['shadow-length','light-direction','пример','Тень от ножек скамейки даёт видимую подсказку о направлении света.'],
+    ['short-title','comparison-label','перекликается','В обоих случаях короткая собственная фраза становится названием мысли.'],
+    ['one-line','window-sill','перекликается','Пока закипает чайник, одна запись предлагает успеть записать фразу, другая подсказывает, что можно заметить за эту минуту.'],
+    ['window-sill','draw-light','пример','Солнечное пятно дошло до края стола. С него можно начать рисунок и только потом наметить сам стол.'],
+    ['window-sill','shadow-length','перекликается','Край пятна на столе и тень под скамейкой позволяют заметить движение солнца по неподвижному предмету.'],
+    ['reading-pause','unexpected-detail','пример','Последняя строка абзаца попалась на глаза только вечером. На знакомой прогулке предлагается такой же поиск пропущенной детали.'],
+    ['return-phrase','paper-slip','перекликается','У черновика и у старого билета одно слово оказалось достаточной подсказкой для возвращения к целой фразе.'],
+    ['read-margin','unfinished','пример','Вопрос на полях имеет смысл сохранить, даже когда ответ появится только после следующего чтения.'],
+    ['verbatim','quote-edge','дополняет','Дословную запись важно подписать: в одном случае это собственная первая фраза, в другом — слова автора книги.'],
+    ['reading-pause','different-detail','пример','Повторное чтение обнаружило конкретное отличие: вечером внимание перешло на последнюю строку.'],
+    ['two-palettes','different-detail','пример','У двух рисунков предмет один и тот же. Цвет бумаги даёт одну переменную, по которой можно назвать различие.'],
+    ['same-point','series','дополняет','Для двух рисунков одного места одинаковая точка обзора позволяет яснее сравнить, куда взгляд попадает первым.'],
+    ['retrieve-word','reread-stop','перекликается','При выборе поискового слова полезно вспомнить, какие именно два слова на закладке уже вернули к прежнему вопросу.'],
+    ['evening-return','reading-pause','перекликается','Утреннюю строку про свет и книжный абзац перечитали вечером. В обоих случаях позже стала заметна прежде пропущенная деталь.'],
+    ['series-0-0-1','series-4-2-0','дополняет','Первым действием до открытия почты может стать запись утренней фразы в том виде, в каком она пришла.'],
+    ['series-0-0-7','series-4-0-0','перекликается','Оба ограничения оставляют время для одной законченной фразы: в одном случае до почты, в другом — до закипания чайника.'],
+    ['series-0-2-3','series-5-1-1','пример','Короткая пауза у окна даёт время заметить самый светлый участок рамы, который потом останется белым на рисунке.'],
+    ['series-0-2-6','series-1-0-4','перекликается','Свет у окна и отражение в луже можно застать повторно. Чтобы увидеть разницу, нужно вспомнить место первого наблюдения.'],
+    ['series-0-3-4','series-2-0-1','перекликается','Перед паузой в сложной строке последнее слово можно оставить около карандашной черты на полях.'],
+    ['series-0-3-5','series-2-2-1','перекликается','К окончанию страницы и к прерванному абзацу предлагается возвращаться по одному заранее выбранному слову.'],
+    ['series-0-4-0','series-4-0-3','пример','Пока сыплется песок или греется вода, можно успеть записать сам вопрос. Ответ спокойно дождётся следующего раза.'],
+    ['series-0-5-1','series-4-1-1','перекликается','Глагол на полях и первое слово на билете служат одной цели: позже они напоминают, с чего продолжить мысль.'],
+    ['series-0-5-5','series-2-3-2','дополняет','Слово напоминает содержание, а номер страницы на закладке подсказывает точное место для возвращения.'],
+    ['series-1-0-1','series-3-2-4','пример','У отражения в луже два шага меняют картину. Это объясняет, почему при сравнении утреннего и вечернего света важно удержать ракурс.'],
+    ['series-1-0-7','series-5-0-1','перекликается','Границу отражения в луже и светлый край стакана можно искать одним способом: сначала найти самый яркий участок.'],
+    ['series-1-1-2','series-4-3-2','пример','Если записать у арки вопрос о слышимом звуке, пометка о стороне двора поможет дома вспомнить, где именно он возник.'],
+    ['series-1-1-6','series-3-3-4','пример','Шум на разных сторонах арки даёт конкретное условие, которое стоит учесть, сравнивая два коротких описания прогулки.'],
+    ['series-1-2-2','series-4-1-7','перекликается','Для вывески и для билета можно проверить один способ поиска: какая часть короткой надписи действительно вспомнится через неделю.'],
+    ['series-1-2-4','series-3-2-0','пример','Одна и та же вывеска на обратном пути даёт пару наблюдений для сравнения света в разное время.'],
+    ['series-1-3-0','series-5-4-3','дополняет','Направление света у лампы можно проверить на фонаре, отдельно обведя края теней от стекла и оправы.'],
+    ['series-1-3-7','series-3-2-3','пример','Если на двух зарисовках фонаря назвать одно отличие теней, получится конкретная точка расхождения между утренним и вечерним видом.'],
+    ['series-1-4-0','series-5-1-2','перекликается','У трещины и у оконной рамы глаз можно вести вдоль одной длинной линии, прежде чем добавлять мелкие детали.'],
+    ['series-1-5-6','series-3-2-4','пример','Мокрый асфальт после дождя сам меняет отражения. Это обстоятельство стоит отметить при сравнении одного места в разное время.'],
+    ['series-2-0-7','series-4-4-5','перекликается','Вечернее перечитывание проверяет, достаточно ли одной прежней фразы или карандашной пометки, чтобы узнать мысль.'],
+    ['series-2-1-5','series-4-3-3','пример','Вопрос после двух первых абзацев можно сохранить по дороге, пока к нему ещё нет ответа.'],
+    ['series-2-1-6','series-3-5-7','перекликается','Повторное чтение даёт возможность вернуться сразу к пересказу и исходному абзацу и сверить их.'],
+    ['series-2-3-1','series-4-1-0','перекликается','Билет годится и для короткой записи, и для книжной закладки. Одно слово на нём должно напомнить, к чему вернуться.'],
+    ['series-2-4-3','series-3-5-3','дополняет','Сначала пересказать слова рассказчика по памяти, затем сравнить с оригиналом и назвать место, где изменилась формулировка.'],
+    ['series-2-5-0','series-4-3-0','перекликается','У границы глав и по дороге домой первой строкой может стать вопрос, который хочется удержать в памяти.'],
+    ['series-2-5-4','series-3-4-1','дополняет','Для мысли из предыдущей главы можно подобрать случай из жизни и спросить, подтверждает ли он правило или служит исключением.'],
+    ['series-3-0-3','series-5-2-7','пример','Когда дерево сдвигают к краю листа, можно подписать на двух рисунках конкретное различие в форме просвета между ветками.'],
+    ['series-3-1-6','series-4-2-6','перекликается','Два заголовка к одному утреннему черновику можно сравнить с первой фразой и назвать, на какие слова каждый переносит акцент.'],
+    ['series-3-3-6','series-4-3-6','перекликается','Короткая подпись к мысли по дороге может назвать, чем эта формулировка отличается от второй записи о той же прогулке.'],
+    ['series-3-5-2','series-4-2-5','дополняет','Прочитав утреннюю фразу вечером, можно проверить, какие слова сохранились в поздней формулировке.'],
+    ['series-4-4-2','series-5-4-1','пример','У записи про вечерний свет полезно указать место лампы. Это позволит потом найти тот блик, который оставляли на бумаге.'],
+    ['series-3-0-2','series-5-3-5','перекликается','Отойти от листа полезно и при сравнении двух композиций: так легче проверить, какая крупная форма первой бросается в глаза.'],
+    ['series-3-2-7','series-5-5-7','перекликается','Чтобы перепроверить вывод о цвете и свете, в одном случае возвращаются к двум наблюдениям места, в другом кладут рядом два рисунка чашки.'],
+    ['series-2-3-1','reread-stop','пример','Слово на билете-закладке можно проверить так же, как два слова на старой закладке: откроется ли по ним именно прежний вопрос?'],
+    ['series-2-3-1','paper-slip','перекликается','Оборот билета встречается в двух записях. В одном случае на нём осталась сама мысль, в другом — слово, которое ведёт к книжному развороту.'],
+    ['series-2-3-1','retrieve-word','пример','Для книжной закладки нужен узнаваемый поисковый ключ; здесь им становится одно выбранное слово из текста.'],
+    ['series-4-1-1','paper-slip','уточняет','На билете поместилось лишь несколько слов. При повторном поиске полезно проверить именно первое слово с оборота.'],
+    ['series-4-1-1','return-phrase','перекликается','Начальное слово на билете и слово возле остановленной строки напоминают, какое продолжение имелось в виду.'],
+    ['series-4-1-1','retrieve-word','пример','Билет даёт небольшой опыт для проверки поискового слова: назвать его до того, как перечитаешь саму пометку.'],
+    ['series-0-5-5','return-phrase','пример','Глагол, оставленный на полях перед уходом, служит коротким указанием, за что взяться по возвращении.'],
+    ['series-0-5-5','reread-stop','перекликается','Слово возле рабочего абзаца помогает продолжить работу, как два слова на закладке помогли продолжить чтение.'],
+    ['series-0-5-5','series-2-3-1','перекликается','Можно сравнить две подсказки для возвращения: собственный глагол на полях и слово, взятое из книги для билета-закладки.'],
+    ['series-1-3-7','shadow-length','пример','Как и тень от ножек скамейки, изменение тени от оправы фонаря можно назвать после двух наблюдений.'],
+    ['series-1-3-7','comparison-example','перекликается','У фонаря сравниваются тени оправы и стекла, у скамейки — тени в двух рисунках. В обоих случаях рисунки подсказывают, как назвать перемену.'],
+    ['series-1-3-7','light-direction','дополняет','Если поменялось направление тени фонаря, стрелка сохранит, в какую сторону она легла во второй раз.'],
+    ['series-3-2-3','same-point','дополняет','Чтобы назвать именно перемену света между утром и сумерками, стоит проверить, где стоял наблюдатель в оба раза.'],
+    ['series-3-2-3','comparison-example','пример','На паре рисунков скамейки расхождение при одном ракурсе можно назвать точно: тень легла в другую сторону.'],
+    ['series-3-2-3','series','дополняет','Утренний и вечерний наброски можно положить рядом, прежде чем описывать отличие в том, куда падает взгляд.'],
+    ['series-1-0-7','same-point','пример','Прежде чем объяснять разницу между отражениями в луже, полезно проверить, был ли сделан шаг в сторону.'],
+    ['series-1-0-7','series-3-2-4','уточняет','Для наблюдения отражений смещение на шаг — отдельное условие сравнения, которое легко спутать со сменой освещения.'],
+  ];
+  const edges = pairs.map(([a, b, rel, why]) => ({a, b, rel, why}));
+  // Each set follows six subjects through eight stages of a small exercise.
+  // Notes in different exercises meet again through shared practices and examples.
+  const series = [
+    {
+      subjects: [
+        ['До первого письма', 'Оставить почту закрытой до первой законченной фразы.', 'quiet-start'],
+        ['Стол без телефона', 'Переложить телефон с рабочего стола на полку в прихожей.', 'one-window'],
+        ['Пауза у окна', 'На минуту отложить чтение и посмотреть, где сейчас пятно света.', 'window-sill'],
+        ['Сложная строка', 'Отметить место в длинном абзаце перед тем, как наливать чай.', 'pause-mark'],
+        ['Песочные часы', 'Дать себе время до последней песчинки на один черновой абзац.', 'soft-bell'],
+        ['Слово на полях', 'Перед уходом оставить на полях глагол, с которого хочется продолжить.', 'return-phrase'],
+      ],
+      steps: [
+        ['С чего начать', 'Что я успею сделать до первого перерыва?'],
+        ['Один жест', 'Выбрать одно действие, которым я начну эту попытку.'],
+        ['Что убрать со стола', 'Освободить перед собой место только для нужной вещи.'],
+        ['Первая минута', 'Замечу, к чему потянется рука в первую свободную минуту.'],
+        ['Где оборвался ход', 'В момент паузы записать последнее слово, которое осталось в голове.'],
+        ['Возврат к строке', 'Вернуться к делу по короткой собственной пометке.'],
+        ['После перерыва', 'Сравнить замысел до паузы с тем, за что возьмусь после.'],
+        ['Что повторить завтра', 'Оставить на завтра один жест, который сегодня подошёл.'],
+      ],
+    },
+    {
+      subjects: [
+        ['Лужа у ступени', 'Проследить, как край отражения меняется при одном шаге в сторону.', 'same-point'],
+        ['Арка во дворе', 'Постоять у арки и прислушаться к звукам с двух её сторон.', 'sound-route'],
+        ['Вывеска на углу', 'Посмотреть, читаются ли те же буквы по пути обратно.', 'walk-twice'],
+        ['Старинный фонарь', 'В двух зарисовках сравнить тень от стекла и тень от его оправы.', 'shadow-length'],
+        ['Трещина у порога', 'Провести взглядом линию трещины от края ступени до первого поворота.', 'unexpected-detail'],
+        ['Дерево после дождя', 'Вернуться к дереву, пока на асфальте ещё различимы пятна капель.', 'weather-margin'],
+      ],
+      steps: [
+        ['Первая остановка', 'Встать там, где деталь впервые оказалась в поле зрения.'],
+        ['Два шага в сторону', 'Сместиться на два шага и отметить, что заслонилось.'],
+        ['Короткая подпись', 'Описать увиденное так, чтобы через неделю узнать место.'],
+        ['Дальний план', 'Отдельно заметить, что оказалось за выбранной деталью.'],
+        ['Тот же ракурс вечером', 'Попробовать найти ту же точку на обратном пути.'],
+        ['Через день', 'Пройти мимо ещё раз и отметить одно новое обстоятельство.'],
+        ['Условия прогулки', 'Добавить несколько слов о свете, погоде или уличном шуме.'],
+        ['Что изменилось', 'Положить обе записи рядом и назвать замеченное различие.'],
+      ],
+    },
+    {
+      subjects: [
+        ['Карандашная пометка', 'Проверить, вспомню ли я повод для тонкой черты на полях.', 'reread-stop'],
+        ['Два первых абзаца', 'Прочитать начало дважды и заметить, где возник первый вопрос.', 'read-margin'],
+        ['Последняя строка', 'Вернуться к концу страницы, не открывая следующую.', 'reading-pause'],
+        ['Закладка из билета', 'Записать на закладке слово, которое приведёт к нужному развороту.', 'page-number'],
+        ['Слова рассказчика', 'Выписать выражение дословно и отделить от собственного пересказа.', 'quote-edge'],
+        ['Окно между главами', 'Перед новой главой назвать одну мысль, оставшуюся от предыдущей.', 'chapter-gap'],
+      ],
+      steps: [
+        ['До чтения', 'Одной фразой записать, что я хочу узнать из этого отрывка.'],
+        ['Слово на полях', 'Выбрать одно слово из текста для будущего возвращения.'],
+        ['Страница выписки', 'Оставить номер страницы и несколько начальных слов.'],
+        ['Без книги в руках', 'Закрыть книгу и пересказать запомнившееся своими словами.'],
+        ['Живой пример', 'Найти в памяти случай, который помогает представить эту мысль.'],
+        ['Вопрос к автору', 'Записать вопрос, который хочется задать после чтения.'],
+        ['Второе прочтение', 'Сопоставить пересказ с тем, что действительно написано.'],
+        ['Что взять дальше', 'Выбрать одну фразу, к которой захочется вернуться.'],
+      ],
+    },
+    {
+      subjects: [
+        ['Две посадки дерева', 'Сопоставить два наброска дерева в центре листа и у его края.', 'comparison-example'],
+        ['Два заголовка', 'Сравнить заголовки одного черновика и слова, которые каждый подчёркивает.', 'comparison-label'],
+        ['Утро и сумерки', 'Сравнить одно место при разном свете, сохранив ракурс.', 'same-question'],
+        ['Два коротких ответа', 'Проверить, расходятся ли две однострочные записи об одной прогулке.', 'different-detail'],
+        ['Пример и исключение', 'Приложить к общему правилу случай, который в него не помещается.', 'counter-example'],
+        ['Исходник и пересказ', 'Оставить рядом первоначальную фразу и её позднюю формулировку.', 'keep-both'],
+      ],
+      steps: [
+        ['Выбрать пару', 'Положить рядом две записи и указать, чем оправдан этот выбор.'],
+        ['Общий вопрос', 'Сформулировать один вопрос, пригодный для обеих сторон.'],
+        ['Что совпало', 'Назвать одну деталь, которая повторяется в обоих вариантах.'],
+        ['Точка расхождения', 'Записать одно различие конкретными словами.'],
+        ['Условия сравнения', 'Уточнить, что изменилось помимо выбранной детали.'],
+        ['Проверить наоборот', 'Поменять порядок двух записей и посмотреть, сохранился ли вывод.'],
+        ['Название для разницы', 'Попробовать дать обнаруженной разнице короткое название.'],
+        ['Вернуться к паре', 'Снова открыть обе исходные записи и перечитать новый вывод.'],
+      ],
+    },
+    {
+      subjects: [
+        ['Слова у чайника', 'Успеть записать мысль до того, как вскипит вода.', 'one-line'],
+        ['Билет в кармане', 'Найти у первоначальной пометки характерное первое слово.', 'paper-slip'],
+        ['Утренний черновик', 'Оставить в черновике фразу такой, какой она пришла утром.', 'verbatim'],
+        ['Вопрос по дороге', 'Донести до дома формулировку вопроса, не придумывая ответ на ходу.', 'unfinished'],
+        ['Вечерняя строка', 'Вернуться к короткой записи вечером и узнать её по своим словам.', 'evening-return'],
+        ['Два дела на одном листе', 'Выделить каждое намерение и оставить обе строки у оригинала.', 'split-thoughts'],
+      ],
+      steps: [
+        ['Первая фраза', 'Записать ровно столько, сколько успел сформулировать.'],
+        ['Узнаваемое слово', 'Отметить слово, по которому я позднее найду эту мысль.'],
+        ['Место и время', 'Добавить обстоятельство, если без него теряется смысл.'],
+        ['Открытый конец', 'Оставить вопрос открытым, пока нет подходящего ответа.'],
+        ['Вторая мысль рядом', 'Проверить, нет ли в одной строке двух независимых намерений.'],
+        ['Прочитать вечером', 'Найти прежнюю фразу вечером и понять, что осталось неясным.'],
+        ['Подпись к записи', 'Сравнить первые слова с коротким названием, которое придумалось позже.'],
+        ['Найти через неделю', 'Попробовать вспомнить выражение до открытия самой записи.'],
+      ],
+    },
+    {
+      subjects: [
+        ['Стеклянный стакан', 'Наметить светлый край стакана, оставив блик бумагой.', 'draw-light'],
+        ['Рама на солнце', 'Уточнить, какая линия оконной рамы кажется ближе.', 'line-weight'],
+        ['Ветка над дорожкой', 'Начать с формы просвета между двумя веточками.', 'empty-space'],
+        ['Складка на скатерти', 'Разделить складку на освещённую грань и мягкую тень.', 'three-tones'],
+        ['Лампа на полке', 'Поставить стрелку от лампы к концу падающей тени.', 'light-direction'],
+        ['Старая керамическая чашка', 'Сравнить контур чашки на белой бумаге и на тонированном листе.', 'two-palettes'],
+      ],
+      steps: [
+        ['Малый прямоугольник', 'Начать с наброска, который целиком помещается на ладони.'],
+        ['Самое светлое место', 'Оставить участок бумаги чистым и строить рисунок вокруг него.'],
+        ['Длинная ось', 'Наметить направление крупнейшей формы одной линией.'],
+        ['Край тени', 'Сравнить мягкий переход и резкий край в одном рисунке.'],
+        ['Без контура', 'Попробовать показать форму только соседством двух тонов.'],
+        ['Шаг от листа', 'Отойти и заметить, какой участок рисунка читается раньше других.'],
+        ['Второй набросок', 'Повторить маленький рисунок с другим порядком штрихов.'],
+        ['Два листа рядом', 'Сравнить обе попытки и оставить подпись к одному различию.'],
+      ],
+    },
+  ];
+  // Each motif follows the actual stages of an exercise. The target of a step
+  // is a step it builds on, or an earlier note that explains the shared method.
+  const motifs = [
+    {
+      steps: [
+        [1,0,'Первый жест переводит решение начать в одно выполнимое действие.'],
+        [2,1,'Когда первый жест выбран, видно, какую вещь можно убрать со стола.'],
+        [3,0,'Первая свободная минута проверяет, совпало ли начало с намерением.'],
+        [4,3,'Место, где потерялся ход мысли, помогает восстановить, что произошло после первого импульса.'],
+        [5,4,'Последнее слово перед паузой служит подсказкой для возврата к строке.'],
+        [6,5,'Вернувшись к строке, можно сравнить начальный замысел с тем, за что взялся после паузы.'],
+        [7,0,'Для следующей попытки стоит сохранить тот способ начать, который сегодня подошёл.'],
+      ],
+      practices: [
+        [3,'first-minute','Обе записи проверяют, что действительно удаётся сделать за первую свободную минуту.'],
+        [4,'pause-mark','Последнее слово перед перерывом можно поставить рядом с меткой на месте паузы.'],
+      ],
+    },
+    {
+      steps: [
+        [1,0,'Сдвиг на два шага сравнивается с первым местом остановки.'],
+        [2,0,'Короткая подпись помогает опознать именно место первой остановки.'],
+        [3,0,'С исходной точки остановки можно отдельно рассмотреть фон за выбранной деталью.'],
+        [4,0,'Вечером первую точку обзора можно найти по тому, где деталь оказалась видна утром.'],
+        [5,4,'Следующее наблюдение продолжает вечерний возврат к тому же месту.'],
+        [6,0,'Ветер, свет и уличный шум дополняют первоначальное наблюдение условиями именно этой остановки.'],
+        [7,5,'После повторной прогулки можно указать одно наблюдаемое изменение.'],
+      ],
+      practices: [
+        [5,'walk-twice','Повторный проход тем же маршрутом даёт новое наблюдение для сравнения.'],
+        [7,'different-detail','Из двух наблюдений предлагается выделить одну деталь, в которой они расходятся.'],
+      ],
+    },
+    {
+      steps: [
+        [1,0,'Слово на полях оставляет след от вопроса, с которым начали читать.'],
+        [2,1,'Номер страницы позволяет вернуться к отмеченному слову в его окружении.'],
+        [3,0,'Пересказ по памяти показывает, что узналось из отрывка при первом чтении.'],
+        [4,3,'Собственный пример проверяет, насколько понятен пересказанный смысл.'],
+        [5,0,'После чтения можно сопоставить вопрос к автору с тем, что хотелось узнать вначале.'],
+        [6,3,'При втором чтении пересказ сверяется с формулировкой в книге.'],
+        [7,6,'После сверки с оригиналом легче выбрать фразу для следующего возвращения.'],
+      ],
+      practices: [
+        [3,'my-words','Закрытая книга помогает проверить, какими словами читатель сам помнит мысль.'],
+        [5,'read-margin','Вопрос автору удобно оставить на полях того места, где он возник.'],
+      ],
+    },
+    {
+      steps: [
+        [1,0,'У выбранной пары записей появляется общий вопрос для сравнения.'],
+        [2,1,'Ответы на один вопрос позволяют назвать конкретное совпадение.'],
+        [3,1,'Расхождение заметно, когда обе записи отвечают на один вопрос.'],
+        [4,3,'Сведения об условиях помогают понять, чем могло быть вызвано обнаруженное различие.'],
+        [5,4,'Смена порядка двух примеров проверяет влияние одного из условий сравнения.'],
+        [6,3,'Короткое название сохраняет уже сформулированное различие.'],
+        [7,0,'Чтобы перепроверить вывод, нужно вновь открыть оба первоначально выбранных примера.'],
+      ],
+      practices: [
+        [3,'different-detail','Точка расхождения даёт то конкретное отличие, которое можно выписать одной строкой.'],
+        [7,'keep-both','К двум исходным формулировкам приходится возвращаться для повторной проверки сравнения.'],
+      ],
+    },
+    {
+      steps: [
+        [1,0,'Характерное слово можно взять прямо из первой наскоро записанной фразы.'],
+        [2,0,'Место и время восстанавливают обстоятельства, которые не уместились в первую строку.'],
+        [3,0,'Первая строка может сохранить вопрос, даже когда ответа ещё нет.'],
+        [4,0,'Перечитывание первой фразы позволяет заметить в ней два отдельных намерения.'],
+        [5,0,'Открыв вечером первоначальную строку, можно вспомнить, зачем хотелось её сохранить.'],
+        [6,1,'Узнаваемое слово из первой фразы можно проверить как часть короткой подписи.'],
+        [7,6,'Через неделю становится понятно, помогла ли подпись вспомнить первоначальную фразу.'],
+      ],
+      practices: [
+        [7,'retrieve-word','Попытка найти запись спустя неделю проверяет, какое слово действительно осталось в памяти.'],
+        [6,'short-title','Позднее название можно сверить с первыми словами короткой записи.'],
+      ],
+    },
+    {
+      steps: [
+        [1,0,'В малом прямоугольнике сначала можно найти участок бумаги, который останется самым светлым.'],
+        [2,0,'Направление крупнейшей формы задаёт композицию маленького наброска.'],
+        [3,1,'Край тени легче оценить относительно светлого участка, оставленного на листе.'],
+        [4,3,'Переход между тенью и светом позволяет показать объём без линии контура.'],
+        [5,0,'Шаг назад проверяет, читается ли композиция целиком в выбранном формате.'],
+        [6,5,'То, что первым заметно с расстояния, подсказывает, как начать второй набросок.'],
+        [7,6,'С появлением второго листа можно подписать различие между попытками.'],
+      ],
+      practices: [
+        [0,'thumbnail','Маленький формат позволяет проверить общую композицию до большого рисунка.'],
+        [7,'series','Два законченных маленьких листа можно положить рядом и сравнить первое впечатление.'],
+      ],
+    },
+  ];
+  const stageKinds = [0, 1, 3, 0, 1, 3, 0, 0];
+  const makeId = (group, subject, stage) => `series-${group}-${subject}-${stage}`;
+  for (const [group, set] of series.entries()) {
+    const motif = motifs[group];
+    for (const [subject, [subjectName, premise, source]] of set.subjects.entries()) {
+      const exerciseId = stage => makeId(group, subject, stage);
+      for (const [stage, [stageName, action]] of set.steps.entries()) {
+        notes.push({
+          id: exerciseId(stage), group, title: `${subjectName} · ${stageName.toLocaleLowerCase('ru')}`,
+          body: `${premise} ${action}`, owner: (stage + subject) % 3 === 0 ? 'ai' : 'self', kind: kinds[stageKinds[stage]],
+        });
+      }
+      edges.push({
+        a: exerciseId(0), b: source, rel: 'пример',
+        why: `Эту мысль можно проверить на упражнении «${subjectName}». ${premise}`,
+      });
+      // On these two studies each mark is a separate way to develop the same thumbnail.
+      const sketchStudies = group === 5 && (subject === 0 || subject === 3);
+      const sketchMarks = [
+        [1,0,'Белый участок бумаги задаёт самый светлый тон небольшого этюда.'],
+        [2,0,'Длинная ось помогает разместить предмет внутри границ маленького листа.'],
+        [3,0,'На небольшом этюде можно отдельно проверить резкость границы тени.'],
+        [4,0,'В том же формате можно попробовать показать предмет одной сменой тонов, оставив контур открытым.'],
+        [5,0,'Шаг от листа позволяет проверить впечатление от всего малого формата.'],
+        [6,5,'Отойдя от листа, можно решить, с чего стоит начать второй набросок.'],
+        [7,6,'Положив второй лист рядом, можно подписать обнаруженное различие.'],
+      ];
+      for (const [stage, earlier, reason] of (sketchStudies ? sketchMarks : motif.steps)) {
+        edges.push({a: exerciseId(stage), b: exerciseId(earlier), rel: 'дополняет', why: `«${subjectName}». ${reason}`});
+      }
+      for (const [stage, practice, reason] of motif.practices) {
+        if (stage === 0 && practice === source) continue;
+        edges.push({a: exerciseId(stage), b: practice, rel: 'пример', why: `«${subjectName}». ${reason}`});
+      }
+    }
+  }
+  globalThis.AmemoSample = {notes, edges, groups, kinds};
+})();
+
+(() => {
+  'use strict';
+  const tau = Math.PI * 2;
+  const palettes = {
+    day: ['#307e72', '#5b7d9a', '#a16e3e', '#79699d', '#79844c', '#487d83', '#a06075'],
+    night: ['#7bd3bc', '#90bde4', '#e3b27e', '#b6a4df', '#bcca84', '#7ec3cf', '#dfa5b7']
+  };
+  let canvas, ctx, callback, clean, frame = 0;
+  let state = {notes:[],edges:[],selected:null,local:false,scope:'all'};
+  let coords = [], labelHits = [], hovered = null, keyboard = null, drag = null;
+  let globalCamera = camera(), localCamera = camera(), lastLocal = null;
+  let width = 0, height = 0, ratio = 1;
+  function camera(){return {x:0,y:0,k:1};}
+  function localMode(){return Boolean(state.local && state.selected);}
+  function view(){return localMode() ? localCamera : globalCamera;}
+  function hash(text){let n=2166136261; for(const c of String(text)){ n^=c.codePointAt(0); n=Math.imul(n,16777619); } return n>>>0;}
+  function groupOf(n){const k=Number(n.group);return Number.isFinite(k) ? Math.abs(Math.round(k)) : hash(n.group)%6;}
+  function resize(){if(!canvas)return; const box=canvas.getBoundingClientRect();width=box.width;height=box.height;ratio=Math.min(2.5,window.devicePixelRatio || 1);const w=Math.round(width*ratio),h=Math.round(height*ratio);if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;schedule();}
+  function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;paint();});}
+  function theme(){const outer=getComputedStyle(canvas), ink=outer.getPropertyValue('--map-ink').trim();let el=canvas, light=true;
+    for(;el;el=el.parentElement){const css=getComputedStyle(el), match=css.backgroundColor.match(/rgba?\(\s*([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:[, /]+([\d.]+))?\s*\)/);if(match && Number(match[4]??1)>.6){light=(.213*match[1]+.715*match[2]+.072*match[3])>125;break;}}
+    if(!el)light=!window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const surface=outer.getPropertyValue('--map-surface').trim() || (light?'#f7f8f3':'#15211f');
+    return {light,p:palettes[light?'day':'night'],surface,ink:ink||(light?'#1e3d35':'#eaf6ed'),muted:outer.getPropertyValue('--map-muted').trim() ||(light?'#344d47':'#c6d9cd')};}
+  // The full-map layout only reads IDs and edges. Keep its relative coordinates
+  // when the user narrows the map, zooms, or adds an isolated personal note.
+  const positions = new Map();
+  function randomFraction(key) {
+    let h=hash(key);
+    h=Math.imul(h^(h>>>16),0x85ebca6b);
+    h=Math.imul(h^(h>>>13),0xc2b2ae35);
+    return ((h^(h>>>16))>>>0)/4294967296;
+  }
+  function computeLayout(notes, edges) {
+    const ids=notes.map(n=>n.id).sort(), neighbors=new Map(ids.map(id=>[id,new Set()]));
+    for(const {a,b} of edges) {
+      if(a===b||!neighbors.has(a)||!neighbors.has(b))continue;
+      neighbors.get(a).add(b); neighbors.get(b).add(a);
+    }
+    // Peeling endpoints exposes the cyclic core and the trees attached to it.
+    const groups=[], seen=new Set(), isolates=[];
+    for(const id of ids) {
+      if(seen.has(id))continue;
+      if(!neighbors.get(id).size) {isolates.push(id); continue;}
+      const component=[id];seen.add(id);
+      for(let i=0;i<component.length;i++)for(const peer of neighbors.get(component[i]))
+        if(!seen.has(peer)){component.push(peer);seen.add(peer);}
+      groups.push(component);
+    }
+    groups.sort((a,b)=>b.length-a.length);
+    const raw=new Map(), bounds=[];
+    for(const component of groups) {
+      const remaining=new Map(component.map(id=>[id,neighbors.get(id).size]));
+      const children=new Map(component.map(id=>[id,[]]));
+      const queue=component.filter(id=>remaining.get(id)===1);
+      const peeled=[];
+      for(let i=0;i<queue.length;i++) {
+        const id=queue[i];if(remaining.get(id)!==1)continue;
+        const parent=[...neighbors.get(id)].find(other=>remaining.get(other)>0);
+        children.get(parent).push(id); peeled.push(id); remaining.set(id,-1);
+        const count=remaining.get(parent)-1;remaining.set(parent,count);
+        if(count===1)queue.push(parent);
+      }
+      const core=component.filter(id=>remaining.get(id)>=0);
+      const mass=new Map(component.map(id=>[id,1]));
+      for(const id of peeled) for(const child of children.get(id))mass.set(id,mass.get(id)+mass.get(child));
+      for(const id of core) for(const child of children.get(id))mass.set(id,mass.get(id)+mass.get(child));
+      const points=arrangeCore(core,neighbors,mass);
+      growBranches(core,children,mass,points);
+      // Place distinct components close enough to compare while preserving a
+      // visible gap. Never join separate trees through an invented map edge.
+      const cloud=[...points.values()];
+      const cx=cloud.reduce((sum,p)=>sum+p.x,0)/cloud.length;
+      const cy=cloud.reduce((sum,p)=>sum+p.y,0)/cloud.length;
+      const radius=Math.max(.65,...cloud.map(p=>Math.hypot(p.x-cx,p.y-cy)));
+      let center={x:0,y:0},best=Infinity;
+      for(const blob of bounds) for(let j=0;j<48;j++){
+        const a=j*tau/48,d=blob.radius+radius+1.3;
+        const x=blob.x+Math.cos(a)*d,y=blob.y+Math.sin(a)*d;
+        if(bounds.some(b=>Math.hypot(x-b.x,y-b.y)<b.radius+radius+1.29))continue;
+        const cost=Math.hypot(x,y);
+        if(cost<best){best=cost;center={x,y};}
+      }
+      bounds.push({...center,radius});
+      for(const [id,p] of points)raw.set(id,{x:p.x-cx+center.x,y:p.y-cy+center.y});
+    }
+    if(raw.size) {
+      const xs=[...raw.values()].map(p=>p.x),ys=[...raw.values()].map(p=>p.y);
+      const cx=(Math.min(...xs)+Math.max(...xs))/2,cy=(Math.min(...ys)+Math.max(...ys))/2;
+      const r=Math.max(.5,(Math.max(...xs)-Math.min(...xs))/2,(Math.max(...ys)-Math.min(...ys))/2);
+      for(const [id,p] of raw)positions.set(id,{x:.5+.45*(p.x-cx)/r,y:.5+.45*(p.y-cy)/r});
+    }
+    for(const id of isolates)placeNewAtom({id});
+  }
+  function arrangeCore(core,neighbors,mass) {
+    const ids=[...core].sort(), n=ids.length, index=new Map(ids.map((id,i)=>[id,i]));
+    const points=new Map(),edges=[];
+    const x=new Float64Array(n), y=new Float64Array(n),dx=new Float64Array(n),dy=new Float64Array(n);
+    const endRadius=Math.sqrt(n)*.54;
+    const footprint=ids.map(id=>.54+.12*Math.sqrt(mass.get(id)));
+    for(let i=0;i<n;i++) {
+      const id=ids[i], a=tau*randomFraction(id+'/angle'), r=endRadius*Math.sqrt(randomFraction(id+'/r'));
+      x[i]=r*Math.cos(a);y[i]=r*Math.sin(a);
+      for(const peer of neighbors.get(id))if(index.get(peer)>i)edges.push([i,index.get(peer)]);
+    }
+    // The 3-core is the multiply interlinked part that still has at least
+    // three neighbours per atom after pruning. Keep it compact when present.
+    const rank=ids.map(id=>[...neighbors.get(id)].filter(peer=>index.has(peer)).length);
+    const fringe=ids.map((_,i)=>i).filter(i=>rank[i]<3);
+    for(let i=0;i<fringe.length;i++){
+      const v=fringe[i];rank[v]=-1;
+      for(const peer of neighbors.get(ids[v])){
+        const j=index.get(peer);
+        if(j!==undefined && rank[j]>=3 && --rank[j]===2)fringe.push(j);
+      }
+    }
+    // Shorten literal links and reserve a little more room for branch roots.
+    for(let pass=0;pass<150;pass++) {
+      for(let i=0;i<n;i++){const gravity=rank[i]>=3?.064:.005;dx[i]=-x[i]*gravity;dy[i]=-y[i]*gravity;}
+      for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+        const vx=x[j]-x[i],vy=y[j]-y[i],d2=vx*vx+vy*vy+.001,reach=footprint[i]+footprint[j];
+        const d=Math.sqrt(d2);
+        const repel=(rank[i]>=3 && rank[j]>=3?.105:.23)/Math.max(.45,d2)+(d<reach?.28*(reach-d):0);
+        const fx=vx/d*repel,fy=vy/d*repel;
+        dx[i]-=fx;dy[i]-=fy;dx[j]+=fx;dy[j]+=fy;
+      }
+      for(const [i,j] of edges) {
+        const vx=x[j]-x[i],vy=y[j]-y[i],d=Math.max(.01,Math.hypot(vx,vy));
+        const strength=rank[i]>=3 && rank[j]>=3?.23*(d-.72)/d:.14*(d-1.30)/d;
+        dx[i]+=vx*strength;dy[i]+=vy*strength;dx[j]-=vx*strength;dy[j]-=vy*strength;
+      }
+      const step=.8-.55*(pass/150);
+      for(let i=0;i<n;i++) {x[i]+=step*dx[i];y[i]+=step*dy[i];}
+    }
+    for(let i=0;i<n;i++)points.set(ids[i],{x:x[i],y:y[i]});
+    return points;
+  }
+  function growBranches(core,children,mass,points) {
+    const roots=[...core].filter(id=>children.get(id).length).sort((a,b)=>mass.get(b)-mass.get(a));
+    function branch(parent,angle,span) {
+      const kids=children.get(parent).slice().sort(),origin=points.get(parent);
+      if(!kids.length)return;
+      const weights=kids.map(id=>Math.sqrt(mass.get(id))), total=weights.reduce((a,b)=>a+b,0);
+      const length=(kids.length>3?1.26:1.04)+Math.min(.55,kids.length*.065);
+      let cursor=angle-span/2;
+      kids.forEach((id,i)=>{
+        const arc=span*weights[i]/total, a=cursor+arc/2;
+        const r=length*(.92+.19*randomFraction(id));cursor+=arc;
+        points.set(id,{x:origin.x+r*Math.cos(a),y:origin.y+r*Math.sin(a)});
+        branch(id,a,Math.min(1.7,Math.max(.75,arc*1.25)));
+      });
+    }
+    for(const root of roots) {
+      const origin=points.get(root),kids=children.get(root),outward=Math.atan2(origin.y,origin.x);
+      const span=Math.min(Math.PI*1.45,.54*Math.max(1,kids.length-1)+.52);
+      const radius=kids.length>3?1.7:1.25;
+      let bestAngle=outward, bestScore=-Infinity;
+      for(let i=0;i<32;i++) {
+        const angle=i*tau/32;let score=.35*Math.cos(angle-outward);
+        for(const offset of [-.35,0,.35]) {
+          const px=origin.x+Math.cos(angle+span*offset)*radius;
+          const py=origin.y+Math.sin(angle+span*offset)*radius;
+          let nearest=4;
+          for(const [id,p] of points){if(id===root)continue;nearest=Math.min(nearest,(px-p.x)**2+(py-p.y)**2);}
+          score+=Math.sqrt(nearest);
+        }
+        if(score>bestScore){bestScore=score;bestAngle=angle;}
+      }
+      branch(root,bestAngle,span);
+    }
+  }
+  function placeNewAtom(n) {
+    if(!positions.size){positions.set(n.id,{x:.5,y:.5});return;}
+    let best, clearance=-1;
+    for(let i=0;i<64;i++){
+      const a=tau*randomFraction(n.id+i+'/angle'), r=Math.sqrt(randomFraction(n.id+i+'/radius'));
+      const p={x:.5+.46*r*Math.cos(a),y:.5+.46*r*Math.sin(a)};
+      let nearest=Infinity;
+      for(const q of positions.values())nearest=Math.min(nearest,(p.x-q.x)**2+(p.y-q.y)**2);
+      if(nearest>clearance){best=p;clearance=nearest;}
+    }
+    positions.set(n.id,best);
+  }
+  function base(n) {
+    const p=positions.get(n.id),w=Math.min(width*.97,height*1.45),h=Math.min(height,width*1.17);
+    return {x:width/2+(p.x-.5)*w,y:height/2+(p.y-.5)*h};
+  }
+  function screen(p){const v=view();return {x:(p.x-width/2)*v.k+width/2+v.x,y:(p.y-height/2)*v.k+height/2+v.y};}
+  function shorten(s,max){s=String(s||'');if(ctx.measureText(s).width<=max)return s;while(s.length>1&&ctx.measureText(s+'…').width>max)s=s.slice(0,-1);return s.trimEnd()+'…';}
+  function scoped(n){return !state.scope||state.scope==='all'||n.owner===state.scope;}
+  function paint(){if(!ctx||width<2||height<2) return;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,width,height);const {p,ink,surface,muted,light}=theme();const notes=state.notes,known=new Map(notes.map(n=>[n.id,n]));if (!positions.size && notes.length) computeLayout(notes,state.edges);
+    for (const n of notes) if (!positions.has(n.id)) placeNewAtom(n);
+    const active=state.selected||hovered||keyboard;const neighbors=new Set();const degree=new Map();for(const e of state.edges){if(!known.has(e.a)||!known.has(e.b))continue;degree.set(e.a,(degree.get(e.a)||0)+1);degree.set(e.b,(degree.get(e.b)||0)+1);if(e.a===active)neighbors.add(e.b);if(e.b===active)neighbors.add(e.a);}
+    const around=localMode(), color=n=>p[groupOf(n)%p.length];const visible=notes.filter(n=>scoped(n)&&(!around||n.id===active||neighbors.has(n.id)));const points=new Map();const ring=visible.filter(n=>n.id!==active).sort((a,b)=>hash(a.id)-hash(b.id));
+    for(const n of visible){let raw=base(n);if(around){if(n.id===active)raw={x:width*.5,y:height*.50};else{const idx=ring.indexOf(n);const a=tau*idx/Math.max(1,ring.length)-Math.PI*.78; const f=ring.length>8?(idx%2?.72:1):1;const rad=Math.min(width*.30,height*.32)*f;raw={x:width*.5+Math.cos(a)*rad*1.12,y:height*.5+Math.sin(a)*rad};}}const pos=screen(raw);const k=view().k;const emphasis=n.id===active||n.id===hovered||n.id===keyboard;const r=Math.min(9,Math.max(1.4,(1.04+Math.min(5.8,(degree.get(n.id)||0)*.62)+(around?.80:0))*Math.sqrt(k)))*(emphasis?1.32:1);points.set(n.id,{...pos,n,r,emphasis});}
+    coords=[...points.values()];labelHits=[];
+    for(const e of state.edges){const a=points.get(e.a),b=points.get(e.b);if(!a||!b)continue;const paired=a.n.id===active||b.n.id===active;ctx.strokeStyle=paired?color(known.get(active)):muted;ctx.globalAlpha=paired?.90:(active?.11:(light?.48:.45));ctx.lineWidth=paired?1.65:(light?.79:.69);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}
+    ctx.globalAlpha=1;
+    for(const pt of coords){const {n,x,y,r,emphasis}=pt,c=color(n);const selected=n.id===active;const dim=active&&!selected&&!neighbors.has(n.id)&&!emphasis;ctx.globalAlpha=dim?.48:1;
+      if(emphasis){ctx.globalAlpha=light?.13:.22;ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r+6,0,tau);ctx.fill();ctx.globalAlpha=1;ctx.beginPath();ctx.arc(x,y,r+3.1,0,tau);ctx.lineWidth=1.35;ctx.strokeStyle=c;ctx.stroke();}
+      ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.lineWidth=n.owner==='ai'?1.15:.55;ctx.fillStyle=n.owner==='ai'?surface:c;ctx.strokeStyle=c;ctx.fill();ctx.stroke();}
+    ctx.globalAlpha=1;
+    const priority=c=>c.n.id===active?1e6:c.n.id===hovered||c.n.id===keyboard?9e5:c.n.anchor?1e4+Math.min(100,degree.get(c.n.id)||0):(degree.get(c.n.id)||0);
+    const sorted=coords.slice().sort((a,b)=>priority(b)-priority(a));const placed=[],labeled=new Set();
+    const detail=view().k>1.3;const maxLabels=around?8:Math.round((width<490?2:3)*Math.max(1,view().k));
+    for(const pt of sorted){if(placed.length>=maxLabels)break;const {n,x,y,r,emphasis}=pt,g=groupOf(n);if(!around&&!detail&&!emphasis&&labeled.has(g))continue;if(!emphasis&&active&&!around&&!neighbors.has(n.id))continue;ctx.font=(emphasis?'650 ':'500 ')+(width<500?10.5:12)+'px '+(getComputedStyle(canvas).fontFamily||'sans-serif');const label=shorten(n.title,Math.min(width*.37,emphasis?190:155));if(!label)continue;const w=ctx.measureText(label).width,h=14,gap=r+5;
+      const opts=[[x+gap,y-8],[x-w-gap,y-8],[x+gap,y+3],[x-w-gap,y+3],[x-w/2,y-r-15],[x-w/2,y+r+4]];
+      for(const [tx,ty] of opts){if(tx<5||tx+w>width-4||ty<4||ty+h>height-4)continue; if(placed.some(box=>tx<box.x+box.w+4&&tx+w+4>box.x&&ty<box.y+box.h+3&&ty+h+3>box.y)) continue;
+        ctx.lineWidth=4.5;ctx.lineJoin='round';ctx.strokeStyle=surface;ctx.textBaseline='top';ctx.strokeText(label,tx,ty);ctx.fillStyle=emphasis?ink:muted;ctx.fillText(label,tx,ty);placed.push({x:tx,y:ty,w,h});labelHits.push({x:tx,y:ty,w,h,pt});labeled.add(g);break;}}
+  }
+  function nearest(x,y){let winner=null,min=Infinity;for(const p of coords){const d=Math.hypot(p.x-x,p.y-y);if(d<=Math.max(10,p.r+4)&&d<min){winner=p;min=d;}}if(winner)return winner;return labelHits.find(b=>x>=b.x-2&&x<=b.x+b.w+2&&y>=b.y-2&&y<=b.y+b.h+2)?.pt || null;}
+  function point(e){const b=canvas.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top};}
+  function zoom(factor,at){if(!canvas||!Number.isFinite(factor)||factor<=0)return;const v=view(),next=Math.max(.6,Math.min(5,v.k*factor));const loc=at||{x:width*.5,y:height*.5};const k=next/v.k;v.x=loc.x-width*.5-(loc.x-width*.5-v.x)*k;v.y=loc.y-height*.5-(loc.y-height*.5-v.y)*k;v.k=next;schedule();}
+  function fit(){if(localMode())localCamera=camera();else globalCamera=camera();schedule();}
+  function redraw(next){const target=next||{};if(target.scope!==state.scope||target.selected!==state.selected||target.local!==state.local){hovered=null;keyboard=null;}state={...state,...target};const key=localMode()?state.selected:null;if(key!==lastLocal){localCamera=camera();lastLocal=key;}if(keyboard&&!state.notes.some(n=>n.id===keyboard))keyboard=null;schedule();}
+  function mount(el,{onSelect}={}){if(clean)clean();canvas=el;ctx=el.getContext('2d');callback=onSelect;globalCamera=camera();localCamera=camera();lastLocal=null;positions.clear();const signal=new AbortController();const on=(name,fn,opts={})=>el.addEventListener(name,fn,{...opts,signal:signal.signal});if(!el.hasAttribute('tabindex'))el.tabIndex=0;if(!el.hasAttribute('aria-label'))el.setAttribute('aria-label','Карта памяти. Стрелки выбирают узел, Enter открывает его.');el.style.touchAction='pan-y';el.style.cursor='grab';
+    on('pointerdown',e=>{if(e.button!==0)return;const p=point(e);drag={id:e.pointerId,x:p.x,y:p.y,ox:view().x,oy:view().y,moved:false};el.setPointerCapture?.(e.pointerId);});
+    on('pointermove',e=>{const p=point(e);if(drag&&drag.id===e.pointerId){const dx=p.x-drag.x,dy=p.y-drag.y;if(!drag.moved&&Math.hypot(dx,dy)>4)drag.moved=true;if(drag.moved){const v=view();v.x=drag.ox+dx;v.y=drag.oy+dy;el.style.cursor='grabbing';hovered=null;schedule();}return;}const near=nearest(p.x,p.y);if(hovered!==near?.n.id){hovered=near?.n.id||null;schedule();}el.style.cursor=near?'pointer':'grab';});
+    on('pointerup',e=>{if(!drag||drag.id!==e.pointerId)return;const p=point(e),click=!drag.moved;drag=null;el.style.cursor='grab';if(click){const near=nearest(p.x,p.y);if(near){keyboard=null;callback?.(near.n.id);}}});
+    on('pointercancel',()=>{drag=null;el.style.cursor='grab';});on('pointerleave',()=>{hovered=null;schedule();});
+    on('wheel',e=>{if(!e.ctrlKey&&!e.metaKey)return;e.preventDefault();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.008),point(e));},{passive:false});
+    on('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey||!coords.length)return;if(e.key==='+'||e.key==='='||e.key==='-'){e.preventDefault();zoom(e.key==='-'?.8:1.25);return;}if(e.key==='Home'){e.preventDefault();fit();return;}if(e.key==='Enter'||e.key===' '){e.preventDefault();callback?.(keyboard||state.selected||coords[0].n.id);return;}const dirs={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};if(!dirs[e.key])return;e.preventDefault();const start=coords.find(p=>p.n.id===(keyboard||state.selected))||{x:width*.5,y:height*.5};const [dx,dy]=dirs[e.key];const options=coords.filter(p=>p!==start).map(p=>{const vx=p.x-start.x,vy=p.y-start.y;const forward=vx*dx+vy*dy,side=Math.abs(vx*dy-vy*dx);return {p,score:forward>1?forward+side*2.7:Infinity};}).sort((a,b)=>a.score-b.score);const best=options[0];if(best&&Number.isFinite(best.score)){keyboard=best.p.n.id;schedule();}});
+    on('blur',()=>{keyboard=null;schedule();});const ro=new ResizeObserver(resize);ro.observe(el);resize();clean=()=>{signal.abort();ro.disconnect();if(frame)cancelAnimationFrame(frame);frame=0;};return clean;
+  }
+  globalThis.AmemoMap={mount,redraw,fit,zoom};
+})();
+
+(() => {
+  'use strict';
+  const by = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const glyphs = {
+    brand:'<path d="m5 17 6-10 7 6"/><circle cx="5" cy="17" r="2" fill="currentColor"/><circle cx="11" cy="7" r="2" fill="currentColor"/><circle cx="18" cy="13" r="2" fill="currentColor"/>',
+    search:'<circle cx="10.5" cy="10.5" r="6.2"/><path d="m15.4 15.4 4.4 4.4"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',
+    fit:'<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',back:'<path d="m14 6-6 6 6 6"/>',close:'<path d="m6 6 12 12M18 6 6 18"/>',
+    more:'<circle cx="4.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19.5" cy="12" r="1.3" fill="currentColor"/>',
+    branch:'<circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="m8 11 8-4m-8 6 8 4"/>'
+  };
+  const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24">'+glyphs[key]+'</svg>';
+  document.querySelectorAll('[data-icon]').forEach(el => {el.innerHTML=icon(el.dataset.icon);});
+  const sample=globalThis.AmemoSample, map=globalThis.AmemoMap;
+  const notes=[...sample.notes], edges=sample.edges, kindList=sample.kinds;
+  const modalNames=['search','capture','types','stats'];
+  const scopes={all:'Все',self:'Мои',ai:'ИИ'};
+  const meanings={'Заметка':'Мысль в свободной форме','Вопрос':'То, что хочется выяснить','Наблюдение':'Замеченная подробность','Решение':'Сделанный выбор'};
+  const count=(n,forms)=>{const a=n%10,b=n%100;return n+' '+forms[a===1&&b!==11?0:a>=2&&a<=4&&(b<12||b>14)?1:2];};
+  const titles=['атом','атома','атомов'], links=['связь','связи','связей'];
+  const get=id=>notes.find(n=>n.id===id);
+  const fits=(n,scope)=>n&&(scope==='all'||n.owner===scope);
+  const incident=(id,scope='all')=>edges.filter(e=>(e.a===id||e.b===id)&&fits(get(e.a===id?e.b:e.a),scope));
+  const owner=n=>'<span class="user-label"><i class="dot '+(n.owner==='self'?'fill':'')+'"></i>'+(n.owner==='self'?'Моя':'ИИ')+'</span>';
+  const buttons=(scope,role)=>Object.entries(scopes).map(([v,label])=>'<button type="button" data-'+role+'="'+v+'" aria-pressed="'+(v===scope)+'">'+label+'</button>').join('');
+  let view={page:'home',scope:'all'}, trail=[], draft='', nextId=0, toastTimer, toastId=null, lastHits=[];
+  let dark=true;
+  const mapScene=()=>[...trail,view].reverse().find(v=>['home','card','local'].includes(v.page))||{page:'home',scope:'all'};
+  const scope=()=>mapScene().scope||'all';
+  function menu(on){by('menu').hidden=!on;by('more').setAttribute('aria-expanded',String(on));}
+  function chooseTheme(){by('demo').classList.toggle('dark',dark);by('theme').textContent=dark?'Светлая тема':'Тёмная тема';}
+  function darken(){dark=!dark;chooseTheme();menu(false);updateMap();by('more').focus();}
+  function specFocus(){
+    const active=document.activeElement;
+    if(!active||active===document.body)return null;
+    return active.id?['id',active.id]:['key',active.getAttribute('data-key')];
+  }
+  function focusAfter(key){
+    if(view.page==='search'){by('query').focus({preventScroll:true});selectResult(view.pos||0,true);return;}
+    const target=key?.[0]==='id'?by(key[1]):key?.[1]?[...document.querySelectorAll('[data-key]')].find(el=>el.dataset.key===key[1]):null;
+    if(target&&target.offsetParent!==null&& !target.closest('[inert]')) return target.focus({preventScroll:true});
+    const fallback={search:'query',capture:'draft',card:'panelBack',local:'localBack',types:'modalClose',stats:'modalClose',home:'canvas'};
+    by(fallback[view.page])?.focus({preventScroll:true});
+  }
+  function go(next){
+    const fromMenu=!by('menu').hidden;
+    view.focus=fromMenu?['id','more']:specFocus();
+    trail.push(view);view=next;menu(false);draw();focusAfter();
+  }
+  function back(){
+    if(!by('menu').hidden){menu(false);by('more').focus();return;}
+    const old=view; view=trail.pop()||{page:'home',scope:'all'};draw();focusAfter(view.focus);
+    if(old.page==='capture'&&draft.trim()) notify('Черновик остался в макете');
+  }
+  function home(){trail=[];view={page:'home',scope:'all'};menu(false);draw();map.fit();focusAfter();}
+  function capture(){
+    if(view.page==='capture'){
+      if(draft.trim()){const id=addDraft();modal();notify('Предыдущий атом добавлен в макет',id);}
+      by('draft').focus();return;
+    }
+    go({page:'capture'});
+  }
+  function search(query='',filter=null,area='all'){
+    if(view.page==='search'&&!filter){by('query').focus();return;}
+    go({page:'search',query,kind:filter,scope:area,pos:0});
+  }
+  function openCard(id){
+    const n=get(id); if(!n)return;
+    const s=view.page==='search'?view.scope:scope();
+    if(view.page==='card'&&view.id===id)return;
+    go({page:'card',id,scope:fits(n,s)?s:'all'});
+  }
+  function local(id){if(get(id))go({page:'local',id,scope:scope()});}
+  function notify(message,id=null){
+    clearTimeout(toastTimer);toastId=id;by('toast').innerHTML=esc(message)+(id?' <button class="plain" id="openLast">Открыть</button>':'');
+    by('toast').hidden=false;by('announce').textContent=message;
+    toastTimer=setTimeout(()=>{by('toast').hidden=true;},4200);
+  }
+  function addDraft(){
+    const body=draft,title=(body.split(/\r?\n/).find(t=>t.trim())||'').trim();
+    const id='demo-new-'+ (++nextId);
+    notes.unshift({id,title,body,owner:'self',group:4,kind:'Заметка',date:new Date().toLocaleDateString('ru-RU',{day:'numeric',month:'long'})});
+    draft='';return id;
+  }
+  function finishCapture(){
+    if(!draft.trim())return;
+    const id=addDraft();back();notify('Атом добавлен в макет',id);
+  }
+  function updateMap(){
+    const m=mapScene(), area=m.scope||'all', isLocal=m.page==='local';
+    const available=notes.filter(n=>fits(n,area));
+    const visible=isLocal?new Set([m.id,...incident(m.id,area).map(e=>e.a===m.id?e.b:e.a)]):new Set(available.map(n=>n.id));
+    const ne=edges.filter(e=>visible.has(e.a)&&visible.has(e.b)).length;
+    by('pageTitle').textContent=isLocal?'Окрестность':'Граф памяти';
+    by('total').textContent=(isLocal?(get(m.id)?.title||'')+' · ':'')+count(visible.size,titles)+' · '+count(ne,links)+(isLocal?' · 1 переход':'');
+    by('mapScope').innerHTML=buttons(area,'area'); by('mapScope').hidden=isLocal;
+    by('localBack').style.setProperty('display',isLocal?'grid':'none','important');
+    const card=m.page==='card';
+    by('canvasBox').classList.toggle('sided',card);by('mapBottom').classList.toggle('sided',card);
+    map.redraw({notes,edges,selected:m.id||null,local:isLocal,scope:area});
+  }
+  function panel(){
+    const m=mapScene(), el=by('panel');el.hidden=m.page!=='card';
+    if(el.hidden){el.replaceChildren();return;}
+    const n=get(m.id), near=incident(n.id,m.scope), all=incident(n.id), degree=new Set(all.map(e=>e.a===n.id?e.b:e.a)).size;
+    const growth=degree===0?'Семя':degree<3?'Росток':'Дерево';
+    el.innerHTML='<div class="panel-nav"><button class="plain" id="panelBack" data-back>'+icon('back')+'Назад</button>'+owner(n)+'</div><h2>'+esc(n.title)+'</h2><p class="minitext">'+esc(n.kind)+' · '+esc(growth)+' · '+esc(n.date||'3 декабря')+'</p><p class="panel-copy">'+esc(n.body)+'</p><button class="btn" data-local="'+esc(n.id)+'" data-key="neighborhood">'+icon('branch')+'Окрестность</button><h3>Связи · '+near.length+'</h3>'+(near.length?'<p class="minitext">Связи нашёл ИИ</p>':'')+
+    (near.length?near.map(e=>{const out=e.a===n.id,other=get(out?e.b:e.a);return '<button class="linkrow" data-card="'+esc(other.id)+'" data-key="edge-'+esc(other.id)+'"><span class="rel">'+(out?'→':'←')+' '+esc(e.rel)+'</span><strong>'+esc(other.title)+'</strong><small>'+esc(e.why)+'</small></button>';}).join(''):'<p class="empty">Смысловых связей пока нет.</p>');
+  }
+  const header=t=>'<div class="dialog-title"><h2 id="dialogTitle">'+esc(t)+'</h2><button class="icon" id="modalClose" aria-label="Закрыть" data-back>'+icon('close')+'</button></div>';
+  function allHits(){
+    let q=view.query.trim(); if(q.startsWith('"')&&q.endsWith('"')&&q.length>1)q=q.slice(1,-1);
+    q=q.toLocaleLowerCase('ru');const words=q.split(/\s+/).filter(Boolean);
+    return notes.filter(n=>fits(n,view.scope)&&(!view.kind||view.kind===n.kind)).filter(n=>words.every(w=>(n.title+' '+n.body).toLocaleLowerCase('ru').includes(w))).map((n,i)=>{
+      const priority=words.length?words.filter(w=>n.title.toLocaleLowerCase('ru').includes(w)).length*5:n.id.startsWith('demo-new-')?5:n.id==='pair-ideas'?4:n.anchor?2:0;
+      return {n,i,priority};}).sort((a,b)=>b.priority-a.priority||a.i-b.i).map(x=>x.n);
+  }
+  function selectResult(pos,scroll=false){
+    view.pos=Math.max(0,Math.min(lastHits.length-1,pos));
+    for(const el of by('results').querySelectorAll('[role=option]')){const active=Number(el.dataset.pos)===view.pos;el.classList.toggle('active',active);el.setAttribute('aria-selected',String(active));}
+    if(lastHits.length){by('query').setAttribute('aria-activedescendant','hit-'+view.pos);if(scroll)by('hit-'+view.pos)?.scrollIntoView({block:'nearest'});}else by('query').removeAttribute('aria-activedescendant');
+  }
+  function results(){
+    lastHits=allHits();
+    by('searchScope').innerHTML=buttons(view.scope,'search-scope');
+    const el=by('results');
+    el.innerHTML=lastHits.length?lastHits.map((n,i)=>'<button role="option" tabindex="-1" class="item" id="hit-'+i+'" data-pos="'+i+'" data-card="'+esc(n.id)+'"><span class="row-between"><strong>'+esc(n.title)+'</strong>'+owner(n)+'</span><small>'+esc(n.body)+'</small></button>').join(''):'<p class="empty">По этому запросу ничего не нашлось.</p>';
+    by('widen').hidden=lastHits.length>0||view.scope==='all';
+    selectResult(view.pos||0);
+  }
+  function getStats(area){
+    const ns=notes.filter(n=>fits(n,area)), ids=new Set(ns.map(n=>n.id));
+    const es=edges.filter(e=>ids.has(e.a)&&ids.has(e.b)), graph=new Map(ns.map(n=>[n.id,new Set()]));let cross=0;
+    for(const e of es){graph.get(e.a).add(e.b);graph.get(e.b).add(e.a);if(get(e.a).owner!==get(e.b).owner)cross++;}
+    const degree=[...graph.values()].map(x=>x.size).sort((a,b)=>a-b),mid=degree.length/2,median=degree.length?(degree.length%2?degree[Math.floor(mid)]:(degree[mid-1]+degree[mid])/2):0;
+    let largest=0;const seen=new Set();for(const id of ids){if(seen.has(id))continue;const queue=[id];seen.add(id);for(let i=0;i<queue.length;i++)for(const dest of graph.get(queue[i]))if(!seen.has(dest)){queue.push(dest);seen.add(dest);}largest=Math.max(largest,queue.length);}
+    return {ns,es,cross,median,largest,self:ns.filter(n=>n.owner==='self').length,isolated:degree.filter(d=>!d).length};
+  }
+  function modal(){
+    const show=modalNames.includes(view.page), el=by('dialog');by('shade').hidden=!show;
+    for(const node of [document.querySelector('.bar'),by('canvasBox'),by('panel'),document.querySelector('.map-top'),by('mapBottom')])node.inert=show;
+    if(!show){el.replaceChildren();return;}
+    if(view.page==='search'){
+      el.innerHTML=header(view.kind?'Вид · '+view.kind:'Найти в памяти')+'<input autocomplete="off" class="query" id="query" aria-label="Поиск по тексту" role="combobox" aria-controls="results" aria-expanded="true" aria-autocomplete="list" placeholder="Слово или фраза"><div class="scope" id="searchScope" aria-label="Область поиска"></div><div class="items" id="results" role="listbox" aria-label="Результаты"></div><button hidden class="btn" id="widen">Искать во всей базе</button>';
+      by('query').value=view.query;results();
+    }else if(view.page==='capture'){
+      el.innerHTML=header('Записать мысль')+'<textarea id="draft" aria-label="Текст мысли" placeholder="Что хочется запомнить?"></textarea><div class="dialog-footer"><span class="minitext" id="draftStatus"></span><button class="btn primary" id="done">Готово <span aria-hidden="true">↵</span></button></div>';
+      by('draft').value=draft;captureStatus();
+    }else if(view.page==='types'){
+      el.innerHTML=header('Периодическая таблица')+'<div class="tile-grid">'+kindList.map(k=>'<button class="kind" data-kind="'+esc(k)+'" data-key="kind-'+esc(k)+'"><span class="kind-head"><b>'+esc(k)+'</b><span class="tile-count">'+notes.filter(n=>n.kind===k).length+'</span></span><small>'+esc(meanings[k]||'')+'</small></button>').join('')+'</div>';
+    }else{
+      const data=getStats(view.scope),ai=data.ns.length-data.self;
+      const kv=(k,v)=>'<div class="kv"><span>'+k+'</span><strong>'+v+'</strong></div>';
+      el.innerHTML=header('О хранилище')+'<div class="scope" aria-label="Область статистики">'+buttons(view.scope,'stats-scope')+'</div><div class="segline"><i style="width:'+(data.ns.length?100*data.self/data.ns.length:0)+'%"></i></div><p class="minitext">Мои · '+data.self+' &nbsp; ИИ · '+ai+'</p>'+kv('Атомов',data.ns.length)+kv('Смысловых связей',data.es.length)+kv('Связей между моими и ИИ',data.cross)+kv('Атомов без связей',data.isolated)+kv('Медиана числа соседей',String(data.median).replace('.',','))+kv('В крупнейшей группе',data.largest+' из '+data.ns.length);
+    }
+  }
+  function captureStatus(){by('done').disabled=!draft.trim();by('draftStatus').textContent=draft.trim()?'Черновик в этой вкладке · Ctrl+Enter':'Ctrl+Enter — завершить';}
+  function draw(){updateMap();panel();modal();}
+  by('home').onclick=home;by('create').onclick=capture;by('searchOpen').onclick=()=>search();by('more').onclick=()=>menu(by('menu').hidden);
+  by('theme').onclick=darken;by('smaller').onclick=()=>map.zoom(1/1.3);by('bigger').onclick=()=>map.zoom(1.3);by('fit').onclick=()=>map.fit();by('localBack').onclick=back;
+  by('demo').addEventListener('click',e=>{
+    const b=e.target.closest('button');
+    if(!b){if(e.target===by('shade'))back();else if(!by('menu').hidden)menu(false);return;}
+    if(b.dataset.open)go({page:b.dataset.open,scope:scope()});
+    else if(b.hasAttribute('data-back'))back();
+    else if(b.dataset.area){if(view.page==='card'&&!fits(get(view.id),b.dataset.area)){go({page:'home',scope:b.dataset.area});}else{view.scope=b.dataset.area;draw();}by('mapScope').querySelector('[aria-pressed=true]')?.focus();}
+    else if(b.dataset.searchScope||b.id==='widen'){view.scope=b.dataset.searchScope||'all';view.pos=0;results();by('query').focus();}
+    else if(b.dataset.statsScope){view.scope=b.dataset.statsScope;modal();by('dialog').querySelector('[aria-pressed=true]')?.focus();}
+    else if(b.dataset.card){if(b.dataset.pos!==undefined)view.pos=Number(b.dataset.pos);openCard(b.dataset.card);}
+    else if(b.dataset.local)local(b.dataset.local);
+    else if(b.dataset.kind)search('',b.dataset.kind,'all');
+    else if(b.id==='done')finishCapture();
+    else if(b.id==='openLast'&&toastId){by('toast').hidden=true;openCard(toastId);}
+  });
+  by('stage').addEventListener('contextmenu',e=>{if(e.target===by('canvas')||e.target===by('stage')||e.target===by('canvasBox'))e.preventDefault();});
+  document.addEventListener('pointerdown',e=>{if(!by('menu').hidden&&!e.target.closest('#menu,#more'))menu(false);});
+  by('dialog').addEventListener('input',e=>{
+    if(e.target.id==='query'){
+      let value=e.target.value;if(value.startsWith('!')){view.scope='self';value=value.slice(1);e.target.value=value;}
+      view.query=value;view.pos=0;results();by('results').scrollTop=0;
+    }else if(e.target.id==='draft'){draft=e.target.value;captureStatus();}
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.isComposing)return;
+    const mod=e.ctrlKey||e.metaKey;
+    if(mod&&!e.altKey&&(e.code==='KeyK'||e.code==='KeyN')){e.preventDefault();e.code==='KeyK'?search():capture();return;}
+    if(e.key==='Escape'){if(trail.length||!by('menu').hidden){e.preventDefault();back();}return;}
+    if(view.page==='capture'&&mod&&e.key==='Enter'){e.preventDefault();finishCapture();return;}
+    if(view.page==='search'&&e.target===by('query')&&!mod){
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();selectResult(view.pos+(e.key==='ArrowDown'?1:-1),true);}
+      if(e.key==='Enter'&&lastHits[view.pos]){e.preventDefault();openCard(lastHits[view.pos].id);}
+    }
+    if(e.key==='Tab'&&modalNames.includes(view.page)){
+      const focusables=[...by('dialog').querySelectorAll('button:not(:disabled),input,textarea')].filter(n=>n.tabIndex!==-1&&n.offsetParent!==null),first=focusables[0],last=focusables.at(-1);
+      if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+    }
+  });
+  chooseTheme();map.mount(by('canvas'),{onSelect:openCard});draw();
+})();
+
+</script></body></html>

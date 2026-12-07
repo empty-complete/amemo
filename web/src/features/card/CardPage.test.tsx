@@ -44,9 +44,9 @@ test("расхождение раскрывается и показывает о
   expect(list).toHaveTextContent("расхождение до 12 % при инее");
 });
 
-test("вкладка «Атомы» — записи о сущности", async () => {
+test("вкладка «Упоминания» — записи о сущности", async () => {
   await renderWithApp(<CardPage entityRef={E3} />, `/entity/${E3}`);
-  await userEvent.click(await screen.findByRole("tab", { name: "Атомы" }));
+  await userEvent.click(await screen.findByRole("tab", { name: "Упоминания" }));
   expect(await screen.findByText("Погрешность влажности В-2: ±2 %")).toBeInTheDocument();
 });
 

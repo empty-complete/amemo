@@ -20,13 +20,16 @@ test("очередь с клавиатуры: J к следующему, Y — �
   await expect(list.getByRole("option")).toHaveCount(8);
 });
 
-test("решение уходит после окна: счётчик «Проверка» уменьшается", async ({ page, isMobile }) => {
-  test.skip(isMobile, "на телефоне «Проверка» — в меню");
+test("после отправки решения в очереди на один пункт меньше", async ({ page, isMobile }) => {
+  test.skip(isMobile, "на телефоне список и пункт на разных экранах");
   await page.goto(`./review/${ID(1)}`);
   await expect(page.getByRole("region", { name: "Что изменится" })).toBeVisible();
+  const resolved = page.waitForResponse(
+    (response) => response.url().endsWith(`/review/items/${ID(1)}/resolve`) && response.ok(),
+  );
   await page.getByRole("button", { name: "Подтвердить, Y" }).click();
-  await page.waitForTimeout(6500);
-  await expect(page.getByRole("banner").getByRole("link", { name: /Проверка/ })).toContainText("7");
+  await resolved;
+  await expect(page.getByRole("listbox", { name: "Очередь проверки" }).getByRole("option")).toHaveCount(7);
 });
 
 test("источник изменился — две версии с подсветкой; сомнение модели — вердикт", async ({ page }) => {
@@ -57,6 +60,7 @@ test("телефон: список и пункт — на разных экра�
 
 test("База — таблицы статусов, очереди, пакетов, бэкапов", async ({ page }) => {
   await page.goto("./base");
+  await page.getByText("Служебные сведения", { exact: true }).click();
   await expect(page.getByRole("table", { name: "Записи по статусам" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Очередь по причинам" })).toContainText("правка");
   await expect(page.getByRole("table", { name: "Бэкапы" })).toContainText("amemo-2026-11-07T03-00.dump");

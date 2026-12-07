@@ -21,6 +21,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod download;
+mod drafts;
 mod log;
 mod orca;
 mod paths;
@@ -87,6 +88,8 @@ pub async fn open_service(app: &AppHandle, resume: bool) -> Result<(), String> {
     let service = app.state::<App>().service.clone();
     match service.status() {
         Status::Paused if !resume => return Err("paused".into()),
+        // The failure handler navigates to the bundled page. Keep its draft editor mounted until Retry.
+        Status::Failed(message) if !resume => return Err(message),
         Status::Ready | Status::Starting | Status::Updating(_) => {}
         _ => service.start(),
     }
@@ -111,6 +114,31 @@ async fn app_start(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn app_resume(app: AppHandle) -> Result<(), String> {
     open_service(&app, true).await
+}
+
+/// The service's state folder (AMEMO_STATE, else `state` in amemo.toml, else ~/.local/state/amemo — as
+/// `amemo/settings.py`): its `drafts` folder is shared with the service, which delivers the drafts at its start.
+fn state_dir() -> std::path::PathBuf {
+    let env = std::env::var("AMEMO_STATE").ok();
+    let config = paths::config_value("state");
+    let config_file = paths::config_file();
+    drafts::resolve_state(env.as_deref(), config.as_deref(), config_file.parent(), &paths::home())
+}
+
+/// Start screen while the service is stopped: the drafts written on this device, newest first.
+#[tauri::command]
+fn drafts_list() -> Vec<drafts::Entry> {
+    drafts::list(&state_dir())
+}
+
+/// Start screen: write a draft durably; "Saved on device" is shown only after this returns.
+#[tauri::command]
+fn drafts_save(draft: drafts::DraftIn) -> Result<drafts::Draft, String> {
+    let saved = drafts::save(&state_dir(), &draft);
+    if let Err(e) = &saved {
+        log!("draft: {e}");
+    }
+    saved
 }
 
 #[derive(serde::Serialize)]
@@ -322,7 +350,18 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let paths = Paths::new();
     log::init(paths.logs().join("app.log"));
-    let context = tauri::generate_context!();
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // Tauri always passes its own WebView2 browser arguments, and those replace
+    // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS. Carry the variable into the window so a debugger or the
+    // installed acceptance run can still attach; wry's default switches stay in front.
+    #[cfg(windows)]
+    if let Some(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok().filter(|v| !v.trim().is_empty()) {
+        for window in context.config_mut().app.windows.iter_mut() {
+            window.additional_browser_args =
+                Some(format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"));
+        }
+    }
     let version = paths::amemo_version(&context.package_info().version.to_string());
     if let Some(i) = args.iter().position(|a| a == UNATTENDED) {
         std::process::exit(unattended(&paths, &version, args.get(i + 1).map(String::as_str)));
@@ -367,6 +406,8 @@ fn main() {
             app_start,
             app_resume,
             app_status,
+            drafts_list,
+            drafts_save,
         ])
         .setup(move |app| {
             if quit_only {

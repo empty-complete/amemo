@@ -1,5 +1,5 @@
 /** Параметры в URL читаемо: массивы — повтором ключа (kind=a&kind=b), пустые и значения по умолчанию не пишутся. */
-const DEFAULTS: Record<string, unknown> = { limit: 10 };
+const DEFAULTS: Record<string, unknown> = { limit: 10, author: "all" };
 
 export function stringifySearch(search: Record<string, unknown>): string {
   const p = new URLSearchParams();

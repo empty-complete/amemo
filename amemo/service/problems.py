@@ -27,7 +27,8 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .. import api, bundle, db, embed, mine, objects, records, review, tasks, updates, vocab
+from .. import api, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
+    updates, vocab
 from ..canon import CanonError
 from ..check import CheckError
 from ..folders import FolderError
@@ -44,7 +45,7 @@ TITLES = {
     416: "The range is outside the file", 421: "Foreign service address", 422: "Rejected by the check",
     500: "Internal service error", 501: "Not done yet", 503: "The service is unavailable", 507: "No space left",
 }
-CODE_TITLES = {"read_only": "Read only", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
+CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
                "forbidden": "Only for a person", "check_rejected": "Rejected by the check",
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
                "semantic_unavailable": "Semantic search is unavailable",
@@ -106,12 +107,22 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, api.CheckRejected):
         return Problem(422, "check_rejected", message, issues=exc.issues, changeset_id=exc.changeset_id,
                        warnings=exc.warnings)
+    if isinstance(exc, api.ReceiptConflict):
+        return Problem(409, "client_key_reused", message)
     if isinstance(exc, api.Forbidden):
         return Problem(403, "forbidden", message)
+    if isinstance(exc, api.RunCredentialRequired):
+        return Problem(401, "run_credential_required", message)
+    if isinstance(exc, api.Conflict):
+        return Problem(409, exc.code, message)
+    if isinstance(exc, link_review.LinkReviewError):            # typed status and code of the review store
+        return Problem(exc.status, exc.code, message)
     if isinstance(exc, api.ReadOnly):
         return Problem(403, "read_only", message)
     if isinstance(exc, api.Ambiguous):
         return Problem(409, "ambiguous", message, candidates=exc.candidates)
+    if isinstance(exc, graph_roles.SnapshotMismatch):
+        return Problem(409, "snapshot_stale", f"{message}: read /graph/roles again")
     if isinstance(exc, (records.RecordNotFound, api.Missing)):
         return Problem(404, "not_found", message)
     if isinstance(exc, review.ReviewError):
@@ -181,6 +192,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 # классы, которые ловит ExceptionMiddleware (поиск по MRO исключения); Exception — последний рубеж
 # (ServerErrorMiddleware): он отвечает 500 и передаёт исключение серверу дальше
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
+           api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
            records.RecordError, review.ReviewError, FolderError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError,
            objects.ObjectError, CheckError,

@@ -40,7 +40,7 @@ _SPACE = re.compile(r"\s+")
 # Текстовые кандидаты: лексемы подписи по конфигурациям всех языков (amemo.lang.FTS: индекс ведёт слоты ru и en
 # разными стеммерами) — запрос «любое из слов» (simple, без повторного разбора).
 # Имена таблицы и столбца кода — только из CODE_FIELD; self — NULL у новой записи, поэтому IS DISTINCT FROM.
-_LEXEMES = " || ".join(f"to_tsvector('{config}', %(label)s)" for config in dict.fromkeys(lang.FTS.values()))
+_LEXEMES = " || ".join(lang.tsvector(config, "%(label)s") for config in dict.fromkeys(lang.FTS.values()))
 _TEXT_SQL = """
 WITH q AS (SELECT to_tsquery('simple', string_agg(quote_literal(l), ' | ')) AS query
              FROM unnest(tsvector_to_array(""" + _LEXEMES + """)) l)

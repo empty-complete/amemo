@@ -1,0 +1,185 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Icon } from "../../ui/icons";
+import { settingsWindow } from "../settings/store";
+import { errorCode, speechSettings, transcribe } from "./api";
+import { pcmWav, recordingSeconds } from "./audio";
+import "./speech.css";
+
+type Phase = "idle" | "starting" | "recording" | "transcribing";
+
+export function DictationButton({
+  onTranscript,
+  onBusyChange,
+  disabled = false,
+}: {
+  onTranscript: (text: string) => void;
+  onBusyChange?: (busy: boolean) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [notice, setNotice] = useState("");
+  const session = useRef<AbortController | null>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const callbacks = useRef({ onTranscript, onBusyChange });
+  callbacks.current = { onTranscript, onBusyChange };
+
+  function cancel() {
+    session.current?.abort();
+    setNotice("");
+  }
+  useEffect(
+    () => () => {
+      const pending = session.current;
+      session.current = null;
+      if (pending) {
+        pending.abort();
+        callbacks.current.onBusyChange?.(false);
+      }
+    },
+    [],
+  );
+
+  async function begin() {
+    if (session.current) return;
+    const controller = new AbortController();
+    session.current = controller;
+    const { signal } = controller;
+    callbacks.current.onBusyChange?.(true);
+    const finish = () => {
+      if (session.current === controller) {
+        session.current = null;
+        recorder.current = null;
+        setPhase("idle");
+        callbacks.current.onBusyChange?.(false);
+      }
+    };
+    signal.addEventListener("abort", finish, { once: true });
+    setPhase("starting");
+    setNotice("");
+    let stream: MediaStream | undefined;
+    const release = () => {
+      for (const track of stream?.getTracks() ?? []) track.stop();
+    };
+    try {
+      const settings = await client.fetchQuery(speechSettings);
+      if (signal.aborted) return;
+      if (!settings.model || !settings.runtime) {
+        finish();
+        settingsWindow.open("speech");
+        return;
+      }
+      if (
+        !navigator.mediaDevices?.getUserMedia ||
+        typeof MediaRecorder === "undefined" ||
+        typeof OfflineAudioContext === "undefined"
+      ) {
+        setNotice("speech_microphone_unsupported");
+        finish();
+        return;
+      }
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+      if (signal.aborted) {
+        release();
+        return;
+      }
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      recorder.current = rec;
+      rec.ondataavailable = (event) => {
+        if (event.data.size) chunks.push(event.data);
+      };
+      const stop = () => {
+        if (rec.state !== "inactive") rec.stop();
+      };
+      const timer = window.setTimeout(stop, recordingSeconds * 1000);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          stop();
+          release();
+        },
+        { once: true },
+      );
+      rec.onerror = () => {
+        if (signal.aborted) return;
+        controller.abort();
+        setNotice("speech_recording_failed");
+      };
+      rec.onstop = async () => {
+        clearTimeout(timer);
+        release();
+        if (signal.aborted) return;
+        setPhase("transcribing");
+        try {
+          const wav = await pcmWav(new Blob(chunks, { type: rec.mimeType }));
+          const text = await transcribe(wav, signal);
+          if (!signal.aborted) {
+            if (text.trim()) callbacks.current.onTranscript(text);
+            else setNotice("speech_no_words");
+          }
+        } catch (error) {
+          if (!signal.aborted) setNotice(errorCode(error));
+        } finally {
+          finish();
+        }
+      };
+      try {
+        rec.start();
+      } catch (error) {
+        clearTimeout(timer);
+        throw error;
+      }
+      setPhase("recording");
+    } catch (error) {
+      release();
+      if (!signal.aborted) {
+        setNotice(
+          error instanceof DOMException
+            ? error.name === "NotAllowedError"
+              ? "speech_permission"
+              : "speech_microphone_failed"
+            : errorCode(error),
+        );
+        finish();
+      }
+    }
+  }
+  const label = t(`speech.${phase}`);
+  return (
+    <span className="dictation">
+      <button
+        type="button"
+        className="dictation__mic"
+        title={label}
+        aria-label={label}
+        aria-pressed={phase === "recording"}
+        disabled={phase === "starting" || phase === "transcribing" || (disabled && phase !== "recording")}
+        onClick={() => (phase === "recording" ? recorder.current?.stop() : void begin())}
+      >
+        {phase === "recording" ? (
+          <span className="dictation__stop" aria-hidden="true" />
+        ) : (
+          <Icon name="mic" size={20} />
+        )}
+      </button>
+      {phase !== "idle" && (
+        <>
+          <span role="status">{t(`speech.status_${phase}`)}</span>
+          <button type="button" className="dictation__cancel" onClick={cancel}>
+            {t("speech.cancel")}
+          </button>
+        </>
+      )}
+      {notice && (
+        <span role="status" className="dictation__notice">
+          {t(`speech.errors.${notice}`)}
+        </span>
+      )}
+    </span>
+  );
+}

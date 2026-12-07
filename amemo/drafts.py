@@ -1,0 +1,396 @@
+"""Quick-capture drafts on disk (plan 2026-12-04-amemo-offline-capture): files in <AMEMO_STATE>/drafts, shared by the
+service (PUT /api/v1/drafts for the web editor) and the Windows shell (desktop/src-tauri/src/drafts.rs, its offline
+screen while the service is stopped). Format version 1:
+
+    {"v": 1, "id": "<32 lowercase hex>", "text": "<verbatim>", "slot": "ru" | "en", "about": null | "<ref>",
+     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"}
+
+Layout:
+- `drafts/<id>.json` — the editor's current version. Only editors write it (temporary file, fsync, rename).
+- `drafts/vault.json` — {"v": 1, "base_id": …}: the vault the service last opened with this state folder. The shell
+  stamps it into drafts written while the service is down; the service stamps its own base_id.
+- `drafts/claims/<id>.<nonce>.json` — one exact generation claimed for delivery by an atomic rename. A newer save of
+  the same draft lands in a new `<id>.json` and is never touched by that delivery.
+- `drafts/held/<id>.<nonce>.json` — a claimed generation that could not be cleared: kept with "held": {reason, …}
+  until the person recovers or discards it. Nothing here is deleted automatically.
+
+Delivery (service start) clears a claim only when the base holds that exact thought for the same principal: a new
+write, a replay of the same key and body, or a receipt of the same agent whose record keeps the same text in the same
+slot. A key reused for another text keeps the original in held/ ("conflict"). Drafts without a vault ("unbound",
+written before any binding) or of another vault stay where they are and are never delivered automatically. A text
+with a private span is never written by the service (PrivateDraft) and never delivered.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import secrets
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import api, private
+
+log = logging.getLogger(__name__)
+
+VERSION = 1
+ID = re.compile(r"[0-9a-f]{32}")
+FILE = re.compile(r"(?:(claims|held)/)?([0-9a-f]{32})(?:\.([0-9a-f]{8}))?\.json")
+SLOTS = ("ru", "en")
+MAX_TEXT = 1_000_000
+BINDING = "vault.json"
+
+
+class PrivateDraft(ValueError):
+    """The draft text has a <private> part: it stays in the editor and is not written to the service's folder."""
+
+
+class NotYours(LookupError):
+    """The draft belongs to another vault, has no vault, or keeps a private original: over HTTP it is answered as
+    missing (404) and never changed; its recovery belongs to the native shell."""
+
+
+class Changed(ValueError):
+    """The editor asked to delete a generation that is no longer the current one: the newer version stays (409)."""
+
+
+def is_private(text: str) -> bool:
+    """A text with a private span, by the same rule as the editor (publicText) and private.strip: an unmatched
+    closing tag alone is plain text."""
+    return private.strip(text) != text
+
+
+def folder(state: Path | str) -> Path:
+    return Path(state) / "drafts"
+
+
+def _check_id(id_) -> str:
+    if not isinstance(id_, str) or not ID.fullmatch(id_):
+        raise ValueError("draft id: 32 lowercase hexadecimal characters are required")
+    return id_
+
+
+def key(id_: str, text: str) -> str:
+    """Delivery key: the same thought replays with the same key; an edited text gets a new one."""
+    return f"draft:{id_}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]}"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _validate(draft: dict) -> dict:
+    if not isinstance(draft, dict):
+        raise ValueError("draft: an object {id, text, slot, about} is required")
+    text, slot, about, vault = draft.get("text"), draft.get("slot"), draft.get("about"), draft.get("vault")
+    _check_id(draft.get("id"))
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_TEXT:
+        raise ValueError(f"draft text: a non-empty string of at most {MAX_TEXT} characters is required")
+    if slot not in SLOTS:
+        raise ValueError("draft slot: ru or en is required")
+    if about is not None and (not isinstance(about, str) or not about or len(about) > 200):
+        raise ValueError("draft about: a record reference or null is required")
+    if vault is not None and (not isinstance(vault, str) or not vault or len(vault) > 200):
+        raise ValueError("draft vault: a base id or null is required")
+    return {"v": VERSION, "id": draft["id"], "text": text, "slot": slot, "about": about, "vault": vault}
+
+
+def _write(path: Path, data: dict) -> None:
+    """A temporary file of this writer, fsync, rename over path, fsync of the folder."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        with open(tmp, "wb") as f:
+            f.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    _sync_dir(path.parent)
+
+
+def _sync_dir(path: Path) -> None:
+    if os.name == "nt":                # no folder handles to fsync on Windows; the rename is journaled by NTFS
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _owned(draft: dict | None, vault: str | None) -> bool:
+    return draft is not None and draft.get("vault") == vault and not is_private(draft["text"])
+
+
+def save(state: Path | str, draft: dict, *, vault: str | None) -> dict:
+    """Write the editor's current version durably, bound to the service's vault, and return what was stored. An
+    existing version of another vault, of none, with a private original or unreadable is never overwritten."""
+    data = _validate({**draft, "vault": vault})
+    if is_private(data["text"]):
+        raise PrivateDraft("the draft has a <private> part: it stays in the editor and is not saved by the service")
+    path = folder(state) / f"{data['id']}.json"
+    if path.exists() and not _owned(_read(path), vault):
+        raise NotYours("no such draft of this vault")
+    data["updated"] = _now()
+    _write(path, data)
+    return data
+
+
+def bind(state: Path | str, base_id: str | None) -> None:
+    """Record the vault this state folder serves now; the shell stamps it into drafts written offline."""
+    if not base_id:
+        return
+    path = folder(state) / BINDING
+    try:
+        if json.loads(path.read_text("utf-8")).get("base_id") == base_id:
+            return
+    except (OSError, ValueError, AttributeError):
+        pass
+    _write(path, {"v": VERSION, "base_id": base_id})
+
+
+def _read(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        clean = _validate(data)
+        if data.get("v") != VERSION or not path.name.startswith(clean["id"]):
+            raise ValueError("unexpected version or file name")
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        log.warning("draft %s is skipped: %s", path, e)
+        return None
+    clean["updated"] = data.get("updated")
+    if isinstance(data.get("held"), dict):
+        clean["held"] = data["held"]
+    return clean
+
+
+def _status(draft: dict, vault: str | None) -> str:
+    if is_private(draft["text"]):
+        return "private"
+    if draft.get("vault") is None:
+        return "unbound"
+    if vault is not None and draft["vault"] != vault:
+        return "other_vault"
+    return "pending"
+
+
+def load_all(state: Path | str, *, vault: str | None = None) -> list[dict]:
+    """Every readable draft with "file" (its token for DELETE) and "state": pending, private, unbound, other_vault
+    (current versions), delivering (claims) or the held reason (conflict, rejected, …). Oldest first."""
+    base = folder(state)
+    found = []
+    for sub in ("", "claims", "held"):
+        where = base / sub if sub else base
+        if not where.is_dir():
+            continue
+        for path in sorted(where.glob("*.json")):
+            token = f"{sub}/{path.name}" if sub else path.name
+            if not FILE.fullmatch(token):
+                continue
+            draft = _read(path)
+            if draft is None:
+                continue
+            if sub == "held":
+                status = (draft.get("held") or {}).get("reason") or "held"
+            elif sub == "claims":
+                status = "delivering"
+            else:
+                status = _status(draft, vault)
+            found.append({**draft, "file": token, "state": status})
+    found.sort(key=lambda d: (d["updated"] or "", d["file"]))
+    return found
+
+
+METADATA = ("v", "id", "slot", "updated", "file", "state")
+
+
+def public_listing(state: Path | str, *, vault: str | None) -> list[dict]:
+    """load_all for HTTP: the text, the about reference and held details only for drafts of this vault whose text
+    has no private span; everything else as metadata without content."""
+    shown = []
+    for d in load_all(state, vault=vault):
+        if vault is not None and d.get("vault") == vault and not is_private(d["text"]):
+            shown.append({k: v for k, v in d.items() if k != "vault"})
+        else:
+            shown.append({k: d[k] for k in METADATA if k in d})
+    return shown
+
+
+def remove_owned(state: Path | str, id_: str, *, vault: str | None, file: str | None = None,
+                 updated: str | None = None) -> None:
+    """HTTP deletion: only a generation of this vault without a private original. The current version goes only
+    when it is still the generation `updated` the editor saved: it is moved aside atomically, compared, and put back
+    (or kept in held/ when an even newer one appeared meanwhile). A missing file is already gone."""
+    _check_id(id_)
+    token = file or f"{id_}.json"
+    match = FILE.fullmatch(token)
+    if match is None or match.group(2) != id_:
+        raise ValueError("draft file: a token from the drafts list of this draft is required")
+    if match.group(1) == "claims":
+        raise NotYours("a draft being delivered is not changed over HTTP")
+    path = folder(state) / token
+    if not path.exists():
+        return
+    if not _owned(_read(path), vault):
+        raise NotYours("no such draft of this vault")
+    if match.group(1) == "held":
+        _drop(path)
+        return
+    if not updated:
+        raise ValueError("updated: the generation the editor saved is required to delete the current version")
+    aside = folder(state) / ".removed" / f"{id_}.{secrets.token_hex(4)}.json"
+    aside.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.replace(path, aside)
+    except FileNotFoundError:
+        return
+    taken = _read(aside)
+    if taken is not None and taken.get("updated") == updated and _owned(taken, vault):
+        _drop(aside)
+        return
+    try:
+        os.link(aside, path)                 # put the newer generation back, never over an even newer one
+    except FileExistsError:
+        _hold(state, aside, taken or {"id": id_}, "changed")
+    else:
+        _drop(aside)
+    _sync_dir(folder(state))
+    raise Changed("the draft changed after this editor saved it: the newer version stays")
+
+
+def remove(state: Path | str, id_: str, file: str | None = None) -> None:
+    """Delete the editor's current version, or one generation named by its token (claims/…, held/…)."""
+    _check_id(id_)
+    token = file or f"{id_}.json"
+    match = FILE.fullmatch(token)
+    if match is None or match.group(2) != id_:
+        raise ValueError("draft file: a token from the drafts list of this draft is required")
+    path = folder(state) / token
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+    _sync_dir(path.parent)
+
+
+def proposal(draft: dict) -> list[dict]:
+    """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the first line as the title,
+    the whole text verbatim as the body, in the slot captured with the draft."""
+    slot, text = draft["slot"], draft["text"]
+    label = text.strip().split("\n")[0]
+    payload = {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
+               "summary_plain": {slot: label}, "body": {slot: text}}
+    if draft.get("about"):
+        payload["about"] = [draft["about"]]
+    return [{"target": "atom", "payload": payload}]
+
+
+def _claim(state: Path | str, id_: str) -> Path | None:
+    """Move exactly the current generation of <id>.json into claims/ (atomic rename); None — it is gone."""
+    claims = folder(state) / "claims"
+    claims.mkdir(parents=True, exist_ok=True)
+    target = claims / f"{id_}.{secrets.token_hex(4)}.json"
+    try:
+        os.replace(folder(state) / f"{id_}.json", target)
+    except FileNotFoundError:
+        return None
+    _sync_dir(claims)
+    _sync_dir(folder(state))
+    return target
+
+
+def _drop(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    _sync_dir(path.parent)
+
+
+def _hold(state: Path | str, claim: Path, draft: dict, reason: str, **extra) -> None:
+    """Keep a claimed generation durably in held/ (same name: holding again is idempotent), then drop the claim."""
+    data = {k: draft.get(k) for k in ("id", "text", "slot", "about", "vault", "updated")}
+    data = {"v": VERSION, **data, "held": {"reason": reason, "at": _now(), **extra}}
+    _write(folder(state) / "held" / claim.name, data)
+    _drop(claim)
+
+
+def _receipt(conn, client_key: str):
+    return conn.execute("SELECT agent, response FROM submit_receipt WHERE client_key = %s", (client_key,)).fetchone()
+
+
+def _same_thought(conn, client_key: str, agent: str, draft: dict) -> bool:
+    """A receipt under client_key is this thought of this principal: same agent, and its record's current body keeps
+    exactly this text in this slot after the base's NFC canonicalisation (the title may differ, the text may not)."""
+    row = _receipt(conn, client_key)
+    if row is None or row[0] != agent:
+        return False
+    records = (row[1] or {}).get("records") or []
+    record_id = records[0].get("record_id") if records else None
+    if not record_id:
+        return False
+    body = conn.execute("SELECT payload->'body'->>%s FROM atom_current WHERE atom_id = %s",
+                        (draft["slot"], record_id)).fetchone()
+    # the base keeps strings in NFC (amemo/canon.py): canonical content is the NFC text, compared exactly
+    return body is not None and body[0] == unicodedata.normalize("NFC", draft["text"])
+
+
+def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: str, report: dict) -> None:
+    draft = _read(claim)
+    if draft is None:
+        return
+    id_ = draft["id"]
+    status = _status(draft, vault)
+    if status != "pending":                         # the claimed generation turned private or is not this vault's
+        _hold(state, claim, draft, status)
+        report["held"][id_] = status
+        return
+    client_key = key(id_, draft["text"])
+    try:
+        api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key)
+    except api.ReceiptConflict:
+        if not _same_thought(conn, client_key, agent, draft):
+            row = _receipt(conn, client_key)
+            records = (row[1] or {}).get("records") or [] if row else []
+            _hold(state, claim, draft, "conflict", key=client_key,
+                  record=records[0].get("ref") if records else None)
+            report["held"][id_] = "conflict"
+            return
+    except (api.CheckRejected, api.BadRequest) as e:
+        _hold(state, claim, draft, "rejected", message=str(e)[:500])
+        report["failed"][id_] = str(e)
+        return
+    _drop(claim)
+    report["delivered"].append(id_)
+
+
+def deliver(conn, store, docs, state: Path | str, *, agent: str, vault: str | None) -> dict:
+    """Deliver this vault's pending drafts once: {"delivered": [id…], "held": {id: reason}, "failed": {id: msg}}.
+    Claims left by an interrupted delivery are finished first. Without a vault nothing is delivered."""
+    report: dict = {"delivered": [], "held": {}, "failed": {}}
+    base = folder(state)
+    if vault is None or not base.is_dir():
+        return report
+    claims = base / "claims"
+    for claim in sorted(claims.glob("*.json")) if claims.is_dir() else []:
+        if FILE.fullmatch(f"claims/{claim.name}"):
+            _deliver_claim(conn, store, docs, state, claim, agent=agent, vault=vault, report=report)
+    for path in sorted(base.glob("*.json")):
+        if not FILE.fullmatch(path.name):
+            continue
+        draft = _read(path)
+        if draft is None:
+            continue
+        status = _status(draft, vault)
+        if status != "pending":                      # stays with the editor; never claimed, never delivered
+            report["held"][draft["id"]] = status
+            continue
+        claim = _claim(state, draft["id"])
+        if claim is not None:
+            _deliver_claim(conn, store, docs, state, claim, agent=agent, vault=vault, report=report)
+    return report

@@ -198,6 +198,7 @@ test("неверная цитата — замечание уровня 2 у и�
 
 test("свой вид из конструктора — сразу в /new", async ({ page }) => {
   await page.goto("./kinds");
+  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
   const dlg = page.getByRole("region", { name: "Мои виды" });
   await dlg.getByRole("button", { name: "Вид" }).click();
   await dlg.getByRole("textbox", { name: "Имя вида" }).fill("Обход площадки");
@@ -261,6 +262,7 @@ test("конструктор видов на низком экране: длин
   test.skip(isMobile, "высота окна задаётся явно");
   await page.setViewportSize({ width: 1280, height: 520 });
   await page.goto("./kinds");
+  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
   const dlg = page.getByRole("region", { name: "Мои виды" });
   await dlg.getByRole("button", { name: "Вид", exact: true }).click();
   await dlg.getByRole("textbox", { name: "Имя вида" }).fill("Длинный обход");

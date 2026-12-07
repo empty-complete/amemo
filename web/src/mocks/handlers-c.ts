@@ -27,6 +27,13 @@ const baseNow = () => ({
   total: baseFx.total + db.graph.nodes.length,
 });
 
+export function limitOverview(graph: typeof baseFx, limit?: number, candidates = graph.nodes) {
+  const nodes = candidates.slice(0, limit);
+  const keep = new Set(nodes.map((n) => n.ref));
+  const edges = graph.edges.filter((e) => keep.has(e.src) && keep.has(e.dst));
+  return { ...graph, nodes, edges, truncated: nodes.length < candidates.length, total: candidates.length };
+}
+
 /** Небо (часть C): обзор базы, окрестности объекта и записи, большая и пустая база. */
 export const handlersC = [
   http.get("/api/v1/graph", async ({ request }) => {
@@ -35,16 +42,32 @@ export const handlersC = [
     const ref = url.searchParams.get("ref");
     const project = url.searchParams.get("project");
     const depth = Number(url.searchParams.get("depth") ?? 1);
+    const rawLimit = url.searchParams.get("limit");
+    const limit = rawLimit === "all" ? undefined : Number(rawLimit || 300);
+    if (
+      (ref && rawLimit === "all") ||
+      (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 1000))
+    ) {
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Bad request",
+          status: 400,
+          code: "bad_request",
+          detail: "Invalid graph limit",
+        },
+        { status: 400, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }
     if (!ref) {
       if (project === "empty")
         return HttpResponse.json({ ref: null, nodes: [], edges: [], truncated: false, total: 0 });
-      if (project === "big") return HttpResponse.json(big);
       // фильтры обзора, как у службы: теги — все сразу (и объекты, связанные с отобранными), вид, папка
       const tags = url.searchParams.getAll("tag").filter(Boolean);
       const kinds = url.searchParams.getAll("kind").filter(Boolean);
       const folder = url.searchParams.get("folder");
-      const g = baseNow();
-      if (!tags.length && !kinds.length && !folder) return HttpResponse.json(g);
+      const g = project === "big" ? big : baseNow();
+      if (!tags.length && !kinds.length && !folder) return HttpResponse.json(limitOverview(g, limit));
       const rec = new Map(db.records.map((r) => [r.ref, r]));
       const inFolder = (f: string | null | undefined) =>
         !folder || (folder === "-" ? !f : f === folder || !!f?.startsWith(`${folder}/`));
@@ -68,10 +91,7 @@ export const handlersC = [
           inFolder(rec.get(n.ref)?.folder) &&
           (!tags.length || near.has(n.ref)),
       );
-      const nodes = [...atoms, ...ents];
-      const keep = new Set(nodes.map((n) => n.ref));
-      const edges = g.edges.filter((e) => keep.has(e.src) && keep.has(e.dst));
-      return HttpResponse.json({ ...g, nodes, edges, truncated: false, total: nodes.length });
+      return HttpResponse.json(limitOverview(g, limit, [...atoms, ...ents]));
     }
     const g0 = around[ref];
     if (g0) {

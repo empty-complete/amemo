@@ -83,7 +83,13 @@ impl Service {
     }
 
     pub fn url() -> String {
-        format!("http://127.0.0.1:{}/ui/", Self::port())
+        // Only the desktop window receives this hint. Fragments stay out of service requests.
+        let fragment = match paths::config_value("lang").as_deref() {
+            Some("ru") => "#setup-lang=ru",
+            Some("en") => "#setup-lang=en",
+            _ => "",
+        };
+        format!("http://127.0.0.1:{}/ui/{fragment}", Self::port())
     }
 
     /// Запустить в фоне (не ждёт). Уже запущенный или запускающийся — ничего.

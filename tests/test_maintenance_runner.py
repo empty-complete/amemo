@@ -1,0 +1,303 @@
+"""One background pass with an injected spawn, executors and link store: lease, pause, checkpoint, roles, sealing."""
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from amemo import db
+from amemo.maintenance import runner, runs
+from amemo.maintenance.attest import ModelEvidence
+
+
+@pytest.fixture
+def kb(pg):
+    db.prepare(pg)
+    runs.set_flags(pg, enabled=True)
+    return pg
+
+
+class FakeExecutors:
+    """The executors seam (argv, evidence, availability) without any real client."""
+    OBSERVABLE = ("claude-code",)
+
+    def __init__(self, missing=()):
+        self.missing = set(missing)
+
+    def available(self, client, env=None):
+        if client not in ("claude-code", "codex"):
+            return "executor_unsupported"
+        return "executor_missing" if client in self.missing else None
+
+    def claude_argv(self, claude, *, model, prompt, mcp_config):
+        return ["claude", "-p", prompt, "--model", model, "--mcp-config", str(mcp_config)]
+
+    def codex_argv(self, codex, *, model, prompt, amemo):
+        return ["codex", "exec", "--json", "-m", model, prompt]
+
+    def evidence(self, client, requested, stdout, *, run_id=None):
+        digest = hashlib.sha256(stdout.encode()).hexdigest()
+        try:
+            models = tuple(json.loads(stdout).get("modelUsage", {})) if client == "claude-code" else ()
+        except ValueError:
+            models = ()
+        ok = models == (requested,)
+        return ModelEvidence(client=client, requested=requested, model=requested if ok else None,
+                             source="observed" if ok else "unknown", evidence_sha256=digest, run_id=run_id,
+                             models=models, reason=None if ok else "no_model")
+
+
+class FakeStore:
+    def __init__(self):
+        self.calls = []
+
+    def reconcile(self, conn):
+        self.calls.append(("reconcile",))
+        return {}
+
+    def mark_waiting(self, conn, *, reason):
+        self.calls.append(("mark_waiting", reason))
+        return 0
+
+    def complete_run(self, conn, evidence):
+        self.calls.append(("complete_run", evidence.role, evidence.model, evidence.model_source, evidence.run_id))
+        return {}
+
+
+class Spawner:
+    """Records each child: argv, the credential it was given (checked live), and returns a scripted result."""
+
+    def __init__(self, kb, results=None, *, scan_window=True):
+        self.kb, self.results, self.seen, self.scan_window = kb, results or {}, [], scan_window
+
+    def __call__(self, argv, *, env, timeout, cwd=None):
+        role = "linker" if "amemo-link skill" in argv[2] or "amemo-link skill" in argv[-1] else "reviewer"
+        secret = env.get("AMEMO_RUN_CREDENTIAL")
+        p = runs.principal(self.kb, secret)
+        self.seen.append({"role": role, "argv": argv, "principal": p, "env": env, "secret": secret})
+        if role == "linker" and p is not None and self.scan_window:     # what amemo_link_changes does for an agent
+            from amemo.maintenance import scan
+            cursor = None
+            while True:
+                page = scan.changed(self.kb, p, cursor=cursor, limit=200)
+                if page["complete"]:
+                    break
+                cursor = page["next"]
+        model = argv[argv.index("--model") + 1] if "--model" in argv else argv[argv.index("-m") + 1]
+        state, reason, out = self.results.get(role, ("done", None, json.dumps({"modelUsage": {model: {}}})))
+        return SimpleNamespace(state=state, reason=reason, stdout=out, detail=None)
+
+
+def go(kb, env=None, **kw):
+    spawn = kw.pop("spawn", None) or Spawner(kb)
+    store = kw.pop("store", None) or FakeStore()
+    ex = kw.pop("executors", None) or FakeExecutors()
+    env = {"PATH": "/usr/bin", **(env or {})}
+    out = runner.run_once(kb, env, spawn=spawn, store=store, executors=ex, amemo=["amemo"], **kw)
+    return out, spawn, store
+
+
+SAME_CLI = {"AMEMO_MAINTAIN_REVIEWER": "claude-code:claude-sonnet-5-5"}
+
+
+def test_paused_does_nothing_and_stays_paused(kb):
+    runs.set_flags(kb, paused=True)
+    out, spawn, store = go(kb)
+    assert out["result"] == "paused" and spawn.seen == [] and store.calls == []
+    st = runs.state(kb)
+    assert st["paused"] and st["last_result"] == "paused"
+
+
+def test_scheduled_pass_does_nothing_while_disabled(kb):
+    runs.set_flags(kb, enabled=False)
+    out, spawn, _ = go(kb, scheduled=True)
+    assert out["result"] == "skipped" and out["reasons"] == ["disabled"] and spawn.seen == []
+
+
+def test_manual_one_shot_runs_while_disabled(kb):
+    runs.set_flags(kb, enabled=False)
+    out, spawn, _ = go(kb, SAME_CLI)
+    assert out["result"] == "done" and len(spawn.seen) == 2
+
+
+def test_lease_held_elsewhere_runs_nothing_and_keeps_last_result(kb):
+    runs.set_result(kb, "done")
+    runs.force_holder(kb, "other", until=datetime.now(timezone.utc) + timedelta(minutes=5))
+    out, spawn, _ = go(kb)
+    assert out["result"] == "lease_held" and spawn.seen == []
+    assert runs.state(kb)["last_result"] == "done"
+
+
+def test_same_cli_distinct_models_publish_path(kb):
+    out, spawn, store = go(kb, SAME_CLI)
+    assert out["result"] == "done" and "backfill" in out["flags"]
+    assert out["publication"] == {"enabled": True, "reason": None}
+    linker, reviewer = spawn.seen
+    assert linker["principal"].role == "linker" and reviewer["principal"].role == "reviewer"
+    assert linker["secret"] != reviewer["secret"]                       # separate credentials
+    assert runs.principal(kb, linker["secret"]) is None                 # revoked after the run
+    assert store.calls[0] == ("reconcile",)
+    sealed = [c for c in store.calls if c[0] == "complete_run"]
+    assert [(c[1], c[2], c[3]) for c in sealed] == [("linker", "claude-opus-5-5", "observed"),
+                                                    ("reviewer", "claude-sonnet-5-5", "observed")]
+    assert runs.state(kb)["checkpoint"] is not None and runs.state(kb)["last_result"] == "done"
+
+
+def test_next_pass_finishes_a_review_after_runner_stopped_between_finish_and_seal(kb):
+    from amemo import enrichment, link_review
+    from test_link_review import end, note, staged_accept
+
+    q = note(kb, "question", "When did it arrive?", kind="question")
+    a = note(kb, "answer", "It arrived at noon.")
+    client = "claude-code"
+    def principal_for(role, model):
+        run = runs.start(kb, role=role, client=client, requested=model, interval_end=None)
+        principal = runs.principal(kb, runs.issue_credential(kb, run))
+        runs.record_evidence(kb, run, FakeExecutors().evidence(
+            client, model, json.dumps({"modelUsage": {model: {}}}), run_id=str(run)))
+        return principal
+
+    proposer = principal_for("linker", "claude-opus-5-5")
+    pid = link_review.propose(kb, principal=proposer, rel="answers", src=end(kb, a, "at noon"),
+                              dst=end(kb, q, "When"), reason="gives the arrival time",
+                              rules_version="linking/1")["proposal_id"]
+    runs.finish(kb, proposer.run_id, state="done")
+    runner._seal(kb, enrichment.STORE, proposer.run_id)
+    reviewer = principal_for("reviewer", "claude-sonnet-5-5")
+    staged_accept(kb, pid, reviewer)
+    runs.finish(kb, reviewer.run_id, state="done")
+    assert kb.execute("SELECT outcome FROM link_review").fetchone() == ("staged",)
+
+    go(kb, SAME_CLI, store=enrichment.STORE)
+    assert kb.execute("SELECT state FROM link_proposal WHERE id = %s", (pid,)).fetchone() == ("published",)
+    assert kb.execute("SELECT count(*) FROM link WHERE retired_at IS NULL").fetchone() == (1,)
+
+
+def test_isolated_children_receive_their_packaged_skill(kb):
+    from amemo.agents.install import skill_text
+
+    _, spawn, _ = go(kb, SAME_CLI)
+    for child in spawn.seen:
+        skill = "amemo-link" if child["role"] == "linker" else "amemo-link-review"
+        prompt = child["argv"][2]
+        assert skill_text(skill).strip() in prompt
+
+
+def test_clarity_guidance_reaches_both_children_only_when_owner_opts_in(kb):
+    _, spawn, _ = go(kb, SAME_CLI)
+    assert all("clarify" not in child["argv"][2] for child in spawn.seen)
+    runs.set_flags(kb, allow_clarity=True)
+    _, spawn, _ = go(kb, SAME_CLI)
+    prompts = {child["role"]: child["argv"][2] for child in spawn.seen}
+    assert "op clarify" in prompts["linker"]
+    assert "compare the pinned original" in prompts["reviewer"]
+
+
+def test_linker_that_exits_zero_without_scanning_keeps_the_interval(kb):
+    out, spawn, store = go(kb, SAME_CLI, spawn=Spawner(kb, scan_window=False))
+    assert out["result"] == "failed" and "scan_incomplete" in out["reasons"]
+    assert out["linker"]["state"] == "failed" and out["linker"]["reason"] == "scan_incomplete"
+    assert [c["role"] for c in spawn.seen] == ["linker"] and runs.state(kb)["checkpoint"] is None
+    assert [c[1] for c in store.calls if c[0] == "complete_run"] == ["linker"]
+
+
+def test_credential_only_in_child_environment(kb):
+    _, spawn, _ = go(kb, SAME_CLI)
+    for child in spawn.seen:
+        assert child["secret"] and not any(child["secret"] in a for a in child["argv"])
+        assert "AMEMO_AS_MODEL" not in child["env"]
+
+
+def test_self_reported_model_is_dropped_from_child_env(kb):
+    _, spawn, _ = go(kb, {**SAME_CLI, "AMEMO_AS_MODEL": "claude-sonnet-5-5", "AMEMO_RUN_CREDENTIAL": "amr_old"})
+    assert all(c["env"]["AMEMO_RUN_CREDENTIAL"] != "amr_old" and "AMEMO_AS_MODEL" not in c["env"]
+               for c in spawn.seen)
+
+
+def test_default_codex_reviewer_cannot_publish_and_says_why(kb):
+    out, spawn, store = go(kb)
+    assert out["result"] == "done"
+    assert out["publication"]["enabled"] is False and out["publication"]["reason"] == "model_unattested"
+    assert [c["role"] for c in spawn.seen] == ["linker"]                # no wasted reviewer run
+    assert out["reviewer"] == {"state": "skipped", "reason": "model_unattested"}
+    assert ("mark_waiting", "reviewer_unavailable") in store.calls
+    assert "model_unattested" in runs.state(kb)["last_reasons"]
+
+
+def test_same_model_is_refused_before_any_spawn(kb):
+    out, spawn, _ = go(kb, {"AMEMO_MAINTAIN_REVIEWER": "claude-code:claude-opus-5-5"})
+    assert out["result"] == "refused" and out["reasons"] == ["same_model"] and spawn.seen == []
+
+
+def test_same_family_is_refused(kb):
+    out, _, _ = go(kb, {"AMEMO_MAINTAIN_REVIEWER": "claude-code:claude-opus-5-5-20261101"})
+    assert out["reasons"] == ["same_model"]
+
+
+def test_alias_is_refused_as_unpinned(kb):
+    out, spawn, _ = go(kb, {"AMEMO_MAINTAIN_LINKER": "claude-code:opus"})
+    assert out["result"] == "refused" and out["reasons"] == ["model_unpinned"] and spawn.seen == []
+
+
+def test_unsupported_client_is_refused(kb):
+    out, _, _ = go(kb, {"AMEMO_MAINTAIN_LINKER": "cowork:claude-opus-5-5"})
+    assert out["result"] == "refused" and out["reasons"] == ["executor_unsupported"]
+
+
+def test_missing_linker_executable_skips_and_keeps_checkpoint(kb):
+    out, spawn, _ = go(kb, SAME_CLI, executors=FakeExecutors(missing={"claude-code"}))
+    assert out["result"] == "skipped" and "executor_missing" in out["reasons"] and spawn.seen == []
+    assert runs.state(kb)["checkpoint"] is None
+
+
+def test_missing_reviewer_keeps_proposals_waiting(kb):
+    out, spawn, store = go(kb, {"AMEMO_MAINTAIN_REVIEWER": "codex:gpt-5.5-codex"},
+                           executors=FakeExecutors(missing={"codex"}))
+    assert out["result"] == "done" and out["reviewer"]["reason"] == "executor_missing"
+    assert ("mark_waiting", "reviewer_unavailable") in store.calls
+
+
+def test_model_unavailable_linker_fails_keeps_checkpoint_and_next_run_catches_up(kb):
+    spawn = Spawner(kb, {"linker": ("failed", "model_unavailable", "")})
+    out, _, store = go(kb, SAME_CLI, spawn=spawn)
+    assert out["result"] == "failed" and "model_unavailable" in out["reasons"]
+    assert [c["role"] for c in spawn.seen] == ["linker"]               # no reviewer over a failed interval
+    assert runs.state(kb)["checkpoint"] is None
+    assert [c[3] for c in store.calls if c[0] == "complete_run"] == ["unknown"]   # sealed unattested
+    out, _, _ = go(kb, SAME_CLI)
+    assert out["result"] == "done" and "backfill" in out["flags"] and runs.state(kb)["checkpoint"] is not None
+
+
+def test_reviewer_without_model_evidence_stays_pending(kb):
+    spawn = Spawner(kb, {"reviewer": ("done", None, json.dumps({"modelUsage": {}}))})
+    out, _, store = go(kb, SAME_CLI, spawn=spawn)
+    sealed = [c for c in store.calls if c[0] == "complete_run"]
+    assert sealed[-1][1:4] == ("reviewer", None, "unknown")
+    assert out["result"] == "done" and "model_unattested" in out["reasons"]
+
+
+def test_second_pass_reads_from_checkpoint(kb):
+    go(kb, SAME_CLI)
+    cp = runs.state(kb)["checkpoint"]
+    out, spawn, _ = go(kb, SAME_CLI)
+    assert "backfill" not in out["flags"] and cp.isoformat() in spawn.seen[0]["argv"][2]
+
+
+def test_text_only_pass_is_flagged(kb):
+    out, _, _ = go(kb, SAME_CLI, semantic_ok=False)
+    assert "text_only" in out["flags"]
+
+
+def test_executor_from_database_and_env_overrides_it(kb):
+    runs.set_executor(kb, "reviewer", "claude-code:claude-sonnet-5-5")
+    out, spawn, _ = go(kb)
+    assert out["publication"]["enabled"] and len(spawn.seen) == 2
+    out, spawn, _ = go(kb, {"AMEMO_MAINTAIN_REVIEWER": "codex:gpt-5.5-codex"})
+    assert out["publication"]["reason"] == "model_unattested"
+
+
+def test_runs_have_english_labels(kb):
+    out, _, _ = go(kb)
+    assert out["label"] and out["label"].isascii()
+    assert runner.label({"result": "paused"}) == "Paused by the owner; nothing ran."

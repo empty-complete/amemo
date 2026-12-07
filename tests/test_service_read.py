@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import contract
-from amemo import api, db, embed, folders, objects, records, review
+from amemo import api, db, embed, folders, objects, recipes, records, review
 from amemo.ocfl_store import ObjectStore
 from amemo.records import Item
 from conftest import FakeProvider
@@ -313,6 +313,39 @@ def test_records_list_filters_and_about(serve, world):
     assert listed(about="ent:no_such")["items"] == []
 
 
+def test_atom_type_list_excludes_same_named_entity_class(serve, world):
+    client = serve()
+    # A vault can define an atom kind with the same code as an existing entity class.
+    world.conn.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) "
+                       "VALUES ('kind', 'artifact', '{\"label\":{\"en\":\"Artifact note\"}}', 'agent', now())")
+    templates = client.get(f"{V1}/templates", params={"target": "atom"}).json()
+    tile = next(t for t in templates if t["code"] == "artifact")
+
+    def listed(**params):
+        return contract.check(client.get(f"{V1}/records", params={"kind": "artifact", **params}), "/records")
+
+    assert listed()["total"] == 2
+    assert listed(target="atom")["total"] == tile["records"] == 0
+    assert listed(target="atom")["items"] == []
+
+    # More matching atoms than fit in the largest page, including a non-active status.
+    result = records.commit(world.conn, [
+        Item("atom", {"ref": f"@part{i}", "kind": "artifact", "label": {"en": f"Sample {i}"}})
+        for i in range(203)
+    ], agent=PERSON)
+    records.set_status(world.conn, "atom", records.resolve(world.conn, result.refs["@part0"])[1],
+                       "deprecated", agent=PERSON, reason="retired sample")
+    templates = client.get(f"{V1}/templates", params={"target": "atom"}).json()
+    tile = next(t for t in templates if t["code"] == "artifact")
+    first = listed(target="atom", limit=200)
+    second = listed(target="atom", limit=200, cursor=first["next_cursor"])
+    assert tile["records"] == first["total"] == second["total"] == 203
+    assert len(first["items"]) == 200 and len(second["items"]) == 3 and second["next_cursor"] is None
+    assert {item["ref"] for item in first["items"] + second["items"]} == set(result.refs.values())
+    assert listed()["total"] == 205
+    assert listed(target="entity", tag="ветер")["total"] == 0
+
+
 def test_records_list_pages_by_cursor(serve, world):
     client = serve()
     seen, cursor = [], None
@@ -328,7 +361,7 @@ def test_records_list_pages_by_cursor(serve, world):
 
 
 @pytest.mark.parametrize("params", [{"limit": "0"}, {"limit": "201"}, {"status": "забыт"}, {"cursor": "не-курсор"},
-                                    {"about": "atm:w0_ii"}, {"nested": "иногда"}])
+                                    {"about": "atm:w0_ii"}, {"nested": "иногда"}, {"target": "folder"}])
 def test_records_list_bad_parameters(serve, world, params):
     problem(serve().get(f"{V1}/records", params=params), 400, "bad_request", "/records")
 
@@ -423,6 +456,26 @@ def test_record_links(serve, world):
     assert up["note"] is None and up["confidence"] is None
 
 
+@pytest.mark.parametrize("note", [
+    {"ru": "по замерам"}, {"en": "measured"}, {"ru": "по замерам", "en": "measured"},
+    {"ru": None, "en": "measured"}, {"ru": "по замерам", "en": None},
+])
+def test_record_links_preserve_localized_note(serve, world, note):
+    records.commit(world.conn, [], links=[{"rel": "see_also", "src": world.w0, "dst": world.gusts, "note": note}],
+                   agent=PERSON)
+    response = serve().get(f"{V1}/records/{world.w0}/links", headers={"Accept-Language": "en"})
+    assert response.status_code == 200
+    links = contract.check(response, "/records/{ref}/links")
+    assert next(link["note"] for link in links if link["rel"] == "see_also") == note
+
+
+@pytest.mark.parametrize("note", [{}, {"ru": None}, {"ru": None, "en": None}, {"en": 2}, {"ru": "да", "fr": "oui"}])
+def test_link_view_rejects_malformed_localized_note(note):
+    with pytest.raises(AssertionError, match="note"):
+        contract.component("LinkView", {"id": "link", "rel": "see_also", "direction": "out",
+                                        "other": {"ref": "atm:a", "label": "A"}, "note": note})
+
+
 # --- карточка и граф ---
 
 def test_card(serve, world):
@@ -479,10 +532,65 @@ def test_graph(serve, world):
     for params in ({"ref": world.sensor, "depth": "4"}, {"ref": world.sensor, "rels": "no_such"},
                    {"limit": "0"}, {"limit": "1001"}, {"limit": "много"}, {"ref": world.sensor, "limit": "-1"},
                    {"project": "проект"}, {"project": "ent:\x00"}, {"limit": "\x00"}, {"project": world.w0},
-                   {"depth": "0"}):
+                   {"depth": "0"}, {"ref": world.sensor, "limit": "all"}):
         problem(client.get(f"{V1}/graph", params=params), 400, "bad_request", "/graph")
     problem(client.get(f"{V1}/graph", params={"ref": "ent:no_such"}), 404, "not_found", "/graph")
     problem(client.get(f"{V1}/graph", params={"project": "ent:no_such"}), 404, "not_found", "/graph")
+
+
+def test_centered_map_returns_induced_edges_among_the_bounded_neighbours(serve, world):
+    root, a, b = world.sensor, world.w0, world.gusts
+    records.commit(world.conn, [], [
+        {"rel": "refines", "src": b, "dst": a},      # parallel to depends_on
+        {"rel": "example_of", "src": a, "dst": b},   # reverse edge makes a cycle
+        {"rel": "used_in", "src": a, "dst": root},   # parallel to the structural about edge
+    ], agent=PERSON)
+    client = serve()
+
+    def graph(**params):
+        return contract.check(client.get(f"{V1}/graph", params={"ref": root, **params}), "/graph")
+
+    def triples(g):
+        return sorted((e["src"], e["rel"], e["dst"]) for e in g["edges"])
+
+    about = [(a, "about", root), (b, "about", root)]
+    lateral = [(b, "depends_on", a), (b, "refines", a), (a, "example_of", b)]
+    expected = [*about, *lateral, (root, "part_of", world.station), (a, "used_in", root)]
+    full = graph()
+    tree = recipes.around_entity(world.conn, root)
+    assert [(n["ref"], n["depth"]) for n in full["nodes"]] == [(n["ref"], n["depth"]) for n in tree["nodes"]]
+    assert len(tree["paths"]) == len(tree["edges"]) == len(full["nodes"]) - 1
+    assert triples(full) == sorted(expected)
+    assert triples(graph(rels=["about", "refines"])) == sorted([*about, (b, "refines", a)])
+    assert triples(graph(status="verified")) == [(a, "about", root), (a, "used_in", root)]
+    assert graph(rels="derived_from")["nodes"] == [full["nodes"][0]]
+    assert graph(limit=1)["edges"] == []
+
+    for limit in (2, 3):
+        cut = graph(limit=limit)
+        assert cut["total"] == len(full["nodes"]) and cut["truncated"]
+        assert cut["nodes"] == full["nodes"][:limit]
+        kept = {n["ref"] for n in cut["nodes"]}
+        assert triples(cut) == sorted(e for e in expected if e[0] in kept and e[2] in kept)
+
+
+def test_centered_map_keeps_one_snapshot(serve, world, monkeypatch):
+    client = serve()
+    params = {"ref": world.sensor, "depth": 1}
+    before = contract.check(client.get(f"{V1}/graph", params=params), "/graph")
+    link_id, = world.conn.execute("SELECT id FROM link WHERE rel = 'depends_on'").fetchone()
+    marks = recipes._graph_marks
+
+    def retire_after_traversal(conn, nodes):
+        records.retire_link(world.conn, link_id, agent=PERSON, reason="concurrent graph edit")
+        marks(conn, nodes)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(recipes, "_graph_marks", retire_after_traversal)
+        assert contract.check(client.get(f"{V1}/graph", params=params), "/graph") == before
+    after = contract.check(client.get(f"{V1}/graph", params=params), "/graph")
+    assert len(after["edges"]) == len(before["edges"]) - 1
+    assert [n["ref"] for n in after["nodes"]] == [n["ref"] for n in before["nodes"]]
 
 
 def test_graph_without_ref_is_the_overview(serve, world):
@@ -518,7 +626,8 @@ def test_graph_overview_of_a_project(serve, world):
     """project — атомы с scope.project и сущности, связанные с ними; с ref project окрестность не сужает."""
     records.commit(world.conn, [Item("atom", {
         "kind": "lesson", "key": "mast", "label": {"ru": "Мачта качается"}, "about": [world.station],
-        "summary_plain": {"ru": "В сильный ветер мачта станции качается."}, "scope": {"project": world.area}})],
+        "summary_plain": {"ru": "В сильный ветер мачта станции качается."}, "tags": ["мачта"],
+        "scope": {"project": world.area}})],
         agent=PERSON)
     mast = f"atm:{records.resolve(world.conn, 'atm:mast')[1]}"
     client = serve()
@@ -527,8 +636,48 @@ def test_graph_overview_of_a_project(serve, world):
     assert {n["ref"] for n in body["nodes"]} == {mast, world.station}
     assert [(e["src"], e["dst"], e["rel"]) for e in body["edges"]] == [(mast, world.station, "about")]
     assert {n["ref"]: n["degree"] for n in body["nodes"]}[world.station] == 3            # part_of ×2 и about
+    for filters, expected in [({}, {mast, world.station}), ({"kind": "artifact"}, {world.station}),
+                              ({"tag": "мачта", "folder": "-"}, {mast, world.station}),
+                              ({"rels": "part_of"}, {mast, world.station}), ({"tag": "ветер"}, set()),
+                              ({"folder": "Проекты"}, set()), ({"status": "verified"}, set())]:
+        full = contract.check(client.get(f"{V1}/graph", params={"limit": "all", "project": "ent:area", **filters}),
+                              "/graph")
+        assert {n["ref"] for n in full["nodes"]} == expected
+        assert full["total"] == len(expected) and not full["truncated"]
+        if "rels" in filters:
+            assert full["edges"] == []
+    assert client.get(f"{V1}/graph", params={"limit": 1000, "project": "ent:area", "kind": "artifact"}).json() == body
     around = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "project": world.area}), "/graph")
     assert around["ref"] == world.sensor and world.w0 in {n["ref"] for n in around["nodes"]}
+
+
+def test_full_graph_keeps_one_snapshot(serve, world, monkeypatch):
+    client = serve()
+    before = contract.check(client.get(f"{V1}/graph"), "/graph")
+    link_id, = world.conn.execute("SELECT id FROM link WHERE rel = 'depends_on'").fetchone()
+    read_nodes = recipes._graph_node_rows
+
+    def retire_after_ranking(conn, refs):
+        records.retire_link(world.conn, link_id, agent=PERSON, reason="concurrent graph edit")
+        return read_nodes(conn, refs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(recipes, "_graph_node_rows", retire_after_ranking)
+        snapshot = contract.check(client.get(f"{V1}/graph", params={"limit": "all"}), "/graph")
+    assert snapshot == before
+    after = contract.check(client.get(f"{V1}/graph", params={"limit": "all"}), "/graph")
+    assert len(after["edges"]) == len(before["edges"]) - 1
+
+
+def test_full_graph_fails_if_a_ranked_node_is_missing(serve, world, monkeypatch):
+    client = serve(raise_server_exceptions=False)
+    read_nodes = recipes._graph_node_rows
+
+    def miss_one(conn, refs):
+        return read_nodes(conn, refs[1:])
+
+    monkeypatch.setattr(recipes, "_graph_node_rows", miss_one)
+    problem(client.get(f"{V1}/graph", params={"limit": "all"}), 500, "internal", "/graph")
 
 
 def test_graph_is_cut_to_the_node_limit(serve, world):
@@ -734,6 +883,34 @@ def test_base(serve, world, pg):
     assert contract.check(client.get(f"{V1}/base"), "/base")["name"] == "Метеоплощадка"
 
 
+def test_vault_composition_against_mixed_fixture(serve, world):
+    # Both graph projections and /base refer to this one disposable fixture.
+    addition = records.commit(world.conn, [Item("atom", {
+        "kind": "note", "label": {"ru": "Лист", "en": "Leaf"}, "summary_plain": {"en": "A later note"},
+        "derived_from": [world.w0],
+    })], links=[{"rel": "refines", "src": world.w0, "dst": world.gusts}], agent=PERSON)
+    records.retire_link(world.conn, addition.links[0], agent=PERSON, reason="fixture")
+    client = serve()
+
+    def read(path, **params):
+        return contract.check(client.get(f"{V1}{path}", params=params), path)
+
+    counts = read("/base")["counts"]
+    for target in ("atom", "entity"):
+        page = read("/records", target=target)
+        assert page["next_cursor"] is None
+        assert counts[{"atom": "atoms", "entity": "entities"}[target]] == len({r["ref"] for r in page["items"]})
+    objects_page = read("/objects")
+    assert objects_page["next_cursor"] is None
+    assert counts["objects"] == len({r["id"] for r in objects_page["items"]}) == 5
+    graph = read("/graph", limit="all")
+    assert not graph["truncated"]
+    structural = [e for e in graph["edges"] if e["rel"] in {"about", "derived_from"}]
+    assert sorted(e["rel"] for e in structural) == ["about", "about", "derived_from"]
+    assert "refines" not in {e["rel"] for e in graph["edges"]}
+    assert counts["links"] == len(graph["edges"]) - len(structural) == 3
+
+
 def test_backups(serve, tmp_path):
     client = serve()
     assert contract.check(client.get(f"{V1}/backups"), "/backups") == []          # каталога ещё нет
@@ -756,6 +933,8 @@ def test_suggest_by_part_of_the_label(serve, world):
     assert world.sensor in [h["ref"] for h in hits] and all("ветр" in h["label"].lower() for h in hits)
     only = contract.check(client.get(f"{V1}/suggest", params={"q": "ветр", "target": "entity"}), "/suggest")
     assert {h["target"] for h in only} == {"entity"}
+    by_name = contract.check(client.get(f"{V1}/suggest", params={"q": "@ДАТЧ", "target": "entity"}), "/suggest")
+    assert [h["ref"] for h in by_name] == [world.sensor]
     assert len(contract.check(client.get(f"{V1}/suggest"), "/suggest")) == 5          # все пять записей мира
     assert contract.check(client.get(f"{V1}/suggest", params={"q": "%"}), "/suggest") == []
     problem(client.get(f"{V1}/suggest", params={"target": "x"}), 400, "bad_request", "/suggest")

@@ -96,7 +96,7 @@ function check(proposals: Proposal[]): Issue[] {
         });
     }
     (p.payload.sources ?? []).forEach((s, j) => {
-      if (s.object === MANUAL && s.quote && !manualText.includes(normalize(s.quote))) {
+      if (s.object?.replace(/^obj:/, "") === MANUAL && s.quote && !manualText.includes(normalize(s.quote))) {
         const words = normalize(s.quote).split(" ").slice(0, 2).join(" ");
         const at = manualText.indexOf(words);
         const near = at >= 0 ? textManual.pages.join(" ").slice(at, at + 80) : "";
@@ -115,9 +115,10 @@ function check(proposals: Proposal[]): Issue[] {
 
 function sourceViews(p: Payload) {
   return (p.sources ?? []).map((s) => {
-    const o = s.object ? db.objects[s.object] : undefined;
+    const id = s.object?.replace(/^obj:/, "") ?? "";
+    const o = db.objects[id];
     return {
-      object: s.object ?? "",
+      object: id,
       object_name: o?.original_name,
       object_kind: o?.kind ?? "file",
       media_type: o?.media_type ?? undefined,
@@ -262,6 +263,11 @@ function write(proposals: Proposal[], links: LinkP[]) {
 }
 
 /** Запись человека (часть D): /submit с правилами уровней 1–2 образца, шаблоны, объекты, задачи, папки. */
+const deviceDrafts = new Map<
+  string,
+  { v: 1; id: string; text: string; slot: "ru" | "en"; about: string | null; updated: string }
+>();
+
 export const handlersD = [
   // поиск для выбора объекта или записи в правке: по подписи и кодам среди записей хранилища моков
   http.get("/api/v1/search", ({ request }) => {
@@ -293,6 +299,25 @@ export const handlersD = [
       items,
       retrieval_id: null,
     });
+  }),
+  // Drafts on the device (amemo/drafts.py): the mock keeps them in memory with the service's answers.
+  http.get("/api/v1/drafts", () =>
+    HttpResponse.json({
+      drafts: [...deviceDrafts.values()]
+        .sort((a, b) => a.updated.localeCompare(b.updated))
+        .map((d) => ({ ...d, file: `${d.id}.json`, state: "pending" })),
+    }),
+  ),
+  http.put("/api/v1/drafts/:id", async ({ request, params }) => {
+    const id = String(params.id);
+    const body = (await request.json()) as { text: string; slot: "ru" | "en"; about?: string | null };
+    const updated = new Date().toISOString();
+    deviceDrafts.set(id, { v: 1, id, text: body.text, slot: body.slot, about: body.about ?? null, updated });
+    return HttpResponse.json({ id, saved: "device", updated });
+  }),
+  http.delete("/api/v1/drafts/:id", ({ params }) => {
+    deviceDrafts.delete(String(params.id));
+    return new HttpResponse(null, { status: 204 });
   }),
   http.post("/api/v1/submit", async ({ request }) => {
     const body = (await request.json()) as { proposals: Proposal[]; links?: LinkP[] };
@@ -327,11 +352,33 @@ export const handlersD = [
 
   http.get("/api/v1/templates", ({ request }) => {
     const target = new URL(request.url).searchParams.get("target");
-    const count = (code: string) => db.records.filter((r) => r.kind_or_class === code).length;
+    // The service supplies the default atom form even when a vocabulary kind has no template override.
+    const templates = [...db.templates];
+    const defaultForm = templates.find((t) => t.code === "fact")?.form ?? [];
+    for (const kind of vocabKind) {
+      if (!templates.some((t) => t.target === "atom" && t.code === kind.code)) {
+        templates.push({
+          code: kind.code,
+          label: kind.label,
+          family: kind.family,
+          pack: kind.pack,
+          target: "atom",
+          applies_to: kind.code,
+          description: null,
+          form: defaultForm,
+          body: "wanted",
+          widgets: ["sources", "links"],
+          editable: false,
+          records: 0,
+        });
+      }
+    }
+    const count = (type: string, code: string) =>
+      db.records.filter((r) => r.target === type && r.kind_or_class === code).length;
     return HttpResponse.json(
-      db.templates
+      templates
         .filter((t) => !target || t.target === target)
-        .map((t) => ({ ...t, records: count(t.code) })),
+        .map((t) => ({ ...t, records: count(t.target, t.code) })),
     );
   }),
   http.put("/api/v1/packs/mine/templates/:code", async ({ params, request }) => {
@@ -395,7 +442,13 @@ export const handlersD = [
       ...vocabKind,
       ...db.templates
         .filter((t) => t.pack !== "core" && t.target === "atom")
-        .map((t) => ({ code: t.code, label: t.label, pack: t.pack, broader: null })),
+        .map((t) => ({
+          code: t.code,
+          label: t.label,
+          definition: t.description,
+          pack: t.pack,
+          broader: null,
+        })),
     ]),
   ),
   http.get("/api/v1/vocab/property", () => HttpResponse.json(vocabProperty)),

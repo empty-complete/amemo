@@ -1,0 +1,230 @@
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { createRef } from "react";
+import session from "../../mocks/fixtures/session.json";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import type { CaptureFile } from "./captureFileStore";
+import { type CaptureCommands, QuickWrite } from "./QuickWrite";
+import { newQuickDraft, readQuickDrafts, storeQuickDraft } from "./quickDrafts";
+import { uploadObject } from "./uploadObject";
+
+const bytes = new Map<string, File>();
+vi.mock("./captureFileStore", () => ({
+  stageCaptureFile: async (_draft: string, file: File) => {
+    const id = crypto.randomUUID();
+    bytes.set(id, file);
+    return { id, name: file.name, size: file.size, type: file.type, role: "attachment" };
+  },
+  readCaptureFile: async (_draft: string, entry: CaptureFile) => {
+    const file = bytes.get(entry.id);
+    if (!file) throw new Error("Missing file");
+    return file;
+  },
+  dropCaptureFile: async (_draft: string, id: string) => {
+    bytes.delete(id);
+  },
+  clearCaptureFiles: async (_draft: string, entries: CaptureFile[]) => {
+    for (const entry of entries) bytes.delete(entry.id);
+  },
+}));
+vi.mock("./uploadObject", () => ({ uploadObject: vi.fn() }));
+
+const submitted = {
+  changeset_id: "c",
+  complete: true,
+  records: [{ ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ff" }],
+  report: {},
+  queued: [],
+};
+const version = {
+  id: "00000000-0000-7000-8000-000000000001",
+  uploaded_version: 1,
+  versions: [
+    { n: 1, digest: "sha256:a" },
+    { n: 2, digest: "sha256:b" },
+  ],
+} as Awaited<ReturnType<typeof uploadObject>>;
+
+function home(scope = JSON.stringify([session.base, session.agent])) {
+  return (
+    <QuickWrite
+      about={null}
+      focusSearch={() => {}}
+      home={{ scope, onSaved: vi.fn(), dictation: () => null }}
+    />
+  );
+}
+async function pick(...files: File[]) {
+  const input = document.querySelector("input[type=file]") as HTMLInputElement;
+  fireEvent.change(input, { target: { files } });
+  await screen.findByText(files[0]?.name ?? "");
+}
+beforeEach(() => {
+  vi.mocked(uploadObject).mockReset().mockResolvedValue(version);
+});
+afterEach(() => {
+  bytes.clear();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+test("files stay local until Save, roles survive reload, and a file alone names the new note", async () => {
+  const posts: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      posts.push((await request.json()) as Record<string, unknown>);
+      return HttpResponse.json(submitted);
+    }),
+  );
+  const first = await renderWithApp(home());
+  await pick(
+    new File(["one"], "One.pdf", { type: "application/pdf" }),
+    new File(["two"], "Two.txt"),
+    new File(["three"], "Three.txt"),
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Роль файла One.pdf" }), {
+    target: { value: "source" },
+  });
+  expect(screen.getByRole("button", { name: "Запомнить" })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: "Достаточно длинная цитата" } });
+  fireEvent.change(screen.getByLabelText("Страница"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Убрать Three.txt" }));
+  expect(vi.mocked(uploadObject)).not.toHaveBeenCalled();
+  first.unmount();
+  const other = await renderWithApp(home("guest"));
+  expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+  other.unmount();
+  await renderWithApp(home());
+  expect(screen.getByLabelText("Страница")).toHaveValue(3);
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(posts[0]).toMatchObject({
+    proposals: [
+      {
+        target: "atom",
+        payload: {
+          body: { en: "One.pdf" },
+          label: { en: "One.pdf" },
+          sources: [
+            {
+              object: `obj:${version.id}`,
+              object_version: 1,
+              digest: "sha256:a",
+              selectors: [{ type: "page", value: "3" }],
+              quote: "Достаточно длинная цитата",
+            },
+          ],
+          attachments: [
+            { object: `obj:${version.id}`, object_version: 1, digest: "sha256:a", name: "Two.txt" },
+          ],
+        },
+      },
+    ],
+  });
+  await waitFor(() => expect(bytes.size).toBe(0));
+  expect(readQuickDrafts()).toHaveLength(0);
+});
+
+test("a failed second upload keeps the first file reference for a retry, including after reload", async () => {
+  const first = await renderWithApp(home());
+  await pick(new File(["one"], "A.txt"), new File(["two"], "B.txt"));
+  vi.mocked(uploadObject).mockResolvedValueOnce(version).mockRejectedValueOnce(new Error("network"));
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await screen.findByText(/Не удалось загрузить «B.txt»/);
+  expect(readQuickDrafts()[0]?.files?.[0]?.uploaded?.object).toBe(`obj:${version.id}`);
+  first.unmount();
+  await renderWithApp(home());
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(bytes.size).toBe(0));
+  expect(vi.mocked(uploadObject).mock.calls.map(([f]) => f.name)).toEqual(["A.txt", "B.txt", "B.txt"]);
+});
+
+test("publishing public text keeps all file bytes with the private original", async () => {
+  await renderWithApp(home());
+  await pick(new File(["private document"], "Local.txt"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Открыто <private>личное</private>" } });
+  fireEvent.click(screen.getByRole("button", { name: /без скрытого текста/i }));
+  await waitFor(() => expect(readQuickDrafts()[0]?.delivery).toBe("published"));
+  expect(uploadObject).not.toHaveBeenCalled();
+  expect(bytes.size).toBe(1);
+  expect(readQuickDrafts()[0]?.text).toContain("<private>");
+});
+
+test("if startup already saved the text, attach to its exact receipt and pin the update to the created revision", async () => {
+  const calls: {
+    client_key: string;
+    proposals: { record_id?: string; base_revision?: number; payload: Record<string, unknown> }[];
+  }[] = [];
+  const previous = {
+    ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ff",
+    record_id: "0193b7c2-5e1a-7d40-9f2e-0000000000ff",
+    created: true,
+  };
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as (typeof calls)[number];
+      calls.push(body);
+      if (calls.length === 1)
+        return HttpResponse.json(
+          { type: "about:blank", title: "Conflict", status: 409, code: "client_key_reused" },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json({ ...submitted, records: [previous], replayed: calls.length === 2 });
+    }),
+  );
+  await renderWithApp(home());
+  await pick(new File(["one"], "One.txt"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "A thought" } });
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls[0]?.client_key).toBe(calls[1]?.client_key);
+  expect(calls[1]?.proposals[0]?.payload).not.toHaveProperty("attachments");
+  expect(calls[2]?.client_key).not.toBe(calls[0]?.client_key);
+  expect(calls[2]?.proposals[0]).toMatchObject({
+    record_id: previous.record_id,
+    base_revision: 1,
+    payload: { attachments: [{ object: `obj:${version.id}` }] },
+  });
+  expect(calls[2]?.proposals[0]?.payload).not.toHaveProperty("ref");
+  await waitFor(() => expect(bytes.size).toBe(0));
+});
+
+test("the sheet reopens file drafts only for their vault and login and keeps earlier plain drafts available", async () => {
+  storeQuickDraft({ ...newQuickDraft(null), text: "Older plain sheet thought" });
+  storeQuickDraft({
+    ...newQuickDraft(null),
+    text: "Other vault's file thought",
+    homeScope: JSON.stringify(["elsewhere", "person:elsewhere"]),
+    files: [{ id: "old", name: "elsewhere.txt", type: "text/plain", size: 5, role: "attachment" }],
+  });
+  const commands = createRef<CaptureCommands>();
+  await renderWithApp(<QuickWrite ref={commands} about={null} focusSearch={() => {}} />);
+  act(() => commands.current?.open());
+  await pick(new File(["one"], "Sheet.txt"));
+  const fileDraft = readQuickDrafts().find((d) => d.files?.[0]?.name === "Sheet.txt");
+  expect(fileDraft?.homeScope).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  act(() => commands.current?.open());
+  const sheet = await screen.findByRole("dialog");
+  fireEvent.click(within(sheet).getByText("Черновики", { exact: false, selector: "summary" }));
+  expect(within(sheet).getByRole("button", { name: "Older plain sheet thought" })).toBeInTheDocument();
+  expect(within(sheet).queryByText("Other vault's file thought")).toBeNull();
+  fireEvent.click(within(sheet).getByRole("button", { name: "Sheet.txt" }));
+  expect(await within(sheet).findByRole("combobox", { name: "Роль файла Sheet.txt" })).toBeVisible();
+});
+
+test("switching vaults after file selection cannot send its bytes to the new vault", async () => {
+  await renderWithApp(home());
+  await pick(new File(["private to this vault"], "Context.txt"));
+  server.use(
+    http.get("*/api/v1/session", () =>
+      HttpResponse.json({ ...session, base: "0193b000-0000-7000-8000-000000000002" }),
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await screen.findByText(/Черновик привязан к другому/);
+  expect(uploadObject).not.toHaveBeenCalled();
+  expect(bytes.size).toBe(1);
+});

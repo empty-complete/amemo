@@ -16,7 +16,9 @@
   ],
   "counts": {
     "atoms": 23,
-    "entities": 8
+    "entities": 8,
+    "objects": 2,
+    "links": 10
   },
   "review_open": 3
 }

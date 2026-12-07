@@ -19,10 +19,10 @@ on:
     paths: ["desktop/**", ".github/workflows/desktop.yml", "web/public/favicon.svg", "web/src/setup/**",
             "web/setup.html", "web/vite.setup.config.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
             "amemo/localpg.py", "amemo/agents/**", "tools/release.py", "tools/runtime.py", "tools/carousel.py",
-            "docs/assets/readme/**", "tools/orca-plugin/**", ".github/workflows/runtime.yml"]
+            "docs/assets/readme/**", "tools/orca-plugin/**", "web/tools/installed-webview.mjs", ".github/workflows/runtime.yml"]
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "tools/orca-plugin/**"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "web/tools/installed-webview.mjs", "tools/orca-plugin/**"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -347,6 +347,29 @@ jobs:
           $status = & $amemo pg status --json | ConvertFrom-Json
           if ($status.running) { throw "PostgreSQL работает после --quit" }
           Write-Output "фон: запуск, запускатель, один экземпляр, остановка — ок"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - name: Installed WebView2 — keyboard capture, durable offline draft and restart delivery
+        working-directory: src/web
+        timeout-minutes: 15
+        env:
+          WEBVIEW_REPORT: ${{ runner.temp }}\installed-webview-report
+          AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tools/installed-webview.mjs
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-webview2-acceptance
+          path: ${{ runner.temp }}/installed-webview-report/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Update N → N+1 — app by the updater, then its runtime with a backup; the base is kept
         if: ${{ !inputs.release }}             # выпуск собирает одну версию
         run: |

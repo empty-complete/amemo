@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type AppStatus, type Bridge, type Defaults, PAUSED } from "./bridge";
+import { OfflineDrafts } from "./OfflineDrafts";
 import { TitleBar } from "./Wizard";
 
 type State = "starting" | "failed" | "paused";
@@ -91,12 +92,13 @@ export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults
           )}
           {state !== "starting" && (
             <div className="st__actions">
-              <Button className="wz__primary" onPress={() => void run(state === "paused")}>
+              <Button className="wz__primary" onPress={() => void run(true)}>
                 {state === "paused" ? t("start.resume") : t("start.retry")}
               </Button>
             </div>
           )}
         </div>
+        {state !== "starting" && <OfflineDrafts bridge={bridge} lang={defaults.lang} />}
       </main>
     </div>
   );

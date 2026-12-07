@@ -403,7 +403,7 @@ def test_object_search_by_name_path_and_url(kb, store, tmp_path):
     (docs / "notes.md").write_text("Заметки.", encoding="utf-8")
     a = objects.ingest(kb, store, docs, "Отчёты/Протокол испытаний.md", agent=HUMAN).object_id
     b = objects.ingest(kb, store, docs, "notes.md", agent=HUMAN).object_id
-    w = objects.web(kb, "https://example.org/Page").object_id
+    w = objects.web(kb, "https://example.org/Page/Раздел").object_id
 
     def found(q, **kw):
         return [i["id"] for i in lookup.object_search(kb, q, **kw)["items"]]
@@ -412,6 +412,7 @@ def test_object_search_by_name_path_and_url(kb, store, tmp_path):
     assert found("отчёты/") == [str(a)]                   # часть пути
     assert found("NOTES") == [str(b)]
     assert found("example.org/page") == [str(w)]          # адрес страницы
+    assert found("page/РАЗДЕЛ") == [str(w)]
     assert found("%") == [] and found("_") == []          # знаки LIKE — обычные знаки
     assert found(None) == [str(w), str(b), str(a)]        # пустой q — последние объекты, новые первыми
     assert found("  ") == found(None)

@@ -21,7 +21,7 @@ export interface Pending {
   what: string;
   about: string[];
   kind: string;
-  body: { proposals: Proposal[]; links: LinkProposal[] };
+  body: { proposals: Proposal[]; links: LinkProposal[]; reason?: string };
   /** Текст тоста целиком («Подтверждено», «Перенесено в «Архив»»); без него — «Записано: <what>». */
   toast?: string;
   /** Не запись, а действие (перенос в папку): выполняется после окна отмены вместо /submit. */
@@ -62,7 +62,7 @@ async function send(p: Pending, keepalive = false) {
     const res = await apiFetch(url(), {
       method: "POST",
       headers: { "content-type": "application/json", ...langHeaders() },
-      body: JSON.stringify(withSummary(p.body)),
+      body: JSON.stringify({ ...withSummary(p.body), client_key: p.id.slice(1) }),
       keepalive,
     });
     if (!res.ok) throw await problemFromResponse(res);

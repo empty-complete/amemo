@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { I18nProvider } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { routeTree } from "../routeTree.gen";
+import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
 import { parseSearch, stringifySearch } from "./search-url";
 import { watchSystemTheme } from "./theme";
@@ -28,6 +29,7 @@ declare module "@tanstack/react-router" {
 export function App() {
   const { i18n } = useTranslation();
   useEffect(() => watchSystemTheme(), []);
+  useEffect(watchDesktopContextMenu, []);
   return (
     <I18nProvider locale={i18n.language}>
       <QueryClientProvider client={queryClient}>

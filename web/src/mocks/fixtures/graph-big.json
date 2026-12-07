@@ -2700,6 +2700,1086 @@
       "status": "verified",
       "pending": false,
       "degree": 1
+    },
+    {
+      "ref": "atm:big-288",
+      "label": "Запись 289",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-289",
+      "label": "Запись 290",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-290",
+      "label": "Запись 291",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-291",
+      "label": "Запись 292",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-292",
+      "label": "Запись 293",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-293",
+      "label": "Запись 294",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-294",
+      "label": "Запись 295",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-295",
+      "label": "Запись 296",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-296",
+      "label": "Запись 297",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "needs_review",
+      "pending": true,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-297",
+      "label": "Запись 298",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-298",
+      "label": "Запись 299",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-299",
+      "label": "Запись 300",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-300",
+      "label": "Запись 301",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-301",
+      "label": "Запись 302",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-302",
+      "label": "Запись 303",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-303",
+      "label": "Запись 304",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-304",
+      "label": "Запись 305",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-305",
+      "label": "Запись 306",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-306",
+      "label": "Запись 307",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-307",
+      "label": "Запись 308",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-308",
+      "label": "Запись 309",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-309",
+      "label": "Запись 310",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-310",
+      "label": "Запись 311",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-311",
+      "label": "Запись 312",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-312",
+      "label": "Запись 313",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-313",
+      "label": "Запись 314",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-314",
+      "label": "Запись 315",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-315",
+      "label": "Запись 316",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-316",
+      "label": "Запись 317",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-317",
+      "label": "Запись 318",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-318",
+      "label": "Запись 319",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-319",
+      "label": "Запись 320",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-320",
+      "label": "Запись 321",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-321",
+      "label": "Запись 322",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-322",
+      "label": "Запись 323",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-323",
+      "label": "Запись 324",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-324",
+      "label": "Запись 325",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-325",
+      "label": "Запись 326",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-326",
+      "label": "Запись 327",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-327",
+      "label": "Запись 328",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-328",
+      "label": "Запись 329",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-329",
+      "label": "Запись 330",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-330",
+      "label": "Запись 331",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-331",
+      "label": "Запись 332",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-332",
+      "label": "Запись 333",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-333",
+      "label": "Запись 334",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "needs_review",
+      "pending": true,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-334",
+      "label": "Запись 335",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-335",
+      "label": "Запись 336",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-336",
+      "label": "Запись 337",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-337",
+      "label": "Запись 338",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-338",
+      "label": "Запись 339",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-339",
+      "label": "Запись 340",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-340",
+      "label": "Запись 341",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-341",
+      "label": "Запись 342",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-342",
+      "label": "Запись 343",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-343",
+      "label": "Запись 344",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-344",
+      "label": "Запись 345",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-345",
+      "label": "Запись 346",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-346",
+      "label": "Запись 347",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-347",
+      "label": "Запись 348",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-348",
+      "label": "Запись 349",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-349",
+      "label": "Запись 350",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-350",
+      "label": "Запись 351",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-351",
+      "label": "Запись 352",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-352",
+      "label": "Запись 353",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-353",
+      "label": "Запись 354",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-354",
+      "label": "Запись 355",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-355",
+      "label": "Запись 356",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-356",
+      "label": "Запись 357",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-357",
+      "label": "Запись 358",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-358",
+      "label": "Запись 359",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-359",
+      "label": "Запись 360",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-360",
+      "label": "Запись 361",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-361",
+      "label": "Запись 362",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-362",
+      "label": "Запись 363",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-363",
+      "label": "Запись 364",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-364",
+      "label": "Запись 365",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-365",
+      "label": "Запись 366",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-366",
+      "label": "Запись 367",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-367",
+      "label": "Запись 368",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-368",
+      "label": "Запись 369",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-369",
+      "label": "Запись 370",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-370",
+      "label": "Запись 371",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "needs_review",
+      "pending": true,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-371",
+      "label": "Запись 372",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-372",
+      "label": "Запись 373",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-373",
+      "label": "Запись 374",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-374",
+      "label": "Запись 375",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-375",
+      "label": "Запись 376",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-376",
+      "label": "Запись 377",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-377",
+      "label": "Запись 378",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-378",
+      "label": "Запись 379",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-379",
+      "label": "Запись 380",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-380",
+      "label": "Запись 381",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-381",
+      "label": "Запись 382",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-382",
+      "label": "Запись 383",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-383",
+      "label": "Запись 384",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-384",
+      "label": "Запись 385",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-385",
+      "label": "Запись 386",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-386",
+      "label": "Запись 387",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-387",
+      "label": "Запись 388",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-388",
+      "label": "Запись 389",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-389",
+      "label": "Запись 390",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-390",
+      "label": "Запись 391",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-391",
+      "label": "Запись 392",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-392",
+      "label": "Запись 393",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-393",
+      "label": "Запись 394",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-394",
+      "label": "Запись 395",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-395",
+      "label": "Запись 396",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-396",
+      "label": "Запись 397",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-397",
+      "label": "Запись 398",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-398",
+      "label": "Запись 399",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-399",
+      "label": "Запись 400",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-400",
+      "label": "Запись 401",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-401",
+      "label": "Запись 402",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-402",
+      "label": "Запись 403",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-403",
+      "label": "Запись 404",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-404",
+      "label": "Запись 405",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-405",
+      "label": "Запись 406",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-406",
+      "label": "Запись 407",
+      "kind_or_class": "note",
+      "family": "work",
+      "status": "verified",
+      "pending": false,
+      "degree": 1
+    },
+    {
+      "ref": "atm:big-407",
+      "label": "Запись 408",
+      "kind_or_class": "fact",
+      "family": "source",
+      "status": "needs_review",
+      "pending": true,
+      "degree": 1
     }
   ],
   "edges": [
@@ -4496,8 +5576,728 @@
       "dst": "ent:big-11",
       "rel": "about",
       "confidence": null
+    },
+    {
+      "src": "atm:big-288",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-289",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-290",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-291",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-292",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-293",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-294",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-295",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-296",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-297",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-298",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-299",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-300",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-301",
+      "dst": "ent:big-05",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-302",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-303",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-304",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-305",
+      "dst": "ent:big-06",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-306",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-307",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-308",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-309",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-310",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-311",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-312",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-313",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-314",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-315",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-316",
+      "dst": "ent:big-05",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-317",
+      "dst": "ent:big-05",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-318",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-319",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-320",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-321",
+      "dst": "ent:big-05",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-322",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-323",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-324",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-325",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-326",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-327",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-328",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-329",
+      "dst": "ent:big-09",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-330",
+      "dst": "ent:big-06",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-331",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-332",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-333",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-334",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-335",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-336",
+      "dst": "ent:big-09",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-337",
+      "dst": "ent:big-05",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-338",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-339",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-340",
+      "dst": "ent:big-09",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-341",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-342",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-343",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-344",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-345",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-346",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-347",
+      "dst": "ent:big-09",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-348",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-349",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-350",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-351",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-352",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-353",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-354",
+      "dst": "ent:big-05",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-355",
+      "dst": "ent:big-06",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-356",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-357",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-358",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-359",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-360",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-361",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-362",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-363",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-364",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-365",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-366",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-367",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-368",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-369",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-370",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-371",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-372",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-373",
+      "dst": "ent:big-06",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-374",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-375",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-376",
+      "dst": "ent:big-09",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-377",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-378",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-379",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-380",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-381",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-382",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-383",
+      "dst": "ent:big-09",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-384",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-385",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-386",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-387",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-388",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-389",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-390",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-391",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-392",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-393",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-394",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-395",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-396",
+      "dst": "ent:big-00",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-397",
+      "dst": "ent:big-07",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-398",
+      "dst": "ent:big-08",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-399",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-400",
+      "dst": "ent:big-03",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-401",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-402",
+      "dst": "ent:big-01",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-403",
+      "dst": "ent:big-11",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-404",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-405",
+      "dst": "ent:big-02",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-406",
+      "dst": "ent:big-10",
+      "rel": "about",
+      "confidence": null
+    },
+    {
+      "src": "atm:big-407",
+      "dst": "ent:big-04",
+      "rel": "about",
+      "confidence": null
     }
   ],
-  "truncated": true,
+  "truncated": false,
   "total": 420
 }

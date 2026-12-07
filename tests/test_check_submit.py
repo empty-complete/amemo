@@ -336,8 +336,8 @@ def test_store_error_is_raised_and_nothing_is_written(kb, store, docs, monkeypat
 
 def test_links_are_written(kb, store, docs):
     result = send(kb, store, docs, wind(), atom("@b", label=lab("Закладная деталь из стали С245")),
-                  links=[{"rel": "see_also", "src": "@a", "dst": "@b"}])
-    assert result.state == "approved", result.report["issues"]
+                  links=[{"rel": "see_also", "src": "@a", "dst": "@b"}], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]       # a person's semantic link is manual
     assert kb.execute("SELECT count(*) FROM link WHERE changeset_id = %s", (result.changeset_id,)).fetchone()[0] >= 1
 
 

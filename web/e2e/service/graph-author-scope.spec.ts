@@ -1,0 +1,214 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { components } from "../../src/api/schema";
+
+// All / Mine / AI on the real service and sample: a separate visibility filter by original author. Hidden records and
+// their links are neither drawn, picked nor reached from the keyboard; visible stars keep their exact All positions.
+// Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoSky: screen geometry of the real canvas.
+
+type Node = components["schemas"]["GraphNode"];
+type Handle = {
+  screen: (id: string) => { x: number; y: number } | null;
+  positions: (ids: string[]) => Record<string, { x: number; y: number }>;
+  hidden: () => string[];
+};
+
+test.use({ reducedMotion: "reduce" });
+
+async function graph(page: Page): Promise<Node[]> {
+  const body = await (await page.request.get("/api/v1/graph", { params: { limit: "all" } })).json();
+  return body.nodes;
+}
+
+const handle = (page: Page) =>
+  page.waitForFunction(() => !!(window as unknown as { __amemoSky?: Handle }).__amemoSky);
+
+async function screens(page: Page, ids: string[]) {
+  return page.evaluate((list) => {
+    const h = (window as unknown as { __amemoSky: Handle }).__amemoSky;
+    return Object.fromEntries(list.map((id) => [id, h.screen(id)]));
+  }, ids);
+}
+
+async function hidden(page: Page) {
+  return page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.hidden().sort());
+}
+
+async function settle(page: Page, ids: string[]) {
+  // the reduced-motion layout is computed at once; wait until two reads agree
+  let last = "";
+  for (let i = 0; i < 20; i++) {
+    const now = JSON.stringify(await screens(page, ids));
+    if (now === last) return JSON.parse(now) as Record<string, { x: number; y: number }>;
+    last = now;
+    await page.waitForTimeout(250);
+  }
+  throw new Error("the map did not settle");
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`${scheme}: Mine and AI hide other authors on the same layout, pointer and keyboard skip them`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const nodes = await graph(page);
+    expect(nodes.find((n) => n.label === "Ставим мачту на 2 м")?.author).toBe("owner");
+    expect(nodes.find((n) => n.label === "Иней на корпусе завышает показания В-2")?.author).toBe("agent");
+    const owner = nodes.filter((n) => n.author === "owner");
+    const others = nodes.filter((n) => n.author !== "owner");
+    const agent = nodes.filter((n) => n.author === "agent");
+    const ownerIds = owner.map((n) => n.ref);
+    const labels = new Set(owner.map((n) => n.label));
+
+    await page.goto("./?view=map");
+    const map = page.getByRole("application");
+    await expect(map.locator("canvas").first()).toBeVisible();
+    await handle(page);
+    const all = await settle(
+      page,
+      nodes.map((n) => n.ref),
+    );
+    const ownerLinks = await (await page.request.get("/api/v1/graph", { params: { limit: "all" } })).json();
+    const own = new Set(ownerIds);
+    const linksMine = (ownerLinks.edges as { src: string; dst: string }[]).filter(
+      (e) => own.has(e.src) && own.has(e.dst),
+    ).length;
+
+    const author = page.getByRole("radiogroup", { name: "Автор" });
+    await author.getByText("Мои").click();
+    await expect(page).toHaveURL(/author=mine/);
+    expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
+    await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
+    // visible stars stay exactly where they were in All
+    const mine = await screens(page, ownerIds);
+    for (const id of ownerIds) {
+      expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
+      expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
+    }
+
+    // pointer: a hidden star is not pickable, a visible one is. Screen points are viewport coordinates.
+    const box = await map.locator("canvas").first().boundingBox();
+    if (!box) throw new Error("no canvas box");
+    const free = await page.evaluate(
+      ({ points }) =>
+        points
+          .filter(([, p]) => {
+            const el = p && document.elementFromPoint(p.x, p.y);
+            return el?.tagName === "CANVAS";
+          })
+          .map(([id]) => id),
+      { points: Object.entries(all) },
+    );
+    const onCanvas = new Set(free);
+    const lonely = agent.find((a) => {
+      const p = all[a.ref];
+      return (
+        p &&
+        onCanvas.has(a.ref) &&
+        p.x > box.x + 20 &&
+        p.y > box.y + 20 &&
+        p.x < box.x + box.width - 20 &&
+        p.y < box.y + box.height - 20 &&
+        ownerIds.every((o) => Math.hypot((all[o]?.x ?? 1e9) - p.x, (all[o]?.y ?? 1e9) - p.y) > 24)
+      );
+    });
+    if (!lonely) throw new Error("no AI star far from own stars on screen");
+    const at = all[lonely.ref] as { x: number; y: number };
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(400);
+    await expect(page.locator(".starcard")).toHaveCount(0);
+    const target = owner.find((o) => {
+      const p = all[o.ref];
+      return !!p && onCanvas.has(o.ref);
+    });
+    if (!target) throw new Error("no own star on screen");
+    const tp = all[target.ref] as { x: number; y: number };
+    await page.mouse.click(tp.x, tp.y);
+    const card = page.locator(".starcard");
+    await expect(card.getByRole("heading")).toHaveText(target.label);
+
+    // keyboard: arrows follow only visible links
+    await map.focus();
+    for (const key of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].flatMap((k) => [k, k, k])) {
+      await map.press(key);
+      const heading = await card.getByRole("heading").textContent();
+      expect(labels.has(heading ?? "")).toBe(true);
+    }
+
+    // Arrow navigation can pan the camera to a neighbour; changing the author scope keeps that view.
+    await map.press("Escape");
+    const beforeSwitch = await settle(
+      page,
+      nodes.map((n) => n.ref),
+    );
+    await author.getByText("ИИ").click();
+    expect(await hidden(page)).toEqual(
+      nodes
+        .filter((n) => n.author !== "agent")
+        .map((n) => n.ref)
+        .sort(),
+    );
+    await author.getByText("Все").click();
+    expect(await hidden(page)).toEqual([]);
+    const back = await screens(
+      page,
+      nodes.map((n) => n.ref),
+    );
+    for (const n of nodes) {
+      const current = back[n.ref];
+      const previous = beforeSwitch[n.ref];
+      if (!current || !previous) throw new Error(`Missing screen position for ${n.ref}`);
+      expect(Math.abs(current.x - previous.x)).toBeLessThan(0.5);
+      expect(Math.abs(current.y - previous.y)).toBeLessThan(0.5);
+    }
+  });
+}
+
+test("3D keeps the same world positions for visible stars in Mine", async ({ page }) => {
+  const nodes = await graph(page);
+  const ownerIds = nodes.filter((n) => n.author === "owner").map((n) => n.ref);
+  await page.goto("./?view=map");
+  const map = page.getByRole("application");
+  await map.getByRole("button", { name: "3D", exact: true }).click();
+  await expect(map.locator("canvas[data-engine]")).toBeVisible();
+  await handle(page);
+  await page.waitForTimeout(1500);
+  const read = () =>
+    page.evaluate((ids) => (window as unknown as { __amemoSky: Handle }).__amemoSky.positions(ids), ownerIds);
+  const all = await read();
+  expect(Object.keys(all).length).toBeGreaterThan(0);
+  await page.getByRole("radiogroup", { name: "Автор" }).getByText("Мои").click();
+  expect((await hidden(page)).length).toBe(nodes.length - ownerIds.length);
+  const mine = await read();
+  for (const id of Object.keys(all)) {
+    expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
+    expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
+  }
+});
+
+for (const width of [390, 412]) {
+  test(`${width}px: the vault name stays on one line, apart from the author switch, and the map keeps its height`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("./?author=mine");
+    const name = page.locator(".home__intro h1");
+    const author = page.getByRole("radiogroup", { name: "Автор" });
+    await expect(author).toBeVisible();
+    const n = await name.boundingBox();
+    const a = await author.boundingBox();
+    if (!n || !a) throw new Error("no header boxes");
+    const line = await name.evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight) || 40);
+    expect(n.height).toBeLessThanOrEqual(line + 1); // one line
+    const overlap = !(
+      n.x + n.width <= a.x ||
+      a.x + a.width <= n.x ||
+      n.y + n.height <= a.y ||
+      a.y + a.height <= n.y
+    );
+    expect(overlap).toBe(false);
+    expect(a.x + a.width).toBeLessThanOrEqual(width);
+    const canvas = await page.getByRole("application").locator("canvas").first().boundingBox();
+    expect(canvas?.height ?? 0).toBeGreaterThan(200);
+    await page.screenshot({ path: info.outputPath(`home-${width}.png`) });
+  });
+}

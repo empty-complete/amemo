@@ -10,11 +10,11 @@ def add(sub, shared, name: str, help: str, run=None, **kw):
     return parser
 
 
-def group(sub, shared, name: str, help: str):
+def group(sub, shared, name: str, help: str, *, metavar="ACTION"):
     """Группа подкоманд (amemo review list|claim|…): без подкоманды — справка группы."""
     parser = add(sub, shared, name, help)
     parser.set_defaults(run=lambda ctx, args: _help(ctx, parser))
-    inner = parser.add_subparsers(dest=f"{name}_command", metavar="ДЕЙСТВИЕ", parser_class=type(parser))
+    inner = parser.add_subparsers(dest=f"{name}_command", metavar=metavar, parser_class=type(parser))
     return parser, inner
 
 
@@ -24,6 +24,6 @@ def _help(ctx, parser) -> int:
 
 
 # модули команд берут add и group отсюда — импорт после них
-from . import agents, backup, bundles, embed, local, ocr, read, setup, tasks, tokens, update, write  # noqa: E402
+from . import agents, backup, bundles, embed, local, maintain, ocr, read, setup, tasks, tokens, update, write  # noqa: E402
 
-COMMANDS = (setup, local, read, write, tasks, bundles, backup, tokens, ocr, embed, agents, update)
+COMMANDS = (setup, local, read, write, tasks, bundles, backup, tokens, ocr, embed, agents, update, maintain)

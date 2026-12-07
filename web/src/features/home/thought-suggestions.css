@@ -1,0 +1,55 @@
+.thought-suggestions {
+  width: 100%;
+  margin-block-start: 1.65rem;
+  color: var(--ink-2);
+}
+.thought-suggestions h2 {
+  margin: 0 0 0.4rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.thought-suggestions ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.thought-suggestions li + li {
+  border-top: 1px solid var(--border);
+}
+.thought-suggestions li a {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 2.85rem;
+  padding: 0.45rem 0.15rem;
+  color: var(--foreground);
+  text-decoration: none;
+}
+.thought-suggestions__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.94rem;
+}
+.thought-suggestions li a:hover .thought-suggestions__title,
+.thought-suggestions li a:focus-visible .thought-suggestions__title {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.thought-suggestions svg,
+.thought-suggestions time,
+.thought-suggestions p {
+  color: var(--ink-2);
+}
+.thought-suggestions time {
+  margin-inline-start: auto;
+  flex: none;
+  font-size: 0.78rem;
+}
+.thought-suggestions p {
+  margin: 0;
+  padding-block: 0.65rem;
+  font-size: 0.88rem;
+}

@@ -325,10 +325,6 @@ def links() -> list[dict]:
             ("@pb10", "@ws100"), ("@an5", "@ws100"), ("@rg2", "@ws100"), ("@dl4", "@ws100"), ("@mast", "@ws100")]
     return ([{"rel": "part_of", "src": s, "dst": d} for s, d in part]
             + [{"rel": "example_of", "src": s, "dst": "@ws100"} for s in ("@ws1", "@ws2", "@ws3", "@ws4")]
-            + [{"rel": "contradicts", "src": "@cal_ws4", "dst": "@an_start", "note": text("worn bearing at WS-4")},
-               {"rel": "contradicts", "src": "@fog", "dst": "@autonomy", "note": text("fog in December")},
-               {"rel": "refines", "src": "@th_edges", "dst": "@th_hacc"},
-               {"rel": "see_also", "src": "@frost", "dst": "@th_edges"}]
             # documents next to what they describe, so the sky has no loose stars
             + [{"rel": "see_also", "src": d, "dst": e} for d, ents in (
                 ("@manual", ("@ws100", "@dl4", "@mast")), ("@sheets", ("@th20", "@pb10", "@an5", "@rg2")),
@@ -406,12 +402,19 @@ KEEP_OPEN = ("@th_hacc", "@cal_ws4", "@fog", "@frost", "@th_edges")
 
 
 def seed(conn, store, docs: Path, person: str) -> dict:
-    from amemo import api
+    from amemo import api, records
 
     write_docs(docs)
     first = api.submit(conn, store, docs, agent=MODEL, proposals=entities() + facts(), links=links(),
                        reason="manual, datasheets, calibration report and maintenance log of the WS-100 network")
     refs = {p["payload"]["ref"]: r["ref"] for p, r in zip(entities() + facts(), first["records"], strict=True)}
+    # These four machine edges are part of the pre-review sample. Keep their original attribution.
+    historical = [{"rel": "contradicts", "src": "@cal_ws4", "dst": "@an_start", "note": text("worn bearing at WS-4")},
+               {"rel": "contradicts", "src": "@fog", "dst": "@autonomy", "note": text("fog in December")},
+               {"rel": "refines", "src": "@th_edges", "dst": "@th_hacc"},
+               {"rel": "see_also", "src": "@frost", "dst": "@th_edges"}]
+    records.commit(conn, [], [dict(edge, src=refs[edge["src"]], dst=refs[edge["dst"]]) for edge in historical],
+                   agent=MODEL, reason="sample history before independent link review")
     notes = person_notes(refs)
     second = api.submit(conn, store, docs, agent=person, proposals=notes, reason="notes from site visits",
                         links=[{"rel": "answers", "src": "@d_heat", "dst": "@q_heat"}])

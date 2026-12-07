@@ -394,6 +394,11 @@ textarea.fld {
   margin: 0;
   font-size: var(--t-section);
 }
+.object-field {
+  display: grid;
+  gap: var(--s-2xs);
+  font-size: var(--t-label);
+}
 .modal__in p {
   margin: 0;
   color: var(--ink-2);
@@ -408,6 +413,9 @@ textarea.fld {
   left: var(--s-md);
   right: var(--s-md);
   max-width: 520px;
+  max-height: calc(100dvh - var(--bar-h) - 2 * var(--s-xs));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin-left: auto;
   border-radius: var(--r-panel);
   background: var(--overlay);
@@ -448,10 +456,16 @@ textarea.fld {
 }
 .quick__foot .pillbtn {
   margin-left: auto;
+  gap: var(--s-xs);
   border: 0;
   cursor: pointer;
 }
-.quick__foot .pillbtn[data-disabled] {
+.quick__foot kbd {
+  color: inherit;
+  background: transparent;
+  box-shadow: none;
+}
+.quick__foot .pillbtn:disabled {
   opacity: 0.5;
   cursor: default;
 }

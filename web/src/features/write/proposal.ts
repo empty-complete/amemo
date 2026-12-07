@@ -1,9 +1,19 @@
 // Документ правки + шаблон вида → предложение check.submit (новая запись или ревизия) и обратно — замечания к полям.
-// Текст — в слот языка (ui/lang): правка — в тот слот, из которого текст показан, новое — в язык интерфейса.
+// Текст — в слот языка (ui/lang): правка — в тот слот, из которого текст показан при открытии (Draft.slots),
+// новое — в слот по буквам самого текста (textLang), а не по языку интерфейса.
 import { issueText } from "../../api/issues";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
-import { editSlot, hasText, type LangString, pickText, withText } from "../../ui/lang";
+import {
+  hasText,
+  LANGS,
+  type Lang,
+  type LangString,
+  pickText,
+  slotFor,
+  slotOf,
+  withText,
+} from "../../ui/lang";
 
 export type Template = components["schemas"]["TemplateView"];
 export type FormField = components["schemas"]["FormField"];
@@ -23,6 +33,9 @@ export interface DraftSource {
   object: string;
   object_name?: string;
   object_version: number;
+  digest?: string;
+  edition?: string;
+  role?: "primary" | "secondary" | "derived";
   media_type?: string | null;
   selectors: { type: string; value: string; label?: string }[];
   quote?: string | null;
@@ -38,6 +51,9 @@ export interface Draft {
   sources: DraftSource[];
   basis?: "author" | "default" | "assumed";
   derived_from?: string[];
+  /** Edit: the slot each text was shown from when the record was opened. A switch of the interface language
+   * before saving must not move the text into another slot or overwrite the other language. */
+  slots?: Partial<Record<TextKey, Lang>>;
   /** Правка: ревизия записи, от которой начат черновик. Черновик хранится и после ухода со страницы — служба
    * сверит этот номер с текущей ревизией и откажет (revision_stale), если запись за это время изменили. */
   revision?: number;
@@ -65,11 +81,18 @@ export const emptyDraft = (kind = "note", target: "atom" | "entity" = "atom"): D
   sources: [],
 });
 
-/** Текст value в поле key тела: в слот правки; пустой — слот убирается, а без текста в слотах — и поле. */
-function putText(payload: Record<string, unknown>, key: string, value: string, lang: string) {
-  const cur = payload[key] as LangString | null | undefined;
-  const next = withText(cur && typeof cur === "object" ? cur : null, value, lang);
-  if (!value) delete next[editSlot(cur, lang)];
+type TextKey = "label" | "summary_plain" | "body";
+
+/** Текст value в поле key тела: в слот правки (fixed — слот, показанный при открытии), новый текст — в слот
+ * по его буквам; пустой — слот убирается, а без текста в слотах — и поле. Другие слоты остаются как были. */
+function putText(payload: Record<string, unknown>, key: string, value: string, lang: string, fixed?: Lang) {
+  const raw = payload[key] as LangString | null | undefined;
+  const cur = raw && typeof raw === "object" ? raw : null;
+  const slot = fixed && LANGS.includes(fixed) ? fixed : slotFor(cur, value, lang);
+  const next: LangString = {};
+  for (const x of LANGS) if (typeof cur?.[x] === "string") next[x] = cur?.[x] as string;
+  if (value.trim()) next[slot] = value;
+  else delete next[slot];
   if (hasText(next)) payload[key] = next;
   else delete payload[key];
 }
@@ -137,9 +160,9 @@ export function toProposal(
   const payload: Record<string, unknown> = structuredClone(opts.base ?? {});
   if (d.target === "entity") payload.entity_class = d.kind;
   else payload.kind = d.kind;
-  putText(payload, "label", d.label.trim(), lang);
-  putText(payload, "summary_plain", d.summary.trim(), lang);
-  putText(payload, "body", t?.body !== "none" ? d.body.trim() : "", lang);
+  putText(payload, "label", d.label, lang, d.slots?.label);
+  putText(payload, "summary_plain", d.summary, lang, d.slots?.summary_plain);
+  putText(payload, "body", t?.body !== "none" ? d.body : "", lang, d.slots?.body);
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   for (const f of form) if (f.key in d.values) put(payload, f, d.values[f.key]);
@@ -159,11 +182,10 @@ export function toProposal(
     ];
   }
   if (d.sources.length) {
-    payload.sources = d.sources.map((s) => ({
-      object: s.object,
-      object_version: s.object_version,
-      selectors: s.selectors,
-      ...(s.quote ? { quote: s.quote } : {}),
+    payload.sources = d.sources.map(({ object_name: _name, media_type: _media, object, quote, ...pin }) => ({
+      ...pin,
+      object: object.startsWith("obj:") ? object : `obj:${object}`,
+      ...(quote ? { quote } : {}),
     }));
     if (payload.basis === "author") delete payload.basis;
   } else {
@@ -200,6 +222,7 @@ export function withSummary<T extends { proposals: Proposal[] }>(body: T): T {
 }
 
 export interface FieldIssues {
+  stale?: boolean;
   label?: string;
   body?: string;
   fields: Record<string, string>;
@@ -211,6 +234,7 @@ export interface FieldIssues {
 export function issuesToFields(issues: CheckIssue[], t: Template | undefined): FieldIssues {
   const out: FieldIssues = { fields: {}, sources: {}, other: [] };
   for (const i of issues) {
+    if (i.code === "revision_stale") out.stale = true;
     const p = i.path ?? "";
     const text = issueText(i);
     const src = p.match(/^sources\[(\d+)\]/);
@@ -242,6 +266,16 @@ export function fromPayload(
   d.label = s(p.label);
   d.summary = s(p.summary_plain ?? p.description);
   d.body = s(p.body);
+  const shown = (x: unknown) => slotOf(x as LangString | null | undefined, lang) ?? undefined;
+  d.slots = Object.fromEntries(
+    (
+      [
+        ["label", shown(p.label)],
+        ["summary_plain", shown(p.summary_plain)],
+        ["body", shown(p.body)],
+      ] as const
+    ).filter(([, v]) => v),
+  ) as Draft["slots"];
   for (const f of t?.form ?? []) {
     if (f.path.startsWith("content.values")) {
       const vals = ((p.content as { values?: Quantity[] } | undefined)?.values ?? []) as Quantity[];

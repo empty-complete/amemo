@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
@@ -47,9 +47,9 @@ function NewCrumbs({ folder }: { folder: string }) {
 
 /** /new — тот же экран записи, открытый в правке: «О чём» из места, вид — из адреса или заметка (разд. 5.9). */
 export function NewRecord({
-  about,
+  about: subject,
   kind,
-  related,
+  related: linkTarget,
   issue,
   folder,
 }: {
@@ -63,7 +63,14 @@ export function NewRecord({
   const { t } = useTranslation();
   const { text } = useText();
   const navigate = useNavigate();
-  const key = draftKey("new", about ?? null);
+  const router = useRouter();
+  const fromMap = useLocation({ select: (location) => location.state.fromMapCard });
+  const canGoBack = useCanGoBack();
+  // Earlier map links put the selected atom in the entity-only subject field.
+  const oldAtomSubject = subject?.startsWith("atm:") ? subject : undefined;
+  const about = oldAtomSubject ? undefined : subject;
+  const related = linkTarget ?? oldAtomSubject;
+  const key = draftKey("new", related ?? about ?? null);
   const [issuesNow] = useState(() => peekIssues(key));
   // забираем после монтирования: StrictMode зовёт инициализатор дважды
   useEffect(() => {
@@ -77,14 +84,22 @@ export function NewRecord({
   if (kind) initial.kind = kind;
   const tpl = templates.data?.find((x) => x.code === initial.kind);
   const aboutKey = tpl?.form.find((f) => f.path === "about")?.key;
+  const subjects = aboutKey && initial.values[aboutKey];
+  if (related?.startsWith("atm:") && aboutKey && Array.isArray(subjects) && subjects.includes(related)) {
+    initial.values[aboutKey] = subjects.filter((ref) => ref !== related);
+  }
   if (about && aboutKey && !initial.values[aboutKey]) initial.values[aboutKey] = [about];
   const aboutLabel = text((aboutRec.data?.payload as { label?: LangString } | undefined)?.label) || undefined;
-  // после записи — к тому, о чём запись (или на главную), а не «назад»: назад может увести из приложения
-  const back = () => (about ? navigate(recordPath(about)) : navigate({ to: "/" }));
+  const back = () => {
+    if (fromMap && canGoBack) return router.history.back();
+    const ref = about ?? related;
+    return ref ? navigate(recordPath(ref)) : navigate({ to: "/" });
+  };
   return (
     <article className="note note--new" aria-label={t("edit.new_title")}>
       <NewCrumbs folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder} />
       <RecordEditor
+        key={key}
         initial={initial}
         labels={about && aboutLabel ? { [about]: aboutLabel } : {}}
         draftKey={key}
@@ -96,7 +111,7 @@ export function NewRecord({
         onRejected={(d, issues) => {
           saveDraft(key, d);
           rejected = { key, issues };
-          navigate({ to: "/new", search: { about, kind: d.kind, folder } as never });
+          navigate({ to: "/new", search: { about, related, kind: d.kind, folder } });
         }}
       />
     </article>

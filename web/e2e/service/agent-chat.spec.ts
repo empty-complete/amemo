@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+
+test("a single keeper retrieves an exact source, suggests groups, and reports a saved snapshot of vault counts", async ({
+  page,
+}) => {
+  await page.goto("./");
+  // a retry starts from the same disconnected keeper as the first attempt
+  for (const slot of ["linker", "reviewer"]) {
+    await page.request.put("/api/v1/chat/agents", { data: { slot, profile: null } });
+  }
+  await page.reload();
+  const field = page.locator("textarea[data-home-input]");
+  const text = "Камертон лежит в зелёной коробке.";
+  await field.fill(text);
+  const added = page.waitForResponse(
+    (r) => r.url().endsWith("/api/v1/submit") && r.request().method() === "POST",
+  );
+  await field.press("Control+Enter");
+  const saved = await (await added).json();
+  const ref = saved.records[0].ref;
+  const bar = page.locator(".keeper-status");
+  await expect(bar).toContainText("Агент не подключён");
+  await bar.getByRole("button").click();
+  const panel = page.getByRole("region", { name: "Хранитель", exact: true });
+  await panel.getByRole("button", { name: "Подключить агента" }).click();
+  const settings = page.getByRole("dialog");
+  const first = settings.getByRole("group", { name: /Личный агент/ });
+  await first.getByRole("combobox").selectOption("codex");
+  await first.getByRole("checkbox").uncheck(); // chat is independent of the OS schedule
+  await first.getByRole("button", { name: "Подключить агента" }).click();
+  const disconnect = first.getByRole("button", { name: "Отключить" });
+  await expect(disconnect).toBeVisible();
+  await expect(bar).toContainText("Codex");
+  await expect(bar).not.toContainText("Claude");
+  // the pressed button is replaced; Escape must start inside the dialog, where a person's focus would be
+  await disconnect.focus();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  const input = panel.getByRole("textbox", { name: "Спросить о своём хранилище…" });
+  await input.fill("Где мой камертон?");
+  await input.press("Enter");
+  const source = panel.getByRole("link").first();
+  await expect(source).toBeVisible();
+  expect(decodeURIComponent((await source.getAttribute("href")) ?? "")).toContain(ref);
+  await expect(panel).toContainText("Нашёл:");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await source.click();
+  await expect(page).toHaveURL(new RegExp(ref.split(":")[1]));
+  await expect(page.getByRole("main").getByRole("heading", { name: text, exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(panel).toBeVisible();
+  await input.fill("Обсудим дальше?");
+  await input.press("Enter");
+  await expect(panel).toContainText("Предыдущий ответ: Нашёл:");
+  const companion = await page.request.post("/api/v1/submit", {
+    data: {
+      proposals: [
+        {
+          target: "atom",
+          payload: {
+            ref: "@check",
+            kind: "note",
+            basis: "author",
+            label: { ru: "Проверка инструмента" },
+            body: { ru: "Перед уроком проверить настройку." },
+            summary_plain: { ru: "Проверка перед уроком" },
+          },
+        },
+      ],
+      links: [{ rel: "see_also", src: ref, dst: "@check" }],
+    },
+  });
+  expect(companion.status(), await companion.text()).toBe(200);
+  const savedCompanion = await companion.json();
+  await panel.getByRole("button", { name: "Предложить группы" }).click();
+  await expect(panel).toContainText("Предложение о группировке");
+  const proposal = panel.getByRole("region", { name: "Предложенная группа" });
+  await expect(proposal.getByRole("link", { name: "Проверка инструмента" })).toBeVisible();
+  await proposal.getByRole("button", { name: "Рассмотреть группу" }).click();
+  await proposal.getByRole("button", { name: "Отмена" }).click();
+  await expect(proposal.getByText("Группа создана.")).toHaveCount(0);
+  await proposal.getByRole("button", { name: "Рассмотреть группу" }).click();
+  await proposal.getByRole("button", { name: "Создать группу" }).click();
+  const open = proposal.getByRole("link", { name: "Показать группу на карте" });
+  await expect(open).toBeVisible();
+  const mid = new URL((await open.getAttribute("href")) ?? "", page.url()).searchParams.get("molecule");
+  const molecule = await (await page.request.get(`/api/v1/molecules/${mid}`)).json();
+  expect(molecule.members.map((m: { ref: string }) => m.ref).sort()).toEqual(
+    [ref, savedCompanion.records[0].ref].sort(),
+  );
+  const base = await (await page.request.get("/api/v1/base")).json();
+  await panel.getByRole("button", { name: "Статистика хранилища" }).click();
+  await expect(bar).toContainText("Изучает статистику");
+  const totals = panel.locator(".keeper-counts");
+  await expect(totals.locator("div").filter({ hasText: "Атомы" }).locator("dd")).toHaveText(
+    String(base.counts.atoms),
+  );
+  await expect(totals.locator("div").filter({ hasText: "Действующие связи" }).locator("dd")).toHaveText(
+    String(base.counts.links),
+  );
+  await expect(bar).toContainText("Свободен");
+  await panel.getByRole("button", { name: "Очистить переписку" }).click();
+  await panel.getByRole("button", { name: "Очистить переписку" }).click();
+  await expect(panel).not.toContainText("Где мой камертон?");
+  await panel.getByRole("button", { name: "Запустить обход" }).click();
+  await expect(panel).toContainText("Обход запрошен");
+  const maintenance = async () => (await page.request.get("/api/v1/maintenance")).json();
+  await expect.poll(async () => (await maintenance()).last_run?.result, { timeout: 30_000 }).toBe("done");
+  const pass = await maintenance();
+  expect(pass.runs.map((r: { role: string }) => r.role)).toEqual(["linker"]);
+  expect(pass.publication.enabled).toBe(false);
+  for (const slot of ["linker", "reviewer"]) {
+    await page.request.put("/api/v1/chat/agents", { data: { slot, profile: null } });
+  }
+  await page.request.post(`/api/v1/molecules/${mid}/dissolve`, { data: { version: 1, reason: "E2E" } });
+  await page.request.post(`/api/v1/changesets/${savedCompanion.changeset_id}/revert`, { data: {} });
+  await page.request.post(`/api/v1/changesets/${saved.changeset_id}/revert`, { data: {} });
+});

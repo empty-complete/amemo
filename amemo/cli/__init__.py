@@ -42,15 +42,16 @@ class _Done(Exception):
         self.status = status
 
 
-def common() -> argparse.ArgumentParser:
+def common(*, json_help="print the result as JSON") -> argparse.ArgumentParser:
     """Общие опции: и до команды, и после неё (amemo --json search … и amemo search … --json)."""
     parent = _Parser(add_help=False)
     parent.add_argument("--json", action="store_true", default=argparse.SUPPRESS,
-                        help="вывод JSON — тот же объект, что отдаёт HTTP")
+                        help=json_help)
     parent.add_argument("--agent", default=argparse.SUPPRESS, metavar="AGENT",
-                        help="агент записи явно: person:<имя> или model:<имя> (person: — не из окружения агента)")
+                        help="set person:<name> or model:<name>. Use person: from your own terminal.")
     parent.add_argument("--lang", default=argparse.SUPPRESS, choices=("ru", "en"),
-                        help="язык подписей и фрагментов (без него — AMEMO_LANG, затем ru, затем en)")
+                        help="select the language of record labels and excerpts, and of the note body where "
+                             "available (defaults to AMEMO_LANG or the configured language)")
     return parent
 
 
@@ -59,12 +60,12 @@ def parser() -> argparse.ArgumentParser:
     from .commands import COMMANDS
 
     shared = common()
-    ap = _Parser(prog=PROG, parents=[shared], description="amemo — база знаний из атомов: поиск, запись, очередь "
-                 "проверки, подборки, бэкап, служба HTTP.",
-                 epilog="Коды выхода: 0 — успех, 1 — окружение, 2 — неверный вызов, 3 — неоднозначность, "
-                        "4 — не найдено, 5 — отказ проверки, 6 — конфликт.")
+    ap = _Parser(prog=PROG, parents=[shared],
+                 description="Write and find notes, explore their connections and manage your amemo vault.",
+                 epilog="Exit codes: 0 success, 1 environment error, 2 invalid command, 3 ambiguous match, "
+                        "4 not found, 5 validation failed, 6 conflict.")
     ap.add_argument("--version", action="version", version=f"{PROG} {__version__}")
-    sub = ap.add_subparsers(dest="command", metavar="КОМАНДА", parser_class=_Parser)
+    sub = ap.add_subparsers(dest="command", metavar="COMMAND", parser_class=_Parser)
     for module in COMMANDS:
         module.register(sub, shared)
     return ap
@@ -91,7 +92,7 @@ def main(argv: Sequence[str] | None = None, *, env: Mapping[str, str] | None = N
         try:
             code = _run(argv, environment, runner, made)
         except KeyboardInterrupt:
-            print("amemo: прервано", file=sys.stderr)
+            print("amemo: interrupted", file=sys.stderr)
             code = 130
         except BrokenPipeError:
             raise
@@ -188,7 +189,7 @@ def report(exc: BaseException, *, as_json: bool, out, err, env: Mapping[str, str
     from ..service import problems
 
     if _auth_failed(exc):
-        exc = CliError("вход в базу не удался: сервер отверг пользователя или пароль", exit=ENV, code="db_auth")
+        exc = CliError("database login failed: the server rejected the user or password", exit=ENV, code="db_auth")
     elif isinstance(exc, settings.SettingsError):
         exc = CliError(str(exc), exit=USAGE, code="settings")
     elif isinstance(exc, backup.BackupError):

@@ -40,6 +40,7 @@ REF_FIELDS = {
         "about[]": "ent",
         "derived_from[]": "atm",
         "scope.project": "ent",
+        "attachments[].object": "obj",
         "sources[].object": "obj",
         "sources[].edition": "ent",
         "content.formula.symbols[].term": "atm",

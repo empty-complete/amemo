@@ -15,7 +15,8 @@ from check_support import atom, entity, source_md, value
 
 PACKS = Path(__file__).with_name("packs")
 PERSON = "person:alice"
-PARTS = {"atoms.jsonl", "entities.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl"}
+PARTS = {"atoms.jsonl", "entities.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl",
+         "splits.jsonl", "molecules.jsonl"}
 
 
 @pytest.fixture
@@ -64,7 +65,10 @@ def test_export_by_tag_closes_over_about_and_links(world, tmp_path):
     assert [(l["rel"], l["src"], l["dst"]) for l in links] == [("see_also", refs["@n"], refs["@m"])]
     assert links[0]["note"] == {"ru": "связаны"} and links[0]["agent"] == PERSON and links[0]["retired_at"] is None
     assert m["format"] == "amem.bundle/1" and {p["name"] for p in m["packs"]} == {"core", "quantities", "ontology"}
-    assert m["counts"] == {"atoms": 2, "entities": 2, "links": 1, "objects": 1, "sources": 1, "concepts": 0}
+    assert m["counts"] == {"atoms": 2, "entities": 2, "links": 1, "objects": 1, "sources": 1,
+                           "concepts": 0, "splits": 0, "molecules": 0}
+    for name in ("splits.jsonl", "molecules.jsonl"):
+        assert (out / name).read_bytes() == b"" and m["parts"][name] == hashlib.sha256(b"").hexdigest()
     assert set(m["parts"]) == PARTS and m["base_id"] == pg.execute(
         "SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
     assert m["agent"] == PERSON and m["selection"]["tags"] == ["shared"] and m["with_files"] is False

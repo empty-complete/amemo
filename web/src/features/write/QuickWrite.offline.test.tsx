@@ -1,0 +1,232 @@
+import { createHash } from "node:crypto";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { TopBar } from "../../app/shell/TopBar";
+import { db } from "../../mocks/db";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { resetQueue } from "./submitQueue";
+
+vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+
+type Put = { id: string; text: string; slot: string; about: string | null };
+
+const puts: Put[] = [];
+const deletes: string[] = [];
+
+function deviceHandlers(put: (body: Put) => Promise<Response> | Response = () => ok()) {
+  server.use(
+    http.put("/api/v1/drafts/:id", async ({ request, params }) => {
+      const body = { ...((await request.json()) as Omit<Put, "id">), id: String(params.id) };
+      puts.push(body);
+      return put(body);
+    }),
+    http.delete("/api/v1/drafts/:id", ({ request, params }) => {
+      // the editor deletes only the generation it saved (ok() answers this updated)
+      expect(new URL(request.url).searchParams.get("updated")).toBe("2026-12-04T00:00:00.000Z");
+      deletes.push(String(params.id));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+}
+
+function ok() {
+  return HttpResponse.json({ id: "x", saved: "device", updated: "2026-12-04T00:00:00.000Z" });
+}
+
+const sha16 = (text: string) => createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
+
+beforeEach(() => {
+  puts.length = 0;
+  deletes.length = 0;
+});
+
+afterEach(() => {
+  window.localStorage.clear();
+  resetQueue();
+});
+
+async function startCapture() {
+  await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  const sheet = await screen.findByRole("dialog");
+  return within(sheet).getByRole("textbox");
+}
+
+test("the editor says saved on device only after the durable write answers", async () => {
+  let release!: () => void;
+  deviceHandlers(() => new Promise<Response>((done) => (release = () => done(ok()))));
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Мысль без сети" } });
+  const sheet = screen.getByRole("dialog");
+  expect(await within(sheet).findByText("Сохраняется…")).toBeVisible();
+  expect(within(sheet).queryByText("Сохранено на устройстве")).toBeNull();
+  await waitFor(() => expect(puts).toHaveLength(1));
+  expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null });
+  expect(puts[0]?.id).toMatch(/^[0-9a-f]{32}$/);
+  release();
+  expect(await within(sheet).findByText("Сохранено на устройстве")).toBeVisible();
+});
+
+test("a failed device write keeps the text and offers Retry", async () => {
+  let fail = true;
+  deviceHandlers(() =>
+    fail
+      ? HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Service unavailable",
+            status: 503,
+            code: "unavailable",
+            detail: "stopped",
+          },
+          { status: 503, headers: { "content-type": "application/problem+json" } },
+        )
+      : ok(),
+  );
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Не потерять" } });
+  const sheet = screen.getByRole("dialog");
+  const alert = await within(sheet).findByText(/Не удалось сохранить на устройстве/);
+  expect(field).toHaveValue("Не потерять");
+  fail = false;
+  await userEvent.click(
+    within(alert.closest("p") as HTMLElement).getByRole("button", {
+      name: "Повторить сохранение на устройстве",
+    }),
+  );
+  expect(await within(sheet).findByText("Сохранено на устройстве")).toBeVisible();
+});
+
+test("a retry after a lost response reuses the delivery key and the base keeps one copy", async () => {
+  deviceHandlers();
+  const keys: string[] = [];
+  let lose = true;
+  let first: unknown = null;
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as { client_key?: string };
+      keys.push(body.client_key ?? "");
+      if (lose) {
+        lose = false;
+        db.submits += 1;
+        first = body;
+        return HttpResponse.error();
+      }
+      return HttpResponse.json({
+        changeset_id: "c",
+        complete: true,
+        records: [{ ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ff", label: "x" }],
+        queued: [],
+        report: {},
+        replayed: true,
+      });
+    }),
+  );
+  const text = "Одна мысль\n\n  второй абзац  ";
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  const sheet = screen.getByRole("dialog");
+  const retry = await within(sheet).findByRole("button", { name: "Повторить" });
+  await userEvent.click(retry);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(first).not.toBeNull();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
+  const id = puts[0]?.id;
+  expect(keys[0]).toBe(`draft:${id}:${sha16(text)}`);
+  await waitFor(() => expect(deletes).toContain(id));
+  expect(await screen.findByText("Сохранено в базе")).toBeVisible();
+});
+
+test("two quick captures are two device drafts with their own IDs", async () => {
+  deviceHandlers();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Первая" } });
+  await waitFor(() => expect(puts).toHaveLength(1));
+  fireEvent.keyDown(field, { code: "KeyN", ctrlKey: true });
+  await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue(""));
+  fireEvent.change(within(screen.getByRole("dialog")).getByRole("textbox"), { target: { value: "Вторая" } });
+  await waitFor(() => expect(puts).toHaveLength(2));
+  expect(new Set(puts.map((p) => p.id)).size).toBe(2);
+  expect(puts.map((p) => p.text)).toEqual(["Первая", "Вторая"]);
+});
+
+test("a private span never reaches the device and turning private forgets the earlier copy", async () => {
+  deviceHandlers();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Открыто" } });
+  await waitFor(() => expect(puts).toHaveLength(1));
+  fireEvent.change(field, { target: { value: "Открыто <private>тайна</private>" } });
+  await waitFor(() => expect(deletes).toEqual([puts[0]?.id]));
+  await new Promise((r) => setTimeout(r, 400));
+  expect(puts).toHaveLength(1);
+  expect(puts.some((p) => p.text.includes("тайна"))).toBe(false);
+});
+
+test("clearing the text while the first device write is running still forgets the device copy", async () => {
+  let release!: () => void;
+  deviceHandlers(() => new Promise<Response>((done) => (release = () => done(ok()))));
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Передумал" } });
+  await waitFor(() => expect(puts).toHaveLength(1));
+  fireEvent.change(field, { target: { value: "" } });
+  release();
+  await waitFor(() => expect(deletes).toEqual([puts[0]?.id]));
+});
+
+test("a held draft of this vault is offered for recovery as a new draft and its held copy goes after the base confirms", async () => {
+  const heldId = "9".repeat(32);
+  const token = `held/${heldId}.0000abcd.json`;
+  const removed: string[] = [];
+  deviceHandlers();
+  server.use(
+    http.get("/api/v1/drafts", () =>
+      HttpResponse.json({
+        drafts: [
+          {
+            v: 1,
+            id: heldId,
+            text: "Сохранённый при конфликте ключа",
+            slot: "ru",
+            about: null,
+            updated: "2026-12-04T00:00:00.000Z",
+            file: token,
+            state: "conflict",
+            held: { reason: "conflict" },
+          },
+          {
+            v: 1,
+            id: "8".repeat(32),
+            slot: "ru",
+            updated: null,
+            file: `${"8".repeat(32)}.json`,
+            state: "private",
+          },
+        ],
+      }),
+    ),
+    http.delete(`/api/v1/drafts/${heldId}`, ({ request }) => {
+      removed.push(new URL(request.url).searchParams.get("file") ?? "");
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await renderWithApp(<TopBar />);
+  await startCapture();
+  const sheet = screen.getByRole("dialog");
+  await userEvent.click(await within(sheet).findByText("Нужно ваше решение"));
+  await userEvent.click(within(sheet).getByRole("button", { name: /Сохранённый при конфликте ключа/ }));
+  const field = within(screen.getByRole("dialog")).getByRole("textbox");
+  expect(field).toHaveValue("Сохранённый при конфликте ключа");
+  fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(removed).toEqual([token]));
+  expect(puts.every((p) => p.id !== heldId)).toBe(true);
+});

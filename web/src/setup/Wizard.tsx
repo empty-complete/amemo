@@ -293,7 +293,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   } else if (step === "agents") {
     body = (
       <ul className="wz__list">
-        {(["claude", "codex", "orca"] as const).map((a) => (
+        {(["claude", "codex", "opencode", "orca"] as const).map((a) => (
           <li key={a} className="wz__row">
             <input
               id={`agent-${a}`}
@@ -404,13 +404,20 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
               </Button>
             </li>
           </ol>
-          <p
-            className="wz__meta wz__plugin-state"
-            role="status"
-            data-state={plugin?.synced ? "done" : "waiting"}
-          >
-            {plugin?.synced ? t("plugin.synced") : t("plugin.waiting")}
-          </p>
+          {plugin &&
+            ("error" in plugin ? (
+              <p className="wz__error" role="alert">
+                {plugin.error}
+              </p>
+            ) : (
+              <p
+                className="wz__meta wz__plugin-state"
+                role="status"
+                data-state={plugin.synced ? "done" : "waiting"}
+              >
+                {plugin.synced ? t("plugin.synced") : t("plugin.waiting")}
+              </p>
+            ))}
         </div>
         <PluginHowTo file={file} />
       </div>

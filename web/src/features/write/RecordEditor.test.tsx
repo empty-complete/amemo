@@ -1,7 +1,13 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "../record/RecordPage";
+import { emptyDraft } from "./proposal";
+import { RecordEditor } from "./RecordEditor";
 import { resetQueue, UNDO_MS } from "./submitQueue";
 
 vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
@@ -13,6 +19,75 @@ const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 afterEach(() => {
   resetQueue();
   vi.useRealTimers();
+});
+
+const selected = "CUT-FIXTURE";
+const body = `before ${selected} after ${selected}`;
+
+async function startCut() {
+  const user = userEvent.setup();
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const pending = new Promise<void>((ok, fail) => {
+    resolve = ok;
+    reject = fail;
+  });
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockReturnValue(pending);
+  const { unmount } = await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body }}
+      draftKey="cut-fixture"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
+  const view = EditorView.findFromDOM(textbox);
+  if (!view) throw new Error("Missing CodeMirror editor");
+  const anchor = body.indexOf(selected);
+  act(() => view.dispatch({ selection: { anchor, head: anchor + selected.length } }));
+  fireEvent.contextMenu(textbox);
+  await user.click(await screen.findByRole("menuitem", { name: /Вырезать/ }));
+  await waitFor(() => expect(write).toHaveBeenCalledWith(selected));
+  expect(textbox).toHaveTextContent(body);
+  return { view, textbox, resolve, reject, unmount };
+}
+
+test("отказ буфера при вырезании сохраняет текст и показывает причину", async () => {
+  const { textbox, reject } = await startCut();
+  await act(async () => reject(new DOMException("Denied", "NotAllowedError")));
+  expect(textbox).toHaveTextContent(body);
+  expect(screen.getByRole("alert")).toHaveTextContent(/Не удалось скопировать/);
+  expect(screen.getByRole("alert")).toBeVisible();
+});
+
+test("вырезание удаляет только скопированное выделение после успешной записи", async () => {
+  const { textbox, resolve } = await startCut();
+  await act(async () => resolve());
+  expect(textbox.textContent).toBe(body.replace(selected, ""));
+});
+
+test("смена выделения на тот же текст в другом месте отменяет удаление", async () => {
+  const { textbox, view, resolve } = await startCut();
+  const anchor = body.lastIndexOf(selected);
+  act(() => view.dispatch({ selection: { anchor, head: anchor + selected.length } }));
+  await act(async () => resolve());
+  expect(textbox).toHaveTextContent(body);
+  expect(view.state.selection.main.from).toBe(anchor);
+});
+
+test("правка во время записи в буфер сохраняет изменённый текст", async () => {
+  const { textbox, view, resolve } = await startCut();
+  act(() => view.dispatch({ changes: { from: body.length, insert: "!" }, userEvent: "input.type" }));
+  await act(async () => resolve());
+  expect(textbox).toHaveTextContent(`${body}!`);
+});
+
+test("закрытый редактор не получает отложенное удаление", async () => {
+  const { unmount, view, resolve } = await startCut();
+  unmount();
+  await act(async () => resolve());
+  expect(view.state.doc.toString()).toBe(body);
 });
 
 test("своя заметка правится: заголовок → новая ревизия после окна отмены", async () => {
@@ -41,6 +116,59 @@ test("пустой заголовок — замечание проверки у
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Заголовок" })).toHaveAttribute("aria-invalid", "true");
+});
+
+const guidanceRu = 'Укажите  «A: B» и `field["code"]`.';
+const guidanceEn = 'Give  “A: B” and `field["code"]`.';
+
+test.each([
+  ["ru", "template", guidanceEn],
+  ["ru", "ucum", guidanceEn],
+  ["ru", "template", 'См. `drawing.designation.long_code`: "A: １２".'],
+  ["en", "template", guidanceEn],
+  ["en", "template", guidanceRu],
+])("editor displays the %s service response verbatim (%s, %s)", async (locale, code, message) => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let language: string | null = null;
+  server.use(
+    http.post("/api/v1/submit", ({ request }) => {
+      language = request.headers.get("Accept-Language");
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Rejected by the check",
+          code: "check_rejected",
+          status: 422,
+          issues: [
+            {
+              code,
+              severity: "violation",
+              message,
+              path: code === "ucum" ? "content.values[0].unit" : "label",
+              ref: "proposals[0]",
+            },
+          ],
+        },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  await i18n.changeLanguage(locale);
+  try {
+    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: i18n.t("edit.edit") }));
+    await user.click(await screen.findByRole("button", { name: i18n.t("edit.save") }));
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+    const alert = await screen.findByRole("alert");
+    expect(language).toBe(locale);
+    expect(alert).toBeVisible();
+    expect(alert.textContent).toBe(message);
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("ru");
+    });
+  }
 });
 
 test("запись модели правится: подсказка о статусе; «Поставить на проверку» — в меню «Ещё»", async () => {

@@ -1,6 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { forwardRef, useImperativeHandle } from "react";
+import big from "../../mocks/fixtures/graph-big.json";
+import { limitOverview } from "../../mocks/handlers-c";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { skyBus } from "./bus";
 import type { Sky as SkyModel } from "./model";
@@ -37,7 +41,7 @@ vi.mock("./SkyCanvas", () => ({
             onClick={() => p.onSelect(n.id)}
             onDoubleClick={() => p.onOpen(n.id)}
           >
-            звезда {n.label}
+            {n.label}
           </button>
         ))}
       </div>
@@ -51,10 +55,15 @@ const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 test("выбор звезды показывает панель; «Открыть» ведёт на запись", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<Sky centerRef={E3} height={440} />, `/entity/${E3}`);
-  await user.click(await screen.findByRole("button", { name: "звезда Погрешность влажности В-2: ±2 %" }));
-  const card = screen.getByRole("region", { name: "Выбранная звезда" });
+  await user.click(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" }));
+  const card = screen.getByRole("region", { name: "Выбранный атом" });
+  const writeAction = within(card).getByRole<HTMLAnchorElement>("link", { name: /заметк/i });
+  const writeUrl = new URL(writeAction.href);
+  expect(writeUrl.searchParams.get("related")).toBe(A3);
+  expect(writeUrl.searchParams.has("about")).toBe(false);
   expect(card).toHaveTextContent("Погрешность влажности В-2: ±2 %");
-  expect(card).toHaveTextContent("Ждёт проверки");
+  expect(card).not.toHaveTextContent("Ждёт проверки");
+  expect(await within(card).findByRole("time")).toHaveAttribute("datetime");
   expect(
     await within(card).findByText(/только в диапазоне от 10 до 90/, {}, { timeout: 4000 }),
   ).toBeInTheDocument();
@@ -64,31 +73,32 @@ test("выбор звезды показывает панель; «Открыт�
 
 test("подпись неба говорит, сколько звёзд и как ходить", async () => {
   await renderWithApp(<Sky centerRef={E3} height={440} />, `/entity/${E3}`);
-  expect(await screen.findByRole("application", { name: /Небо: 19 звёзд, 21 связей/ })).toBeInTheDocument();
+  expect(
+    await screen.findByRole("application", {
+      name: /Карта памяти. 19 записей, 21 связь. Стрелки.*Enter.*Esc/,
+    }),
+  ).toBeInTheDocument();
 });
 
 test("глубина 1 уменьшает окрестность", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Sky centerRef={E3} height={440} />, `/entity/${E3}`);
-  await screen.findByRole("application", { name: /19 звёзд/ });
+  await screen.findByRole("application", { name: /19 записей/ });
   await user.click(screen.getByRole("radio", { name: "Глубина 1" }));
-  expect(await screen.findByRole("application", { name: /Небо: \d звёзд/ })).toBeInTheDocument();
+  expect(await screen.findByRole("application", { name: /Карта памяти. \d запис/ })).toBeInTheDocument();
 });
 
 test("предел — честная строка", async () => {
-  await renderWithApp(<Sky project="big" height={440} />, "/");
-  expect(
-    await screen.findByText(
-      "Показано 300 звёзд из 420: объекты и самые связанные записи. Ищите или откройте объект.",
-    ),
-  ).toBeInTheDocument();
+  server.use(http.get("/api/v1/graph", () => HttpResponse.json(limitOverview(big, 300))));
+  await renderWithApp(<Sky centerRef={E3} height={440} />, `/entity/${E3}`);
+  expect(await screen.findByText("Показано записей: 300 из 420.")).toBeInTheDocument();
 });
 
 test("клавиши: стрелка выбирает, Enter открывает, Esc снимает; aria-live говорит, что выбрано", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<Sky centerRef={A3} height={340} />, `/atom/${A3}`);
   const sky = await screen.findByRole("application");
-  await screen.findByRole("button", { name: /звезда/, pressed: false }).catch(() => null);
+  await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %", pressed: false });
   sky.focus();
   await user.keyboard("{ArrowRight}");
   await waitFor(() =>
@@ -97,7 +107,7 @@ test("клавиши: стрелка выбирает, Enter открывает,
     ).toBeInTheDocument(),
   );
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("region", { name: "Выбранная звезда" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Выбранный атом" })).not.toBeInTheDocument();
   await user.keyboard("{ArrowRight}{Enter}");
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
@@ -107,14 +117,14 @@ test("фильтр приглушает, а не убирает", async () => {
     <Sky height={440} filter={{ families: new Set(["object"]), pendingOnly: false }} />,
     "/",
   );
-  const a3 = await screen.findByRole("button", { name: "звезда Погрешность влажности В-2: ±2 %" });
+  const a3 = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
   expect(a3).toHaveAttribute("data-dim", "true");
-  expect(screen.getByRole("button", { name: "звезда Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
+  expect(screen.getByRole("button", { name: "Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
 });
 
 test("событие «запись создана» добавляет звезду и выбирает её", async () => {
   await renderWithApp(<Sky centerRef={E3} height={440} />, `/entity/${E3}`);
-  await screen.findByRole("application", { name: /19 звёзд/ });
+  await screen.findByRole("application", { name: /19 записей/ });
   skyBus.emit({
     star: {
       id: "atm:new",

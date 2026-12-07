@@ -1,0 +1,123 @@
+import { useRouterState } from "@tanstack/react-router";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { useState } from "react";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { CaptureHome } from "./CaptureHome";
+import { ThoughtSuggestions } from "./ThoughtSuggestions";
+
+const endpoint = "/api/v1/thought-suggestions";
+const row = (title: string) => ({
+  ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
+  title,
+  recorded_at: "2026-11-03T10:00:00Z",
+});
+
+function Composer() {
+  const [text, setText] = useState("");
+  return (
+    <>
+      <textarea aria-label="Thought" value={text} onChange={(e) => setText(e.target.value)} />
+      <ThoughtSuggestions text={text} scope="session" />
+    </>
+  );
+}
+
+test("recent links become ranked results after a pause and stale answers cannot replace them", async () => {
+  const sent: string[] = [];
+  let release: () => void = () => {};
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.post(endpoint, async ({ request }) => {
+      expect(new URL(request.url).search).toBe("");
+      const { text } = (await request.json()) as { text: string };
+      sent.push(text);
+      if (text === "orchard") await delayed;
+      return HttpResponse.json([row(text || "Недавняя запись")]);
+    }),
+  );
+  await renderWithApp(<Composer />);
+  const field = screen.getByRole("textbox");
+  field.focus();
+  const recent = await screen.findByRole("link", { name: /Недавняя запись/ });
+  expect(recent).toHaveAttribute("href", `/atom/${encodeURIComponent(row("").ref)}?view=human`);
+  fireEvent.change(field, { target: { value: "orch" } });
+  fireEvent.change(field, { target: { value: "orchard" } });
+  expect(screen.queryByRole("link")).toBeNull();
+  await waitFor(() => expect(sent).toEqual(["", "orchard"]));
+  fireEvent.change(field, { target: { value: "сад" } });
+  await screen.findByRole("link", { name: /сад/ });
+  release();
+  expect(await screen.findByRole("heading", { name: "Похожие мысли" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /orchard/ })).toBeNull();
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: "" } });
+  expect(await screen.findByRole("link", { name: /Недавняя запись/ })).toBeVisible();
+});
+
+test("a private draft stays in the recent view and never sends its text", async () => {
+  const sent: string[] = [];
+  server.use(
+    http.post(endpoint, async ({ request }) => {
+      sent.push(((await request.json()) as { text: string }).text);
+      return HttpResponse.json([]);
+    }),
+  );
+  await renderWithApp(<Composer />);
+  const field = screen.getByRole("textbox");
+  await screen.findByText("Здесь появятся ваши сохранённые записи.");
+  fireEvent.change(field, { target: { value: "public < PRİVATE > секрет" } });
+  expect(screen.getByRole("heading", { name: "Недавние записи" })).toBeVisible();
+  // Wait beyond the debounce, then exercise a real request and the empty-related state.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  fireEvent.change(field, { target: { value: "Моя мысль" } });
+  await screen.findByText("Похожих мыслей пока нет.");
+  expect(sent).toEqual(["", "Моя мысль"]);
+});
+
+test("a failed request can be retried", async () => {
+  server.use(http.post(endpoint, () => HttpResponse.error()));
+  await renderWithApp(<Composer />);
+  await screen.findByText("Не удалось загрузить записи.");
+  server.use(http.post(endpoint, () => HttpResponse.json([row("Second attempt")])));
+  fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("link", { name: /Second attempt/ })).toBeVisible();
+});
+
+function CaptureOrNote() {
+  const home = useRouterState({ select: (state) => state.location.pathname === "/" });
+  return home ? <CaptureHome mapEnabled={false} /> : <h1>Opened note</h1>;
+}
+
+test.each(["", "a typed thought"])("keyboard Back restores suggestion context for %j", async (text) => {
+  server.use(http.post(endpoint, () => HttpResponse.json([row("Existing note")])));
+  const { router, client } = await renderWithApp(<CaptureOrNote />);
+  if (text) {
+    const field = await screen.findByRole("textbox");
+    fireEvent.change(field, { target: { value: "temporary fragment" } });
+    fireEvent.change(field, { target: { value: text } });
+  }
+  const link = await screen.findByRole("link", { name: /Existing note/ });
+  link.focus();
+  await userEvent.keyboard("{Enter}");
+  await screen.findByRole("heading", { name: "Opened note" });
+  // Both the intermediate keystrokes and the completed query disappear on leaving the composer.
+  await waitFor(() => {
+    const keys = client
+      .getQueryCache()
+      .findAll({ queryKey: ["thought-suggestions"] })
+      .map((q) => q.queryKey.at(-1));
+    expect(keys.filter(Boolean)).toEqual([]);
+  });
+  await act(() => router.history.back());
+  const target = text
+    ? await screen.findByRole("heading", { name: "Похожие мысли" })
+    : await screen.findByRole("link", { name: /Existing note/ });
+  await waitFor(() => expect(target).toHaveFocus());
+  localStorage.clear();
+  sessionStorage.clear();
+});

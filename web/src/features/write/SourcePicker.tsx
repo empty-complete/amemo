@@ -3,8 +3,7 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { apiFetch } from "../../api/auth";
-import { ApiError, problemText, problemTitle } from "../../api/errors";
+import { ApiError, problemText } from "../../api/errors";
 import { contentUrl, type ObjectType, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { AuthedImg } from "../../ui/FileLink";
@@ -16,22 +15,11 @@ import { SheetPreview } from "../source/SheetPreview";
 import { fileType } from "../source/SourcePanel";
 import { TextFragment } from "../source/TextFragment";
 import type { DraftSource } from "./proposal";
+import { uploadObject } from "./uploadObject";
 
 const PdfPage = lazy(() => import("../source/PdfPage"));
 const DocxView = lazy(() => import("../source/DocxView"));
 type Obj = components["schemas"]["ObjectView"];
-
-/** Загрузка файла: служба кладёт его в папку документов; тот же файл — тот же объект (200). */
-async function upload(file: File): Promise<Obj> {
-  const fd = new FormData();
-  fd.append("file", file);
-  const res = await apiFetch(`${location.origin}/api/v1/objects`, { method: "POST", body: fd });
-  if (!res.ok) {
-    const p = (await res.json().catch(() => ({}))) as { title?: string; detail?: string; code?: string };
-    throw new ApiError(res.status, problemTitle(p.code, res.status, p.title), p.detail, p.code);
-  }
-  return (await res.json()) as Obj;
-}
 
 /** Bbox протяжкой по картинке: доли ширины и высоты, как селектор amemo. */
 function BoxPick({ src, alt, onPick }: { src: string; alt: string; onPick: (b: string) => void }) {
@@ -104,7 +92,11 @@ export function SourcePicker({
   const found = list.data?.pages.flatMap((p) => p.items) ?? [];
   const [slide, setSlide] = useState(1);
   const fileInput = useRef<HTMLInputElement>(null);
-  const last = obj?.versions[obj.versions.length - 1];
+  const latest = obj?.versions.at(-1);
+  const version =
+    obj?.uploaded_version === undefined ? latest : obj.versions.find((v) => v.n === obj.uploaded_version);
+  // Cached page counts and sheet names in ObjectView describe the latest version.
+  const pageCount = version === latest ? obj?.pages : undefined;
   const reset = () => {
     setObj(null);
     setQuote("");
@@ -114,9 +106,13 @@ export function SourcePicker({
     setErr(null);
   };
   const kind = obj ? fileKind(obj) : null;
-  const sheets = useSheetNames(obj?.id ?? "", kind === "sheet" ? last?.n : undefined, obj?.sheets);
+  const sheets = useSheetNames(
+    obj?.id ?? "",
+    kind === "sheet" ? version?.n : undefined,
+    version === latest ? obj?.sheets : undefined,
+  );
   const done = () => {
-    if (!obj || !last) return;
+    if (!obj || !version) return;
     const selectors =
       kind === "pdf"
         ? [{ type: "page", value: String(page) }]
@@ -124,9 +120,10 @@ export function SourcePicker({
           ? [{ type: "slide", value: String(slide) }]
           : place;
     onPick({
-      object: obj.id,
+      object: `obj:${obj.id}`,
       object_name: obj.original_name,
-      object_version: last.n,
+      object_version: version.n,
+      ...(version.digest ? { digest: version.digest } : {}),
       media_type: obj.media_type,
       selectors,
       quote: quote.trim() || null,
@@ -179,7 +176,7 @@ export function SourcePicker({
                     const f = e.target.files?.[0];
                     if (!f) return;
                     try {
-                      const o = await upload(f);
+                      const o = await uploadObject(f);
                       qc.invalidateQueries({ queryKey: ["objects"] });
                       setObj(o);
                     } catch (x) {
@@ -237,7 +234,7 @@ export function SourcePicker({
             </>
           ) : (
             <div className="pick__place">
-              {kind === "pdf" && last && (
+              {kind === "pdf" && version && (
                 <>
                   <div className="pick__row">
                     <Button
@@ -253,7 +250,7 @@ export function SourcePicker({
                     <Button
                       size="sm"
                       variant="ghost"
-                      isDisabled={!!obj.pages && page >= obj.pages}
+                      isDisabled={!!pageCount && page >= pageCount}
                       onPress={() => setPage((p) => p + 1)}
                       aria-label={t("pick.next")}
                     >
@@ -264,7 +261,7 @@ export function SourcePicker({
                   <Suspense fallback={<RegionState state="loading" />}>
                     <div className="pick__preview">
                       <PdfPage
-                        url={contentUrl(obj.id, last.n)}
+                        url={contentUrl(obj.id, version.n)}
                         page={page}
                         quotes={quote ? [quote] : []}
                         onSelectText={setQuote}
@@ -273,13 +270,13 @@ export function SourcePicker({
                   </Suspense>
                 </>
               )}
-              {kind === "sheet" && last && sheets.pending && <RegionState state="loading" />}
-              {kind === "sheet" && last && !sheets.pending && (
+              {kind === "sheet" && version && sheets.pending && <RegionState state="loading" />}
+              {kind === "sheet" && version && !sheets.pending && (
                 <>
                   <p className="muted">{t("pick.range_hint")}</p>
                   <SheetPreview
                     id={obj.id}
-                    version={last.n}
+                    version={version.n}
                     sheets={sheets.names}
                     cited={[]}
                     onPick={(sheet, range) =>
@@ -308,23 +305,23 @@ export function SourcePicker({
                   </label>
                 </>
               )}
-              {kind === "image" && last && (
+              {kind === "image" && version && (
                 <>
                   <p className="muted">{t("pick.box_hint")}</p>
                   <BoxPick
-                    src={contentUrl(obj.id, last.n)}
+                    src={contentUrl(obj.id, version.n)}
                     alt={obj.original_name ?? ""}
                     onPick={(b) => setPlace([{ type: "bbox", value: b }])}
                   />
                 </>
               )}
-              {kind === "text" && last && (
+              {kind === "text" && version && (
                 <>
                   <p className="muted">{t("pick.select_hint")}</p>
                   <div className="pick__preview">
                     <TextFragment
                       id={obj.id}
-                      version={last.n}
+                      version={version.n}
                       quotes={quote ? [quote] : []}
                       onSelectText={(s, [a, b]) => {
                         setQuote(s);
@@ -334,17 +331,17 @@ export function SourcePicker({
                   </div>
                 </>
               )}
-              {kind === "docx" && last && (
+              {kind === "docx" && version && (
                 <>
                   <p className="muted">{t("pick.select_hint")}</p>
                   <div className="pick__preview">
                     <SelectQuote onQuote={setQuote}>
                       <Suspense fallback={<RegionState state="loading" />}>
                         <DocxView
-                          url={contentUrl(obj.id, last.n)}
+                          url={contentUrl(obj.id, version.n)}
                           quotes={quote ? [quote] : []}
                           fallback={
-                            <TextFragment id={obj.id} version={last.n} quotes={quote ? [quote] : []} />
+                            <TextFragment id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
                           }
                         />
                       </Suspense>
@@ -352,23 +349,23 @@ export function SourcePicker({
                   </div>
                 </>
               )}
-              {kind === "md" && last && (
+              {kind === "md" && version && (
                 <>
                   <p className="muted">{t("pick.select_hint")}</p>
                   <div className="pick__preview">
                     <SelectQuote onQuote={setQuote}>
-                      <MarkdownView id={obj.id} version={last.n} quotes={quote ? [quote] : []} />
+                      <MarkdownView id={obj.id} version={version.n} quotes={quote ? [quote] : []} />
                     </SelectQuote>
                   </div>
                 </>
               )}
-              {kind === "slides" && last && (
+              {kind === "slides" && version && (
                 <>
                   <p className="muted">{t("pick.select_hint")}</p>
                   <div className="pick__preview">
                     <SlidesView
                       id={obj.id}
-                      version={last.n}
+                      version={version.n}
                       slide={slide}
                       onSlide={setSlide}
                       quotes={quote ? [quote] : []}
