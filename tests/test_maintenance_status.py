@@ -32,7 +32,7 @@ def test_fresh_vault_is_off_with_all_fields(kb, tmp_path):
     assert s["executors"]["linker"] == {"client": "claude-code", "model": "claude-opus-5-5", "source": "default",
                                         "available": True, "reason": None}
     assert s["publication"]["enabled"] is False and s["publication"]["reason"] == "model_unattested"
-    assert s["publication"]["label"].startswith("The reviewer's client does not report")
+    assert s["publication"]["label"].startswith("Automatic publication needs two different observed models")
     assert {u["client"] for u in s["unsupported_executors"]} == {"cowork", "claude-code-cloud"}
 
 

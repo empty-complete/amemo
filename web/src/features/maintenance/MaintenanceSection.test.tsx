@@ -77,7 +77,7 @@ test("рецензент без удостоверенной модели: св�
     .closest(".mnt__review") as HTMLElement;
   expect(review).toHaveAttribute("data-ok", "false");
   expect(
-    within(review).getByText(/Программа рецензента не сообщает, какая модель ответила/),
+    within(review).getByText(/нужны две разные подтверждённые модели/),
   ).toBeInTheDocument();
   expect(within(review).getByText("gpt-5.5-codex")).toBeInTheDocument();
   expect(screen.getByText("3 предложенные связи ждут.")).toBeInTheDocument();

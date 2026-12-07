@@ -137,7 +137,10 @@ test("the keeper shows the proposed revisions and reports when confirmation find
   server.use(
     http.post(`/api/v1/chat/conversations/linker/turns/${turn.id}/apply`, async ({ request }) => {
       submitted.push(await request.json());
-      return HttpResponse.json({ code: "stale_grouping" }, { status: 409 });
+      return HttpResponse.json(
+        { type: "about:blank", title: "Conflict", status: 409, code: "stale_grouping" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
     }),
   );
   const applied = vi.fn();

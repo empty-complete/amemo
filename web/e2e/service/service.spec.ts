@@ -110,10 +110,21 @@ test("проверка: Y — решено в службе после окна; 
   await page.goto("./review?who=model");
   const list = page.getByRole("listbox", { name: "Очередь проверки" });
   await expect(list.getByRole("option")).toHaveCount(2);
-  await list.getByRole("option").first().click();
+  // порядок пунктов с одинаковым временем задаёт служба; берём пункт, у которого есть похожие записи
+  const issues = page.getByRole("region", { name: "Замечания проверки" });
+  for (const option of await list.getByRole("option").all()) {
+    await option.click();
+    await expect(option).toHaveAttribute("aria-selected", "true");
+    const linked = await issues
+      .getByRole("link")
+      .first()
+      .waitFor({ timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+    if (linked) break;
+  }
   const id = new URL(page.url()).pathname.split("/").pop() as string;
   // похожие записи — ссылками на записи, а не @именами пачки (ядро: check._details)
-  const issues = page.getByRole("region", { name: "Замечания проверки" });
   await expect(issues.getByRole("link").first()).toBeVisible();
   await expect(issues).not.toContainText("@");
   await page.keyboard.press("y");
@@ -143,7 +154,8 @@ test("очередь по документам: пункт знает докум
   // смысловую проверку показывает вкладка «Разбирает модель», остальное — «Ждут вас»
   await page.goto(`./review?group=source${hit?.reason === "semantic" ? "&who=model" : ""}`);
   const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  await expect(list.locator(".qhead").first()).toContainText(named as string);
+  // заголовок группы называет документ пункта (порядок групп одного размера — по имени)
+  await expect(list.locator(".qhead").filter({ hasText: named as string })).toHaveCount(1);
   await axe(page);
   expect(problems).toEqual([]);
 });
