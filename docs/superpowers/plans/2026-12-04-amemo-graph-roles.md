@@ -136,9 +136,9 @@
 
 ## 4. Подготовка стенда
 
-- [ ] Поднять **только** тестовую базу: `docker compose --profile test up -d --wait db-test`. Ожидается контейнер на `localhost:5433`.
-- [ ] Проверить базовую линию: `python -m pytest tests/test_recipes_graph.py tests/test_service_read.py -q`. Ожидается PASS. Падение до начала работ записать в отчёт и не чинить в рамках этого плана.
-- [ ] Не задавать `AMEMO_DSN` на рабочую базу. Для e2e со службой создать пустую базу на тестовом сервере, например `createdb -h localhost -p 5433 -U test amemo_roles_e2e` (пароль `test`).
+- [x] Поднять **только** тестовую базу: `docker compose --profile test up -d --wait db-test`. Ожидается контейнер на `localhost:5433`.
+- [x] Проверить базовую линию: `python -m pytest tests/test_recipes_graph.py tests/test_service_read.py -q`. Ожидается PASS. Падение до начала работ записать в отчёт и не чинить в рамках этого плана.
+- [x] Не задавать `AMEMO_DSN` на рабочую базу. Для e2e со службой создать пустую базу на тестовом сервере, например `createdb -h localhost -p 5433 -U test amemo_roles_e2e` (пароль `test`).
 
 ---
 
@@ -147,7 +147,7 @@
 **Files:**
 - Test: `tests/test_graph_roles.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 """graph_roles: детерминированные метрики смысловой проекции (правила graph-roles/1) — оракул из правил связывания."""
@@ -303,7 +303,7 @@ def test_order_of_input_does_not_change_the_result(seed):
     assert graph_roles.compute(shuffled_nodes, shuffled_pairs) == graph_roles.compute(nodes, pairs)
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `python -m pytest tests/test_graph_roles.py -q`
 Expected: FAIL, ошибка сбора `ImportError: cannot import name 'graph_roles' from 'amemo'`.
@@ -313,7 +313,7 @@ Expected: FAIL, ошибка сбора `ImportError: cannot import name 'graph_
 **Files:**
 - Create: `amemo/graph_roles.py`
 
-- [ ] **Step 1: Write minimal implementation**
+- [x] **Step 1: Write minimal implementation**
 
 ```python
 """Роли атомов в смысловой проекции (правила graph-roles/1). Чистые функции: без базы и ввода-вывода.
@@ -547,17 +547,17 @@ def compute(nodes, accepted_pairs, unreviewed_pairs=()) -> dict:
     }
 ```
 
-- [ ] **Step 2: Run test to verify it passes**
+- [x] **Step 2: Run test to verify it passes**
 
 Run: `python -m pytest tests/test_graph_roles.py -q`
 Expected: PASS (15 tests).
 
-- [ ] **Step 3: Lint**
+- [x] **Step 3: Lint**
 
 Run: `ruff check amemo/graph_roles.py tests/test_graph_roles.py`
 Expected: `All checks passed!`
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add amemo/graph_roles.py tests/test_graph_roles.py
@@ -569,7 +569,7 @@ git commit -m "feat(graph): deterministic roles of atoms in the semantic project
 **Files:**
 - Test: `tests/test_recipes_graph_roles.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 """Рецепт graph_roles: смысловая проекция доступных атомов на одном снимке (девять атомов из правил связывания)."""
@@ -692,7 +692,7 @@ def test_review_seam_classifies_by_author_until_the_lifecycle_contract():
     assert recipes._link_review_class("model:any") == "unknown"
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `python -m pytest tests/test_recipes_graph_roles.py -q`
 Expected: FAIL with `AttributeError: module 'amemo.recipes' has no attribute 'graph_roles'`.
@@ -702,7 +702,7 @@ Expected: FAIL with `AttributeError: module 'amemo.recipes' has no attribute 'gr
 **Files:**
 - Modify: `amemo/recipes.py` (импорт вверху; новый код в конце файла, после `overview`)
 
-- [ ] **Step 1: Write minimal implementation**
+- [x] **Step 1: Write minimal implementation**
 
 Импорт вверху `amemo/recipes.py` рядом с остальными `from amemo import …`:
 
@@ -758,17 +758,17 @@ def graph_roles(conn: psycopg.Connection, *, scope: str = "all", owner: str, sta
     return {"recipe": "graph_roles", "scope": scope, **result}
 ```
 
-- [ ] **Step 2: Run test to verify it passes**
+- [x] **Step 2: Run test to verify it passes**
 
 Run: `python -m pytest tests/test_recipes_graph_roles.py tests/test_graph_roles.py -q`
 Expected: PASS. Если `records.commit` отвергает тело с `provenance` (схема v1), заменить в `test_other_person_and_imported_atoms_are_only_in_all` атом `hub` на допустимое по `amemo/schema/amemo_v1.yaml` поле `provenance.origin_base`. Проверку на NULL-автора не удалять.
 
-- [ ] **Step 3: Regression of the map**
+- [x] **Step 3: Regression of the map**
 
 Run: `python -m pytest tests/test_recipes_graph.py -q`
 Expected: PASS без изменений: `overview` и `around_entity` не тронуты.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add amemo/recipes.py tests/test_recipes_graph_roles.py
@@ -781,7 +781,7 @@ git commit -m "feat(graph): project accessible atoms and semantic links into gra
 - Modify: `docs/api/http-v1.openapi.yaml`, `amemo/service/http-v1.openapi.yaml` (одинаково)
 - Test: `tests/test_service_graph_roles.py`
 
-- [ ] **Step 1: Add the contract (both copies identically)**
+- [x] **Step 1: Add the contract (both copies identically)**
 
 В `paths` сразу после блока `/graph:`:
 
@@ -874,7 +874,7 @@ git commit -m "feat(graph): project accessible atoms and semantic links into gra
 Run: `cmp docs/api/http-v1.openapi.yaml amemo/service/http-v1.openapi.yaml`
 Expected: без вывода, код 0.
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 ```python
 """GET /api/v1/graph/roles: роли на одном снимке, область до расчёта, карта /graph не меняется."""
@@ -939,7 +939,7 @@ def test_full_map_keeps_every_node_and_edge_kind(serve, nine):
     assert {"about", "see_also", "refines"} <= {e["rel"] for e in graph["edges"]}
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+- [x] **Step 3: Run test to verify it fails**
 
 Run: `python -m pytest tests/test_service_graph_roles.py tests/test_service_contract.py -q`
 Expected: FAIL. `test_roles_over_http` получает 404 (`contract.check` сообщает неописанный ответ). Тест полноты контракта `tests/test_service_contract.py` падает на отсутствующем маршруте `/graph/roles`. `test_full_map_keeps_every_node_and_edge_kind` уже PASS и фиксирует инвариант.
@@ -950,7 +950,7 @@ Expected: FAIL. `test_roles_over_http` получает 404 (`contract.check` с
 - Modify: `amemo/api.py` (после `graph`, перед `# --- объекты ---`)
 - Modify: `amemo/service/http_v1.py` (функция после `get_graph`, маршрут после `Route(f"{API}/graph", …)`)
 
-- [ ] **Step 1: API operation**
+- [x] **Step 1: API operation**
 
 ```python
 def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str, status=None) -> dict:
@@ -964,7 +964,7 @@ def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str, status=None
     return found
 ```
 
-- [ ] **Step 2: HTTP handler and route**
+- [x] **Step 2: HTTP handler and route**
 
 ```python
 def get_graph_roles(request: Request) -> JSONResponse:
@@ -981,17 +981,17 @@ def get_graph_roles(request: Request) -> JSONResponse:
     Route(f"{API}/graph/roles", get_graph_roles, methods=["GET"]),
 ```
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 
 Run: `python -m pytest tests/test_service_graph_roles.py tests/test_service_contract.py tests/test_service_read.py tests/test_v1_schema.py -q`
 Expected: PASS. `api._enum` для неизвестной области поднимает `BadRequest`, и служба отвечает 400 `bad_request`.
 
-- [ ] **Step 4: Regenerate web types**
+- [x] **Step 4: Regenerate web types**
 
 Run: `cd web && npm run api:types && npm run api:check`
 Expected: `src/api/schema.d.ts` содержит `"/graph/roles"` и `GraphRoles`; `api:check` — без расхождений.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/api.py amemo/service/http_v1.py docs/api/http-v1.openapi.yaml amemo/service/http-v1.openapi.yaml \
@@ -1004,7 +1004,7 @@ git commit -m "feat(service): GET /api/v1/graph/roles with scope before calculat
 **Files:**
 - Test: `web/src/features/sky/roles.test.ts`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 import { describe, expect, it } from "vitest";
@@ -1063,7 +1063,7 @@ describe("roleOf", () => {
 });
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `cd web && npx vitest run src/features/sky/roles.test.ts`
 Expected: FAIL, `Failed to resolve import "./roles"`.
@@ -1074,7 +1074,7 @@ Expected: FAIL, `Failed to resolve import "./roles"`.
 - Create: `web/src/features/sky/roles.ts`
 - Modify: `web/src/api/queries/index.ts` (рядом с `graph`/`overview`)
 
-- [ ] **Step 1: Implement**
+- [x] **Step 1: Implement**
 
 `web/src/features/sky/roles.ts`:
 
@@ -1132,12 +1132,12 @@ export function roleOf(roles: Roles, ref: string): AtomRole | null {
     }),
 ```
 
-- [ ] **Step 2: Run test**
+- [x] **Step 2: Run test**
 
 Run: `cd web && npx vitest run src/features/sky/roles.test.ts && npm run typecheck`
 Expected: PASS, typecheck без ошибок.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add web/src/features/sky/roles.ts web/src/features/sky/roles.test.ts web/src/api/queries/index.ts
@@ -1150,7 +1150,7 @@ git commit -m "feat(web): read an atom's graph role from /graph/roles"
 - Modify: `web/src/mocks/handlers-c.ts` (обработчик в начале `handlersC`)
 - Test: `web/src/features/sky/StarCard.test.tsx`
 
-- [ ] **Step 1: MSW handler**
+- [x] **Step 1: MSW handler**
 
 В `handlersC` первым элементом:
 
@@ -1164,7 +1164,7 @@ git commit -m "feat(web): read an atom's graph role from /graph/roles"
   ),
 ```
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 ```tsx
 import { screen, within } from "@testing-library/react";
@@ -1218,7 +1218,7 @@ describe("StarCard role", () => {
 });
 ```
 
-- [ ] **Step 3: Run test to verify it fails**
+- [x] **Step 3: Run test to verify it fails**
 
 Run: `cd web && npx vitest run src/features/sky/StarCard.test.tsx`
 Expected: FAIL, `Unable to find role="region" and name /role in memory/i`.
@@ -1228,7 +1228,7 @@ Expected: FAIL, `Unable to find role="region" and name /role in memory/i`.
 **Files:**
 - Modify: `web/src/features/sky/StarCard.tsx`, `web/src/features/sky/sky.css`, `web/src/i18n/en.json`, `web/src/i18n/ru.json`
 
-- [ ] **Step 1: i18n (keys under the existing `sky` object)**
+- [x] **Step 1: i18n (keys under the existing `sky` object)**
 
 `en.json`:
 
@@ -1268,7 +1268,7 @@ Expected: FAIL, `Unable to find role="region" and name /role in memory/i`.
 "role_group": "Группа из {{count}}"
 ```
 
-- [ ] **Step 2: Component**
+- [x] **Step 2: Component**
 
 В `StarCard.tsx`: добавить импорты `import { roleOf, type RoleScope } from "./roles";`, расширить пропсы `scope?: RoleScope` (по умолчанию `"all"`, шов IN-3) и отрисовать `<RoleBlock>` между `.starcard__acts` и кнопкой связей для атомов (`!star.object && !star.id.startsWith("@")`):
 
@@ -1330,12 +1330,12 @@ function RoleBlock({ id, scope, onFollow }: { id: string; scope: RoleScope; onFo
 
 (Если токена `--line` нет, взять тот, которым уже разделены секции `.starcard`, — `grep -n "border" web/src/features/sky/sky.css`.)
 
-- [ ] **Step 3: Run tests**
+- [x] **Step 3: Run tests**
 
 Run: `cd web && npx vitest run src/features/sky && npm run typecheck && npm run lint`
 Expected: PASS (`roles.test.ts`, `StarCard.test.tsx`, существующие `Sky.test.tsx`, `model.test.ts`). Lint без ошибок.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add web/src/features/sky/StarCard.tsx web/src/features/sky/StarCard.test.tsx web/src/features/sky/sky.css \
@@ -1348,7 +1348,7 @@ git commit -m "feat(web): explain an atom's role in the map card"
 **Files:**
 - Test: `web/e2e/service/graph-roles.spec.ts`
 
-- [ ] **Step 1: Write the test**
+- [x] **Step 1: Write the test**
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -1374,19 +1374,19 @@ test("the map card shows the same role as /graph/roles and the map stays complet
 });
 ```
 
-- [ ] **Step 2: Run against an isolated base**
+- [x] **Step 2: Run against an isolated base**
 
 Run (пустая база на тестовом сервере, см. §4):
 `cd web && npm run build && AMEMO_DSN=postgresql://test:test@localhost:5433/amemo_roles_e2e npx playwright test -c playwright.service.config.ts graph-roles.spec.ts`
 
 Expected до задач 6–10 (на чистом `67ac07d`): FAIL — 404 на `/api/v1/graph/roles`. После задач 6–10: PASS. Если `?center=` не открывает карточку выбранной звезды, открыть её тем же способом, что `web/e2e/service/map-links.spec.ts` (щелчок по строке связи хаба), и не менять продуктовый код ради теста.
 
-- [ ] **Step 3: Regressions of the map**
+- [x] **Step 3: Regressions of the map**
 
 Run: `cd web && AMEMO_DSN=postgresql://test:test@localhost:5433/amemo_roles_e2e npx playwright test -c playwright.service.config.ts map-links.spec.ts service.spec.ts && npx playwright test sky.spec.ts sky-framing.spec.ts sky-history.spec.ts`
 Expected: PASS. Раскладка, «Вместить», возврат камеры и полная карта не изменились.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add web/e2e/service/graph-roles.spec.ts
@@ -1395,11 +1395,11 @@ git commit -m "test(e2e): the map card and /graph/roles agree on a real service"
 
 ### Task 12: Проверка перед готовностью
 
-- [ ] Полный набор Python: `python -m pytest tests/test_graph_roles.py tests/test_recipes_graph_roles.py tests/test_service_graph_roles.py tests/test_recipes_graph.py tests/test_service_read.py tests/test_service_contract.py -q`. Ожидается PASS. Приложить вывод.
-- [ ] Web: `cd web && npm test && npm run typecheck && npm run lint && npm run api:check`. Ожидается PASS.
-- [ ] Обновить индексы (AGENTS.md): `graphify update .` и `python3 tools/index-text.py build`.
-- [ ] Предъявить исходный RED (задачи 1, 3, 5, 7, 9, 11) и свежий GREEN. Для UI — снимок карточки X и O в светлой и тёмной темах на девяти атомах из MSW. Исторический чекбокс не считается доказательством.
-- [ ] Отметить в [плане полного цикла](2026-12-04-amemo-full-cycle.md) поставку «Роль в графе и статистика» как частично закрытую: расчёт, API и карточка готовы, «О хранилище» и IN-1/IN-2 открыты.
+- [x] Полный набор Python: `python -m pytest tests/test_graph_roles.py tests/test_recipes_graph_roles.py tests/test_service_graph_roles.py tests/test_recipes_graph.py tests/test_service_read.py tests/test_service_contract.py -q`. Ожидается PASS. Приложить вывод.
+- [x] Web: `cd web && npm test && npm run typecheck && npm run lint && npm run api:check`. Ожидается PASS.
+- [x] Обновить индексы (AGENTS.md): `graphify update .` и `python3 tools/index-text.py build`.
+- [x] Предъявить исходный RED (задачи 1, 3, 5, 7, 9, 11) и свежий GREEN. Для UI — снимок карточки X и O в светлой и тёмной темах на девяти атомах из MSW. Исторический чекбокс не считается доказательством.
+- [x] Отметить в [плане полного цикла](2026-12-04-amemo-full-cycle.md) поставку «Роль в графе и статистика» как частично закрытую: расчёт, API и карточка готовы, «О хранилище» и IN-1/IN-2 открыты.
 
 ## 5. Когда приходят входы других исполнителей
 

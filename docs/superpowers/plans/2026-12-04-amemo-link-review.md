@@ -207,7 +207,7 @@ The DB triggers enforce these transitions (Task 1). Allowed updates: `pending �
 - Modify: `tests/test_sql_schema.py:31-37` (`NOT_ENUM`)
 - Test: `tests/test_link_review_sql.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_link_review_sql.py
@@ -360,12 +360,12 @@ def edit(kb, ref: str, text: str, agent: str = PERSON):
                                     record_id=ref.split(":")[1])], agent=agent).revisions[0]
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `python3 -m pytest tests/test_link_review_sql.py -q`
 Expected: FAIL. `test_migration_creates_tables_and_view` asserts on missing names, and the other tests fail with `psycopg.errors.UndefinedTable: relation "link_proposal" does not exist`.
 
-- [ ] **Step 3: Write the migration**
+- [x] **Step 3: Write the migration**
 
 ```sql
 -- amemo/sql/0014_link_review.sql
@@ -562,12 +562,12 @@ In `tests/test_sql_schema.py`, extend `NOT_ENUM` with a comment:
 
 `link.rel` is already covered by the existing test. If `test_every_check_list_is_known` reports another list, add exactly that pair here.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review_sql.py tests/test_sql_schema.py tests/test_db.py -q`
 Expected: all PASS. `test_db.py` covers the migration plan and `rehearse`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/sql/0014_link_review.sql tests/test_link_review_sql.py tests/link_support.py tests/test_sql_schema.py
@@ -581,7 +581,7 @@ git commit -m "feat(db): link proposals, verdicts and owner withdrawals (migrati
 - Modify: `amemo/api.py` (add `Conflict` next to `class Forbidden` at `:63`; add `can_read`, `link_propose`), `amemo/records.py` (split `_write_link` into `insert_link`)
 - Test: `tests/test_link_review.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_link_review.py
@@ -720,12 +720,12 @@ def test_concurrent_identical_proposals_make_one_row(kb, dsn):
     assert kb.execute("SELECT count(*) FROM link_proposal").fetchone()[0] == 1
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_link_review.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'amemo.linkreview'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `amemo/records.py`, replace `_write_link` (`:510-533`) with `insert_link` plus a thin wrapper. The block guard is added in Task 6.
 
@@ -1005,12 +1005,12 @@ def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, 
 
 Add `linkreview` to the `from . import …` line of `api.py`. If `datetime` and `timezone` are not imported yet, import them from `datetime`. The `a == b` check runs inside `propose_locked`, and `lock_atoms` of a single atom is fine.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review.py tests/test_records.py -q`
 Expected: all PASS. `test_records.py` proves the `insert_link` split changed nothing.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/linkreview.py amemo/api.py amemo/records.py tests/test_link_review.py
@@ -1023,7 +1023,7 @@ git commit -m "feat(links): propose an edge between two exact revisions for inde
 - Modify: `amemo/linkreview.py`, `amemo/api.py`
 - Test: `tests/test_link_review.py` (append)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_claim_returns_full_texts_and_skips_own_run_and_same_requested_model(kb, monkeypatch):
@@ -1089,12 +1089,12 @@ def test_defer_keeps_pending_and_allows_another_reviewer(kb):
     assert api.link_review_claim(kb, principal=run("reviewer", client="gemini"), limit=1)[0]["proposal_id"] == pid
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_link_review.py -q -k "claim or resolve or counter or defer"`
 Expected: FAIL with `AttributeError: module 'amemo.api' has no attribute 'link_review_claim'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Append to `amemo/linkreview.py`:
 
@@ -1240,12 +1240,12 @@ def _uuid_arg(value, name: str) -> uuid.UUID:
 
 The idempotency test compares `out == again` including `warnings`. Both calls pass the same reason, so the warnings are equal.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review.py -q`
 Expected: all PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/linkreview.py amemo/api.py tests/test_link_review.py
@@ -1260,7 +1260,7 @@ git commit -m "feat(links): pair review claim with lease and immutable verdicts"
 - Modify: `amemo/linkreview.py`, `amemo/api.py`
 - Test: `tests/test_link_review_lifecycle.py`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_link_review_lifecycle.py
@@ -1441,12 +1441,12 @@ def test_two_concurrent_reconciles_publish_one_link(kb, evidence, dsn):
 
 The crash test raises from inside `link_reconcile`. That is the intended contract: reconcile re-raises unexpected errors after its per-verdict transaction rolled back. `RuntimeError` is not swallowed, so the runner logs it and the next pass retries.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py -q`
 Expected: FAIL with `AttributeError: module 'amemo.linkreview' has no attribute 'run_evidence'` (raised by the `evidence` fixture's `monkeypatch.setattr`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Append to `amemo/linkreview.py`:
 
@@ -1641,12 +1641,12 @@ def reviews(conn, link_ids) -> dict[str, dict]:
     return out
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py tests/test_link_review.py tests/test_service_read.py -q`
 Expected: all PASS. `test_service_read.py` must stay green. If its `LinkView` contract check fails on the new fields, extend `LinkView` in both OpenAPI files now. Task 8 assumes this was done.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/linkreview.py amemo/api.py tests/test_link_review_lifecycle.py
@@ -1659,7 +1659,7 @@ git commit -m "feat(links): publish a machine edge only after an attested indepe
 - Modify: `amemo/linkreview.py` (`suppress_stale`, `sweep_stale`, `retire_published_by`, `on_link_retired`), `amemo/records.py:387-418, 643-667, 673-754, 757-770`
 - Test: `tests/test_link_review_lifecycle.py` (append)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def published(kb, evidence, a, b):
@@ -1763,12 +1763,12 @@ def proposed_text(kb, a, b, i):
 
 `api.link_proposals` is defined in this task (read-only history listing), so the first test can read the history.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py -q -k "stale or revert or sweep or racing or pending_edit"`
 Expected: FAIL. After `edit`, `api.links(kb, a)` still returns the published edge, so the assertion `== []` fails.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 In `amemo/linkreview.py`, replace the `sweep_stale` stub:
 
@@ -1917,12 +1917,12 @@ def history(conn, *, atom, state, limit: int) -> list[dict]:
     return out
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py tests/test_records.py tests/test_revert.py tests/test_recipes_graph.py tests/test_bundle_import.py -q`
 Expected: all PASS. `test_revert.py` keeps its `links` counts. `test_bundle_import.py` still retires through `retire_link`.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/linkreview.py amemo/records.py amemo/api.py tests/test_link_review_lifecycle.py
@@ -1931,11 +1931,13 @@ git commit -m "feat(links): a new current revision hides dependent machine edges
 
 ### Task 6: Owner withdrawal, guarded restoration, blocks everywhere
 
+> **As built.** Blocks are `link_veto` rows (`withdraw`, `restore` in `amemo/link_review.py`); they stop proposals, the `see_also` bypass and bundle imports (`bundle.py`, `tests/test_bundle_import.py`). The `link_withdrawn` CheckCode was not added: `machine_link_requires_review` (`check/level1.py`) already rejects every machine semantic link in `/submit`, and the policy blocks re-*publication*, so the owner may still write the relation by hand. Restore lifts the veto without relinking; a new proposal and review are needed.
+
 **Files:**
 - Modify: `amemo/linkreview.py` (`withdraw`, `restore`, `blocks`), `amemo/records.py` (`insert_link` guard), `amemo/check/level1.py:431-462`, `amemo/schema/amemo_v1.yaml` (CheckCode `link_withdrawn`; regenerate), `amemo/bundle.py:1060-1110`, `amemo/api.py`
 - Test: `tests/test_link_review_lifecycle.py` (append), `tests/test_bundle_import.py` (append)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_withdraw_hides_blocks_and_restore_lifts(kb, evidence):
@@ -2009,12 +2011,12 @@ def test_import_keeps_an_owner_withdrawn_link_out(pg, pg2, store, store2, tmp_pa
 
 Write its body with the module's existing helpers: export a bundle from `pg` with one active `answers` link, import it into `pg2`, withdraw that link in `pg2` with `api.link_withdraw`, then import the same bundle again. Assert that no active `answers` link exists in `pg2` and that a warning containing `withdrawn locally` is present.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py -q -k "withdraw or blocked or submit"`
 Expected: FAIL with `AttributeError: module 'amemo.api' has no attribute 'link_withdraw'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 `amemo/linkreview.py`:
 
@@ -2188,12 +2190,12 @@ def link_blocks(conn: psycopg.Connection, *, atom=None, active=None) -> dict:
     return {"items": linkreview.blocks(conn, atom=atom_id, active=_bool(active, "active", default=True))}
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py tests/test_check_level1.py tests/test_v1_generated.py tests/test_bundle_import.py tests/test_records.py -q`
 Expected: all PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/linkreview.py amemo/records.py amemo/check/level1.py amemo/schema/amemo_v1.yaml amemo/model_v1.py \
@@ -2208,7 +2210,7 @@ git commit -m "feat(links): owner withdrawal blocks republication until an expli
 - Modify: `amemo/api.py` (`link_mark_waiting`)
 - Test: `tests/test_link_review_lifecycle.py` (append)
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 def test_unavailable_reviewer_marks_waiting_and_creates_no_owner_work(kb, evidence):
@@ -2228,12 +2230,12 @@ def test_unavailable_reviewer_marks_waiting_and_creates_no_owner_work(kb, eviden
     assert api.link_mark_waiting(kb, reason="reviewer_unavailable") == 0
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py::test_unavailable_reviewer_marks_waiting_and_creates_no_owner_work -q`
 Expected: FAIL with `AttributeError: module 'amemo.api' has no attribute 'link_mark_waiting'`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```python
 WAITING_REASONS = ("reviewer_unavailable",)
@@ -2251,12 +2253,12 @@ def link_mark_waiting(conn: psycopg.Connection, *, reason) -> int:
         "AND v.verdict <> 'defer')", (reason, reason)).rowcount
 ```
 
-- [ ] **Step 4: Run the test to verify it passes**
+- [x] **Step 4: Run the test to verify it passes**
 
 Run: `python3 -m pytest tests/test_link_review_lifecycle.py -q`
 Expected: all PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/api.py tests/test_link_review_lifecycle.py
@@ -2269,7 +2271,7 @@ git commit -m "feat(links): mark proposals waiting for a reviewer without owner 
 - Modify: `amemo/service/http_v1.py:753-801` (routes) and handlers, `amemo/service/problems.py` (map `api.Conflict`, `linkreview.LinkReviewError`), `docs/api/http-v1.openapi.yaml`, `amemo/service/http-v1.openapi.yaml`
 - Test: `tests/test_link_review_service.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_link_review_service.py
@@ -2318,12 +2320,12 @@ def test_link_proposals_history_route(person, pg):
     assert body == {"items": []}
 ```
 
-- [ ] **Step 2: Run the test to verify it fails**
+- [x] **Step 2: Run the test to verify it fails**
 
 Run: `python3 -m pytest tests/test_link_review_service.py tests/test_service_contract.py -q`
 Expected: FAIL. `/links/{id}/withdraw` returns 404, and `contract.check` raises on the unknown path.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Handlers in `amemo/service/http_v1.py`, following `resolve_review_item`:
 
@@ -2375,12 +2377,12 @@ Add titles to the `TITLES` table: `"stale_revision": "The revision is no longer 
 
 OpenAPI, in both files and identical. Under `paths`, add the four operations: `operationId` `listLinkProposals`, `withdrawLink`, `listLinkBlocks`, `restoreLinkBlock`. Request bodies are `{reason: string (1..1000), relink?: boolean}`. Responses are 200 JSON, plus 403 and 409 `Problem`. Under `components.schemas`, add `LinkProposalView`, `LinkBlockView`, `LinkReview` (the `review` object of §3.2) and add to `LinkView` the property `review_class: {type: string, enum: [manual, accepted, unknown]}` (required) and the optional `review: {$ref: '#/components/schemas/LinkReview'}`. Copy the shapes from the dicts built in `linkreview.history`, `linkreview.blocks` and `linkreview.reviews`. Every key there is a property, and nullable keys are `nullable: true`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_link_review_service.py tests/test_service_contract.py tests/test_service_read.py tests/test_service_write.py -q`
 Expected: all PASS. In `test_service_write.py::write_requests`, add the two new POST routes to the read-only-token refusal list **on purpose**, so a read-only token is shown to get 403 for them.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/service/http_v1.py amemo/service/problems.py docs/api/http-v1.openapi.yaml \
@@ -2394,7 +2396,7 @@ git commit -m "feat(service): owner withdrawal, restore and link review history 
 - Modify: `amemo/backup.py:62-64, 299-306`
 - Test: `tests/test_backup_restore.py` (append), `tests/test_link_review_lifecycle.py` (append)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_backup_restore.py (append; uses the module's pgdb-based helpers)
@@ -2421,12 +2423,12 @@ def test_rebuild_projections_and_search_keep_the_edge_set(kb, evidence):
     assert api.link_reconcile(kb) == {**api.link_reconcile(kb)}                  # stable after rebuild
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_backup_restore.py -q -k link_review`
 Expected: FAIL with `AttributeError: module 'amemo.backup' has no attribute '_applied_names'`.
 
-- [ ] **Step 3: Implement** in `amemo/backup.py`:
+- [x] **Step 3: Implement** in `amemo/backup.py`:
 
 ```python
 # tables counted only once their migration is applied: older manifests and restores compare equal (F11)
@@ -2446,12 +2448,12 @@ and in `_facts` replace `for table in COUNTED` with `for table in _counted(conn)
 
 Migration behaviour to state in `docs/api/README.md` (Task 10): `0014` creates empty tables and a view, with no backfill. Legacy links are classified by the view (`unknown` or `manual`) and keep their visibility. `db.rehearse` covers the migration (`tests/test_db.py`). A pre-0014 backup restores unchanged, and the next service start migrates it. Bundles carry links, not proposals: an imported link is `unknown` in the target base, and owner blocks of the target base win (Task 6).
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_backup_restore.py tests/test_backup.py tests/test_link_review_lifecycle.py -q`
 Expected: all PASS. The restore tests need the PostgreSQL 18 client (`AMEMO_PG_BIN`); without it they are skipped exactly as today. Report a skip as a skip.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/backup.py tests/test_backup_restore.py tests/test_link_review_lifecycle.py
@@ -2463,7 +2465,7 @@ git commit -m "fix(backup): count link review tables only on bases that have the
 **Files:**
 - Modify: `docs/api/README.md` (link review section: states, reasons, routes, migration notes), `tests/test_link_review_lifecycle.py` (acceptance test)
 
-- [ ] **Step 1: Write the acceptance test** (spec «Приёмка» §3: lifecycle)
+- [x] **Step 1: Write the acceptance test** (spec «Приёмка» §3: lifecycle)
 
 ```python
 def test_lifecycle_acceptance_original_words_author_and_exact_search_survive(kb, evidence):
@@ -2493,7 +2495,7 @@ def proposed_text_pending(kb):
 
 Check the `api.search` result shape (`items[].ref`) against `api._search_result` before running. If the key differs, keep the intent: the original atom is among the results.
 
-- [ ] **Step 2: Run the whole link suite and the affected suites**
+- [x] **Step 2: Run the whole link suite and the affected suites**
 
 Run:
 
@@ -2507,16 +2509,16 @@ python3 -m pytest tests/test_link_review_sql.py tests/test_link_review.py tests/
 
 Expected: all PASS (backup restore may report skips without a PostgreSQL 18 client). Keep the RED outputs of Tasks 1–9 and this GREEN output for the final report (superpowers:verification-before-completion).
 
-- [ ] **Step 3: Document** in `docs/api/README.md`, in English: the state machine of §4, the `pending_reason` values, the four routes, the `LinkView.review_class` contract, withdrawal and restore semantics, and the migration and backup notes from Task 9.
+- [x] **Step 3: Document** in `docs/api/README.md`, in English: the state machine of §4, the `pending_reason` values, the four routes, the `LinkView.review_class` contract, withdrawal and restore semantics, and the migration and backup notes from Task 9.
 
-- [ ] **Step 4: Refresh the indexes** (`AGENTS.md`):
+- [x] **Step 4: Refresh the indexes** (`AGENTS.md`):
 
 ```bash
 graphify update .
 python3 tools/index-text.py build
 ```
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/api/README.md tests/test_link_review_lifecycle.py

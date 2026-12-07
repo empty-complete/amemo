@@ -160,7 +160,7 @@ The schedule tests never call the real `systemctl` or `schtasks`. `schedule.appl
 - Create: `amemo/maintenance/__init__.py`, `amemo/maintenance/attest.py`
 - Test: `tests/test_attest.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_attest.py
@@ -209,12 +209,12 @@ def test_publishable_sources_switch(monkeypatch):
     assert attest.independent(ev("a-1"), ev("b-1")).reason == "model_unattested"
 ```
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 Run: `python3 -m pytest tests/test_attest.py -q`
 Expected: FAIL with `ModuleNotFoundError: No module named 'amemo.maintenance'`
 
-- [ ] **Step 3: Write the minimal implementation**
+- [x] **Step 3: Write the minimal implementation**
 
 ```python
 # amemo/maintenance/__init__.py
@@ -274,11 +274,11 @@ def independent(a: ModelEvidence, b: ModelEvidence) -> Verdict:
     return Verdict(True)
 ```
 
-- [ ] **Step 4: Run it and confirm it passes**
+- [x] **Step 4: Run it and confirm it passes**
 
 Run: `python3 -m pytest tests/test_attest.py -q` → Expected: `9 passed`
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/maintenance/__init__.py amemo/maintenance/attest.py tests/test_attest.py
@@ -291,7 +291,7 @@ git commit -m "feat(maintenance): model evidence and fail-closed independence ru
 - Create: `amemo/sql/0014_maintenance.sql`, `amemo/maintenance/runs.py`
 - Test: `tests/test_maintenance_runs.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_maintenance_runs.py
@@ -351,12 +351,12 @@ def test_skipped_run_records_reason(kb):
 
 Add the fixture `pg_dsn_schema` to `tests/conftest.py`. It yields the same DSN with `options=-c search_path=<schema>` that the `pg` fixture already builds (`tests/conftest.py:54-78`). Reuse its schema name rather than creating another.
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 Run: `python3 -m pytest tests/test_maintenance_runs.py -q`
 Expected: FAIL with `ImportError: cannot import name 'runs'`
 
-- [ ] **Step 3: Write the migration and module**
+- [x] **Step 3: Write the migration and module**
 
 ```sql
 -- amemo/sql/0014_maintenance.sql
@@ -515,12 +515,12 @@ def principal(conn, secret: str) -> RunPrincipal | None:
 
 The `Jsonb` import is used by `set_result()`, which Task 8 adds. Remove the import if Task 8 changes that.
 
-- [ ] **Step 4: Run it and confirm it passes**
+- [x] **Step 4: Run it and confirm it passes**
 
 Run: `python3 -m pytest tests/test_maintenance_runs.py tests/test_cli.py -q`
 Expected: all pass. `test_cli.py` covers `pending_migrations`, and the new migration must be picked up by the existing migration list.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/sql/0014_maintenance.sql amemo/maintenance/runs.py tests/test_maintenance_runs.py tests/conftest.py
@@ -533,7 +533,7 @@ git commit -m "feat(maintenance): singleton lease, checkpoint and one-run creden
 - Modify: `amemo/cli/commands/setup.py:194-222`, `amemo/mcp_bridge.py`, `amemo/service/session.py:160-182`, `amemo/service/mcp.py:585-625`
 - Test: `tests/test_run_credential.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_run_credential.py
@@ -589,12 +589,12 @@ def test_run_principal_cannot_submit_or_move(kb, env):
 
 `service_client` is the existing Starlette `TestClient` fixture pattern from `tests/test_service_core.py`. Reuse its factory and pass a test `Settings` with no static tokens.
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 Run: `python3 -m pytest tests/test_run_credential.py -q`
 Expected: FAIL. `connect_principal` doesn't exist, `Bridge` doesn't accept `credential`, and `amemo_link_propose` is an unknown tool.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 - `run_mcp`: `secret = ctx.env.get("AMEMO_RUN_CREDENTIAL", "").strip()`. When it is set, open one connection and call `runs.principal(conn, secret)`. If that returns `None`, fail with `CliError("the run credential is not valid or has expired", exit=ENV, code="run_credential_invalid")`. Otherwise pass `principal=` to `mcp.open_stdio(...)` and `credential=secret` to `mcp_bridge.Bridge(...)`. **Do not** read `AMEMO_AS_MODEL` for the principal.
 - `mcp_bridge.Bridge.__init__(self, url, agent, out, *, credential=None)` adds `Authorization: Bearer <credential>` to every forwarded request.
@@ -602,12 +602,12 @@ Expected: FAIL. `connect_principal` doesn't exist, `Bridge` doesn't accept `cred
 - `mcp.py`: `StdioRuntime` and `HttpMcp` carry `run_principal`. The three new tools (Task 7) call `_require_run(ctx, role)`, which raises `ToolError` with code `run_credential_required` when the principal is missing and `forbidden` when the role is wrong. `amemo_submit`, `amemo_move` and `amemo_mark_object` return `forbidden` when a run principal is present.
 - Add `connect_principal(environ, principal)` to `tests/test_mcp.py` next to `connect`.
 
-- [ ] **Step 4: Run it and confirm it passes**
+- [x] **Step 4: Run it and confirm it passes**
 
 Run: `python3 -m pytest tests/test_run_credential.py tests/test_mcp.py tests/test_mcp_bridge.py tests/test_service_core.py -q`
 Expected: all pass. Update `tests/test_mcp.py:63` to `len(mcp.TOOLS) == 22` and the expected tool set, **on purpose**.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/cli/commands/setup.py amemo/mcp_bridge.py amemo/service/session.py amemo/service/mcp.py tests/test_run_credential.py tests/test_mcp.py
@@ -622,7 +622,7 @@ This task contains the only step that talks to a live agent CLI. It runs once by
 - Create: `tests/fixtures/linking/claude_print_result.json`, `tests/fixtures/linking/codex_exec_events.jsonl`, `amemo/maintenance/executors.py`
 - Test: `tests/test_executors.py`
 
-- [ ] **Step 1: Capture the fixtures (manual, opt-in)**
+- [x] **Step 1: Capture the fixtures (manual, opt-in)**
 
 ```bash
 cd "$(mktemp -d)"
@@ -633,7 +633,7 @@ codex exec --json -m gpt-5.5-codex -s read-only "Reply with the single word ok."
 
 Copy both files into `tests/fixtures/linking/`. Delete `session_id`, `uuid`, absolute paths and any account field. Record in each file's sibling `.md` note the client version (`claude --version`, `codex --version`) and **which JSON path carries the exact model ID**. If a client's output carries no exact model ID, write that in the note. The parser must then return `unknown` for that client: that client's runs are not publishable (fail closed), and the plan does not invent a source.
 
-- [ ] **Step 2: Write the failing test**
+- [x] **Step 2: Write the failing test**
 
 ```python
 # tests/test_executors.py
@@ -697,11 +697,11 @@ def test_timeout_is_failed(tmp_path):
     assert res.state == "failed" and res.reason == "timeout"
 ```
 
-- [ ] **Step 3: Run it and confirm it fails**
+- [x] **Step 3: Run it and confirm it fails**
 
 Run: `python3 -m pytest tests/test_executors.py -q` → Expected: FAIL, `cannot import name 'executors'`
 
-- [ ] **Step 4: Implement `amemo/maintenance/executors.py`**
+- [x] **Step 4: Implement `amemo/maintenance/executors.py`**
 
 ```python
 """Headless agent clients for the background pass: argv, spawn, and model evidence from structured output."""
@@ -780,11 +780,11 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
 
 Replace the two `# path confirmed` lines with the exact paths written in the capture notes. If a note says there is no model ID, make that parser `return set()`.
 
-- [ ] **Step 5: Run it and confirm it passes**
+- [x] **Step 5: Run it and confirm it passes**
 
 Run: `python3 -m pytest tests/test_executors.py -q` → Expected: all pass
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add amemo/maintenance/executors.py tests/test_executors.py tests/fixtures/linking/
@@ -798,7 +798,7 @@ git commit -m "feat(maintenance): headless claude/codex executors with model evi
 - Modify: `amemo/agents/platforms.py:46`, `amemo/agents/cowork.py:96-122` (helper list), `tests/test_cowork_plugin.py:43-48`
 - Test: `tests/test_link_skills.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_link_skills.py
@@ -844,11 +844,11 @@ def test_project_install_writes_new_skills(tmp_path):
     assert (tmp_path / "proj/.agents/skills/amemo-link-review/SKILL.md").exists(), report
 ```
 
-- [ ] **Step 2: Run it and confirm it fails**
+- [x] **Step 2: Run it and confirm it fails**
 
 Run: `python3 -m pytest tests/test_link_skills.py -q` → Expected: FAIL on the `SKILLS` tuple
 
-- [ ] **Step 3: Write the texts**
+- [x] **Step 3: Write the texts**
 
 `amemo/packs/core/skills/amemo-link/SKILL.md`:
 
@@ -907,11 +907,11 @@ The `agents/linker.md` and `agents/link-reviewer.md` frontmatter follows `verifi
 
 Edit `amemo/packs/core/skills/amemo-verify/SKILL.md:35-36` to read: `**Schedule.** The background pass is set up with \`amemo maintain schedule install\`; it runs this review and the link review in separate runs.`
 
-- [ ] **Step 4: Run it and confirm it passes**
+- [x] **Step 4: Run it and confirm it passes**
 
 Run: `python3 -m pytest tests/test_link_skills.py tests/test_install.py tests/test_cowork_plugin.py -q` → Expected: all pass
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add amemo/packs/core/skills/amemo-link amemo/packs/core/skills/amemo-link-review amemo/agents tests/test_link_skills.py tests/test_cowork_plugin.py amemo/packs/core/skills/amemo-verify/SKILL.md
@@ -926,7 +926,7 @@ git commit -m "feat(agents): ship amemo-link and amemo-link-review to Claude Cod
 
 Lifecycle plan dependency: `api.link_propose` and `api.can_read`. Write these tests now and leave them red until L delivers. Mark them with `pytest.mark.xfail(strict=True, reason="needs L link_propose")`, and **remove the mark** in the same commit in which L's function lands.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_linking_flow.py (part 1)
@@ -967,8 +967,8 @@ def test_access_rechecked_for_run_principal(kb, two_atoms, monkeypatch):
                          reason="x", rules_version="2026-12-04")
 ```
 
-- [ ] **Step 2: Run them** with `python3 -m pytest tests/test_linking_flow.py -q`. Expected: `2 xfailed` until L lands, then FAIL when the marks are removed, then PASS.
-- [ ] **Step 3: Commit** `git commit -m "test(linking): private markers and access on link proposals"`
+- [x] **Step 2: Run them** with `python3 -m pytest tests/test_linking_flow.py -q`. Expected: `2 xfailed` until L lands, then FAIL when the marks are removed, then PASS.
+- [x] **Step 3: Commit** `git commit -m "test(linking): private markers and access on link proposals"`
 
 ## Task 7: MCP tools for link proposal and pair review
 
@@ -976,7 +976,7 @@ def test_access_rechecked_for_run_principal(kb, two_atoms, monkeypatch):
 - Modify: `amemo/service/mcp.py` (TOOLS + three tools), `amemo/service/http-v1.openapi.yaml` and `docs/api/http-v1.openapi.yaml` only if L exposes HTTP routes as well
 - Test: `tests/test_mcp.py::test_link_tools_schema`, `tests/test_linking_flow.py::test_tools_*`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 def test_link_tools_schema(env, base):
@@ -991,10 +991,10 @@ def test_link_tools_schema(env, base):
     sync(main)
 ```
 
-- [ ] **Step 2: Run it.** Expected: FAIL with `KeyError: 'amemo_link_propose'`.
-- [ ] **Step 3: Implement.** Each tool runs `_require_run(ctx, role)` (Task 3), then `anyio.to_thread.run_sync(api.link_* , …, principal=…)`. Errors use the existing `problems.to_problem` path. Keep each description under 400 characters (`tests/test_mcp.py:65`).
-- [ ] **Step 4: Run** `python3 -m pytest tests/test_mcp.py tests/test_run_credential.py -q`. Expected: PASS.
-- [ ] **Step 5: Commit** `git commit -m "feat(mcp): amemo_link_propose and pair review tools for run principals"`
+- [x] **Step 2: Run it.** Expected: FAIL with `KeyError: 'amemo_link_propose'`.
+- [x] **Step 3: Implement.** Each tool runs `_require_run(ctx, role)` (Task 3), then `anyio.to_thread.run_sync(api.link_* , …, principal=…)`. Errors use the existing `problems.to_problem` path. Keep each description under 400 characters (`tests/test_mcp.py:65`).
+- [x] **Step 4: Run** `python3 -m pytest tests/test_mcp.py tests/test_run_credential.py -q`. Expected: PASS.
+- [x] **Step 5: Commit** `git commit -m "feat(mcp): amemo_link_propose and pair review tools for run principals"`
 
 ## Task 8: The runner: one pass, first to last, with stub executables
 
@@ -1005,7 +1005,7 @@ The stub `claude` and `codex` executables are real processes on `PATH`. They par
 - Modify: `amemo/cli/commands/__init__.py` (add `maintain` to `COMMANDS`)
 - Test: `tests/test_linking_flow.py` (part 2), `tests/test_maintain_cli.py`
 
-- [ ] **Step 1: Write the stub driver**
+- [x] **Step 1: Write the stub driver**
 
 ```python
 # tests/fake_agents/_drive.py
@@ -1037,7 +1037,7 @@ if __name__ == "__main__":
 
 `tests/fake_agents/claude` is `#!/usr/bin/env python3` followed by `import os, sys, runpy; sys.argv=[sys.argv[0], "claude"]; runpy.run_path(os.path.join(os.path.dirname(__file__), "_drive.py"), run_name="__main__")`. `codex` is the same with `"codex"`. Mark both executable with `chmod +x`. If Task 4 found other model paths, make the printed shape match the captured fixture's paths.
 
-- [ ] **Step 2: Write the failing flow tests**
+- [x] **Step 2: Write the failing flow tests**
 
 ```python
 # tests/test_linking_flow.py (part 2)
@@ -1134,8 +1134,8 @@ def test_paused_does_nothing(kb, menv):
 
 The runner gives each role its own copies of `AMEMO_FAKE_SCRIPT` and `AMEMO_FAKE_MODEL` by mapping the `_LINKER`/`_REVIEWER` suffixed variables. Only the stubs read these variables, and the runner passes the environment through unchanged. `"$0.proposal_id"` is resolved by `_drive.py` from the result of call 0. Add that substitution (ten lines) to `_drive.py`. `bookmark_pair` is a fixture that writes the two personal atoms from the policy example through `api.submit` as `person:owner`. `tests/fake_agents/only_claude/` contains only the `claude` stub.
 
-- [ ] **Step 3: Run them.** `python3 -m pytest tests/test_linking_flow.py -q` → Expected: FAIL, `invalid choice: 'maintain'`
-- [ ] **Step 4: Implement `amemo/maintenance/runner.py`**
+- [x] **Step 3: Run them.** `python3 -m pytest tests/test_linking_flow.py -q` → Expected: FAIL, `invalid choice: 'maintain'`
+- [x] **Step 4: Implement `amemo/maintenance/runner.py`**
 
 ```python
 """One background pass (plan section 4). spawn is injectable; the CLI passes executors.spawn."""
@@ -1229,8 +1229,8 @@ def run_once(conn, env, *, spawn=executors.spawn, amemo=("amemo",), semantic_ok=
 
 `amemo/cli/commands/maintain.py` registers `maintain` with these subcommands: `enable`, `disable`, `pause`, `resume` (they call `runs.set_flags`); `now` (alias of `run --once`); `run --once`; `status`, which prints `state`, the last ten `maintenance_run` rows, the configured executors, `executors.UNSUPPORTED` and the schedule presence from Task 9; and `schedule install|remove|show [--dry-run]`. Executors come from `AMEMO_MAINTAIN_LINKER` / `AMEMO_MAINTAIN_REVIEWER` or `[maintain]` in `amemo.toml`. Follow the `settings.load` pattern. JSON output goes through `ctx.emit`.
 
-- [ ] **Step 5: Run** `python3 -m pytest tests/test_linking_flow.py tests/test_maintain_cli.py -q`. Expected: all PASS once L's functions exist. Before that, the tests that need L are `xfail(strict=True)` as in Task 6.
-- [ ] **Step 6: Commit** `git commit -m "feat(maintenance): amemo maintain run — singleton pass with attested linker and reviewer runs"`
+- [x] **Step 5: Run** `python3 -m pytest tests/test_linking_flow.py tests/test_maintain_cli.py -q`. Expected: all PASS once L's functions exist. Before that, the tests that need L are `xfail(strict=True)` as in Task 6.
+- [x] **Step 6: Commit** `git commit -m "feat(maintenance): amemo maintain run — singleton pass with attested linker and reviewer runs"`
 
 ## Task 9: One registered OS schedule, tested without touching the live one
 
@@ -1238,7 +1238,7 @@ def run_once(conn, env, *, spawn=executors.spawn, amemo=("amemo",), semantic_ok=
 - Create: `amemo/maintenance/schedule.py`
 - Test: `tests/test_schedule.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_schedule.py
@@ -1294,10 +1294,10 @@ def test_remove_only_ours(tmp_path):
     assert foreign.exists() and r.notes
 ```
 
-- [ ] **Step 2: Run it.** Expected: FAIL, module missing.
-- [ ] **Step 3: Implement.** The unit files start with the marker line `# amemo:managed`. Install refuses to overwrite, and remove refuses to delete, a file that lacks the marker. Write atomically with `agents.install.write_atomic`. The Windows XML has a `CalendarTrigger` (daily at 03:30), `StartWhenAvailable=true`, `MultipleInstancesPolicy=IgnoreNew`, `DisallowStartIfOnBatteries=false` and an `Exec` action. It is written to `%LOCALAPPDATA%\amemo\amemo-maintain.xml` and registered with `schtasks /Create /TN amemo-maintain /XML <file> /F`. There's no macOS branch: amemo's supported desktop is Windows and its server target is Linux. `plan()` raises `ScheduleError("unsupported platform")` elsewhere.
-- [ ] **Step 4: Run** `python3 -m pytest tests/test_schedule.py -q`. Expected: PASS.
-- [ ] **Step 5: Commit** `git commit -m "feat(maintenance): one managed OS schedule for the background pass"`
+- [x] **Step 2: Run it.** Expected: FAIL, module missing.
+- [x] **Step 3: Implement.** The unit files start with the marker line `# amemo:managed`. Install refuses to overwrite, and remove refuses to delete, a file that lacks the marker. Write atomically with `agents.install.write_atomic`. The Windows XML has a `CalendarTrigger` (daily at 03:30), `StartWhenAvailable=true`, `MultipleInstancesPolicy=IgnoreNew`, `DisallowStartIfOnBatteries=false` and an `Exec` action. It is written to `%LOCALAPPDATA%\amemo\amemo-maintain.xml` and registered with `schtasks /Create /TN amemo-maintain /XML <file> /F`. There's no macOS branch: amemo's supported desktop is Windows and its server target is Linux. `plan()` raises `ScheduleError("unsupported platform")` elsewhere.
+- [x] **Step 4: Run** `python3 -m pytest tests/test_schedule.py -q`. Expected: PASS.
+- [x] **Step 5: Commit** `git commit -m "feat(maintenance): one managed OS schedule for the background pass"`
 
 ## Task 10: Evidence and reason annotation are visible
 
@@ -1305,7 +1305,7 @@ def test_remove_only_ours(tmp_path):
 - Modify: `amemo/cli/commands/maintain.py` (status), `amemo/api.py` (read-only `maintenance_status`)
 - Test: `tests/test_maintain_cli.py`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 def test_status_shows_runs_with_model_source_and_reasons(kb, menv, bookmark_pair):
@@ -1320,7 +1320,7 @@ def test_status_shows_runs_with_model_source_and_reasons(kb, menv, bookmark_pair
     assert st["last_success"] and st["paused"] is False
 ```
 
-- [ ] **Step 2: Run it** → FAIL. **Step 3:** implement `api.maintenance_status(conn)`. It returns the state, the last ten runs (no secrets: the hash column is never selected) and the pending counts grouped by `pending_reason` (L's table). **Step 4:** PASS. **Step 5:** commit `feat(maintenance): status with model source, evidence hash and pending reasons`.
+- [x] **Step 2: Run it** → FAIL. **Step 3:** implement `api.maintenance_status(conn)`. It returns the state, the last ten runs (no secrets: the hash column is never selected) and the pending counts grouped by `pending_reason` (L's table). **Step 4:** PASS. **Step 5:** commit `feat(maintenance): status with model source, evidence hash and pending reasons`.
 
 ## Task 11: Reproducible semantic quality fixture and scorer
 
@@ -1328,7 +1328,7 @@ def test_status_shows_runs_with_model_source_and_reasons(kb, menv, bookmark_pair
 - Create: `tests/fixtures/linking/semantic_pairs.yaml`, `amemo/maintenance/quality.py`
 - Test: `tests/test_linking_quality.py`
 
-- [ ] **Step 1: Write the fixture** (neutral texts taken from the policy spec; ids are fixture-local)
+- [x] **Step 1: Write the fixture** (neutral texts taken from the policy spec; ids are fixture-local)
 
 ```yaml
 # tests/fixtures/linking/semantic_pairs.yaml
@@ -1359,7 +1359,7 @@ pairs:                       # expected: rel and direction (src -> dst), or abst
   - {src: solo,       dst: q_bookmark, expect: abstain, why: no relation; solo stays a seed}
 ```
 
-- [ ] **Step 2: Write the failing scorer tests**
+- [x] **Step 2: Write the failing scorer tests**
 
 ```python
 # tests/test_linking_quality.py
@@ -1400,9 +1400,11 @@ def test_symmetric_direction_is_free():
     assert s.precision == 1.0
 ```
 
-- [ ] **Step 3: Run it** → FAIL. **Step 4: Implement `quality.score(fixture, proposals) -> Score`.** It normalises symmetric codes (`contradicts`, `see_also`) to sorted ends. Precision is correct proposals divided by all proposals (1.0 when there are none). Recall is matched positive pairs divided by positive pairs, also reported per `rel` and for `cross_topic`. `false_on_abstain` counts proposals on pairs labelled abstain. `passes(min_precision, min_recall)` checks both thresholds. **Step 5:** PASS, then commit `test(linking): labelled semantic fixture and precision/recall scorer`.
+- [x] **Step 3: Run it** → FAIL. **Step 4: Implement `quality.score(fixture, proposals) -> Score`.** It normalises symmetric codes (`contradicts`, `see_also`) to sorted ends. Precision is correct proposals divided by all proposals (1.0 when there are none). Recall is matched positive pairs divided by positive pairs, also reported per `rel` and for `cross_topic`. `false_on_abstain` counts proposals on pairs labelled abstain. `passes(min_precision, min_recall)` checks both thresholds. **Step 5:** PASS, then commit `test(linking): labelled semantic fixture and precision/recall scorer`.
 
 ## Task 12: Live quality run (opt-in, isolated, never CI)
+
+> **As built.** `tests/test_linking_live.py` loads the fixture through `records.commit` (the CLI has no one-line write command) into the isolated test schema and calls `runner.run_once` with the signed-in clients; `quality.from_db` maps every linker proposal back to fixture keys by revision text and is covered in CI by `tests/test_linking_quality.py`.
 
 **Files:**
 - Test: `tests/test_linking_live.py`
@@ -1451,17 +1453,17 @@ The thresholds 0.9 and 0.6 are starting values for D2, an owner decision. Record
 
 ## Task 13: Docs
 
-- [ ] Replace `README.md:716-741` with a section on `amemo maintain enable`, `amemo maintain schedule install`, `status`, `pause` and `now`. Say that the reviewer must be a different exact model, and that Cowork and cloud routines don't run the pass. Mirror the change in `README.ru.md`.
-- [ ] Run `python3 -m pytest tests/test_install.py tests/test_cowork_plugin.py -q`. A README excerpt is asserted there only if one exists; otherwise nothing is checked.
-- [ ] Commit `docs: background linking pass replaces the hand-written cron`.
+- [x] Replace `README.md:716-741` with a section on `amemo maintain enable`, `amemo maintain schedule install`, `status`, `pause` and `now`. Say that the reviewer must be a different exact model, and that Cowork and cloud routines don't run the pass. Mirror the change in `README.ru.md`.
+- [x] Run `python3 -m pytest tests/test_install.py tests/test_cowork_plugin.py -q`. A README excerpt is asserted there only if one exists; otherwise nothing is checked.
+- [x] Commit `docs: background linking pass replaces the hand-written cron`.
 
 ## Task 14: Final verification
 
-- [ ] `docker compose --profile test up -d --wait db-test`
-- [ ] Run the full suite with isolated homes (section 6): `python3 -m pytest -q`. Expected: green except the `xfail(strict=True)` markers still waiting on L. List those by name in the PR.
-- [ ] `ruff check amemo tests`
-- [ ] `graphify update .` and `python3 tools/index-text.py build` (AGENTS.md)
-- [ ] Use `superpowers:verification-before-completion`: show the original RED of Tasks 1, 3, 5 and 8 and a fresh GREEN. Show `amemo maintain status --json` before, after one run, and after a restart of the test DB container.
+- [x] `docker compose --profile test up -d --wait db-test`
+- [x] Run the full suite with isolated homes (section 6): `python3 -m pytest -q`. Expected: green except the `xfail(strict=True)` markers still waiting on L. List those by name in the PR.
+- [x] `ruff check amemo tests`
+- [x] `graphify update .` and `python3 tools/index-text.py build` (AGENTS.md)
+- [x] Use `superpowers:verification-before-completion`: show the original RED of Tasks 1, 3, 5 and 8 and a fresh GREEN. Show `amemo maintain status --json` before, after one run, and after a restart of the test DB container.
 
 ---
 

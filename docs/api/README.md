@@ -22,3 +22,50 @@
 - **Часть 4a службы (запуск).** Новые коды problem+json (в контракте — ответ `default`): 408 `body_timeout` — тело записи шло дольше предела (30 с тишины или 120 с целиком); 503 `timeout` — тяжёлый запрос (`/graph`) дольше 15 с; 507 `quota_exceeded` — подборки и загрузки владельца заняли больше `AMEMO_STATE_QUOTA` (по умолчанию 10 ГиБ).
 - **Отказы по праву (403).** `forbidden` — действие только для человека: папки создаёт, удаляет и переименовывает `person:`; модель переносит запись только в существующую папку (иначе 404 `folder_not_found`). `review_forbidden` — очередь: модель решает только `semantic` и не свой пакет, пункт вручную ставит человек, захваченный другим пункт не решить. `read_only` — токен без права записи. Ключ тела с меткой `<private>` — 400 (скрытое в имени поля не вырезать); `note` у `resolve` и `enqueue` — после `private.strip`; `report` ответа `/submit` — с метками `proposals[i]`/`links[i]`, как в `records` и 422.
 - **Часть 4d службы (формы, свои виды, загрузка, задачи).** Пути части D веба реализованы без правки контракта. Новые коды problem+json: 409 `template_exists` — код своего вида занят пакетом из файла; 409 `template_in_use` — у удаляемого вида есть записи; 422 `template_invalid` — черновик вида не прошёл проверку пакета, неверный код или семья (`issues` в форме `CheckIssue`, `path` — путь в черновике); 409 `object_path_taken` — по пути загрузки лежит другой файл (файл на диске не тронут; тот же файл — 200 с `ObjectView`); 503 `docs_unavailable` — загрузка без папки документов (`AMEMO_DOCS`); 409 `task_closed` — задача уже закрыта или отменена; 409 `task_claimed` — задачу держит другой агент; 422 `bundle_pack_conflict` — свой вид подборки с тем же кодом и другим содержимым (у `dry_run` — в `collisions`). Закрыть не взятую задачу — 400 `bad_request`. `GET /tasks` — от новых к старым, без `state` — только незакрытые (`open`, `claimed`). Загрузка содержимого, которое уже есть у объекта по другому пути, — 200 (новой версии нет); слишком длинное имя — 400. Свои виды правит и удаляет только человек (модель — 403 `forbidden`); загружать файлы и ставить задачи могут человек и модель, токен только для чтения — 403 `read_only`.
+
+## Link review (machine links)
+
+A model never writes a semantic link directly: `/submit` rejects machine links of the six semantic relations with
+`machine_link_requires_review`. A linker run proposes a link between two exact atom revisions, a separate reviewer
+run judges it, and the service publishes it only when both runs are finished and their observed models are
+independent (`amemo/maintenance/attest.py`). Implementation: `amemo/link_review.py`, `amemo/link_review_claims.py`,
+migration `0014_link_review.sql` (tables `link_run`, `link_proposal`, `link_review`, `link_veto`).
+
+**Proposal.** `rel` is one of `answers`, `refines`, `example_of`, `depends_on`, `contradicts`, `see_also`; each end
+is `{ref, revision, quote, start, end}` over `revision_text` of that revision (every language slot of label,
+summary, body and description, `<private>` parts removed). The same relation on the same revisions is stored once;
+symmetric relations (`contradicts`, `see_also`) are stored with ordered ends.
+
+**States** (`link_proposal.state`):
+
+| State | Meaning |
+|---|---|
+| `pending` | Waiting for a verdict or for the gate; `pending_reason` says why it waits |
+| `published` | Accepted by an independent reviewer on current revisions; `link_id` is the active link |
+| `rejected` | An independent reviewer rejected it |
+| `countered` | The reviewer replaced it with a counter-proposal (`origin = counter`, `parent_id` points back) |
+| `stale` | An end got a new current revision, or the published link was reverted or retired (`pending_reason`: `stale_revision`, `replaced`, …) |
+| `withdrawn` | The owner withdrew the relation (`owner_withdrawn`) |
+
+`pending_reason` while waiting: `run_incomplete` (a run has not finished), `model_unattested` (a model could not be
+observed for one run), `same_model` (both runs used the same exact model), `reviewer_unavailable` (no reviewer ran),
+`access_changed` (an end is no longer readable by the run). Verdicts are `accept`, `reject` and `counter`; a verdict
+is immutable and takes effect only at the gate, so a same-model reject does not close a proposal either.
+Waiting never creates an owner task.
+
+**Routes.** `GET/POST /link-proposals`, `GET /link-proposals/{id}`, `POST /link-proposals/{id}/resolve`,
+`POST /link-proposals/{id}/release`, `POST /link-reviews/claim`, `GET /link-changes` are for the one-run
+credentials of linker and reviewer runs (the same operations are the `amemo_link_*` MCP tools).
+`POST /links/{id}/withdraw`, `GET /link-vetoes` and `POST /link-vetoes/{id}/restore` are for the owner (`person:`).
+
+**`LinkView.review_class`.** `manual` — a person's link; `accepted` — a machine link published after an independent
+review of two exact revisions; `unknown` — any other machine link (legacy or imported, without a review record).
+
+**Withdrawal and restore.** Withdrawing retires the active link of that relation between the two permanent atom ids
+(whoever wrote it), closes its open and published proposals — and those of `see_also` between the same pair — and
+records a veto. While the veto is active no proposal, bundle import or re-index brings the relation back on any
+revision. Restoring lifts the veto only; the relation returns after a new proposal and review, or when the owner
+writes it by hand.
+
+**Backup.** The four tables are counted in the backup manifest from `0014_link_review.sql`
+(`backup.COUNTED_SINCE`), so restore verification compares their row counts like the core tables.
