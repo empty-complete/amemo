@@ -55,4 +55,8 @@ afterEach(async () => {
   writeLog.length = 0;
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });
-afterAll(() => server.close());
+afterAll(async () => {
+  // react-aria's live announcer posts on a timer (~100 ms); let it run while jsdom still has a document
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  server.close();
+});

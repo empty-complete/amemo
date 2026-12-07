@@ -20,6 +20,17 @@ test("a pasted query that matches no command still shows the records found after
   expect(await screen.findByRole("option", { name: /Погрешность влажности В-2/ })).toBeVisible();
 });
 
+test("hits for a query already sent with Enter do not cover the results page", async () => {
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<CommandField />);
+  await user.click(screen.getByRole("combobox", { name: "Найти в памяти" }));
+  await user.paste("погрешность");
+  await user.keyboard("{Enter}");
+  expect(router.state.location.pathname).toBe("/search");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(screen.queryByRole("option", { name: /Погрешность влажности В-2/ })).not.toBeInTheDocument();
+});
+
 test("команды реестра по названию", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<CommandField />);

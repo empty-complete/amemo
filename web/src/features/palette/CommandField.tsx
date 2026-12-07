@@ -36,11 +36,11 @@ function useDebounced<T>(v: T, ms: number) {
 
 /** Record hits arrive after the keystroke, when the combo box has already decided to stay closed on an empty
  *  list: a pasted or quickly typed query would never show them. Open the list when new hits reach a focused field. */
-function OpenOnHits({ hits }: { hits: readonly unknown[] }) {
+function OpenOnHits({ hits, settled }: { hits: readonly unknown[]; settled: boolean }) {
   const state = useContext(ComboBoxStateContext);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new result set may open the list
   useEffect(() => {
-    if (state && hits.length && state.isFocused && !state.isOpen && state.inputValue.trim())
+    if (state && hits.length && !settled && state.isFocused && !state.isOpen && state.inputValue.trim())
       state.open(null, "input");
   }, [hits]);
   return null;
@@ -55,6 +55,8 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
   // a leading ! switches the field to Mine; the mark stays visible until removed or Backspace on an empty field
   const [mine, setMine] = useState(false);
   const [hits, setHits] = useState<Hit[]>([]);
+  // the text at which the person pressed Enter or Escape: hits for it arriving later must not reopen the list
+  const [settled, setSettled] = useState<string | null>(null);
   const query = useDebounced(text.trim(), 150);
   const type = (value: string) => {
     const read = readScope(value);
@@ -119,8 +121,12 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       setMine(false);
       return;
     }
+    if (e.key === "Escape") setSettled(e.currentTarget.value);
     // Enter без подсвеченного варианта — к странице результатов
-    if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) toResults();
+    if (e.key === "Enter" && !e.currentTarget.getAttribute("aria-activedescendant")) {
+      setSettled(e.currentTarget.value);
+      toResults();
+    }
   };
 
   return (
@@ -136,7 +142,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       menuTrigger="input"
       items={sections}
     >
-      <OpenOnHits hits={hits} />
+      <OpenOnHits hits={hits} settled={settled === text} />
       <Icon name="search" />
       {mine && (
         <button
