@@ -604,11 +604,14 @@ def test_review_items_know_document_and_about(start, queue, kb):
 def test_review_queue_cursor_and_full_scope_filters(start, queue, kb):
     # Identical timestamps exercise the id tie-breaker, on both sides of the page boundary.
     for ref, count, reason, age in [(queue["semantic"], 501, "audit", 0), (queue["source_changed"], 1, "semantic", 1)]:
+        ids = [uuid7() for _ in range(count)]
+        # A queue item is always created queued; closing it is the only way to reach done.
         kb.execute("""
-            INSERT INTO review_item(id,target,record_id,atom_revision_id,reason,state,created_at,created_by,closed_at)
-            SELECT new_id,target,record_id,atom_revision_id,%s,'done',now()-(%s * interval '1 day'),created_by,now()
+            INSERT INTO review_item(id,target,record_id,atom_revision_id,reason,state,created_at,created_by)
+            SELECT new_id,target,record_id,atom_revision_id,%s,'queued',now()-(%s * interval '1 day'),created_by
             FROM review_item CROSS JOIN unnest(%s::uuid[]) AS u(new_id) WHERE id=%s
-        """, (reason, age, [uuid7() for _ in range(count)], ref))
+        """, (reason, age, ids, ref))
+        kb.execute("UPDATE review_item SET state='done', closed_at=now() WHERE id = ANY(%s::uuid[])", (ids,))
     client = start()
 
     def page(**filters):

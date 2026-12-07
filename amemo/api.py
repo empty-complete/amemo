@@ -623,7 +623,7 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
     return out
 
 
-def _item_context(conn: psycopg.Connection, rows: list[dict]) -> tuple[dict, dict]:
+def _item_context(conn: psycopg.Connection, rows: list[dict]) -> tuple[dict, dict, dict]:
     """Документ и объекты пунктов очереди пакетом на весь список (часть J веб-UI): id пункта → первый источник ревизии
     {object, object_name} и id пункта → about атома (ссылки ent: по порядку тела). Без запроса на каждый пункт."""
     by_target: dict[str, list] = {}
@@ -639,26 +639,29 @@ def _item_context(conn: psycopg.Connection, rows: list[dict]) -> tuple[dict, dic
         names = {str(oid): name for oid, name in conn.execute(
             "SELECT id, coalesce(original_name, url) FROM object WHERE id = ANY(%s::uuid[])",
             (list(set(first.values())),)).fetchall()}
-    about = {}
-    atoms = by_target.get("atom", [])
-    if atoms:
-        about = {rid: [r for r in (refs or []) if isinstance(r, str)] for rid, refs in conn.execute(
-            "SELECT id, payload->'about' FROM atom_revision WHERE id = ANY(%s::uuid[])", (atoms,)).fetchall()}
+    about, pinned = {}, {}
+    for target, revisions in by_target.items():
+        kind = "kind" if target == "atom" else "entity_class"
+        for rid, label, code, refs in conn.execute(
+                f"SELECT id, payload->'label', payload->>%s, payload->'about' "
+                f"FROM {target}_revision WHERE id = ANY(%s::uuid[])", (kind, revisions)):
+            pinned[rid] = {"label": lang.pick(label, lang.current()), kind: code}
+            about[rid] = [ref for ref in (refs or []) if isinstance(ref, str)]
     sources, abouts = {}, {}
     for row in rows:
         oid = first.get(row["revision_id"])
         sources[row["id"]] = {"object": oid, "object_name": names.get(oid) or oid} if oid else None
         abouts[row["id"]] = about.get(row["revision_id"], [])
-    return sources, abouts
+    return sources, abouts, pinned
 
 
 def _review_item(row: dict, labels: dict[str, dict], source: dict | None = None,
-                 about: list[str] | None = None) -> dict:
+                 about: list[str] | None = None, *, pinned=None) -> dict:
     """ReviewItem из строки review.items: подпись и вид записи, время — ISO 8601; source и about — у списка очереди."""
-    label = labels.get(row["ref"])
+    label = pinned or labels.get(row["ref"])
     item = {"id": str(row["id"]), "ref": row["ref"]}
     if label is not None:
-        item["label"] = label["label"]
+        item["label"] = label["label"] or row["ref"]
         if _kind_or_class(label):
             item["kind_or_class"] = _kind_or_class(label)
     item |= {"reason": row["reason"], "state": row["state"], "details": row["details"],
@@ -1321,15 +1324,16 @@ def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=Non
 
 
 def _review_rows(conn, rows, *, hide_private_about=False):
-    sources, abouts = _item_context(conn, rows)
+    sources, abouts, pinned = _item_context(conn, rows)
     refs = {ref for related in abouts.values() for ref in related}
     if hide_private_about and refs:
         hidden = {ref for ref, in conn.execute(
             "SELECT 'ent:' || entity_id::text FROM entity_current WHERE 'ent:' || entity_id::text = ANY(%s) "
             "AND payload #>> '{scope,visibility}' = 'private'", (list(refs),))}
         abouts = {key: [ref for ref in related if ref not in hidden] for key, related in abouts.items()}
-    labels = _labels(conn, [row["ref"] for row in rows] + [ref for refs in abouts.values() for ref in refs])
-    return [_review_item(row, labels, sources[row["id"]], abouts[row["id"]]) for row in rows]
+    labels = _labels(conn, [ref for refs in abouts.values() for ref in refs])
+    return [_review_item(row, labels, sources[row["id"]], abouts[row["id"]], pinned=pinned[row["revision_id"]])
+            for row in rows]
 
 
 def review_claim(conn: psycopg.Connection, *, agent: str, reasons=None, limit=None) -> list[dict]:
@@ -1358,18 +1362,28 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
             "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"]}
 
 
-def review_item(conn: psycopg.Connection, item_id) -> dict:
+def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     """ReviewItemView: пункт, его запись (RecordView) и что сравнивать. У edit и imported — current (текущая ревизия
     записи, null — текущей нет) и proposed (ревизия пункта, с changes — отличиями от текущей, пути RFC 6901);
     у source_changed — versions: объекты с прежними версиями (from) и новой (to)."""
     row = review.item(conn, _item_id(item_id))
     t = row["target"]
-    view = {"item": _review_item(row, _labels(conn, [row["ref"]])), "record": record(conn, row["ref"]),
+    pinned = _revision(conn, t, row["revision_id"])
+    payload = pinned["payload"]
+    if not owner:
+        current_private = conn.execute(f"SELECT 1 FROM {t}_current WHERE {t}_id=%s "
+                                       "AND payload #>> '{scope,visibility}' = 'private'", (row["record_id"],)).fetchone()
+        if current_private or (payload.get("scope") or {}).get("visibility") == "private":
+            raise Missing("this review item is unavailable")
+    item = _review_item(row, {}, pinned={"label": lang.pick(payload.get("label"), lang.current()),
+                                         "kind": payload.get("kind"), "entity_class": payload.get("entity_class")})
+    view = {"item": item, "record": record(conn, row["ref"], revision=None if row["reason"] in COMPARED
+                                          else pinned["revision"]),
             "current": None, "proposed": None, "versions": None}
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
-        view["proposed"] = _revision(conn, t, row["revision_id"])
+        view["proposed"] = pinned
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":

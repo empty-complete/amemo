@@ -33,9 +33,10 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner):
               AND (%(owner)s OR (coalesce(ar.payload,er.payload) #>> '{scope,visibility}') IS DISTINCT FROM 'private'
                             AND (coalesce(ac.payload,ec.payload) #>> '{scope,visibility}') IS DISTINCT FROM 'private')
               AND (%(query)s = ''
-                   OR strpos(lower(coalesce(ac.payload,ec.payload,ar.payload,er.payload)->'label'->>'ru'), lower(%(query)s)) > 0
-                   OR strpos(lower(coalesce(ac.payload,ec.payload,ar.payload,er.payload)->'label'->>'en'), lower(%(query)s)) > 0
-                   OR strpos(ri.record_id::text, lower(%(query)s)) > 0)
+                   OR strpos(lower(coalesce(ar.payload,er.payload)->'label'->>'ru'), lower(%(query)s)) > 0
+                   OR strpos(lower(coalesce(ar.payload,er.payload)->'label'->>'en'), lower(%(query)s)) > 0
+                   OR strpos((CASE ri.target WHEN 'atom' THEN 'atm:' ELSE 'ent:' END) || ri.record_id::text,
+                             lower(%(query)s)) > 0)
         ), scope AS (
             SELECT *, (%(doc)s::text IS NULL OR doc=%(doc)s) AS doc_match,
                       (%(about)s::text IS NULL OR about ? %(about)s) AS about_match,
