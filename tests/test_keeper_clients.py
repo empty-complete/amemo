@@ -153,7 +153,11 @@ def test_real_codex_uses_provider_and_reports_success(monkeypatch, tmp_path):
     assert res.state == "done", res.reason
     evidence = observation.evidence(MODEL, res.stdout, "review")
     kinds = [json.loads(line).get("type") for line in res.stdout.splitlines() if line.startswith("{")]
-    assert evidence.source == "observed", (evidence, kinds, observation.results)
+    print("codex events:", kinds, "reason:", evidence.reason, "results:", observation.results)
+    for line in res.stdout.splitlines():
+        if '"item.' in line:
+            print("codex item:", line[:400])
+    assert evidence.source == "observed", evidence.reason
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executable")
