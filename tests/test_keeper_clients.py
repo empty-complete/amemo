@@ -151,7 +151,9 @@ def test_real_codex_uses_provider_and_reports_success(monkeypatch, tmp_path):
         argv[2:2] = responses.provider_args(url)
         res = executors.spawn(argv, cwd=tmp_path, env=env, timeout=60)
     assert res.state == "done", res.reason
-    assert observation.evidence(MODEL, res.stdout, "review").source == "observed"
+    evidence = observation.evidence(MODEL, res.stdout, "review")
+    kinds = [json.loads(line).get("type") for line in res.stdout.splitlines() if line.startswith("{")]
+    assert evidence.source == "observed", (evidence, kinds, observation.results)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executable")
