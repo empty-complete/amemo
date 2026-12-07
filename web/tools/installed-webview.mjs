@@ -49,6 +49,7 @@ async function installed(port, env, check) {
     page = ctx.pages()[0] ?? (await ctx.waitForEvent("page", { timeout: 30_000 }));
     return await check(page);
   } catch (error) {
+    if (!page) await diagnose(port);
     if (page && !page.isClosed()) {
       console.error(`Installed window at ${page.url()}`);
       await page.screenshot({ path: join(report, `failed-${port}.png`), timeout: 5000 }).catch(() => {});
@@ -60,6 +61,27 @@ async function installed(port, env, check) {
       await expect.poll(() => child.exitCode, { timeout: 60_000 }).toBe(0);
     }
   }
+}
+
+// Without an attached page there is no screenshot: record which WebView2 processes started and with which switches.
+async function diagnose(port) {
+  const script =
+    "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'amemo|msedgewebview2' } | " +
+    "Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List | Out-String -Width 4096";
+  let text = `debug port ${port}\n`;
+  try {
+    text += execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 60_000 });
+  } catch (error) {
+    text += `process list failed: ${error}\n`;
+  }
+  for (const dir of [join(state, "logs"), join(process.env.LOCALAPPDATA ?? "", "amemo", "logs")]) {
+    for (const name of await readdir(dir).catch(() => [])) {
+      const body = await readFile(join(dir, name), "utf8").catch(() => "");
+      text += `\n=== ${join(dir, name)}\n${body.slice(-8000)}`;
+    }
+  }
+  console.error(text);
+  await writeFile(join(report, `diagnose-${port}.txt`), text).catch(() => {});
 }
 
 async function ready(page) {
