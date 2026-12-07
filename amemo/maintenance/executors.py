@@ -124,7 +124,10 @@ def codex_tool_limits(cwd, model, instructions):
     for feature in ("shell_tool", "unified_exec", "shell_snapshot", "code_mode", "code_mode_host",
                     "multi_agent", "multi_agent_v2", "goals", "plugins", "apps", "hooks", "view_image", "image_generation"):
         cmd.extend(("--disable", feature))
-    return cmd + ["--enable", "skip_host_skill_discovery", "-c", 'approval_policy="never"',
+    # skip_host_skill_discovery is an unstable Codex feature; without the switch its warning arrives as an
+    # error item before the turn starts, and the event stream no longer matches a completed run
+    return cmd + ["--enable", "skip_host_skill_discovery", "-c", "suppress_unstable_features_warning=true",
+                  "-c", 'approval_policy="never"',
                   "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0",
                   "-c", "model_catalog_json=" + json.dumps(str(catalog))]
 
