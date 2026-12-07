@@ -64,3 +64,31 @@ def score(fixture: dict, proposals: Iterable[Edge]) -> Score:
         recall_by_rel={rel: len(correct & edges) / len(edges) for rel, edges in by_relation.items()},
         cross_topic_recall=len(correct & cross_topic) / len(cross_topic) if cross_topic else 1.0,
     )
+
+
+def _words(text: str) -> str:
+    return " ".join(text.split())
+
+
+def from_db(conn, fixture: dict) -> list[Edge]:
+    """Edges the linker proposed in this vault, mapped back to fixture keys by atom text.
+
+    Every linker proposal counts, whatever its review outcome: the score measures the proposer. A proposal whose end
+    matches no fixture atom is kept under its record reference, so it lowers precision instead of disappearing."""
+    from ..link_review import revision_text
+
+    texts = {_words(atom["text"]): key for key, atom in fixture["atoms"].items()}
+
+    def key_of(atom_id, payload) -> str:
+        text = _words(revision_text(payload))
+        if text in texts:
+            return texts[text]
+        return next((key for known, key in texts.items() if known in text or (text and text in known)),
+                    f"atm:{atom_id}")
+
+    rows = conn.execute("""
+        SELECT p.rel, p.src_atom, s.payload, p.dst_atom, d.payload FROM link_proposal p
+        JOIN atom_revision s ON s.atom_id = p.src_atom AND s.n = p.src_revision
+        JOIN atom_revision d ON d.atom_id = p.dst_atom AND d.n = p.dst_revision
+        WHERE p.origin = 'linker' ORDER BY p.created_at, p.id""").fetchall()
+    return [(key_of(src, src_payload), key_of(dst, dst_payload), rel) for rel, src, src_payload, dst, dst_payload in rows]
