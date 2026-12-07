@@ -1,7 +1,8 @@
 import { useNavigate } from "@tanstack/react-router";
-import { forwardRef, type KeyboardEvent, useEffect, useMemo, useState } from "react";
+import { forwardRef, type KeyboardEvent, useContext, useEffect, useMemo, useState } from "react";
 import {
   ComboBox,
+  ComboBoxStateContext,
   Header,
   Input,
   type Key,
@@ -31,6 +32,18 @@ function useDebounced<T>(v: T, ms: number) {
     return () => clearTimeout(id);
   }, [v, ms]);
   return d;
+}
+
+/** Record hits arrive after the keystroke, when the combo box has already decided to stay closed on an empty
+ *  list: a pasted or quickly typed query would never show them. Open the list when new hits reach a focused field. */
+function OpenOnHits({ hits }: { hits: readonly unknown[] }) {
+  const state = useContext(ComboBoxStateContext);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new result set may open the list
+  useEffect(() => {
+    if (state && hits.length && state.isFocused && !state.isOpen && state.inputValue.trim())
+      state.open(null, "input");
+  }, [hits]);
+  return null;
 }
 
 /** Поле поиска и командная строка: записи по запросу и команды реестра; Enter без выбора — все результаты. */
@@ -123,6 +136,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       menuTrigger="input"
       items={sections}
     >
+      <OpenOnHits hits={hits} />
       <Icon name="search" />
       {mine && (
         <button

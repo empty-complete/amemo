@@ -12,6 +12,14 @@ test("записи по запросу; выбор открывает запис
   expect(decodeURIComponent(router.state.location.pathname)).toMatch(/^\/atom\/atm:.*0b$/);
 });
 
+test("a pasted query that matches no command still shows the records found after it", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<CommandField />);
+  await user.click(screen.getByRole("combobox", { name: "Найти в памяти" }));
+  await user.paste("погрешность");
+  expect(await screen.findByRole("option", { name: /Погрешность влажности В-2/ })).toBeVisible();
+});
+
 test("команды реестра по названию", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<CommandField />);
