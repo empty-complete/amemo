@@ -27,11 +27,12 @@ def seed(conn):
     rare_item = uuid7()
     for rev, ids, reason, age in [(common, [uuid7() for _ in range(501)], "audit", 0),
                                   (rare, [rare_item], "calibration", 1)]:
-        # Items are created queued and then closed: the queue trigger allows no other way to reach done.
-        conn.execute("INSERT INTO review_item(id,target,record_id,atom_revision_id,reason,state,created_at,"
-                     "created_by) SELECT id,'atom',%s,%s,%s,'queued',now()-(%s * interval '1 day'),%s "
-                     "FROM unnest(%s::uuid[]) AS u(id)", (rev.record_id, rev.revision_id, reason, age, owner, ids))
-        conn.execute("UPDATE review_item SET state='done', closed_at=now() WHERE id = ANY(%s::uuid[])", (ids,))
+        # Items are created queued and closed one by one: only one per revision and reason may be open.
+        for item in ids:
+            conn.execute("INSERT INTO review_item(id,target,record_id,atom_revision_id,reason,state,created_at,"
+                         "created_by) VALUES (%s,'atom',%s,%s,%s,'queued',now()-(%s * interval '1 day'),%s)",
+                         (item, rev.record_id, rev.revision_id, reason, age, owner))
+            conn.execute("UPDATE review_item SET state='done', closed_at=now() WHERE id=%s", (item,))
     return {"prefix": prefix, "label": old_label, "id": str(rare_item), "about": about,
             "object": source["object"].removeprefix("obj:")}
 

@@ -70,7 +70,10 @@ async function diagnose(port) {
     "Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-List | Out-String -Width 4096";
   let text = `debug port ${port}\n`;
   try {
-    text += execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 60_000 });
+    text += execFileSync("powershell", ["-NoProfile", "-Command", script], {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
   } catch (error) {
     text += `process list failed: ${error}\n`;
   }

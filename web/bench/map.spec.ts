@@ -6,6 +6,15 @@ const nodes = Number(process.env.BENCH_NODES);
 const first = "atm:01990000-0000-7000-8001-000000000000";
 type Sky = { screen(id: string): { x: number; y: number } | null; count(): number };
 type WindowWithSky = Window & { __amemoSky?: Sky };
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  mkdirSync("benchmark-results", { recursive: true });
+  await page
+    .screenshot({
+      path: `benchmark-results/failed-${nodes}-${info.title.slice(0, 24).replace(/\W+/g, "-")}.png`,
+    })
+    .catch(() => {});
+});
 const p95 = (values: number[]) =>
   [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1] ?? Infinity;
 
@@ -73,12 +82,13 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
     await page.evaluate(() => {
       performance.clearMarks("capture-key");
       performance.clearMarks("capture-focused");
-      document.addEventListener(
+      // the shell takes Ctrl+N on window in the capture phase and stops it there, so mark it on window too
+      window.addEventListener(
         "keydown",
         function listener(e) {
           if (e.code !== "KeyN" || !e.ctrlKey) return;
           performance.mark("capture-key");
-          document.removeEventListener("keydown", listener, true);
+          window.removeEventListener("keydown", listener, true);
         },
         true,
       );
@@ -180,6 +190,8 @@ test("capture and local search remain usable while the full map is arriving", as
     const editor = page.getByRole("dialog").getByRole("textbox").first();
     await expect(editor).toBeFocused();
     await page.keyboard.press("Escape");
+    const found = await (await page.request.get("/api/v1/search?q=Memo00003&limit=5")).json();
+    expect(JSON.stringify(found), "the service finds the record without the map").toContain("Memo00003");
     const input = page.getByRole("search").getByRole("combobox");
     await input.fill("Memo00003");
     await expect(page.getByRole("option").filter({ hasText: "Memo00003" }).first()).toBeVisible();

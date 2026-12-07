@@ -43,6 +43,9 @@ jobs:
       - name: Verify pinned keeper CLIs against offline providers and the local MCP server
         run: |
           npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0 @opencode/cli@2.4.5
+          # npm 11 holds install scripts for approval; OpenCode's postinstall puts the native binary in place
+          (cd "$RUNNER_TEMP/amemo-clients/node_modules/@opencode/cli" && node postinstall.mjs)
+          "$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode" --version
           export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
           export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
           pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools

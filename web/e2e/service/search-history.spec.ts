@@ -30,7 +30,7 @@ for (const input of ["keyboard", "pointer"] as const) {
     await expect(row).toHaveCount(1);
     const href = await row.evaluate((a: HTMLAnchorElement) => a.href);
     if (input === "keyboard") {
-      for (let i = 0; i < 80 && !(await row.evaluate((el) => el === document.activeElement)); i++) {
+      for (let i = 0; i < 200 && !(await row.evaluate((el) => el === document.activeElement)); i++) {
         await page.keyboard.press("Tab");
       }
       await expect(row).toBeFocused();

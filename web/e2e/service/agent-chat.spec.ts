@@ -4,6 +4,11 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   page,
 }) => {
   await page.goto("./");
+  // a retry starts from the same disconnected keeper as the first attempt
+  for (const slot of ["linker", "reviewer"]) {
+    await page.request.put("/api/v1/chat/agents", { data: { slot, profile: null } });
+  }
+  await page.reload();
   const field = page.locator("textarea[data-home-input]");
   const text = "Камертон лежит в зелёной коробке.";
   await field.fill(text);
@@ -23,9 +28,12 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await first.getByRole("combobox").selectOption("codex");
   await first.getByRole("checkbox").uncheck(); // chat is independent of the OS schedule
   await first.getByRole("button", { name: "Подключить агента" }).click();
-  await expect(first.getByRole("button", { name: "Отключить" })).toBeVisible();
+  const disconnect = first.getByRole("button", { name: "Отключить" });
+  await expect(disconnect).toBeVisible();
   await expect(bar).toContainText("Codex");
   await expect(bar).not.toContainText("Claude");
+  // the pressed button is replaced; Escape must start inside the dialog, where a person's focus would be
+  await disconnect.focus();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   const input = panel.getByRole("textbox", { name: "Спросить о своём хранилище…" });

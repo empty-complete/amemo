@@ -3,6 +3,7 @@ import http.client
 import io
 import json
 import os
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -138,7 +139,10 @@ print(json.dumps({"type":"text","part":{"text":"."}}))
 @pytest.mark.skipif(not os.environ.get("AMEMO_TEST_CODEX_BIN"), reason="pinned Codex installed by CI")
 def test_real_codex_uses_provider_and_reports_success(monkeypatch, tmp_path):
     mock_openai(monkeypatch)
-    env = {"PATH": os.defpath, "HOME": str(tmp_path), "CODEX_HOME": str(tmp_path)}
+    # the npm launcher is `#!/usr/bin/env node`: keep only Node's own directory beside the system path
+    node = shutil.which("node")
+    path = os.pathsep.join([str(Path(node).parent), os.defpath] if node else [os.defpath])
+    env = {"PATH": path, "HOME": str(tmp_path), "CODEX_HOME": str(tmp_path)}
     argv = executors.codex_argv(os.environ["AMEMO_TEST_CODEX_BIN"], model=MODEL, prompt="Reply READY",
                                 amemo=[sys.executable, "-m", "amemo.cli"])
     argv[2:2] = executors.codex_tool_limits(tmp_path, MODEL, "Use only the supplied amemo MCP tools.")
