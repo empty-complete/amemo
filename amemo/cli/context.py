@@ -19,10 +19,12 @@ import sys
 import uuid
 from datetime import date, datetime
 from pathlib import Path
-from typing import Callable, Mapping
+from typing import TYPE_CHECKING, Callable, Mapping
 
-from .. import settings as settings_
 from .errors import ENV, USAGE, CliError
+
+if TYPE_CHECKING:
+    from ..settings import Settings
 
 CONNECT_TIMEOUT = 5                     # с; база не ответила — код 1, а не долгое ожидание
 CLAUDE_CODE = "model:claude-code"
@@ -34,8 +36,10 @@ def detected_agent(env: Mapping[str, str]) -> tuple[str, str] | None:
     """Агент, которого выдаёт окружение, и признак (для сообщения); None — обычный терминал."""
     as_model = env.get("AMEMO_AS_MODEL", "").strip()
     if as_model:
+        from ..settings import MODEL
+
         agent = f"model:{as_model}"
-        if not settings_.MODEL.fullmatch(agent):
+        if not MODEL.fullmatch(agent):
             raise CliError(f"AMEMO_AS_MODEL {as_model!r}: a name of lowercase Latin letters, digits and «_.-» is required",
                            exit=USAGE, code="bad_agent")
         return agent, "AMEMO_AS_MODEL"
@@ -74,9 +78,11 @@ class Context:
     # --- настройки и агент ---
 
     @property
-    def settings(self) -> settings_.Settings:
+    def settings(self) -> Settings:
         if self._settings is None:
-            self._settings = settings_.load(self.env)
+            from .. import settings
+
+            self._settings = settings.load(self.env)
         return self._settings
 
     @property
@@ -85,8 +91,10 @@ class Context:
             explicit = getattr(self.args, "agent", None)
             detected = detected_agent(self.env)
             if explicit is not None:
+                from ..settings import AGENT
+
                 explicit = explicit.strip()
-                if not settings_.AGENT.fullmatch(explicit):
+                if not AGENT.fullmatch(explicit):
                     raise CliError(f"--agent {explicit!r}: person:<name> or model:<name> is required (lowercase Latin "
                                    f"letters, digits, «_.-»)", exit=USAGE, code="bad_agent")
                 if detected is not None and explicit.startswith("person:"):

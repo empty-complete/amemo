@@ -16,6 +16,7 @@ export interface BodyEditorApi {
   focus: () => void;
   /** Выделенный текст («» — ничего не выделено). */
   selection: () => string;
+  cut: (onWriteFailed: () => void) => Promise<void>;
   /** Заменить выделение (или вставить в курсор) текстом. */
   insert: (text: string) => void;
   selectAll: () => void;
@@ -30,6 +31,10 @@ export interface Suggest {
   tags: (q: string) => Promise<string[]>;
   /** Выбрана подсказка: via «[[» — запись, «@» — объект (его кладут в «О чём»). */
   onPick?: (hit: Hit, via: "[[" | "@") => void;
+}
+
+function selectedText(state: EditorState) {
+  return state.selection.ranges.map((r) => state.sliceDoc(r.from, r.to)).join("\n");
 }
 
 function wrap(view: EditorView, before: string, after = before) {
@@ -186,7 +191,10 @@ const BodyEditor = forwardRef<
       }),
     });
     view.current = v;
-    return () => v.destroy();
+    return () => {
+      view.current = null;
+      v.destroy();
+    };
   }, []);
 
   useEffect(() => {
@@ -199,10 +207,22 @@ const BodyEditor = forwardRef<
     wrap: (b, a) => view.current && wrap(view.current, b, a),
     line: (prefix) => view.current && line(view.current, prefix),
     heading: (level) => view.current && heading(view.current, level),
-    selection: () => {
+    selection: () => (view.current ? selectedText(view.current.state) : ""),
+    cut: async (onWriteFailed) => {
       const v = view.current;
-      if (!v) return "";
-      return v.state.selection.ranges.map((r) => v.state.sliceDoc(r.from, r.to)).join("\n");
+      if (!v) return;
+      const { state } = v;
+      const text = selectedText(state);
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        if (view.current === v) onWriteFailed();
+        return;
+      }
+      if (view.current === v && v.state.doc === state.doc && v.state.selection === state.selection) {
+        v.dispatch(v.state.replaceSelection(""));
+      }
     },
     insert: (text) => {
       const v = view.current;

@@ -1,0 +1,16 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ locale: "ru-RU", storageState: { cookies: [], origins: [] } });
+
+test("a fresh profile opens in English and remembers Russian after reopening", async ({ page, context }) => {
+  await page.goto("./settings");
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Language" })).toHaveValue("en");
+  expect(await page.evaluate(() => localStorage.getItem("amemo.locale"))).toBeNull();
+  await page.getByRole("combobox", { name: "Language" }).selectOption("ru");
+  await page.close();
+  const reopened = await context.newPage();
+  await reopened.goto("./settings");
+  await expect(reopened.getByRole("heading", { name: "Настройки", level: 1 })).toBeVisible();
+  await expect(reopened.getByRole("combobox", { name: "Язык" })).toHaveValue("ru");
+});

@@ -16,7 +16,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import embed, records, search, usefulness
+from . import authorship, embed, graph_roles as roles_, link_review, records, search, usefulness
 
 
 def _availability(conn: psycopg.Connection, provider):
@@ -334,8 +334,11 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                limit: int = 10, target=None, kind=None, entity_class=None, statuses=None,
                include_record: bool = False, provider: embed.EmbeddingProvider | None = None,
                usefulness: bool = True, log: bool = True, now=None, on_semantic_error: str = "raise",
-               lang: str | None = None, about=None) -> dict:
+               lang: str | None = None, about=None, author=None, owner=None) -> dict:
     """Найти марку или формулировку всеми четырьмя каналами, не выбирая один «лучший» ответ.
+
+    author — scope all / mine / ai relative to owner (amemo.authorship): a condition inside every channel, so it
+    applies before ranking and the limit.
 
     about — id сущности: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
     Марка не нашлась ни целиком, ни по началу — запасной канал code_fuzzy (марки на одну-две правки).
@@ -352,7 +355,8 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     (search._fts_any). Он появляется в channels.used, только если что-то нашёл: без находок ответ прежний."""
     filters = {"target": target, "kind": search._codes(kind, "kind"),
                "entity_class": search._codes(entity_class, "entity_class"), "statuses": statuses,
-               "scope": search.object_scope(conn, about) if about is not None else None}
+               "scope": search.object_scope(conn, about) if about is not None else None,
+               "author": authorship.check_scope(author), "owner": owner}
     durations = {}
     channels = {
         "code_exact": _timed("code_exact", lambda: search._code_exact(conn, query, **filters), durations),
@@ -411,7 +415,7 @@ def similar(conn: psycopg.Connection, query: str, *, agent: str, activity=None,
             limit: int = 10, target=None, kind=None, entity_class=None, statuses=None,
             include_record: bool = False, provider: embed.EmbeddingProvider | None = None,
             usefulness: bool = True, log: bool = True, now=None, on_semantic_error: str = "raise",
-            lang: str | None = None) -> dict:
+            lang: str | None = None, author=None, owner=None) -> dict:
     """Найти похожие записи по тексту либо по atm:/ent: ссылке (UUID или ключ) на существующую запись.
 
     Фильтры, log, on_semantic_error и lang — как у exact_fact: при skip похожие по тексту ищет один канал fts."""
@@ -427,7 +431,7 @@ def similar(conn: psycopg.Connection, query: str, *, agent: str, activity=None,
     else:
         exclude = None
     filters = {"target": target, "kind": kind, "entity_class": entity_class,
-               "statuses": statuses, "exclude": exclude}
+               "statuses": statuses, "exclude": exclude, "author": authorship.check_scope(author), "owner": owner}
     durations = {}
     channels = {"vector": None, "fts": None}
     model, selected, reason = _select(conn, provider, on_semantic_error)
@@ -772,6 +776,12 @@ _CURRENT_ENTITY = "EXISTS (SELECT 1 FROM entity_revision r WHERE r.entity_id = e
 # ревизии которых scope.project — этот проект (кандидаты — по индексу 0010, текущая ли ревизия — по cur), и сущности
 # на другом конце текущего ребра хотя бы одного такого атома (смежность — по индексам рёбер, как в обходе): сущность,
 # связанная только с атомом проекта вне фильтра статусов, в обзор не попадает.
+_PROJECT_MEMBERS = (
+    "project_atoms AS MATERIALIZED (SELECT r.atom_id AS id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+    "WHERE r.payload->'scope'->>'project' = %(project)s AND r.id IN (SELECT id FROM cur) "
+    "AND a.status = ANY(%(statuses)s)), "
+    "project_entities AS (SELECT far AS id FROM ("
+    + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM project_atoms)") + ") e), ")
 _OVERVIEW_NODES = {
     False: (
         # cur — одна строка на атом: соединение, а не IN, — PostgreSQL 16 иначе идёт по индексу atom 50 тыс. раз
@@ -779,12 +789,7 @@ _OVERVIEW_NODES = {
         "WHERE a.status = ANY(%(statuses)s) "
         f"UNION ALL SELECT 'ent', e.id, e.created_at FROM entity e WHERE e.status = ANY(%(statuses)s) "
         f"AND {_CURRENT_ENTITY})"),
-    True: (
-        "project_atoms AS MATERIALIZED (SELECT r.atom_id AS id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
-        "WHERE r.payload->'scope'->>'project' = %(project)s AND r.id IN (SELECT id FROM cur) "
-        "AND a.status = ANY(%(statuses)s)), "
-        "project_entities AS (SELECT far AS id FROM ("
-        + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM project_atoms)") + ") e), "
+    True: _PROJECT_MEMBERS + (
         "nodes AS (SELECT 'atm' AS prefix, a.id, a.created_at FROM atom a "
         "WHERE a.id IN (SELECT id FROM project_atoms) "
         "UNION ALL SELECT 'ent', e.id, e.created_at FROM entity e WHERE e.status = ANY(%(statuses)s) "
@@ -796,7 +801,7 @@ _OVERVIEW_NODES = {
 # набора, у которых все теги %(tags)s, вид из %(kinds)s и папка %(folder)s (с вложенными); сущности — с классом из
 # %(kinds)s и папкой, а с тегами — только связанные хотя бы с одним отобранным атомом (у сущностей тегов нет).
 # Пустой фильтр — без условия.
-def _overview_filtered(tags: bool, kinds: bool, folder: str | None) -> str:
+def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool) -> str:
     def where(col_kind: str) -> list[str]:
         out = []
         if kinds:
@@ -810,7 +815,12 @@ def _overview_filtered(tags: bool, kinds: bool, folder: str | None) -> str:
     if tags:
         atom_where.append("r.payload->'tags' @> %(tags)s")
     entity_where = ["x.status = ANY(%(statuses)s)", *where("entity_class"), _CURRENT_ENTITY.replace("e.id", "x.id")]
-    sql = ("picked_atoms AS MATERIALIZED (SELECT x.id, x.created_at FROM atom x JOIN cur c ON c.atom_id = x.id "
+    sql = ""
+    if project:
+        sql = _PROJECT_MEMBERS
+        atom_where.append("x.id IN (SELECT id FROM project_atoms)")
+        entity_where.append("x.id IN (SELECT id FROM project_entities)")
+    sql += ("picked_atoms AS MATERIALIZED (SELECT x.id, x.created_at FROM atom x JOIN cur c ON c.atom_id = x.id "
            f"JOIN atom_revision r ON r.id = c.id WHERE {' AND '.join(atom_where)}), ")
     if tags:
         sql += ("tag_entities AS (SELECT far AS id FROM ("
@@ -850,7 +860,7 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     статусов). statuses — как у других рецептов, ко всем шагам отбора; rels — виды рёбер выдачи (как
     у around_entity), на отбор узлов и степень не влияют. tags (все сразу), kinds (виды атомов и классы сущностей)
     и folder (с вложенными) сужают узлы, как фильтры списка записей; сущности с tags — только связанные с отобранными
-    атомами. С project фильтры не сочетаются: project — свой отбор.
+    атомами. В полном обзоре эти фильтры сужают и проект. При числовом limit проект сохраняет свой отбор.
 
     Отбор — один запрос: степень агрегатом по всем рёбрам, номер по degree и total — оконными функциями, соседи
     хабов — по индексам рёбер, предел — в базе; в Python приходят только вернувшиеся узлы."""
@@ -868,8 +878,8 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     tags = sorted({unicodedata.normalize("NFC", t) for t in (tags or ()) if isinstance(t, str) and t})
     kinds = sorted({k for k in (kinds or ()) if isinstance(k, str) and k})
     folder = folder or None
-    filtered = project_ref is None and bool(tags or kinds or folder)
-    nodes_sql = (_overview_filtered(bool(tags), bool(kinds), folder) if filtered
+    filtered = (project_ref is None or limit is None) and bool(tags or kinds or folder)
+    nodes_sql = (_overview_filtered(bool(tags), bool(kinds), folder, project=project_ref is not None) if filtered
                  else _OVERVIEW_NODES[project_ref is not None])
     rows = conn.execute(
         f"WITH {_OVERVIEW_DEGREE}, {nodes_sql}, {_OVERVIEW_PICK}",
@@ -888,3 +898,51 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
         "nodes": [{key: value for key, value in node.items() if not key.startswith("_")} for node in nodes.values()],
         "edges": edges, "truncated": limit is not None and total > limit, "total": total, "retrieval_id": None,
     }
+
+
+# --- roles of atoms (rules graph-roles/1, docs/superpowers/plans/2026-12-04-amemo-graph-roles.md) ---
+
+ROLE_SCOPES = authorship.SCOPES
+
+
+def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuses):
+    """Nodes, counted pairs and unreviewed pairs of the scope, read in the caller's snapshot.
+
+    Nodes — every atom with a current revision and an allowed status (isolates too), filtered by original authorship
+    (amemo.authorship) before anything is counted. Pairs — active links of the five semantic rels with both ends
+    among the nodes. The link-review store decides each link's class: manual and accepted count, any other class
+    (an old machine link without a review record) is kept apart and never treated as verified."""
+    scope = authorship.check_scope(scope)
+    conditions = ["a.status = ANY(%(statuses)s)"]
+    params: dict = {"statuses": list(search._channel_statuses(statuses))}
+    authorship.scope_condition("atom", "a.id", scope, owner, conditions, params)
+    ids = [row[0] for row in conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+        f"WHERE {' AND '.join(conditions)} ORDER BY a.id", params).fetchall()]
+    rows = conn.execute(
+        "SELECT id, src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
+        "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) ORDER BY id",
+        {"rels": list(roles_.SEMANTIC_RELS), "ids": ids}).fetchall() if ids else []
+    classes = {str(key): value for key, value in
+               link_review.review_classes(conn, [row[0] for row in rows]).items()} if rows else {}
+    accepted, unreviewed = [], []
+    for link_id, src, dst in rows:
+        pair = (f"atm:{src}", f"atm:{dst}")
+        (accepted if classes.get(str(link_id)) in ("manual", "accepted") else unreviewed).append(pair)
+    return scope, [f"atm:{i}" for i in ids], accepted, unreviewed
+
+
+def graph_roles(conn: psycopg.Connection, *, scope="all", owner: str | None, statuses=None) -> dict:
+    """Compact summary of atom roles in the scope (all | mine | ai relative to owner) on the connection's snapshot:
+    graph_roles.compute plus recipe and scope. No ref or count outside the scope reaches the answer."""
+    scope, nodes, accepted, unreviewed = _role_projection(conn, scope, owner, statuses)
+    return {"recipe": "graph_roles", "scope": scope, **roles_.compute(nodes, accepted, unreviewed)}
+
+
+def graph_bridge(conn: psycopg.Connection, ref: str, *, scope="all", owner: str | None, statuses=None,
+                 snapshot: str | None = None) -> dict | None:
+    """Witnesses of one bridge on the same projection as graph_roles: None — ref is outside the scope or is not a
+    bridge; graph_roles.SnapshotMismatch — the scope changed since the summary with that snapshot."""
+    scope, nodes, accepted, unreviewed = _role_projection(conn, scope, owner, statuses)
+    found = roles_.bridge_detail(nodes, accepted, unreviewed, ref=ref, snapshot=snapshot)
+    return None if found is None else {"scope": scope, **found}

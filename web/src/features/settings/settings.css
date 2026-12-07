@@ -149,7 +149,11 @@
 }
 
 /* окно настроек: крупное, разделы слева, прокрутка справа */
+.modal-overlay.settings-backdrop {
+  background: rgb(0 0 0 / 52%);
+}
 .setwin {
+  overflow: hidden;
   width: min(960px, calc(100% - 2 * var(--s-md)));
   height: min(700px, calc(100dvh - 2 * var(--s-lg)));
 }
@@ -168,23 +172,51 @@
 }
 .setwin__title {
   margin: 0;
-  font-size: var(--t-label);
+  font-size: var(--t-section);
   font-weight: 600;
 }
 .setwin .setview {
   height: 100%;
-  padding: var(--s-md);
+  gap: 0;
   overflow: hidden;
+}
+.setwin .setview__nav {
+  overflow-y: auto;
+  padding: var(--s-md);
+  border-inline-end: 1px solid var(--separator);
+  background: var(--sidebar);
 }
 .setwin .setview__body {
   overflow: auto;
-  padding-right: var(--s-xs);
+  padding: var(--s-lg);
+}
+.setwin .settings__group {
+  border-top: 0;
+}
+.setwin .settings__row {
+  min-height: 4.25rem;
 }
 @media (max-width: 40rem) {
   .setview {
     grid-template-columns: minmax(0, 1fr);
   }
   .setwin .setview {
-    overflow: auto;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .setwin .setview__nav {
+    min-width: 0;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--separator);
+    padding: var(--s-sm);
+  }
+  .setwin .setview__nav ul {
+    display: flex;
+    overflow-x: auto;
+  }
+  .setwin .setview__sec {
+    white-space: nowrap;
+  }
+  .setwin .setview__body {
+    padding: var(--s-md);
   }
 }

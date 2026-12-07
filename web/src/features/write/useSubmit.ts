@@ -12,7 +12,7 @@ export function useSubmit() {
   const qc = useQueryClient();
   return useCallback(
     (
-      body: { proposals: Proposal[]; links?: LinkProposal[] },
+      body: { proposals: Proposal[]; links?: LinkProposal[]; reason?: string },
       meta: {
         label: string;
         what: string;
@@ -32,18 +32,19 @@ export function useSubmit() {
           what: meta.what,
           kind: meta.kind,
           about: meta.about,
-          body: { proposals: body.proposals, links: body.links ?? [] },
+          body: { ...body, links: body.links ?? [] },
           onDone: async (r) => {
             skyBus.retract(id);
             // новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем
             const folder = meta.folder ?? newNoteFolder();
             const made = ((r?.records ?? []) as { ref?: string; created?: boolean }[])
-              .filter((x) => x.created && x.ref)
+              .filter((x, i) => x.created && x.ref && !body.proposals[i]?.record_id)
               .map((x) => x.ref as string);
             if (folder && made.length)
               await api.POST("/records/move", { body: { refs: made, folder } }).catch(() => undefined);
             for (const k of [
               "records",
+              "templates",
               "records-about",
               "record",
               "graph",

@@ -92,10 +92,22 @@ def sql(expr: str, lang: str | None = None) -> str:
                                    for slot in order(lang)) + ")"
 
 
-def tsquery(param: str) -> str:
+def unicode_lower(expr: str) -> str:
+    """Lowercase a SQL text expression with PostgreSQL 18 Unicode rules, including in C-locale databases."""
+    return f"lower(({expr})::text COLLATE pg_catalog.pg_unicode_fast)"
+
+
+def tsvector(config: str, expr: str) -> str:
+    """SQL вектора по текстовому выражению; конфигурация из FTS, выражение — только из кода."""
+    return f"to_tsvector('{config}', {unicode_lower(expr)})"
+
+
+def tsquery(param: str, *, legacy_case: bool = False) -> str:
     """SQL запроса полнотекстового поиска на любом языке: websearch_to_tsquery каждой конфигурации FTS через ||.
-    param — заполнитель psycopg (%(query)s или %s)."""
-    return "(" + " || ".join(f"websearch_to_tsquery('{FTS[slot]}', {param})" for slot in LANGS) + ")"
+    param — заполнитель psycopg или текстовое SQL-выражение из кода (например, столбец подписи).
+    legacy_case нужен для чтения старой проекции при создании дампа до обновления базы."""
+    expr = param if legacy_case else unicode_lower(param)
+    return "(" + " || ".join(f"websearch_to_tsquery('{FTS[slot]}', {expr})" for slot in LANGS) + ")"
 
 
 def current() -> str | None:

@@ -60,9 +60,11 @@ PG_DROP_DIRS = ("pgAdmin 4", "StackBuilder", "doc", "include", "symbols", "insta
 PG_DROP_FILES = re.compile(r"^(bin/(wx\w+\.dll|stackbuilder\.exe|testplug\.dll|test_cloexec\.exe|.*\.lib)"
                            r"|lib/.*\.(lib|a)|(pgAdmin|StackBuilder)_.*\.txt)$", re.IGNORECASE)
 PG_NOTICES = ("server_license.txt", "commandlinetools_3rd_party_licenses.txt")
-# из python/ — то, чего amemo не импортирует
-PY_DROP_DIRS = ("Lib/test", "Lib/idlelib", "Lib/tkinter", "Lib/turtledemo", "tcl", "Scripts")
-PY_DROP_FILES = re.compile(r"^DLLs/(_tkinter\.pyd|tcl\d+t?\.dll|tk\d+t?\.dll)$", re.IGNORECASE)
+# Кэши Python создаются из исходников на устройстве; заголовки, библиотеки для линковки
+# и отладочные символы нужны для разработки расширений, но не для загрузки их .pyd/.dll.
+PY_DROP_DIRS = ("Lib/test", "Lib/idlelib", "Lib/tkinter", "Lib/turtledemo", "tcl", "Scripts", "include", "libs")
+PY_DROP_FILES = re.compile(r"^(DLLs/(_tkinter\.pyd|tcl\d+t?\.dll|tk\d+t?\.dll)"
+                           r"|(?:.*/)?__pycache__/[^/]+\.pyc|.*\.(pdb|lib|exp))$", re.IGNORECASE)
 
 
 def log(message: str) -> None:
@@ -217,8 +219,10 @@ def cmd_assemble(work: Path, wheels: Path, out: Path, vcredist: Path | None = No
     log(f"{amemo.name}[web,embed] и {web.name} в {python}")
     # колёса — файлами, а не по имени и версии: у ветки та же версия, что на PyPI, и pip взял бы колесо оттуда
     subprocess.run([str(exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-                    "--no-warn-script-location", f"{amemo}[web,embed]", str(web)], check=True)
-    installed = subprocess.run([str(exe), "-I", "-c", "import amemo.cli.commands.local, amemo; print(amemo.__file__)"],
+                    "--no-warn-script-location", "--no-compile", f"{amemo}[web,embed]", str(web)], check=True)
+    installed = subprocess.run([str(exe), "-I", "-c",
+                                "import amemo.cli.commands.local, amemo; from faster_whisper import WhisperModel; "
+                                "print(amemo.__file__)"],
                                check=True, capture_output=True, text=True).stdout.strip()
     log(f"amemo из колеса ветки: {installed}")
     packages = _packages(exe)

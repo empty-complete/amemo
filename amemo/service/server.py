@@ -81,14 +81,14 @@ def _warn(text: str) -> None:
 
 
 def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="python -m amemo.service", description="Служба amemo: HTTP v1 и веб-интерфейс")
-    ap.add_argument("--host", help=f"адрес привязки (AMEMO_HOST, по умолчанию {settings_.DEFAULT_HOST})")
-    ap.add_argument("--port", type=int, help=f"порт (AMEMO_PORT, по умолчанию {settings_.DEFAULT_PORT})")
+    ap = argparse.ArgumentParser(prog="python -m amemo.service", description="Serve the amemo HTTP v1 API and web UI.")
+    ap.add_argument("--host", help=f"Address to bind (AMEMO_HOST, default {settings_.DEFAULT_HOST}).")
+    ap.add_argument("--port", type=int, help=f"Port to listen on (AMEMO_PORT, default {settings_.DEFAULT_PORT}).")
     ap.add_argument("--no-auth", action="store_true",
-                    help="разрешить адрес не loopback без AMEMO_TOKENS (закрытая сеть, compose)")
+                    help="Allow a non-loopback address without AMEMO_TOKENS on a private network.")
     ap.add_argument("--check", action="store_true",
-                    help="проверить эту версию на рабочей базе без записи (импорт, приложение и /ui, миграции с "
-                         "откатом) и выйти: JSON в stdout; так обновление проверяет новую версию до замены")
+                    help="Check imports, the app, the web UI and database migrations before upgrading. "
+                         "Roll back the test migrations, print the result as JSON and exit.")
     return ap
 
 

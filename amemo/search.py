@@ -19,10 +19,11 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import lang as lang_, sources
+from . import authorship, lang as lang_, sources
 
 SEARCH_TEXT_VERSION = 1
-PROJECTION = 2                       # 2 — слоты en в индексе (english); meta.search_projection
+UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
+PROJECTION = UNICODE_CASE_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
 Target = Literal["atom", "entity"]
 _UUID = re.compile(r"(?:atm:|ent:|obj:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -152,10 +153,15 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         text = search_text(payload, target)
         # конфигурация FTS → части по весам; ключ параметра — «конфигурация_вес», имена только из кода
         configs = {lang_.FTS["ru"]: text.weighted, lang_.FTS["en"]: text.english}
-        parts = {f"{config}_{weight.lower()}": " ".join(weighted[weight])
-                 for config, weighted in configs.items() for weight in "ABCD"}
-        vector = " || ".join(f"setweight(to_tsvector('{config}', %({config}_{weight.lower()})s), '{weight}')"
-                             for config in configs for weight in "ABCD")
+        parts = {}
+        vectors = []
+        for config, weighted in configs.items():
+            for weight in "ABCD":
+                name = f"{config}_{weight.lower()}"
+                parts[name] = " ".join(weighted[weight])
+                part = lang_.tsvector(config, f"%({name})s")
+                vectors.append(f"setweight({part}, '{weight}')")
+        vector = " || ".join(vectors)
         params = {"target": target, "record_id": record_id, "revision_id": revision_id,
                   "content_hash": content_hash, "document": text.document, "codes": list(text.codes),
                   "updated_at": recorded_at, **parts}
@@ -172,13 +178,18 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
                             [(target, record_id, code) for code in text.codes])
 
 
+def projection_version(conn: psycopg.Connection) -> int:
+    """Версия поисковой проекции в базе; без метки — самая старая."""
+    row = conn.execute("SELECT value FROM meta WHERE key = 'search_projection'").fetchone()
+    return row[0] if row is not None and isinstance(row[0], int) else 0
+
+
 def ensure_projection(conn: psycopg.Connection) -> bool:
     """Перестроить поиск, если версия проекции в базе (meta.search_projection) меньше PROJECTION; True — перестроен.
     Под рекомендательной блокировкой транзакции: две службы, стартующие разом, не строят проекцию вдвоём."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (PROJECTION_LOCK,))
-        row = conn.execute("SELECT value FROM meta WHERE key = 'search_projection'").fetchone()
-        if row is not None and isinstance(row[0], int) and row[0] >= PROJECTION:
+        if projection_version(conn) >= PROJECTION:
             return False
         rebuild_search(conn)
         conn.execute("INSERT INTO meta (key, value) VALUES ('search_projection', %s) "
@@ -291,7 +302,8 @@ def _like_prefix(value: str) -> str:
 
 
 def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, target=None,
-                     kind=None, entity_class=None, statuses=None, exclude=None, scope=None) -> list[dict]:
+                     kind=None, entity_class=None, statuses=None, exclude=None, scope=None,
+                     author=None, owner=None) -> list[dict]:
     if not isinstance(query, str):
         raise ValueError("the query must be a string")
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
@@ -301,7 +313,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
     allowed_statuses = _channel_statuses(statuses)
     if not targets or not allowed_statuses:
         return []
-    params = {"query": normalize_code(query) if channel != "fts" else query,
+    params = {"query": normalize_code(query) if channel != "fts" else unicodedata.normalize("NFC", query),
               "statuses": list(allowed_statuses)}
     if channel == "code_prefix":
         params["prefix"] = _like_prefix(params["query"])
@@ -319,6 +331,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
             conditions.append("NOT (d.target = %(exclude_target)s AND d.record_id = %(exclude_record_id)s)")
         _kind_conditions(table, kinds, classes, conditions, params)
         _scope_conditions(table, scope, conditions, params)
+        authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
             conditions.append("EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
@@ -460,7 +473,7 @@ def _current_embedding(conn: psycopg.Connection, target: Target, record_id, mode
 
 
 def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=None,
-            entity_class=None, statuses=None, exclude=None, scope=None) -> list[dict]:
+            entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None) -> list[dict]:
     """Топ-50 по фактическому cosine distance среди свежих векторов активной модели."""
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
     targets = _channel_targets(target, kinds, classes)
@@ -489,6 +502,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
             conditions.append("NOT (d.target = %(exclude_target)s AND d.record_id = %(exclude_record_id)s)")
         _kind_conditions(table, kinds, classes, conditions, params)
         _scope_conditions(table, scope, conditions, params)
+        authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
         selects.append(
             f"SELECT d.target, d.record_id, d.revision_id, e.vec <=> %(query_vector)s AS source_rank "
             f"FROM search_document d JOIN {table} rec ON rec.id = d.record_id "

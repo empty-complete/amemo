@@ -10,7 +10,11 @@ export type Lang = "ru" | "en";
 export const OCR_LANGS = ["rus", "eng"] as const;
 export type OcrLang = (typeof OCR_LANGS)[number];
 
-export type AgentId = "claude" | "codex";
+export type AgentId = "claude" | "codex" | "opencode" | "orca";
+
+export type OrcaInstall =
+  | { status: "installed" }
+  | { status: "approval"; fingerprint: string; access: string };
 
 /** отказ start(), когда фон на паузе */
 export const PAUSED = "paused";
@@ -69,10 +73,7 @@ export interface Progress {
 
 /** Плагин amemo для приложения Claude: zip, который человек загружает сам (Customize → Plugins → Add → Upload
  * plugin), и загружен ли он уже — его видно в Claude Code как amemo@synced. */
-export interface PluginInfo {
-  path: string;
-  synced: boolean;
-}
+export type PluginInfo = { path: string } & ({ synced: boolean } | { error: string });
 
 /** Фон для экрана запуска: updating — переход на комплект новой версии после обновления приложения. */
 export interface AppStatus {
@@ -81,6 +82,27 @@ export interface AppStatus {
   step: string | null;
   version: string;
 }
+
+/** A quick-capture draft on the device (desktop/src-tauri/src/drafts.rs, amemo/drafts.py): written while the
+ * service is stopped and delivered to the base by the service at its next start. */
+export interface DeviceDraft {
+  v: 1;
+  id: string;
+  text: string;
+  slot: Lang;
+  about: string | null;
+  /** the vault the draft belongs to; null — written before any binding (never delivered automatically) */
+  vault?: string | null;
+  updated: string | null;
+}
+
+/** pending, private, unbound, other_vault, delivering, or why delivery held it (conflict, rejected, changed) */
+export type DraftState = string;
+
+/** A listed draft: `file` is its place (`<id>.json`, `claims/…`, `held/…`). */
+export type DeviceEntry = DeviceDraft & { file: string; state: DraftState };
+
+export type DraftInput = Pick<DeviceDraft, "id" | "text" | "slot" | "about">;
 
 export interface Finish {
   desktopShortcut: boolean;
@@ -98,6 +120,7 @@ export interface Bridge {
   install(choices: Choices, onProgress: (p: Progress) => void): Promise<void>;
   /** шаг «плагин»: где zip и загружен ли плагин (приложение заодно снимает прямую установку в Claude Code) */
   plugin(): Promise<PluginInfo>;
+  installOrca(approval: string | null): Promise<OrcaInstall>;
   /** открыть приложение Claude */
   openClaude(): Promise<void>;
   /** показать файл в Проводнике */
@@ -109,6 +132,8 @@ export interface Bridge {
   start(resume: boolean): Promise<void>;
   /** состояние фона (экран запуска опрашивает его, пока ждёт start) */
   status(): Promise<AppStatus>;
+  /** start screen while the service is stopped: drafts on the device; save resolves after the durable write */
+  drafts: { list(): Promise<DeviceEntry[]>; save(draft: DraftInput): Promise<DeviceDraft> };
   window: { minimize(): void; toggleMaximize(): void; close(): void };
 }
 
@@ -124,7 +149,7 @@ function tauri(): TauriGlobal | undefined {
 
 /** Команды приложения (desktop/src-tauri/src/setup.rs и main.rs): setup_defaults, setup_check_folder,
  * setup_pick_folder, setup_install (события setup://progress), setup_plugin, setup_open_claude, setup_show_file,
- * setup_finish, app_start, app_resume, app_status. */
+ * setup_finish, app_start, app_resume, app_status, drafts_list, drafts_save. */
 function tauriBridge(t: TauriGlobal): Bridge {
   const win = t.window.getCurrentWindow();
   return {
@@ -141,11 +166,16 @@ function tauriBridge(t: TauriGlobal): Bridge {
       }
     },
     plugin: () => t.core.invoke<PluginInfo>("setup_plugin"),
+    installOrca: (approval) => t.core.invoke<OrcaInstall>("setup_orca", { approval }),
     openClaude: () => t.core.invoke("setup_open_claude"),
     showFile: (path) => t.core.invoke("setup_show_file", { path }),
     finish: (options) => t.core.invoke("setup_finish", { options }),
     start: (resume) => t.core.invoke(resume ? "app_resume" : "app_start"),
     status: () => t.core.invoke<AppStatus>("app_status"),
+    drafts: {
+      list: () => t.core.invoke<DeviceEntry[]>("drafts_list"),
+      save: (draft) => t.core.invoke<DeviceDraft>("drafts_save", { draft }),
+    },
     window: {
       minimize: () => win.minimize(),
       toggleMaximize: () => win.toggleMaximize(),

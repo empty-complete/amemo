@@ -1,6 +1,7 @@
 import { api, data } from "../api/client";
 import { NeighbourhoodWidget, SourceWidget } from "../features/record/side";
 import { settingsWindow } from "../features/settings/store";
+import { placeStore } from "../features/write/place";
 import { MOD } from "../ui/platform";
 import type { Plugin } from "./plugin";
 
@@ -23,8 +24,9 @@ export const corePlugin: Plugin = {
     {
       id: "amemo.records",
       kind: "records",
-      search: async (qs) => {
-        const r = data(await api.GET("/search", { params: { query: { q: qs, limit: 10 } } }));
+      search: async (qs, opts) => {
+        const author = opts?.author && opts.author !== "all" ? opts.author : undefined;
+        const r = data(await api.GET("/search", { params: { query: { q: qs, limit: 10, author } } }));
         return { items: r.items };
       },
     },
@@ -36,8 +38,14 @@ export const corePlugin: Plugin = {
       run: ({ navigate }) => navigate("/records"),
     },
     {
-      id: "amemo.new",
+      id: "amemo.capture",
       title: { ru: "Записать", en: "Write" },
+      keys: `${MOD}N`,
+      run: placeStore.openCapture,
+    },
+    {
+      id: "amemo.new",
+      title: { ru: "Полный редактор", en: "Full editor" },
       keys: "N",
       run: ({ navigate }) => navigate("/new"),
     },
@@ -52,6 +60,16 @@ export const corePlugin: Plugin = {
       title: { ru: "Открыть изменения", en: "Open changes" },
       keys: "G C",
       run: ({ navigate }) => navigate("/changes"),
+    },
+    {
+      id: "amemo.kinds",
+      title: { ru: "Виды атомов", en: "Atom types" },
+      run: ({ navigate }) => navigate("/kinds"),
+    },
+    {
+      id: "amemo.base",
+      title: { ru: "О хранилище", en: "About this vault" },
+      run: ({ navigate }) => navigate("/base"),
     },
     {
       id: "amemo.settings",

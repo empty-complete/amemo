@@ -11,8 +11,8 @@ export function UpdateBadge() {
     s.state === "ready" || s.state === "restarting" ? "ready" : s.state === "failed" ? "failed" : null;
   if (!kind) return null;
   return (
-    <Link to="/settings" className="updchip" data-kind={kind} title={s.message || undefined}>
-      {t(`updates.badge_${kind}`)}
+    <Link to="/settings" className="updchip" data-kind={kind} title={t("updates.badge_details")}>
+      {t(`updates.state_${s.state}`)}
     </Link>
   );
 }

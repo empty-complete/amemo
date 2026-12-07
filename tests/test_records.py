@@ -655,14 +655,16 @@ def test_every_ref_field_resolved_through_commit(kb):
     result = base(kb)
     project = {"ref": "@kampus", "entity_class": "project", "key": "kampus", "label": {"ru": "Кампус"}}
     calc = fact(ref="@calc", key="calc", sources=[], about=["ent:sp20_13330"], scope={"project": "@kampus"},
+                attachments=[{"object": OBJ, "object_version": 1}],
                 content={"formula": {"latex": "w = w_0 k", "symbols": [{"symbol": "w_0", "term": "atm:sp20.t11_1"}]}})
     done = commit(kb, [Item("atom", calc), Item("entity", project)], agent=AGENT)
     record = lookup.get(kb, "atom", done.refs["@calc"].split(":", 1)[1])
     assert record["scope"]["project"] == done.refs["@kampus"]
     assert record["content"]["formula"]["symbols"][0]["term"] == result.refs["@w0"]
+    assert record["attachments"] == [{"object": OBJ, "object_version": 1, "digest": DIGEST}]
     # новое поле-ссылка в схеме — сюда же, в тело calc
     assert set(canon.REF_FIELDS["atom"]) == {"about[]", "derived_from[]", "scope.project", "sources[].object",
-                                             "sources[].edition", "content.formula.symbols[].term"}
+                                             "sources[].edition", "content.formula.symbols[].term", "attachments[].object"}
 
 
 @pytest.mark.parametrize("existing", [True, False], ids=["правка записи", "новая запись"])

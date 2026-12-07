@@ -1,0 +1,45 @@
+{
+ "_synthetic": "hand-written, not captured from a client",
+ "type": "result",
+ "subtype": "success",
+ "is_error": false,
+ "num_turns": 1,
+ "result": "READY",
+ "modelUsage": {
+  "claude-opus-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 4,
+   "cacheReadInputTokens": 649,
+   "cacheCreationInputTokens": 2536,
+   "webSearchRequests": 0,
+   "costUSD": 0.0205058,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 2536,
+   "canonicalModel": "claude-opus-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  },
+  "claude-sonnet-5-5": {
+   "inputTokens": 2,
+   "outputTokens": 4,
+   "cacheReadInputTokens": 649,
+   "cacheCreationInputTokens": 2536,
+   "webSearchRequests": 0,
+   "costUSD": 0.0205058,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 0,
+   "cacheCreationEphemeral5mInputTokens": 0,
+   "cacheCreationEphemeral1hInputTokens": 2536,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "terminal_reason": "completed",
+ "stop_reason": "end_turn",
+ "api_error_status": null
+}

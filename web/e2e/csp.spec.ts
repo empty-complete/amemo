@@ -4,6 +4,8 @@ import { expect, type Page, test } from "@playwright/test";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
+test.use({ storageState: { cookies: [], origins: [] } });
+
 async function watch(page: Page) {
   const problems: string[] = [];
   page.on("console", (m) => {
@@ -32,6 +34,8 @@ test("CSP службы: тема и zod из boot.js до модулей", async
 test("CSP службы: небо, PDF с цитатой, формулы, редактор, таблица, проверка", async ({ page }) => {
   const problems = await watch(page);
   await page.goto("./");
+  await expect(page.getByPlaceholder("What would you like to remember?")).toBeVisible();
+  await page.getByRole("link", { name: "Memory Map", exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
   // 3D (three.js) — если в этом браузере есть WebGL
   const three = page.getByRole("button", { name: "3D", exact: true });

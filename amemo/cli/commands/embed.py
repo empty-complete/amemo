@@ -28,16 +28,18 @@ MB = 250                            # примерный размер файло
 PROBE = "amemo"                     # текст пробного вектора
 ATTEMPTS = 3                        # счёт и активация: запись между ними — посчитать недостающее снова
 YES = ("y", "yes", "д", "да")
-INSTALL = "uv tool install 'amemo[web,embed]' (или pip install 'amemo[embed]')"
+UV_INSTALL = "uv tool install 'amemo[web,embed]'"
+PIP_INSTALL = "pip install 'amemo[embed]'"
+INSTALL_HINT = f"install the embed extra with {UV_INSTALL} or {PIP_INSTALL}, then run amemo embed enable"
 
 
-def register(sub, shared) -> None:
-    _, inner = group(sub, shared, "embed", "смысловой поиск: локальная модель векторов (расширение на выбор)")
-    p = add(inner, shared, "enable", "скачать модель, посчитать вектора и включить смысловой поиск (только человек)",
+def register(sub, options) -> None:
+    _, inner = group(sub, options, "embed", "Manage the optional local model for semantic search.")
+    p = add(inner, options, "enable", "Download the model, generate vectors and enable semantic search (person only).",
             run_enable)
     p.add_argument("--yes", "-y", action="store_true",
-                   help=f"разрешить скачать модель (~{MB} МБ) без вопроса")
-    add(inner, shared, "status", "смысловой поиск: модель, покрытие векторами, что сделать", run_status)
+                   help=f"allow the model download (~{MB} MB) without prompting")
+    add(inner, options, "status", "Show semantic search availability, the active model and vector coverage.", run_status)
 
 
 # --- окружение ---
@@ -59,7 +61,7 @@ def installed() -> bool:
 
 # --- enable ---
 
-QUESTION = "Скачать модель смыслового поиска {name} (~{mb} МБ) в {folder}? [y/N] "
+QUESTION = "Download the semantic search model {name} (~{mb} MB) to {folder}? [y/N] "
 
 
 def _interactive(ctx) -> bool:
@@ -74,7 +76,7 @@ def _allow(ctx, args, name: str, folder) -> None:
     """Разрешение скачать модель: --yes или «да» в интерактивном терминале; иначе код 2."""
     if args.yes:
         return
-    hint = "разрешите скачать: amemo embed enable --yes"
+    hint = "to allow the download, run amemo embed enable --yes"
     if not _interactive(ctx):
         raise CliError(f"the model {name} (~{MB} MB) is downloaded only with permission", exit=USAGE,
                        code="download_not_allowed", hint=hint)
@@ -95,7 +97,7 @@ def _provider(ctx, args, folder):
     except embed.EmbeddingError:
         pass                        # файлов модели нет или они не читаются — скачать заново
     _allow(ctx, args, local.name, folder)
-    ctx.note(f"amemo: скачиваю модель {local.name} (~{MB} МБ) в {folder}…")
+    ctx.note(f"amemo: downloading model {local.name} (~{MB} MB) to {folder}…")
     remote = embed.FastembedProvider(cache_dir=str(folder), allow_download=True)
     try:
         remote.embed([PROBE])
@@ -117,12 +119,13 @@ def run_enable(ctx, args) -> int:
     result = enable(ctx, args)
 
     def text(r):
-        m, c = r["model"], r["coverage"]
+        m = r["model"]
+        source = "downloaded to" if r["downloaded"] else "loaded from"
         return "\n".join([
-            f"модель: {m['name']} v{m['version']} ({m['backend']}, {m['dims']}) — "
-            + (f"скачана в {r['models_dir']}" if r["downloaded"] else f"из {r['models_dir']}"),
-            f"посчитано векторов: {r['embedded']}; покрытие: {c['covered']} из {c['total']} документов",
-            "смысловой поиск включён; вектора новых записей служба досчитывает сама",
+            f"model: {m['name']} v{m['version']} ({m['backend']}, {m['dims']} dimensions) — {source} {r['models_dir']}",
+            f"vectors generated: {r['embedded']}",
+            _coverage_text(r["coverage"]),
+            "semantic search enabled — the service generates vectors for new records",
         ])
     ctx.emit(result, text)
     return 0
@@ -142,14 +145,14 @@ def enable(ctx, args) -> dict:
                        code="backend_unknown", hint="remove AMEMO_BACKEND or set fastembed")
     if not installed():
         raise CliError("the fastembed package is not installed: semantic search needs the extra amemo[embed]", exit=ENV,
-                       code="fastembed_missing", hint=f"install: {INSTALL}, then amemo embed enable")
+                       code="fastembed_missing", hint=INSTALL_HINT)
     conn = ctx.connect()
     folder = embed.models_dir()
     provider, downloaded = _provider(ctx, args, folder)
     model = embed.register_model(conn, provider)
     missing = embed.embedding_coverage(conn, model["id"])
     if missing["missing"]:
-        ctx.note(f"amemo: считаю вектора: {missing['missing']} из {missing['total']} документов…")
+        ctx.note(f"amemo: generating vectors for {missing['missing']} of {missing['total']} documents…")
     embedded = 0
     for attempt in range(ATTEMPTS):
         embedded += embed.sync_embeddings(conn, model["id"], provider)["embedded"]
@@ -191,29 +194,35 @@ def next_step(r: dict) -> str | None:
     """Что сделать, чтобы смысловой поиск заработал (или досчитал вектора); None — делать нечего."""
     reason = r["reason"]
     if r["semantic"] == "used":
-        return "досчитать вектора новых записей: amemo embed enable" if r["coverage"]["missing"] else None
+        if not r["coverage"]["missing"]:
+            return None
+        return "generate vectors for new records: amemo embed enable"
     if reason == "backend_disabled" or (reason == "no_active_model" and r["backend"] == "none"):
-        return "AMEMO_BACKEND=none выключает его: уберите переменную, затем amemo embed enable"
+        return "AMEMO_BACKEND=none disables semantic search. To enable it, unset AMEMO_BACKEND and run amemo embed enable"
     if reason == "backend_unknown" or r["backend"] != "fastembed":
-        return f"AMEMO_BACKEND {r['backend']!r}: нужен fastembed или none"
+        return f"AMEMO_BACKEND {r['backend']!r}: use fastembed or none"
     if not r["fastembed"]:
-        return f"установите extra amemo[embed]: {INSTALL}, затем amemo embed enable"
+        return INSTALL_HINT
     if reason == "no_active_model":
-        return f"включить: amemo embed enable (скачает модель ~{MB} МБ)"
+        return f"run amemo embed enable to download the model (~{MB} MB)"
     if reason == "provider_mismatch":
-        return "активна модель не того провайдера: amemo embed enable включит модель по умолчанию"
+        return "the active model uses another provider. Run amemo embed enable to activate the default model"
     if reason == "embedding_failed":
-        return f"файлы модели не читаются из {r['models_dir']}: скачать заново — amemo embed enable"
+        return f"cannot read the model files in {r['models_dir']}. Run amemo embed enable to download them again"
     return "amemo embed status"
+
+
+def _coverage_text(coverage: dict) -> str:
+    return f"{coverage['covered']} of {coverage['total']} documents have vectors"
 
 
 def doctor_line(r: dict) -> tuple[str, str]:
     """Строка doctor «смысловой поиск»: статус и подробность с подсказкой."""
     m, c, step = r["model"], r["coverage"], next_step(r)
     if r["semantic"] == "used":
-        detail = f"{m['name']} v{m['version']}: векторов {c['covered']} из {c['total']}"
+        detail = f"{m['name']} v{m['version']}: {_coverage_text(c)}"
         return ("warn", f"{detail} — {step}") if step else ("ok", detail)
-    return "warn", f"недоступен ({r['reason']}): работают марки и полнотекстовый — {step}"
+    return "warn", f"unavailable ({r['reason']}): code and full-text search are available — {step}"
 
 
 def run_status(ctx, args) -> int:
@@ -221,19 +230,22 @@ def run_status(ctx, args) -> int:
 
     def text(r):
         m, c = r["model"], r["coverage"]
-        lines = ["смысловой поиск: " + ("работает" if r["semantic"] == "used" else f"недоступен ({r['reason']})"),
-                 f"AMEMO_BACKEND: {r['backend']}; пакет fastembed: {'есть' if r['fastembed'] else 'нет'}; "
-                 f"папка модели: {r['models_dir']}",
-                 f"модель: {m['name']} v{m['version']} ({m['backend']}, {m['dims']})" if m else "активной модели нет"]
+        availability = "available" if r["semantic"] == "used" else f"unavailable ({r['reason']})"
+        lines = [
+            f"semantic search: {availability}",
+            f"AMEMO_BACKEND: {r['backend']}",
+            f"fastembed package: {'installed' if r['fastembed'] else 'not installed'}",
+            f"model directory: {r['models_dir']}",
+            f"model: {m['name']} v{m['version']} ({m['backend']}, {m['dims']} dimensions)" if m else "no active model",
+        ]
         if c is not None:
-            lines.append(f"вектора: {c['covered']} из {c['total']} документов"
-                         + (f", не хватает {c['missing']}" if c["missing"] else ""))
+            lines.append(_coverage_text(c) + (f", {c['missing']} missing" if c["missing"] else ""))
         else:
-            lines.append(f"документов для векторов: {r['documents']}")
+            lines.append(f"documents to embed: {r['documents']}")
         if r["error"]:
-            lines.append(f"ошибка модели: {r['error']}")
+            lines.append(f"model error: {r['error']}")
         if step := next_step(r):
-            lines.append(f"дальше: {step}")
+            lines.append(f"next step: {step}")
         return "\n".join(lines)
     ctx.emit(state(ctx, conn), text)
     return 0

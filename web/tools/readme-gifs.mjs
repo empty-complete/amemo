@@ -174,17 +174,17 @@ const card = await find(sample.card);
 
 // сцены по порядку; каждая возвращает секунду видео, с которой его резать (без белой загрузки)
 const scenes = {
-  // быстрая запись по N: вид угадывается по тексту, звезда вспыхивает на небе, «Отменить» в тосте
+  // Запись с главной. Завершаем сцену, когда служба подтвердила сохранение.
   async write(page) {
     await page.goto(`${base}/ui/`);
-    await page.waitForLoadState("networkidle");
-    await pause(page, 3000);
+    const field = page.locator("textarea[data-home-input]");
+    await field.waitFor();
     const start = mark(page);
-    await key(page, "n", "N");
-    await pause(page, 700);
+    await click(page, field);
     await typeIn(page, sample.write);
     await pause(page, 1400);
-    await key(page, "Enter", "Enter ↵");
+    await key(page, "Control+Enter", "Ctrl + Enter");
+    await page.getByRole("link", { name: t("capture.open"), exact: true }).waitFor();
     await pause(page, 3200);
     return start;
   },
@@ -211,7 +211,11 @@ const scenes = {
   },
   // проверка с клавиатуры: J — следующий пункт, Y — подтвердить, тост с «Отменить»
   async review(page) {
-    await page.goto(`${base}/ui/review`);
+    const response = await api.request.get(`${base}/api/v1/review/items?state=queued`);
+    const queue = await response.json();
+    if (!queue.length) throw new Error("Нет открытых пунктов для сцены проверки");
+    const tab = queue.some((item) => item.reason !== "semantic") ? "" : "?who=model";
+    await page.goto(`${base}/ui/review${tab}`);
     const list = page.getByRole("listbox", { name: t("review.list") });
     await list.getByRole("option").first().waitFor();
     await pause(page, 1500);
@@ -243,7 +247,7 @@ const scenes = {
   },
   // небо: укладка созвездия, стрелки выбирают звезду, Enter открывает её запись
   async sky(page) {
-    await page.goto(`${base}/ui/`);
+    await page.goto(`${base}/ui/?view=map`);
     await page.waitForLoadState("domcontentloaded");
     const start = mark(page) + 0.4;
     await pause(page, 3400);

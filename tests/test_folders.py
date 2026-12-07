@@ -1,7 +1,6 @@
 """Папки (подпроект 4, часть 4.0): правила пути, перенос без ревизии, журнал, реестр, переименование, дерево,
 четыре папки новой базы и события folder в what_changed — на PostgreSQL 18."""
 import json
-import shutil
 import threading
 import time
 import unicodedata
@@ -446,46 +445,27 @@ def test_prepare_creates_four_folders_once(kb):
     assert registry(kb) == DEFAULTS - {"Архив"}                   # удалённая пользователем не возвращается
 
 
-def test_existing_base_gets_no_default_folders(pg, tmp_path, monkeypatch):
-    """База, у которой base_id появился до миграции 0008, папок по умолчанию не получает."""
-    old = tmp_path / "sql"
-    shutil.copytree(db.SQL_DIR, old)
-    (old / "0008_folders.sql").unlink()
-    (old / "0009_record_list.sql").unlink()
-    (old / "0010_graph_overview.sql").unlink()
-    (old / "0011_object_text_ocr.sql").unlink()
-    (old / "0012_tasks.sql").unlink()
-    (old / "0013_rename_amemo.sql").unlink()
-    with monkeypatch.context() as m:
-        m.setattr(db, "SQL_DIR", old)
+@pytest.fixture
+def before_folders(pg, migrations_before):
+    with migrations_before("0008_folders.sql") as pending:
         db.migrate(pg)
         db.load_vocab(pg)
         pg.execute("INSERT INTO meta (key, value) VALUES ('base_id', %s)", (json.dumps(str(ids.uuid7())),))
-    assert db.prepare(pg) == ["0008_folders.sql", "0009_record_list.sql", "0010_graph_overview.sql",
-                              "0011_object_text_ocr.sql", "0012_tasks.sql", "0013_rename_amemo.sql"]
+    return pending
+
+
+def test_existing_base_gets_no_default_folders(pg, before_folders):
+    """База, у которой base_id появился до миграции 0008, папок по умолчанию не получает."""
+    assert db.prepare(pg) == before_folders
     assert registry(pg) == set()
 
 
-def test_migrations_0008_0009_over_base_with_data(pg, tmp_path, monkeypatch):
-    """База на 0007 с записями: prepare применяет 0008 и 0009 по порядку, папок по умолчанию нет, списки работают."""
-    old = tmp_path / "sql"
-    shutil.copytree(db.SQL_DIR, old)
-    (old / "0008_folders.sql").unlink()
-    (old / "0009_record_list.sql").unlink()
-    (old / "0010_graph_overview.sql").unlink()
-    (old / "0011_object_text_ocr.sql").unlink()
-    (old / "0012_tasks.sql").unlink()
-    (old / "0013_rename_amemo.sql").unlink()
-    with monkeypatch.context() as m:
-        m.setattr(db, "SQL_DIR", old)
-        db.migrate(pg)
-        db.load_vocab(pg)
-        pg.execute("INSERT INTO meta (key, value) VALUES ('base_id', %s)", (json.dumps(str(ids.uuid7())),))
-        made = records.commit(pg, [Item("atom", {"kind": "fact", "label": {"ru": "Ветер"}, "sources": []}),
-                                   Item("entity", {"entity_class": "project", "label": {"ru": "Альфа"}})],
-                              agent=MODEL)
-    assert db.prepare(pg) == ["0008_folders.sql", "0009_record_list.sql", "0010_graph_overview.sql",
-                              "0011_object_text_ocr.sql", "0012_tasks.sql", "0013_rename_amemo.sql"]
+def test_migrations_0008_0009_over_base_with_data(pg, before_folders):
+    """База на 0007 с записями: prepare применяет миграции по порядку, папок по умолчанию нет, списки работают."""
+    made = records.commit(pg, [Item("atom", {"kind": "fact", "label": {"ru": "Ветер"}, "sources": []}),
+                               Item("entity", {"entity_class": "project", "label": {"ru": "Альфа"}})],
+                          agent=MODEL)
+    assert db.prepare(pg) == before_folders
     assert registry(pg) == set()
     refs = {f"{records.PREFIX[r.target]}:{r.record_id}" for r in made.revisions}
     page = lookup.list_records(pg)

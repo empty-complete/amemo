@@ -7,14 +7,25 @@ import { MOD } from "../ui/platform";
 export type Locale = "ru" | "en";
 const KEY = "amemo.locale";
 
-export function readLocale(lang = typeof navigator === "undefined" ? "ru" : navigator.language): Locale {
+export function readLocale(): Locale {
+  if (typeof window === "undefined") return "en";
   try {
     const v = window.localStorage.getItem(KEY);
     if (v === "ru" || v === "en") return v;
   } catch {
-    // хранилище недоступно
+    // The main preference may be unavailable.
   }
-  return lang.toLowerCase().startsWith("en") ? "en" : "ru";
+  if (!("__TAURI__" in window)) return "en";
+
+  // Keep the native handoff across route reloads. Only Settings writes the persistent preference.
+  let setupLang = new URLSearchParams(window.location.hash.slice(1)).get("setup-lang");
+  try {
+    if (setupLang === "ru" || setupLang === "en") window.sessionStorage.setItem(KEY, setupLang);
+    else setupLang = window.sessionStorage.getItem(KEY);
+  } catch {
+    // The URL still supplies the choice for this launch when session storage is blocked.
+  }
+  return setupLang === "ru" ? "ru" : "en";
 }
 
 export async function setupI18n(locale: Locale = readLocale()) {

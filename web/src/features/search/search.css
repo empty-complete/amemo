@@ -1,0 +1,156 @@
+.search-results .page-head {
+  flex-wrap: wrap;
+  gap: var(--s-xs) var(--s-md);
+  overflow-wrap: anywhere;
+}
+
+.search-tools {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-xs) var(--s-sm);
+  margin-bottom: var(--s-md);
+}
+
+.search-tools details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.search-tools details[open] {
+  flex-basis: 100%;
+}
+
+.search-tools summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--s-xs) 0;
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.search-active {
+  margin-inline-start: var(--s-xs);
+  color: var(--ink-2);
+}
+
+.search-tools fieldset {
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+
+.search-tools legend {
+  padding: 0;
+  margin-bottom: var(--s-xs);
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+
+.search-tools .filters {
+  margin-bottom: var(--s-xs);
+}
+
+.search-tools .chipbtn {
+  max-width: 100%;
+  min-height: 30px;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+
+.search-results .row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.search-results .ttl {
+  font-weight: 500;
+}
+
+.search-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+
+/* The only All / Mine / AI switch: a compact segmented group of native radios with a visible checked state. */
+.search-scope {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: var(--s-3xs);
+  margin: 0;
+  padding: var(--s-3xs);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.search-scope label {
+  position: relative;
+  display: inline-flex;
+}
+
+.search-scope input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.search-scope span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 var(--s-sm);
+  border-radius: calc(var(--radius) - 2px);
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+
+.search-scope input:checked + span {
+  background: var(--select);
+  color: var(--foreground);
+  font-weight: 650;
+}
+
+.search-scope input:focus-visible + span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.search-author {
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+
+.search-recent h2 {
+  margin: 0 0 var(--s-sm);
+  font-size: var(--t-label);
+}
+
+/* An original and its parts found together: one row, a toggle, and the parts indented under it. */
+.search-group > .search-group-toggle {
+  margin: 0 0 var(--s-xs) var(--s-md);
+  min-height: 30px;
+  height: auto;
+  max-width: calc(100% - var(--s-md));
+  overflow-wrap: anywhere;
+}
+
+.search-parts {
+  margin-inline-start: var(--s-md);
+  padding-inline-start: var(--s-sm);
+  border-inline-start: 2px solid var(--border);
+}
+
+.search-part {
+  font-size: var(--t-meta);
+  color: var(--muted);
+}

@@ -1,0 +1,51 @@
+/* «Kind» on the record card: kind, pin, history and machine suggestions (Kind.tsx). */
+.kind__now {
+  margin: 0 0 8px;
+}
+.kind__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.kind__error {
+  color: var(--danger, #b42318);
+}
+.kind__history ol,
+.kind__suggestions ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+.kind__history li,
+.kind__suggestions li {
+  margin-bottom: 4px;
+}
+.kind__reason {
+  display: block;
+  color: var(--muted, #666);
+}
+.kind__suggestions h3 {
+  font-size: 14px;
+  margin: 12px 0 4px;
+}
+.kind__state {
+  font-size: 13px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+.kind__state--applied {
+  color: var(--success, #067647);
+}
+.kind__state--pending {
+  color: var(--muted, #666);
+}
+.kind__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+}
+.kind__field select {
+  min-height: 32px;
+}

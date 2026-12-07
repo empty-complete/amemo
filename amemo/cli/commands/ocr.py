@@ -44,18 +44,20 @@ class DownloadError(Exception):
         self.status = status
 
 
-def register(sub, shared) -> None:
-    _, inner = group(sub, shared, "ocr", "распознавание сканов PDF: языки tesseract (расширение на выбор)")
-    p = add(inner, shared, "install", "скачать языки tesseract и включить OCR (только человек)", run_install)
-    p.add_argument("languages", nargs="+", metavar="ЯЗЫК", help="коды tessdata: rus eng deu … (или через запятую)")
+def register(sub, options) -> None:
+    _, inner = group(sub, options, "ocr", "Manage Tesseract language data for scanned PDFs.")
+    p = add(inner, options, "install", "Download Tesseract language data and enable OCR (person only).", run_install)
+    language_help = "tessdata language codes separated by spaces or commas (e.g. rus eng)"
+    config_help = "leave amemo.toml unchanged when using environment settings"
+    p.add_argument("languages", nargs="+", metavar="LANGUAGE", help=language_help)
     p.add_argument("--quality", choices=QUALITIES, default="fast",
-                   help="fast — быстрее и меньше (по умолчанию), best — точнее и крупнее")
-    p.add_argument("--force", action="store_true", help="скачать заново, даже если язык уже установлен")
-    p.add_argument("--no-config", action="store_true", help="не править amemo.toml (настройки — в окружении)")
-    add(inner, shared, "list", "режим OCR, установленные языки и папка данных", run_list)
-    p = add(inner, shared, "remove", "удалить языки из папки данных (только человек)", run_remove)
-    p.add_argument("languages", nargs="+", metavar="ЯЗЫК", help="коды tessdata: rus eng …")
-    p.add_argument("--no-config", action="store_true", help="не править amemo.toml (настройки — в окружении)")
+                   help="fast uses smaller, faster models (default). best uses larger, more accurate models.")
+    p.add_argument("--force", action="store_true", help="download language data even if already installed")
+    p.add_argument("--no-config", action="store_true", help=config_help)
+    add(inner, options, "list", "Show the OCR mode, installed languages and data directory.", run_list)
+    p = add(inner, options, "remove", "Remove languages from the data directory (person only).", run_remove)
+    p.add_argument("languages", nargs="+", metavar="LANGUAGE", help=language_help)
+    p.add_argument("--no-config", action="store_true", help=config_help)
 
 
 # --- языки и папка ---
@@ -193,7 +195,7 @@ def set_config(path: Path, values: dict) -> None:
     while lines and not lines[-1].strip():
         lines.pop()
     if not lines:
-        lines.append("# настройки amemo")
+        lines.append("# amemo settings")
     for key, value in values.items():
         if value is not None:
             lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
@@ -231,7 +233,8 @@ def _configure(ctx, folder: Path, args, asked=()) -> str | None:
     path = config_path(ctx)
     shadowed = [var for var in ("AMEMO_OCR", "AMEMO_OCR_LANGUAGES") if ctx.env.get(var, "").strip()]
     if shadowed:
-        ctx.note(f"amemo: {', '.join(shadowed)} в окружении перекрывает amemo.toml — поправьте окружение")
+        ctx.note(f"amemo: environment settings override {path}: {', '.join(shadowed)}. "
+                 "Unset them to use the saved configuration.")
     set_config(path, {"ocr": "tesseract", "ocr_languages": order} if order else {"ocr": None, "ocr_languages": None})
     return str(path)
 
@@ -265,11 +268,12 @@ def run_install(ctx, args) -> int:
     result = install(ctx, langs, quality=args.quality, force=args.force, args=args)
 
     def text(r):
-        lines = [f"{x['language']}: скачан ({x['bytes'] / (1 << 20):.1f} МиБ, {r['quality']})" for x in r["installed"]]
-        lines += [f"{x}: уже установлен (заново — --force)" for x in r["already"]]
-        lines.append(f"данные: {r['data']}")
+        lines = [f"{x['language']}: downloaded ({x['bytes'] / (1 << 20):.1f} MiB, {r['quality']})"
+                 for x in r["installed"]]
+        lines += [f"{x}: already installed (use --force to download again)" for x in r["already"]]
+        lines.append(f"data directory: {r['data']}")
         if r["config_saved"]:
-            lines.append(f"OCR включён: {r['config_saved']}")
+            lines.append(f"OCR enabled in {r['config_saved']}")
         return "\n".join(lines)
     ctx.emit(result, text)
     return 0
@@ -288,15 +292,19 @@ def status(settings) -> dict:
             "wanted": list(settings.ocr_languages)}
 
 
+def install_hint(r: dict) -> str:
+    return f"To recognize scanned PDFs, run amemo ocr install {' '.join(r['wanted'])}"
+
+
 def run_list(ctx, args) -> int:
     def text(r):
-        lines = [f"режим: {r['mode']}" + (f" (ocr = {r['setting']})" if r["setting"] != "auto" else " (auto)")]
+        lines = [f"mode: {r['mode']}" + (f" (ocr = {r['setting']})" if r["setting"] != "auto" else " (auto)")]
         if r["mode"] == "tesseract":
-            lines.append(f"языки: {'+'.join(r['languages'])} из {r['tessdata']}"
-                         + (" (системный tesseract)" if r["system"] else ""))
-        lines.append(f"установлены в {r['data']}: {', '.join(r['installed']) or 'нет'}")
+            lines.append(f"languages: {'+'.join(r['languages'])} from {r['tessdata']}"
+                         + (" (system tesseract)" if r["system"] else ""))
+        lines.append(f"installed in {r['data']}: {', '.join(r['installed']) or 'none'}")
         if r["mode"] == "none" and r["setting"] != "none":
-            lines.append("распознать сканы нечем: amemo ocr install rus eng")
+            lines.append(install_hint(r))
         return "\n".join(lines)
     ctx.emit(status(ctx.settings), text)
     return 0
@@ -314,5 +322,5 @@ def run_remove(ctx, args) -> int:
         (folder / f"{lang}{SUFFIX}").unlink()
     saved = _configure(ctx, folder, args)
     result = {"removed": langs, "data": str(folder), "left": installed(folder), "config_saved": saved}
-    ctx.emit(result, lambda r: f"удалены: {', '.join(r['removed'])}; осталось: {', '.join(r['left']) or 'нет'}")
+    ctx.emit(result, lambda r: f"removed: {', '.join(r['removed'])}\nremaining: {', '.join(r['left']) or 'none'}")
     return 0

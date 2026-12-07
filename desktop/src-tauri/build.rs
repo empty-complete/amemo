@@ -7,11 +7,14 @@ const COMMANDS: &[&str] = &[
     "setup_install",
     "setup_finish",
     "setup_plugin",
+    "setup_orca",
     "setup_open_claude",
     "setup_show_file",
     "app_start",
     "app_resume",
     "app_status",
+    "drafts_list",
+    "drafts_save",
 ];
 
 fn main() {

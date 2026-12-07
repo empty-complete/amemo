@@ -35,19 +35,40 @@ const subscribe = (f: () => void) => {
   return () => subs.delete(f);
 };
 
+export function setFolderOpen(path: string, value: boolean) {
+  if (open.has(path) === value) return;
+  open = new Set(open);
+  if (value) open.add(path);
+  else open.delete(path);
+  write(OPEN, [...open]);
+  emit();
+}
+
+export const inFolder = (path: string, folder: string) => path === folder || path.startsWith(`${folder}/`);
+
+export const remapFolderPath = (path: string, from: string, to: string) =>
+  inFolder(path, from) ? to + path.slice(from.length) : path;
+
+export function moveFolderPreferences(from: string, to: string) {
+  const next = new Set<string>();
+  for (const path of open) {
+    if (!inFolder(path, to)) next.add(remapFolderPath(path, from, to));
+  }
+  for (let i = to.indexOf("/"); i >= 0; i = to.indexOf("/", i + 1)) next.add(to.slice(0, i));
+  open = next;
+  write(OPEN, [...open]);
+  const destination = remapFolderPath(newIn, from, to);
+  if (newIn !== destination) {
+    newIn = destination;
+    write(NEW_IN, newIn);
+  }
+  emit();
+}
+
 /** Раскрыт ли раздел дерева; key — путь папки. */
 export function useOpen(key: string): [boolean, () => void] {
   const isOpen = useSyncExternalStore(subscribe, () => open.has(key));
-  return [
-    isOpen,
-    () => {
-      open = new Set(open);
-      if (open.has(key)) open.delete(key);
-      else open.add(key);
-      write(OPEN, [...open]);
-      emit();
-    },
-  ];
+  return [isOpen, () => setFolderOpen(key, !open.has(key))];
 }
 
 export function useFolderDepth(): [number, (n: number) => void] {

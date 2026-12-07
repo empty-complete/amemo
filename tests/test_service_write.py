@@ -241,7 +241,8 @@ def test_submit_cuts_private_before_the_check_and_warns(start, kb):
     second = fact("@b", label="Анкер М10 держит кронштейн КБ-14")
     third = fact(None, label="Анкер ставят в бетон", summary_plain={"ru": f"<private>{SECRET}</private>Бетон B25."})
     del third["ref"]
-    body = contract.check(post_submit(start(), {
+    # a person: a model may not write a semantic link directly (machine_link_requires_review)
+    body = contract.check(post_submit(start(person=True), {
         "proposals": [{"target": "atom", "payload": p} for p in (payload, second, third)],
         "links": [{"rel": "depends_on", "src": "@b", "dst": "@a",
                    "note": {"ru": f"по <private>{SECRET}</private>замеру"}}],
@@ -598,6 +599,34 @@ def test_review_items_know_document_and_about(start, queue, kb):
     # один пункт по ссылке — без полей списка: их несёт только список очереди
     single = contract.check(start().get(f"{V1}/review/items/{queue['semantic']}"), "/review/items/{id}")
     assert "source" not in single["item"]
+
+
+def test_review_queue_cursor_and_full_scope_filters(start, queue, kb):
+    # Identical timestamps exercise the id tie-breaker, on both sides of the page boundary.
+    for ref, count, reason, age in [(queue["semantic"], 501, "calibration", 0), (queue["source_changed"], 1, "semantic", 1)]:
+        # An item is created queued and only one per revision and reason may be open: add and close one at a time.
+        for new_id in [uuid7() for _ in range(count)]:
+            kb.execute("""
+                INSERT INTO review_item(id,target,record_id,atom_revision_id,reason,state,created_at,created_by)
+                SELECT %s,target,record_id,atom_revision_id,%s,'queued',now()-(%s * interval '1 day'),created_by
+                FROM review_item WHERE id=%s
+            """, (new_id, reason, age, ref))
+            kb.execute("UPDATE review_item SET state='done', closed_at=now() WHERE id=%s", (new_id,))
+    client = start()
+
+    def page(**filters):
+        return contract.check(client.get(f"{V1}/review/queue", params={"state": "done", **filters}), "/review/queue")
+
+    first = page(limit=500)
+    assert first["counts"] == {"total": 502, "person": 501, "model": 1}
+    assert len(first["items"]) == 500
+    rest = page(limit=500, cursor=first["next_cursor"])
+    assert len(rest["items"]) == 2 and rest["next_cursor"] is None
+    assert len({i["id"] for i in [*first["items"], *rest["items"]]}) == 502
+    rare = next(d for d in first["facets"]["docs"] if d["count"] == 1)
+    filtered = page(who="model", object=rare["key"], q="Закладная")
+    assert filtered["counts"] == {"total": 1, "person": 0, "model": 1}
+    assert [i["ref"] for i in filtered["items"]] == [queue["other"]]
 
 
 def test_review_item_edit_has_current_and_proposed(start, queue):
@@ -957,3 +986,20 @@ def test_private_marked():
     from amemo import private
     assert private.marked("a <Private> b") and private.marked("</ private >") and not private.marked("privat")
     assert not private.marked(1)
+
+
+def test_each_owner_save_is_a_revision_and_retry_replays_it(start, kb):
+    c = start(person=True)
+    seed = {"target": "atom", "payload": fact()}
+    first = post_submit(c, {"proposals": [seed]}).json()["records"][0]
+    rid = first["ref"].split(":")[1]
+    packet = {"client_key": "owner-save-version-2", "proposals": [
+        {**seed, "record_id": rid, "base_revision": 1}]}
+    saved = post_submit(c, packet)
+    assert saved.status_code == 200 and saved.json()["records"][0]["created"]
+    assert c.get(f"{V1}/records/{first['ref']}").json()["revision"] == 2
+    replayed = post_submit(c, packet).json()
+    assert replayed["replayed"] and replayed["records"] == saved.json()["records"]
+    stale = post_submit(c, {**packet, "client_key": "concurrent-owner-window"})
+    assert stale.status_code == 422 and any(i["code"] == "revision_stale" for i in stale.json()["issues"])
+    assert kb.execute("SELECT array_agg(n ORDER BY n) FROM atom_revision WHERE atom_id=%s", (rid,)).fetchone()[0] == [1, 2]

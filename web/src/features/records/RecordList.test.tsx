@@ -102,6 +102,18 @@ test("выбор: флажок и Shift — диапазон; «Выбрать �
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();
 });
 
+test("clearing the selection also clears the starting row for Shift-click", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<FilterHarness />);
+  const rows = await screen.findAllByRole("checkbox", { name: /^Выбрать «/ });
+  await user.click(rows[0] as HTMLElement);
+  await user.click(screen.getByRole("button", { name: "Снять выбор" }));
+  await user.keyboard("{Shift>}");
+  await user.click(rows[3] as HTMLElement);
+  await user.keyboard("{/Shift}");
+  expect(rows.filter((row) => (row as HTMLInputElement).checked)).toEqual([rows[3]]);
+});
+
 test("Ctrl-щелчок по строке выбирает её, а не открывает запись", async () => {
   const user = userEvent.setup();
   const first = db.records[0];

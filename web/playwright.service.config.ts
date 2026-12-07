@@ -3,6 +3,8 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { russianProfile } from "./e2e/russian-profile";
+import { testAgentPath } from "./e2e/service/chat-clients";
 import { TOKENS } from "./e2e/service/tokens";
 
 // e2e против настоящей службы amemo (часть H): перед стартом — образец «метеостанция» в пустую базу AMEMO_DSN
@@ -11,7 +13,9 @@ const PORT = Number(process.env.AMEMO_E2E_PORT ?? 8768);
 const python = process.env.AMEMO_PYTHON ?? "python";
 const state = join(tmpdir(), `amemo-e2e-${process.pid}`);
 const env = {
+  PATH: testAgentPath(state),
   AMEMO_DSN: process.env.AMEMO_DSN ?? "",
+  AMEMO_AGENT: "person:e2e",
   AMEMO_DATA: join(state, "objects"),
   AMEMO_DOCS: join(state, "docs"),
   AMEMO_STATE: join(state, "state"),
@@ -42,7 +46,12 @@ export default defineConfig({
   reporter: process.env.CI
     ? [["html", { open: "never", outputFolder: "playwright-report-service" }], ["github"]]
     : "list",
-  use: { baseURL: `http://127.0.0.1:${PORT}/ui/`, trace: "retain-on-failure", locale: "ru-RU" },
+  use: {
+    baseURL: `http://127.0.0.1:${PORT}/ui/`,
+    trace: "retain-on-failure",
+    locale: "ru-RU",
+    storageState: russianProfile(`http://127.0.0.1:${PORT}`, `http://127.0.0.1:${TOKEN_PORT}`),
+  },
   webServer: [
     {
       command: `${python} ../tools/seed_sample.py && ${python} -m amemo.service --port ${PORT}`,

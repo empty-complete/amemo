@@ -13,7 +13,10 @@ from v1_support import same_database
 MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.sql", "0005_search.sql",
               "0006_check.sql", "0007_ontology.sql", "0008_folders.sql", "0009_record_list.sql",
               "0010_graph_overview.sql", "0011_object_text_ocr.sql", "0012_tasks.sql",
-              "0013_rename_amemo.sql"]
+              "0013_rename_amemo.sql", "0014_link_review.sql", "0015_maintenance.sql", "0016_submit_receipt.sql",
+              "0017_derived.sql", "0018_verbatim.sql", "0019_enrichment.sql", "0020_schedule_registration.sql",
+              "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
+              "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql"]
 
 
 def test_migration_files_are_listed():
@@ -31,9 +34,10 @@ def test_migrate_applies_once(pg):
 def test_trigger_functions_are_renamed(pg):
     """0013: функции триггеров — amemo_*, прежних amem_* нет; сообщения «amemo: …» — test_truncate_is_forbidden."""
     db.migrate(pg)
-    names = {r[0] for r in pg.execute("SELECT proname FROM pg_proc WHERE proname LIKE 'amem%'")}
+    names = {r[0] for r in pg.execute("SELECT proname FROM pg_proc WHERE proname LIKE 'amem%' "
+                                      "AND pronamespace = current_schema()::regnamespace")}
     assert names == {"amemo_forbid_change", "amemo_revision_review", "amemo_link_retire", "amemo_source_check",
-                     "amemo_review_item_check"}
+                     "amemo_review_item_check", "amemo_verbatim_revision"}
 
 
 def test_migrate_needs_utf8_database():

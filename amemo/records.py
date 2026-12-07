@@ -48,7 +48,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
-from . import canon, search
+from . import attachments, canon, search, verbatim
 from .ids import uuid7
 
 Target = Literal["atom", "entity"]
@@ -82,6 +82,7 @@ class Item:
     record_id: uuid.UUID | None = None
     status: str | None = None
     review_state: Literal["none", "pending"] = "none"
+    checkpoint: bool = False
 
 
 @dataclass
@@ -110,6 +111,7 @@ class _Planned:
     new: bool = True                   # строки записи ещё нет: её вставляет commit
     body: dict | None = None
     content_hash: str | None = None
+    verbatim: dict = field(default_factory=dict)   # exact strings NFC changed (amemo.verbatim), by body path
 
 
 def _now() -> datetime:
@@ -311,8 +313,13 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     """Ссылки тела → UUID, каноническая форма, хэш; ошибка — с меткой записи."""
     target = plan.item.target
     try:
-        body = canon.canonical(_resolve_payload(conn, target, plan.item.payload, refs), target)
+        resolved = _resolve_payload(conn, target, plan.item.payload, refs)
+        resolved = attachments.pin(conn, resolved)
+        body = canon.canonical(resolved, target)
         plan.content_hash = canon.content_hash(body)
+        plan.verbatim = verbatim.collect(resolved, body)
+    except attachments.AttachmentError as e:
+        raise RecordError(f"{plan.label}: attachments[{e.position}]: {e}") from e
     except (canon.CanonError, RecordError) as e:
         raise RecordError(f"{plan.label}: {e}") from e
     if body.get("valid_from") and body.get("valid_to") and body["valid_from"] > body["valid_to"]:
@@ -349,7 +356,10 @@ def _unchanged(conn, plan: _Planned) -> tuple[uuid.UUID, int] | None:
         "ORDER BY n DESC LIMIT 1)", {"id": plan.record_id}).fetchall()
     for revision_id, n, existing_hash, state in rows:
         if existing_hash == plan.content_hash and (state != "pending" or plan.item.review_state == "pending"):
-            return revision_id, n
+            # the same words in other code points (NFD typed again as NFC, or the reverse) are a new revision:
+            # otherwise the author's exact text would silently become the earlier one
+            if verbatim.load(conn, t, [revision_id]).get(revision_id, {}) == plan.verbatim:
+                return revision_id, n
     return None
 
 
@@ -389,7 +399,7 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     target = item.target
     if not plan.new and item.status is not None:
         set_status_locked(conn, target, record_id, item.status, agent=agent, reason=reason, at=at)
-    same = _unchanged(conn, plan)
+    same = None if item.checkpoint else _unchanged(conn, plan)
     if same is not None:
         return Revision(target, record_id, same[0], same[1], content_hash, created=False)
     n = conn.execute(f"SELECT coalesce(max(n), 0) + 1 FROM {target}_revision WHERE {target}_id = %s",
@@ -400,6 +410,7 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
          body.get("valid_from"), body.get("valid_to"), at, item.review_state))
+    verbatim.store(conn, target, revision_id, plan.verbatim)
     if target == "atom":
         _project_atom(conn, revision_id, body)
     for position, source in enumerate(body.get("sources", [])):
@@ -415,7 +426,18 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         search.refresh_record(conn, target, record_id)
     except RecordError as e:
         raise RecordError(f"{plan.label}: {e}") from e
+    if not plan.new:
+        _hide_outdated_links(conn, target, record_id)
     return Revision(target, record_id, revision_id, n, content_hash, created=True)
+
+
+def _hide_outdated_links(conn, target: Target, record_id: uuid.UUID) -> None:
+    """In the writer's own transaction, after an atom's current revision or status may have changed: a published
+    machine link pinned to an older revision (or to an inactive atom) is retired at once and its decision becomes
+    stale (link_review.reconcile), so no read path shows it until a new review. Manual links are never touched."""
+    if target == "atom":
+        from . import link_review
+        link_review.reconcile(conn, atoms=[record_id])
 
 
 def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
@@ -626,6 +648,7 @@ def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *
         return
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
+    _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
 
 
 def set_status(conn: psycopg.Connection, target: Target, record_id: uuid.UUID, status: str, *, agent: str,
@@ -665,6 +688,7 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
             search.refresh_record(conn, target, record_id)
         except RecordError as e:
             raise RecordError(f"{PREFIX[target]}:{record_id}: {e}") from e
+        _hide_outdated_links(conn, target, record_id)
 
 
 REVERTED_STATUS = "deprecated"          # запись, которую создал отменённый пакет, выводится из оборота
@@ -726,7 +750,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 continue
             status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
             previous = conn.execute(
-                f"SELECT payload FROM {t}_revision WHERE {t}_id = %s AND n < %s AND review_state IN ('none', 'accepted') "
+                f"SELECT payload, id FROM {t}_revision WHERE {t}_id = %s AND n < %s AND review_state IN ('none', 'accepted') "
                 "ORDER BY n DESC LIMIT 1", (record_id, n)).fetchone()
             if previous is None:                       # запись создана этим пакетом
                 if status in ("deprecated", "superseded"):
@@ -735,7 +759,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 set_status_locked(conn, t, record_id, REVERTED_STATUS, agent=agent, reason=why, at=at)
                 out["retired"].append(ref)
             else:
-                plan = _Planned(Item(t, previous[0], record_id), record_id, ref, new=False)
+                restored = verbatim.overlay(conn, t, previous[1], previous[0])   # the exact text comes back too
+                plan = _Planned(Item(t, restored, record_id), record_id, ref, new=False)
                 _prepare_body(conn, plan, {})
                 _write_revision(conn, plan, new_cs, agent, why, at)
                 before = conn.execute(
@@ -749,9 +774,30 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             _refresh(conn, t, record_id)
             search.refresh_record(conn, t, record_id)
             review.close_stale(conn, t, record_id, at=at)
-        out["links"] = conn.execute("UPDATE link SET retired_at = %s, retired_by = %s WHERE changeset_id = %s "
-                                    "AND retired_at IS NULL", (at, new_cs, cs)).rowcount
+            _hide_outdated_links(conn, t, record_id)
+        _lock_published(conn, "SELECT id FROM link WHERE changeset_id = %s AND retired_at IS NULL", (cs,))
+        retired = [r[0] for r in conn.execute(
+            "UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s WHERE changeset_id = %s "
+            "AND retired_at IS NULL RETURNING id", (at, new_cs, cs)).fetchall()]
+        _unpublish(conn, retired, "reverted", at)
+        out["links"] = len(retired)
     return out
+
+
+def _lock_published(conn, links_sql: str, params) -> None:
+    """Lock the review proposals of these links before the links themselves: the order link_review uses
+    (proposal, then link), so a concurrent reconcile or verdict cannot deadlock with this retirement."""
+    conn.execute(f"SELECT id FROM link_proposal WHERE link_id IN ({links_sql}) ORDER BY id FOR UPDATE", params)
+
+
+def _unpublish(conn, link_ids, why: str, at: datetime) -> None:
+    """A published review decision whose link was retired by an ordinary operation (revert, retire_link) is no
+    longer published: state stale with the reason (reverted, retired), like link_review's own 'replaced'. The link
+    id and the applied review stay as history; an owner veto (withdrawn) is a different state and is not set here."""
+    if link_ids:
+        conn.execute("UPDATE link_proposal SET state = 'stale', pending_reason = %s, claimed_by = NULL, "
+                     "claimed_until = NULL, decided_at = greatest(%s, created_at) "
+                     "WHERE link_id = ANY(%s::uuid[]) AND state = 'published'", (why, at, list(link_ids)))
 
 
 def retire_link(conn: psycopg.Connection, link_id: uuid.UUID, *, agent: str, reason: str) -> uuid.UUID:
@@ -760,6 +806,7 @@ def retire_link(conn: psycopg.Connection, link_id: uuid.UUID, *, agent: str, rea
     link_id = as_uuid(link_id, "link_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
+        _lock_published(conn, "SELECT %s::uuid", (link_id,))
         row = conn.execute("SELECT created_at FROM link WHERE id = %s AND retired_at IS NULL FOR UPDATE",
                            (link_id,)).fetchone()
         if row is None:
@@ -767,4 +814,5 @@ def retire_link(conn: psycopg.Connection, link_id: uuid.UUID, *, agent: str, rea
         at = max(_now(), row[0])
         cs = _new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved", check_report=None, at=at)
         conn.execute("UPDATE link SET retired_at = %s, retired_by = %s WHERE id = %s", (at, cs, link_id))
+        _unpublish(conn, [link_id], "retired", at)
     return cs

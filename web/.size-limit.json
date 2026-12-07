@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, небо, 3D, конструктор видов, настройки)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, небо, 3D, конструктор видов, настройки, Markdown, редактор записи)",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -20,9 +20,30 @@
       "!python/amemo_web/dist/assets/KindDrawer-*.js",
       "!python/amemo_web/dist/assets/docx-*.js",
       "!python/amemo_web/dist/assets/DocxView-*.js",
-      "!python/amemo_web/dist/assets/Settings*-*.js"
+      "!python/amemo_web/dist/assets/Settings*-*.js",
+      "!python/amemo_web/dist/assets/markdownRenderer-*.js",
+      "!python/amemo_web/dist/assets/RecordEditor-*.js",
+      "!python/amemo_web/dist/assets/layout-*.js"
     ],
     "limit": "485 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: текст записи (Markdown и очистка HTML)",
+    "path": "python/amemo_web/dist/assets/markdownRenderer-*.js",
+    "limit": "55 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: полный редактор записи",
+    "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
+    "limit": "40 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: общая укладка графа 2D и 3D",
+    "path": "python/amemo_web/dist/assets/layout-*.js",
+    "limit": "47 kB",
     "gzip": true
   },
   {

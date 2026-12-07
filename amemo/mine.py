@@ -368,6 +368,9 @@ def _save(conn: psycopg.Connection, concept: Concept, template: Template, loaded
     Тот же вид (понятие и тело шаблона без version) ничего не меняет; правка — следующая версия шаблона (номер
     тела — если таких версий кода в template ещё нет) и новая версия пакета mine."""
     code = concept.code
+    alias = conn.execute("SELECT kind FROM kind_alias WHERE alias = %s AND retired_at IS NULL", (code,)).fetchone()
+    if alias:
+        raise MineError(f"the code {code} is a reviewed alias of {alias[0]}", code="exists")
     file_concepts, file_templates = _file_codes(loaded)
     # код вида не должен быть занят ни видом атома, ни классом сущности: веб и ссылки различают вид по коду
     owner = (file_templates.get(code) or file_concepts.get(("kind", code))
@@ -572,6 +575,10 @@ def delete(conn: psycopg.Connection, code: str, *, agent: str) -> None:
         if code not in concepts:
             raise MineError(f"no own kind {code}", code="not_found")
         scheme = concepts[code].scheme
+        alias = conn.execute("SELECT alias FROM kind_alias WHERE kind = %s AND retired_at IS NULL ORDER BY alias LIMIT 1",
+                             (code,)).fetchone()
+        if alias:
+            raise MineError(f"the kind {code} has an active alias {alias[0]} — retire it first", code="in_use")
         table, column = ("atom", "kind") if scheme == "kind" else ("entity", "entity_class")
         n = conn.execute(f"SELECT count(*) FROM {table} WHERE {column} = %s", (code,)).fetchone()[0]
         if n:

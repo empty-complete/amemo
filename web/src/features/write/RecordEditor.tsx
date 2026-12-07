@@ -169,10 +169,9 @@ async function runMenu(key: string, e: BodyEditorApi) {
   const cmd = ALL.find((c) => c.key === key);
   if (cmd) return cmd.run(e);
   if (key === "all") return e.selectAll();
-  if (key === "copy" || key === "cut") {
+  if (key === "copy") {
     await navigator.clipboard?.writeText(e.selection()).catch(() => undefined);
-    if (key === "cut") e.insert("");
-    else e.focus();
+    e.focus();
     return;
   }
   if (key === "paste") {
@@ -197,6 +196,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const [asking, setAsking] = useState(false);
   const [picking, setPicking] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [cutFailed, setCutFailed] = useState(false);
   const dirty = useRef(false);
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
@@ -358,6 +358,7 @@ export function RecordEditor(p: RecordEditorProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key === "Enter") {
         e.preventDefault();
@@ -479,10 +480,21 @@ export function RecordEditor(p: RecordEditorProps) {
                 onClose={() => setMenu(null)}
                 onPick={(k) => {
                   setMenu(null);
+                  if (k === "cut") {
+                    setCutFailed(false);
+                    void editor.current?.cut(() => setCutFailed(true));
+                    requestAnimationFrame(() => editor.current?.focus());
+                    return;
+                  }
                   // после закрытия меню: фокус и выделение возвращаются в текст
                   requestAnimationFrame(() => editor.current && void runMenu(k, editor.current));
                 }}
               />
+              {cutFailed && (
+                <p className="fielderr" role="alert">
+                  {t("record.copy_failed")}
+                </p>
+              )}
               {issues?.body && (
                 <p className="fielderr" role="alert">
                   {issues.body}

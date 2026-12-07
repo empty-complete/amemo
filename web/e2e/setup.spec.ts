@@ -10,7 +10,9 @@ const STEPS = ["lang", "data", "docs", "features", "agents", "install", "plugin"
 async function open(page: Page, query: string, theme: "light" | "dark") {
   await page.addInitScript((t) => window.localStorage.setItem("amemo.theme", t), theme);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(`./setup.html?${query}`);
+  const params = new URLSearchParams(query);
+  if (!params.has("lang")) params.set("lang", "ru");
+  await page.goto(`./setup.html?${params}`);
   await expect(page.locator("h1")).toBeVisible();
 }
 
@@ -37,6 +39,12 @@ for (const lang of ["ru", "en"] as const) {
     });
   }
 }
+
+test("a fresh setup opens with English selected", async ({ page }) => {
+  await page.goto("./setup.html");
+  await expect(page.getByRole("heading", { name: "amemo language" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: /English/ })).toBeChecked();
+});
 
 test("мастер от языка до «Готово»", async ({ page }) => {
   await open(page, "fast=1", "light");
@@ -130,9 +138,9 @@ test("карусель: следующий пример, пауза, подпи�
   await open(page, "step=install&freeze=download&lang=en", "light");
   const carousel = page.getByRole("region", { name: "What amemo does" });
   const caption = carousel.locator(".car__cap");
-  const first = await caption.textContent();
+  await expect(caption).toHaveText("The memory map shows atoms, objects and the links between them.");
   await carousel.getByRole("button", { name: "Next example" }).click();
-  await expect(caption).not.toHaveText(first ?? "");
+  await expect(caption).toContainText("Write in one line");
   await expect(carousel.getByRole("button", { name: "Example 2" })).toHaveAttribute("aria-current", "true");
   // «уменьшить движение» — сюжеты меняет только человек: кнопка «Дальше», а не «Пауза»
   await expect(carousel.getByRole("button", { name: "Play" })).toBeVisible();
@@ -152,7 +160,13 @@ for (const lang of ["ru", "en"] as const) {
         const start = state === "paused" || state === "updating" ? state : "1";
         await open(page, `lang=${lang}&start=${start}&${query}`, theme);
         if (state === "updating") await expect(page.locator("h1")).toContainText("0.1.0a2");
-        if (state === "failed" || state === "paused") await expect(page.getByRole("button")).toBeVisible();
+        if (state === "failed" || state === "paused") {
+          const actions =
+            lang === "en"
+              ? { failed: "Try again", paused: "Resume" }
+              : { failed: "Повторить", paused: "Продолжить" };
+          await expect(page.getByRole("button", { name: actions[state], exact: true })).toBeVisible();
+        }
         await axe(page);
         const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-${state}.png` });
         await info.attach(`${lang}-${theme}-start-${state}`, { body: shot, contentType: "image/png" });
@@ -173,4 +187,21 @@ test("экран запуска: ошибка и «Повторить», пау�
   await expect(page.getByRole("heading", { name: "amemo is paused" })).toBeVisible();
   await page.getByRole("button", { name: "Resume" }).click();
   await expect(page.getByRole("heading", { name: "amemo is starting" })).toBeVisible();
+});
+
+test("Orca IDE requires consent and works without the Claude step", async ({ page }) => {
+  await open(page, "step=agents&fast=1&lang=en", "light");
+  await page.getByLabel(/Claude app/).uncheck();
+  await page.getByRole("checkbox", { name: /Orca IDE/ }).check();
+  await page.getByRole("button", { name: "Install" }).click();
+
+  await expect(page.getByRole("heading", { name: "Connect Orca IDE" })).toBeVisible();
+  await expect(page.getByText("Permission requested by Orca")).toHaveCount(0);
+  await page.getByRole("button", { name: "Check plugin access" }).click();
+  await expect(page.getByText("Permission requested by Orca")).toBeVisible();
+  await axe(page);
+  await page.getByRole("button", { name: "Approve and install" }).click();
+  await expect(page.getByRole("status")).toContainText("amemo is installed in Orca IDE");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
 });

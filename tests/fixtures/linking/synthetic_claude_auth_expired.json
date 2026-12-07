@@ -1,0 +1,12 @@
+{
+ "_synthetic": "hand-written, not captured from a client",
+ "type": "result",
+ "subtype": "success",
+ "is_error": true,
+ "num_turns": 1,
+ "result": "OAuth token has expired. Please run /login.",
+ "modelUsage": {},
+ "terminal_reason": "completed",
+ "stop_reason": "end_turn",
+ "api_error_status": 401
+}

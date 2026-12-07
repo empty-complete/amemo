@@ -1,0 +1,81 @@
+.dictation {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  color: var(--foreground);
+  font-size: 0.85rem;
+}
+.dictation__mic,
+.dictation__cancel {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.dictation__mic {
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  border-radius: 50%;
+}
+.dictation__mic:hover,
+.dictation__mic[aria-pressed="true"] {
+  background: var(--surface-secondary);
+  color: var(--accent);
+}
+.dictation__stop {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 0.15rem;
+  background: currentColor;
+}
+.dictation__mic:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.dictation__cancel {
+  text-decoration: underline;
+}
+.dictation__notice {
+  max-width: 27em;
+}
+.speech-settings {
+  display: grid;
+  gap: 0.85rem;
+}
+.speech-settings p {
+  margin: 0;
+}
+.speech-settings__language,
+.speech-settings__custom,
+.speech-settings__models li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.speech-settings__models {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.speech-settings__models li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+}
+.speech-settings__models small {
+  display: block;
+}
+.speech-settings__custom label {
+  display: grid;
+  gap: 0.3rem;
+  flex: 1;
+  min-width: min(100%, 14rem);
+}
+.speech-settings__custom input {
+  width: 100%;
+}

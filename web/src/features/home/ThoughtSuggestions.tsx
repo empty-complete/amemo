@@ -1,0 +1,70 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useEffect, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
+import { Icon } from "../../ui/icons";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { publicText } from "../write/quickDrafts";
+import "./thought-suggestions.css";
+
+/** scope identifies the open vault and login. A marked draft keeps the recent-notes view. */
+export function ThoughtSuggestions({ text, scope }: { text: string; scope: string }) {
+  const { t, i18n } = useTranslation();
+  const heading = useId();
+  // Use the current end of a long draft; check the whole text for private spans before taking an excerpt.
+  const query = publicText(text) === text ? Array.from(text.trim()).slice(-512).join("") : "";
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    if (!query) {
+      setSettled("");
+      return;
+    }
+    const timer = setTimeout(() => setSettled(query), 350);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const results = useQuery({
+    ...q.thoughtSuggestions(query, scope, i18n.language),
+    enabled: !query || settled === query,
+  });
+  return (
+    <section className="thought-suggestions" aria-labelledby={heading}>
+      <h2 id={heading} tabIndex={-1}>
+        {t(query ? "thoughtSuggestions.related" : "thoughtSuggestions.recent")}
+      </h2>
+      <div aria-live="polite" aria-busy={results.isPending}>
+        {results.isPending ? (
+          <p>{t("thoughtSuggestions.loading")}</p>
+        ) : results.isError ? (
+          <p>
+            {t("thoughtSuggestions.failed")}{" "}
+            <button type="button" className="navlink" onClick={() => void results.refetch()}>
+              {t("region.retry")}
+            </button>
+          </p>
+        ) : results.data.length === 0 ? (
+          <p>{t(query ? "thoughtSuggestions.noRelated" : "thoughtSuggestions.noRecent")}</p>
+        ) : (
+          <ul>
+            {results.data.map((note) => (
+              <li key={note.ref}>
+                <Link
+                  to="/atom/$ref"
+                  params={{ ref: note.ref }}
+                  search={{ view: "human" }}
+                  data-thought-ref={note.ref}
+                >
+                  <Icon name="file" />
+                  <span className="thought-suggestions__title">
+                    {note.title || t("thoughtSuggestions.untitled")}
+                  </span>
+                  <RelativeTime at={note.recorded_at} />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

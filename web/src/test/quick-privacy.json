@@ -1,0 +1,14 @@
+[
+  ["ordinary text", "  Paper #blue @kite\n\n  ", "  Paper #blue @kite\n\n  "],
+  ["unmatched closing tag", "a< / private >b", "a< / private >b"],
+  ["incomplete tag", "a<private b", "a<private b"],
+  ["BOM is literal", "a<\ufeFFprivate>b</private>c", "a<\ufeFFprivate>b</private>c"],
+  ["nested and adjacent", "a<PrIvAtE>b<private>c</private>d</private><private>e</private>f", "af"],
+  ["unclosed outer tag", "a<private>b<private>c</private>d", "a"],
+  ["line breaks", "a<\n private\t>\nb\n<\t/\nprivate >c", "ac"],
+  ["Unicode whitespace", "a<\u0085private\u3000>b<\u00a0/\u2028private\u202f>c", "ac"],
+  ["Python whitespace controls", "a<\u001cprivate\u001d>b<\u001e/\u001fprivate>c", "ac"],
+  ["Unicode case variants of i", "a<PR\u0130VATE>b</pr\u0131vate>c", "ac"],
+  ["empty span", "a<private></private>b", "ab"],
+  ["entirely local", "<private>green kite", ""]
+]

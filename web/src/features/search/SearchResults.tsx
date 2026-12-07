@@ -1,51 +1,340 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { type MouseEvent, type ReactElement, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import type { components } from "../../api/schema";
 import { Highlight } from "../../ui/Highlight";
-import { KindChip } from "../../ui/KindChip";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindChoice, kindCode } from "../records/kindChoice";
+import { recordPath } from "../records/RecordList";
 import "../records/records.css";
 import type { SearchParams } from "./params";
+import { SCOPES, type Scope } from "./scope";
+import "./search.css";
 
-const KINDS = ["parameter", "fact", "decision", "question", "lesson", "note"];
+type Hit = components["schemas"]["SearchHit"];
 
-/** Результаты exact_fact: точное совпадение кода первым, смысловой канал честно назван, фильтры в URL. */
+const DEFAULT_KINDS = ["parameter", "fact", "decision", "question", "lesson", "note"];
+const STATUSES = [
+  "verified",
+  "auto_verified",
+  "needs_review",
+  "draft",
+  "rejected",
+  "deprecated",
+  "superseded",
+];
+
+const SCOPE_LABEL: Record<Scope, string> = {
+  all: "search.scopeAll",
+  mine: "search.scopeMine",
+  ai: "search.scopeAi",
+};
+const AUTHOR_LABEL: Record<string, string> = {
+  owner: "search.authorOwner",
+  agent: "search.authorAgent",
+  person: "search.authorPerson",
+  unknown: "search.authorUnknown",
+};
+
+/** The only All / Mine / AI switch: native radios (arrows move the choice), the query stays. */
+function ScopeSwitch({ value, onChange }: { value: Scope; onChange: (scope: Scope) => void }) {
+  const { t } = useTranslation();
+  const name = useId();
+  return (
+    <fieldset className="search-scope" aria-label={t("search.scope")} title={t("search.scopeHint")}>
+      {SCOPES.map((scope) => (
+        <label key={scope}>
+          <input
+            type="radio"
+            name={name}
+            value={scope}
+            checked={scope === value}
+            onChange={() => onChange(scope)}
+          />
+          <span>{t(SCOPE_LABEL[scope])}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function AuthorText({ author }: { author?: string }) {
+  const { t } = useTranslation();
+  const key = AUTHOR_LABEL[author ?? "unknown"] ?? "search.authorUnknown";
+  return <span className="search-author">{t(key)}</span>;
+}
+
+/** Mine before a query: the newest records whose original author is the owner. */
+function RecentMine() {
+  const { t } = useTranslation();
+  const recent = useQuery(q.recent("mine"));
+  return (
+    <section className="search-recent" aria-labelledby="search-recent-title">
+      <h2 id="search-recent-title">{t("search.recentMine")}</h2>
+      {recent.isPending ? (
+        <RegionState state="loading" />
+      ) : recent.isError ? (
+        <RegionState
+          state="error"
+          message={errorText(recent.error, t("region.offline"))}
+          retry={() => recent.refetch()}
+        />
+      ) : recent.data.items.length === 0 ? (
+        <RegionState state="empty" text={t("search.recentEmpty")} />
+      ) : (
+        <ul className="rows">
+          {recent.data.items.map((r) => (
+            <li key={r.ref}>
+              <Link className="row" {...recordPath(r.ref)}>
+                <span className="main">
+                  <span className="ttl">{r.label}</span>
+                  <AuthorText author={r.author} />
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type SearchVisit = { key: string; ref: string; top: number; filtersOpen: boolean };
+// A push after Back can reuse a history index. The entry key distinguishes the two visits.
+const visits = new Map<number, SearchVisit>();
+
+// The service may prefix its stored excerpt with the title (sometimes twice).
+function excerpt(label: string | null, snippet: string) {
+  let text = snippet;
+  while (label && (text === label || text.startsWith(`${label} `) || text.startsWith(`${label}. `))) {
+    text = text
+      .slice(label.length)
+      .replace(/^\.\s+/, "")
+      .trimStart();
+  }
+  return text;
+}
+
 export function SearchResults({ params }: { params: SearchParams }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const res = useQuery(q.search(params));
   const vocab = useQuery(q.vocab("kind"));
-  const set = (patch: Partial<SearchParams>) => navigate({ to: "/search", search: { ...params, ...patch } });
-  const toggleKind = (k: string) =>
-    set({ kind: params.kind.includes(k) ? params.kind.filter((x) => x !== k) : [...params.kind, k] });
+  // A new query can reuse this component. Wait until its route and rows belong to the same entry.
+  const entry = useRouterState({ select: (s) => (s.status === "idle" ? s.location.state : undefined) });
+  const key = entry?.__TSR_key;
+  const saved = entry && visits.get(entry.__TSR_index);
+  const visit = saved?.key === key ? saved : undefined;
+  const appliedKey = useRef<string | undefined>(undefined);
+  const source = useRef<HTMLAnchorElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const filters = useRef<HTMLDetailsElement>(null);
+  const groupId = useId();
+  // explicit choices per original; otherwise a group opens when Back returns to one of its parts
+  const [opened, setOpened] = useState<Map<string, boolean>>(() => new Map());
 
-  if (!params.q.trim()) return <RegionState state="empty" text={t("search.prompt")} />;
+  function remember(e: MouseEvent<HTMLAnchorElement>, ref: string) {
+    if (
+      !entry?.__TSR_key ||
+      e.defaultPrevented ||
+      e.button !== 0 ||
+      e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey
+    )
+      return;
+    visits.set(entry.__TSR_index, {
+      key: entry.__TSR_key,
+      ref,
+      top: e.currentTarget.getBoundingClientRect().top,
+      filtersOpen: filters.current?.open ?? false,
+    });
+  }
+
+  useLayoutEffect(() => {
+    if (!key) {
+      appliedKey.current = undefined;
+      return;
+    }
+    if (appliedKey.current === key || (visit && res.isFetching)) return;
+    appliedKey.current = key;
+    const pane = heading.current?.closest("main");
+    // At narrow widths the document body scrolls in place of the desktop results pane.
+    const scroller = pane && getComputedStyle(pane).overflowY !== "visible" ? pane : document.body;
+    if (!visit) {
+      scroller.scrollTop = 0;
+      return;
+    }
+    if (filters.current) filters.current.open = visit.filtersOpen;
+    const row = source.current;
+    if (!row) {
+      heading.current?.focus();
+      return;
+    }
+    row.focus({ preventScroll: true });
+    const viewport = scroller.getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    if (visit.top >= viewport.bottom || visit.top + bounds.height <= viewport.top) {
+      row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else {
+      scroller.scrollTop += bounds.top - visit.top;
+    }
+  }, [key, visit, res.isFetching]);
+
+  const set = (patch: Partial<SearchParams>) => navigate({ to: "/search", search: { ...params, ...patch } });
+  const scope: Scope = params.author ?? "all";
+  const chooseScope = (author: Scope) => set({ author, limit: 10 });
+  const kinds = [...new Set(params.kind.map((code) => kindCode(vocab.data, code)))];
+  const toggle = (group: "kind" | "status", code: string) => {
+    const values = group === "kind" ? kinds : params.status;
+    return set({ [group]: values.includes(code) ? values.filter((x) => x !== code) : [...values, code] });
+  };
+  const label = (group: "kind" | "status", code: string) =>
+    group === "kind"
+      ? kindChoice(vocab.data, code, i18n.language)
+      : t(`status.${code}`, { defaultValue: code });
+  const active = [...kinds.map((k) => label("kind", k)), ...params.status.map((s) => label("status", s))];
+  const editQuery = {
+    label: t("nav.search"),
+    onPress: () => document.querySelector<HTMLInputElement>('[role="search"] input')?.focus(),
+  };
+
+  // An original and its parts that are all hits of this (already scoped) result fold into one group.
+  const byRef = new Map((res.data?.items ?? []).map((h) => [h.ref, h] as const));
+  const ancestors = new Set<string>();
+  let parent = visit && byRef.get(visit.ref)?.part_of;
+  while (parent && !ancestors.has(parent)) {
+    ancestors.add(parent);
+    parent = byRef.get(parent)?.part_of;
+  }
+  const row = (h: Hit, part = false) => {
+    const exact = h.matches.some((m) => m.channel === "code_exact");
+    const snippet = excerpt(h.label, h.snippet);
+    return (
+      <Link
+        className="row"
+        {...recordPath(h.ref)}
+        ref={visit?.ref === h.ref ? source : undefined}
+        onClick={(e) => remember(e, h.ref)}
+      >
+        <span className="main">
+          <span className="ttl">{h.label ?? h.ref}</span>
+          {snippet && (
+            <span className="search-snippet">
+              <Highlight text={snippet} query={params.q} />
+            </span>
+          )}
+          {exact && <span className="exact">{t("search.exactCode")}</span>}
+          {part && <span className="search-part">{t("search.part")}</span>}
+          <AuthorText author={h.author} />
+          {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
+            <StatusText status={h.status} />
+          )}
+        </span>
+      </Link>
+    );
+  };
+
+  function resultItem(hit: Hit, nested = false): ReactElement {
+    const parts = (hit.parts ?? []).flatMap((ref) => byRef.get(ref) ?? []);
+    if (!parts.length) return <li key={hit.ref}>{row(hit, nested)}</li>;
+    const open = opened.get(hit.ref) ?? ancestors.has(hit.ref);
+    const listId = `${groupId}-${hit.ref}`;
+    return (
+      <li key={hit.ref} className="search-group">
+        {row(hit, nested)}
+        <button
+          type="button"
+          className="chipbtn search-group-toggle"
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setOpened((m) => new Map(m).set(hit.ref, !open))}
+        >
+          {t(open ? "search.partsHide" : "search.partsShow", { count: parts.length })}
+        </button>
+        <ul
+          id={listId}
+          className="rows search-parts"
+          aria-label={t("search.partsOf", { label: hit.label ?? hit.ref })}
+          hidden={!open}
+        >
+          {parts.map((part) => resultItem(part, true))}
+        </ul>
+      </li>
+    );
+  }
+
+  if (!params.q.trim())
+    return (
+      <section className="search-results" aria-label={t("nav.search")}>
+        <div className="search-tools">
+          <ScopeSwitch value={scope} onChange={chooseScope} />
+        </div>
+        {scope === "mine" ? (
+          <RecentMine />
+        ) : (
+          <RegionState state="empty" text={t("search.prompt")} action={editQuery} />
+        )}
+      </section>
+    );
   return (
-    <section aria-labelledby="search-title">
+    <section className="search-results" aria-labelledby="search-title">
       <div className="page-head">
-        <h1 id="search-title">{t("search.title", { q: params.q })}</h1>
+        <h1 id="search-title" ref={heading} tabIndex={-1}>
+          {t("search.title", { q: params.q })}
+        </h1>
         {res.data && <span className="count">{t("search.found", { count: res.data.candidate_count })}</span>}
       </div>
-      {/* biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form fieldset */}
-      <div className="filters" role="group" aria-label={t("search.kind")}>
-        {KINDS.map((k) => (
+      <div className="search-tools">
+        <ScopeSwitch value={scope} onChange={chooseScope} />
+        <details ref={filters} key={params.q}>
+          <summary>
+            {t("filters.title")}{" "}
+            {active.length > 0 && <span className="search-active">{active.join(", ")}</span>}
+          </summary>
+          {(["kind", "status"] as const).map((group) => {
+            const selected = group === "kind" ? kinds : params.status;
+            const options = group === "kind" ? (vocab.data?.map((k) => k.code) ?? DEFAULT_KINDS) : STATUSES;
+            return (
+              <fieldset key={group}>
+                <legend>{t(`filters.${group}`)}</legend>
+                <div className="filters">
+                  {[...new Set([...options, ...selected])].map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className="chipbtn"
+                      aria-pressed={selected.includes(code)}
+                      onClick={() => toggle(group, code)}
+                    >
+                      {label(group, code)}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            );
+          })}
+          {res.data?.semantic === "unavailable" && <p className="note-line">{t("search.semanticOff")}</p>}
+        </details>
+        {active.length > 0 && (
           <button
-            key={k}
             type="button"
             className="chipbtn"
-            aria-pressed={params.kind.includes(k)}
-            onClick={() => toggleKind(k)}
+            onClick={() => {
+              filters.current?.querySelector("summary")?.focus();
+              set({ kind: [], status: [] });
+            }}
           >
-            {kindLabel(vocab.data, k, i18n.language)}
+            {t("filters.clear")}
           </button>
-        ))}
+        )}
       </div>
-      {res.data?.semantic === "unavailable" && <p className="note-line">{t("search.semanticOff")}</p>}
       {res.isPending ? (
         <RegionState state="loading" />
       ) : res.isError ? (
@@ -55,39 +344,29 @@ export function SearchResults({ params }: { params: SearchParams }) {
           retry={() => res.refetch()}
         />
       ) : res.data.items.length === 0 ? (
-        <RegionState state="empty" text={t("search.nothing", { q: params.q })} />
+        <RegionState
+          state="empty"
+          text={
+            active.length
+              ? t("filters.empty")
+              : scope === "mine"
+                ? t("search.nothingMine", { q: params.q })
+                : scope === "ai"
+                  ? t("search.nothingAi", { q: params.q })
+                  : t("search.nothing", { q: params.q })
+          }
+          action={
+            scope !== "all"
+              ? { label: t("search.wholeBase"), onPress: () => chooseScope("all") }
+              : active.length
+                ? undefined
+                : editQuery
+          }
+        />
       ) : (
         <>
           <ul className="rows">
-            {res.data.items.map((h) => {
-              const exact = h.matches.some((m) => m.channel === "code_exact");
-              return (
-                <li key={h.ref}>
-                  <Link className="row" {...recordPath(h.ref)}>
-                    <span className="main">
-                      <span className="line1">
-                        {h.kind && (
-                          <KindChip kind={h.kind} label={kindLabel(vocab.data, h.kind, i18n.language)} />
-                        )}
-                        <span className="ttl">{h.label ?? h.ref}</span>
-                      </span>
-                      <span className="line2">
-                        {exact && <span className="exact">{t("search.exactCode")}</span>}
-                        {h.about?.map((a) => (
-                          <span key={a.ref}>{a.label}</span>
-                        ))}
-                        <span className="snip">
-                          <Highlight text={h.snippet} query={params.q} />
-                        </span>
-                      </span>
-                    </span>
-                    <span className="row__side">
-                      <StatusText status={h.status} />
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
+            {res.data.items.filter((h) => !(h.part_of && byRef.has(h.part_of))).map((h) => resultItem(h))}
           </ul>
           {res.data.candidate_count > res.data.items.length && params.limit < 100 && (
             <div className="more">

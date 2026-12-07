@@ -1,0 +1,28 @@
+/* group highlight label over the map (moleculeHighlight.tsx) */
+.molecule-badge {
+  position: absolute;
+  z-index: 2;
+  top: var(--s-xs);
+  left: var(--s-xs);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  max-width: calc(100% - 2 * var(--s-xs));
+  box-sizing: border-box;
+  border: 1px solid var(--focus);
+  border-radius: var(--r-panel);
+  padding: var(--s-3xs) var(--s-xs);
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  font-size: var(--t-label);
+}
+.molecule-badge button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

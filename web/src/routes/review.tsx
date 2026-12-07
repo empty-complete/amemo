@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ReviewPage } from "../features/review/ReviewPage";
 
 export const reviewSearch = z.object({
+  q: z.string().optional().catch(undefined),
   reason: z.string().optional().catch(undefined),
   state: z.enum(["open", "done"]).optional().catch(undefined),
   group: z.enum(["source"]).optional().catch(undefined),
@@ -17,6 +18,7 @@ export const Route = createFileRoute("/review")({
     const s = Route.useSearch();
     return (
       <ReviewPage
+        query={s.q}
         reason={s.reason}
         state={s.state ?? "open"}
         group={s.group}
