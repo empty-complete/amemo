@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,7 @@ def _refs(r) -> dict[str, str]:
 def _seed(conn, store, docs):
     """Датчик с ключом, его параметр с источником-файлом, заметка человека и связь заметки с параметром."""
     r = check.submit(conn, store, docs, [
-        Proposal("entity", entity("@s", cls="sensor", key="sensor_1")),
+        Proposal("atom", entity("@s", cls="sensor", key="sensor_1")),
         Proposal("atom", atom("@m", kind="parameter", about=["@s"], tags=["shared"],
                               sources=[source_md("заметка.md", "Масса 3 кг")],
                               content={"values": [value("mass", 3, "kg")]})),
@@ -82,8 +83,8 @@ def test_import_into_empty_base_keeps_ids_and_is_idempotent(pg, pg2, monkeypatch
     assert got["status"] == "verified" and got["review_state"] == "none"
     assert got["provenance"] == {"origin_base": _base_id(pg), "origin_agent": PERSON,
                                  "origin_revision_hash": lookup.get(pg, "atom", refs["@m"])["content_hash"]}
-    assert got["about"] == [f"ent:{refs['@s']}"]
-    assert lookup.get(pg2, "entity", refs["@s"])["key"] == "sensor_1"
+    assert got["about"] == [f"atm:{refs['@s']}"]
+    assert lookup.get(pg2, "atom", refs["@s"])["key"] == "sensor_1"
     reason = pg2.execute("SELECT reason FROM changeset WHERE id = %s", (first.changeset_id,)).fetchone()[0]
     assert reason.startswith(f"import {_base_id(pg)} ")
     assert _count(pg2, "import_history") == 0                                   # без with_history истории нет
@@ -91,7 +92,7 @@ def test_import_into_empty_base_keeps_ids_and_is_idempotent(pg, pg2, monkeypatch
     assert link["rel"] == "see_also" and link["id"] == lookup.links(pg, refs["@n"])[0]["id"]     # id связи тот же
     second = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert second.counts == {"created": 0, "unchanged": 3, "pending": 0, "skipped": 0, "links": 0, "objects": 0}
-    assert pg2.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == 2
+    assert pg2.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == 3
     assert _count(pg2, "link") == 1
 
 
@@ -123,7 +124,7 @@ def test_trust_review(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _export(pg, store, tmp_path / "b")
     r = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="review")
     assert lookup.get(pg2, "atom", refs["@n"])["status"] == "needs_review"
-    assert lookup.get(pg2, "entity", refs["@s"])["status"] == "needs_review"
+    assert lookup.get(pg2, "atom", refs["@s"])["status"] == "needs_review"
     assert len([q for q in r.queued if q["reason"] == "imported"]) == 3 and not r.complete
     with pytest.raises(bundle.BundleError, match="trust"):
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="all")
@@ -194,7 +195,7 @@ def test_key_collision_refuses(pg, pg2, monkeypatch, store, store2, docs, tmp_pa
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
-    check.submit(pg2, store2, docs, [Proposal("entity", entity("@x", cls="sensor", key="sensor_1"))], agent=OTHER)
+    check.submit(pg2, store2, docs, [Proposal("atom", entity("@x", cls="sensor", key="sensor_1"))], agent=OTHER)
     with pytest.raises(bundle.BundleError, match="sensor_1") as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert e.value.code == "bundle_key_collision" and len(e.value.details["collisions"]) == 1
@@ -207,7 +208,7 @@ def test_dry_run_writes_nothing(pg, pg2, monkeypatch, store, store2, docs, tmp_p
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
-    before = {t: _count(pg2, t) for t in ("atom", "entity", "object", "link", "changeset", "agent")}
+    before = {t: _count(pg2, t) for t in ("atom", "object", "link", "changeset", "agent")}
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert plan.counts == {"created": 3, "unchanged": 0, "pending": 0, "skipped": 0, "links": 1, "objects": 1}
     assert plan.changeset_id is None and plan.complete
@@ -411,7 +412,7 @@ def test_model_import_does_not_keep_verified(pg, pg2, monkeypatch, store, store2
     _export(pg, store, tmp_path / "b")
     r = bundle.import_(pg2, store2, tmp_path / "b", agent="model:importer")
     assert {lookup.get(pg2, "atom", refs[k])["status"] for k in ("@m", "@n")} == {"needs_review"}
-    assert lookup.get(pg2, "entity", refs["@s"])["status"] == "needs_review"
+    assert lookup.get(pg2, "atom", refs["@s"])["status"] == "needs_review"
     imported = [q for q in r.queued if q["reason"] == "imported"]
     assert len(imported) == 3 and not r.complete
     details = pg2.execute("SELECT details FROM review_item WHERE id = %s", (imported[0]["id"],)).fetchone()[0]
@@ -434,7 +435,7 @@ def test_link_id_with_other_ends_is_collision(pg, pg2, monkeypatch, store, store
     _export(pg, store, tmp_path / "c")
 
     def other_end(link):
-        return {**link, "dst": f"ent:{refs['@s']}", "retired_at": "2026-01-01T00:00:00+00:00"}
+        return {**link, "dst": f"atm:{refs['@s']}", "retired_at": "2026-01-01T00:00:00+00:00"}
 
     _rewrite(tmp_path / "c", "links.jsonl", other_end)
     with pytest.raises(bundle.BundleError, match="link") as e:
@@ -510,7 +511,7 @@ def test_partial_file_match_refuses(pg, pg2, monkeypatch, store, store2, docs, t
     assert r.state == "approved", r.report
     objects.ingest(pg2, store2, first, "заметка.md", agent=OTHER)
     _export(pg, store, tmp_path / "b")
-    before = {t: _count(pg2, t) for t in ("atom", "entity", "object", "object_version", "changeset")}
+    before = {t: _count(pg2, t) for t in ("atom", "object", "object_version", "changeset")}
     with pytest.raises(bundle.BundleError) as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert e.value.code == "bundle_object_conflict" and e.value.details["lost"] == [2]
@@ -767,12 +768,10 @@ def _state(conn, store) -> dict:
     out = {
         "atoms": rows("SELECT a.id, a.key, a.status, c.content_hash, c.review_state FROM atom a "
                       "JOIN atom_current c ON c.atom_id = a.id ORDER BY a.id"),
-        "entities": rows("SELECT e.id, e.key, e.status, c.content_hash FROM entity e "
-                         "JOIN entity_current c ON c.entity_id = e.id ORDER BY e.id"),
         "sources": rows("SELECT r.atom_id, s.position, s.object_id, s.object_version, s.verdict, s.page, s.anchor "
                         "FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id ORDER BY 1, 2"),
         "queue": rows("SELECT record_id, reason, state, details FROM review_item ORDER BY record_id, reason"),
-        "links": rows("SELECT id, rel, coalesce(src_atom, src_entity), coalesce(dst_atom, dst_entity), retired_at "
+        "links": rows("SELECT id, rel, src_atom, dst_atom, retired_at "
                       "FROM link ORDER BY id"),
         "objects": rows("SELECT o.id, o.kind, o.original_name, v.n, v.digest FROM object o "
                         "JOIN object_version v ON v.object_id = o.id ORDER BY o.id, v.n"),
@@ -801,8 +800,8 @@ def test_write_failure_keeps_objects_and_retry_matches_clean_import(pg, pg2, pg3
         bundle.import_(pg2, store2, tmp_path / "b", agent="model:importer")
     [(object_id,)] = pg2.execute("SELECT id FROM object").fetchall()
     assert store2.head(object_id) == 1
-    assert {t: _count(pg2, t) for t in ("atom", "entity", "link", "changeset", "review_item")} == \
-        dict.fromkeys(("atom", "entity", "link", "changeset", "review_item"), 0)
+    assert {t: _count(pg2, t) for t in ("atom", "link", "changeset", "review_item")} == \
+        dict.fromkeys(("atom", "link", "changeset", "review_item"), 0)
     monkeypatch.setattr(records, "commit", commit)
     again = bundle.import_(pg2, store2, tmp_path / "b", agent="model:importer")
     assert again.counts == {**clean.counts, "objects": 0}        # объект принят первой попыткой: он уже не новый
@@ -1036,3 +1035,24 @@ def test_owner_withdrawn_link_is_not_resurrected_by_import(pg, pg2, monkeypatch,
     r = bundle.import_(pg2, store2, tmp_path / "again", agent=OTHER)
     assert lookup.links(pg2, refs["@n"]) == [] and r.counts["links"] == 0
     assert any("withdrawn" in w for w in r.warnings)
+
+
+def test_bundle_v1_objects_import_as_atoms_with_the_same_ids(pg, store):
+    """Подборка amem.bundle/1 из 0.1.0a13: объекты entities.jsonl становятся атомами с теми же id и телом в форме
+    атома, «о чём» и part_of на них ведут как прежде (спецификация objects-as-atoms, разд. 4.2)."""
+    db.prepare(pg)
+    src = Path(__file__).parent / "fixtures" / "bundle-v1-objects"
+    assert bundle.inspect(src)["ok"]
+    project_id, document_id = (json.loads(line)["id"] for line in
+                               (src / "entities.jsonl").read_text(encoding="utf-8").splitlines())
+    note_id = json.loads((src / "atoms.jsonl").read_text(encoding="utf-8").splitlines()[0])["id"]
+    report = bundle.import_(pg, store, src, agent=PERSON)
+    assert report.complete and report.counts["created"] == 3 and report.counts["links"] == 1
+    assert pg.execute("SELECT kind FROM atom WHERE id = %s", (project_id,)).fetchone() == ("project",)
+    row = pg.execute("SELECT schema_version, payload FROM atom_current WHERE atom_id = %s", (project_id,)).fetchone()
+    assert row[0] == "amem.atom/1" and row[1]["kind"] == "project" and "entity_class" not in row[1]
+    assert lookup.get(pg, "atom", note_id)["about"] == [f"atm:{project_id}"]
+    assert pg.execute("SELECT src_atom, dst_atom FROM link WHERE rel = 'part_of'").fetchone() == (
+        uuid.UUID(document_id), uuid.UUID(project_id))
+    again = bundle.import_(pg, store, src, agent=PERSON)
+    assert again.counts["unchanged"] == 3 and again.counts["created"] == 0

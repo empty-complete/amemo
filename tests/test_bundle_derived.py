@@ -142,7 +142,7 @@ def _as_legacy(folder: Path) -> None:
         (folder / name).unlink()
         manifest["parts"].pop(name)
         manifest["counts"].pop(name.split(".")[0])
-    for name in ("atoms.jsonl", "entities.jsonl"):
+    for name in ("atoms.jsonl",):
         rows = [json.loads(line) for line in (folder / name).read_text(encoding="utf-8").splitlines() if line]
         for row in rows:
             row.pop("author", None)

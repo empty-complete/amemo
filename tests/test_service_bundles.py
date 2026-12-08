@@ -256,7 +256,7 @@ def test_inspect_upload(start, kb, tmp_path):
     body = contract.check(response, "/bundles/inspect", "post")
     assert uuid.UUID(body["upload_id"]).version == 7
     report = body["report"]
-    assert report["ok"] is True and report["damaged"] == [] and report["format"] == "amem.bundle/1"
+    assert report["ok"] is True and report["damaged"] == [] and report["format"] == "amem.bundle/2"
     assert report["counts"]["atoms"] == 2
     folder = state_dir(tmp_path) / "uploads" / body["upload_id"]
     # распакована один раз — import_ читает ту же папку; zip загрузки не хранится
