@@ -12,6 +12,9 @@ import { applyTheme, readTheme, resolveTheme } from "../theme";
 import { Library } from "./Library";
 import { menuStore, useMenuOpen } from "./menu";
 import { sidebarStore, useSidebarRail } from "./sidebar";
+// shell.css first: the column rules below override its defaults
+import "./shell.css";
+import "./sidebar.css";
 
 const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
 

@@ -178,20 +178,16 @@
   min-width: 0;
   padding-inline: var(--s-lg);
 }
-.keeper-status__button {
+.keeper-status__line {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem;
   min-height: 1.8rem;
   padding: 0.15rem 0;
-  background: transparent;
-  border: 0;
   color: var(--muted);
-  font: inherit;
   font-size: 0.76rem;
   line-height: 1.2;
-  cursor: pointer;
 }
 .keeper-status__name {
   color: var(--foreground);

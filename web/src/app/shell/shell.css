@@ -139,10 +139,10 @@
 }
 .navlink:active,
 .iconbtn:active,
-.folders a:active {
+.sidebar a:active {
   background: var(--surface-tertiary);
 }
-.folders .newf:disabled {
+.sidebar .newf:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
@@ -176,13 +176,8 @@ kbd {
   grid-area: workspace;
   position: relative;
   display: grid;
-  grid-template-columns: var(--folders-w, 248px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w, 248px) minmax(0, 1fr);
   min-height: 0;
-}
-/* край панели папок — поверх сетки, а не внутри прокрутки: курсор не попадает на полосу прокрутки */
-.folders > .colgrip.foldersgrip {
-  right: auto;
-  left: calc(var(--folders-w, 248px) - 4px);
 }
 .body > * {
   min-height: 0;
@@ -196,28 +191,19 @@ kbd {
   padding: var(--s-lg) var(--s-xl) var(--s-xl);
 }
 
-/* без position: край панели (.foldersgrip) отсчитывается от .body и не прокручивается вместе с панелью */
-.folders {
-  overflow: hidden;
-  padding: var(--s-md) var(--s-sm);
-  border-right: 1px solid var(--separator);
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-md);
-}
-.folders ul {
+.sidebar ul {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: var(--s-3xs);
 }
-.folders ul ul {
+.sidebar ul ul {
   padding-left: var(--s-md);
   margin-top: var(--s-3xs);
 }
-.folders a,
-.folders .frow-btn {
+.sidebar a,
+.sidebar .frow-btn {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;
   gap: var(--s-xs);
@@ -229,7 +215,7 @@ kbd {
   font-size: var(--t-label);
   transition: background-color var(--dur-micro) var(--ease);
 }
-.folders .frow-btn {
+.sidebar .frow-btn {
   width: 100%;
   border: 0;
   background: none;
@@ -238,33 +224,33 @@ kbd {
   text-align: left;
   cursor: pointer;
 }
-.folders .frow-btn:hover,
-.folders a:hover {
+.sidebar .frow-btn:hover,
+.sidebar a:hover {
   background: var(--surface-secondary);
 }
-.folders a[aria-current="page"] {
+.sidebar a[aria-current="page"] {
   background: var(--select);
   color: var(--foreground);
   font-weight: 500;
 }
-.folders a > span:nth-child(2) {
+.sidebar a > span:nth-child(2) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.folders .n {
+.sidebar .n {
   font-size: var(--t-meta);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.folders svg {
+.sidebar svg {
   color: var(--muted);
 }
-.folders .sep {
+.sidebar .sep {
   border-top: 1px solid var(--separator);
   padding-top: var(--s-sm);
 }
-.folders .newf {
+.sidebar .newf {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2xs);
@@ -278,7 +264,7 @@ kbd {
   justify-self: start;
   border-radius: 6px;
 }
-.folders .newf:hover {
+.sidebar .newf:hover {
   color: var(--foreground);
   background: var(--surface-secondary);
 }
@@ -315,11 +301,6 @@ kbd {
   .body {
     grid-template-columns: minmax(0, 1fr);
   }
-  .folders {
-    max-height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
-    border-right: 0;
-    border-bottom: 1px solid var(--separator);
-  }
   .main {
     overflow: visible;
   }
@@ -340,9 +321,6 @@ kbd {
   }
   .bar__search kbd,
   .hide-s {
-    display: none;
-  }
-  .folders:not([data-open]) {
     display: none;
   }
 }
@@ -390,7 +368,7 @@ kbd {
   }
 }
 @media (max-width: 25rem) {
-  .bar :is(.bar__menu, .bar__chat, .wordmark) {
+  .bar :is(.bar__menu, .wordmark) {
     flex: 0 0 clamp(2rem, 10vw, 2.25rem);
     height: 36px;
   }
@@ -404,9 +382,6 @@ kbd {
     font:
       600 26px / 1 Georgia,
       serif;
-  }
-  .shell:has(> .keeper-status):not(:has(.capture-home)) .bar__chat {
-    display: none;
   }
   .bar__search {
     padding-inline: var(--s-2xs);
@@ -422,30 +397,7 @@ kbd {
   }
 }
 @media (min-width: 60.001rem) {
-  .bar__menu {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-xs);
-    width: auto;
-    padding-inline: var(--s-sm);
-    font-size: var(--t-label);
-  }
-  .shell:not(:has(.main :is(.home, .capture-home))) .bar__menu,
   .show-s {
-    display: none;
-  }
-  .body:has(.main :is(.home, .capture-home)) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .body:has(.main :is(.home, .capture-home)) > .folders {
-    position: absolute;
-    inset: 0 auto 0 0;
-    z-index: 1;
-    width: var(--folders-w, 248px);
-    background: var(--background);
-    box-shadow: var(--overlay-shadow);
-  }
-  .body:has(.main :is(.home, .capture-home)) > .folders:not([data-open]) {
     display: none;
   }
   .main:has(.home) {
@@ -453,7 +405,7 @@ kbd {
   }
 }
 @media (max-width: 60rem) and (max-height: 28rem) {
-  .folders .folders__sections {
+  .sidebar .sidebar__sections {
     grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
   }
 }
@@ -462,7 +414,7 @@ kbd {
   grid-template-columns: 28px minmax(0, 1fr);
   border-radius: 8px;
 }
-.folders .ftoggle {
+.sidebar .ftoggle {
   display: grid;
   grid-template-columns: 1fr;
   place-items: center;
@@ -474,21 +426,21 @@ kbd {
 .ftoggle[aria-expanded="true"] .ftoggle__chev {
   rotate: 90deg;
 }
-.folders .frecs {
+.sidebar .frecs {
   padding-left: calc(var(--s-md) + 4px);
   gap: 0;
 }
 /* записи без папки — в корне, вровень с папками */
-.folders .frecs--root {
+.sidebar .frecs--root {
   padding-left: 0;
 }
-.folders .frec {
+.sidebar .frec {
   grid-template-columns: 14px minmax(0, 1fr);
   padding-block: var(--s-3xs);
   /* Shift-щелчок выбирает диапазон заметок, а не текст */
   user-select: none;
 }
-.folders .frec > span {
+.sidebar .frec > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -499,7 +451,7 @@ kbd {
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.folders li[data-drop] > .folder-row {
+.sidebar li[data-drop] > .folder-row {
   background: color-mix(in oklab, var(--focus) 18%, transparent);
   outline: 2px solid var(--focus);
 }
@@ -513,15 +465,15 @@ kbd {
   gap: var(--s-3xs);
   border-radius: 8px;
 }
-.folders__content {
+.sidebar__content {
   display: contents;
 }
 /* В низком окне дерево и разделы прокручиваются над закреплёнными действиями. */
 @media (max-width: 60rem) and (max-height: 22rem) {
-  .folders .folders__sections {
+  .sidebar .sidebar__sections {
     padding-bottom: var(--s-2xs);
   }
-  .folders__content {
+  .sidebar__content {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
@@ -599,21 +551,9 @@ kbd {
 }
 
 /* выбор заметок в дереве (Ctrl, Shift), как в Obsidian */
-.folders li[data-picked] > .frec {
+.sidebar li[data-picked] > .frec {
   background: var(--select);
   color: var(--foreground);
-}
-.folders__actions {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs);
-  padding-top: var(--s-xs);
-  border-top: 1px solid var(--separator);
-}
-.folders__settings {
-  margin-left: auto;
 }
 
 .bar__nav {
@@ -641,16 +581,6 @@ kbd {
   outline-offset: 1px;
 }
 
-.bar__chat {
-  display: inline-flex;
-  width: auto;
-  gap: 6px;
-  padding: 0 8px;
-  font-size: var(--t-label);
-}
-.bar__chat[aria-expanded="true"] {
-  background: var(--surface-tertiary);
-}
 .agent-chat-panel {
   min-width: 0;
   min-height: 0;
@@ -658,21 +588,9 @@ kbd {
   border-right: 1px solid var(--border);
   background: var(--surface);
 }
-@media (min-width: 60.001rem) {
-  .body[data-chat],
-  .body[data-chat]:has(.main :is(.home, .capture-home)) {
-    grid-template-columns: minmax(280px, min(32vw, 405px)) minmax(0, 1fr);
-  }
-  .body[data-chat] > .folders {
-    display: none;
-  }
-  .body[data-chat] > .main {
-    grid-column: 2;
-  }
-}
 @media (max-width: 60rem) {
   .body[data-chat] > .main,
-  .body[data-chat] > .folders {
+  .body[data-chat] > .sidebar {
     display: none;
   }
   .body[data-chat] > .agent-chat-panel {
