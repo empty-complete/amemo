@@ -207,6 +207,42 @@ test("при уменьшении движения карта перестраи
   expect(shift(pointOf(await map.world([E3]), E3), pointOf(before, E3))).toBeGreaterThan(1);
 });
 
+test("3D: перетаскивание тянет соседа, карта успокаивается", async ({ page, isMobile }) => {
+  test.skip(isMobile, "перетаскивание записи — жест указателем");
+  await page.goto("./?view=map");
+  const app = page.getByRole("application");
+  await app.getByRole("button", { name: "3D", exact: true }).click();
+  const canvas = app.locator("canvas[data-engine]").first();
+  await expect(canvas).toBeVisible();
+  const map = mapHandle(page);
+  const screenOf = async () =>
+    (
+      await page.evaluate(
+        (id) => (window as unknown as { __amemoMap: LiveHandle }).__amemoMap.positions([id]),
+        A3,
+      )
+    )[A3];
+  // the first fit eases the camera: wait until the record stands still on screen
+  let p = await screenOf();
+  for (let k = 0; k < 20; k++) {
+    await page.waitForTimeout(250);
+    const q = await screenOf();
+    if (p && q && Math.hypot(q.x - p.x, q.y - p.y) < 0.5) break;
+    p = q;
+  }
+  const box = await canvas.boundingBox();
+  if (!p || !box) throw new Error("the 3D map shows no record to drag");
+  const before = await map.world([A3, E3]);
+  await page.mouse.move(box.x + p.x, box.y + p.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + p.x + 60, box.y + p.y + 30, { steps: 10 });
+  await page.mouse.up();
+  await expect.poll(async () => (await map.live()).running, { timeout: 5000, intervals: [50] }).toBe(false);
+  const after = await map.world([A3, E3]);
+  expect(shift(pointOf(after, A3), pointOf(before, A3))).toBeGreaterThan(1);
+  expect(shift(pointOf(after, E3), pointOf(before, E3))).toBeGreaterThan(0.5);
+});
+
 test("фильтр «Объекты» приглушает записи и попадает в адрес", async ({ page }) => {
   await page.goto("./?view=map");
   await placedNode(page, E3);

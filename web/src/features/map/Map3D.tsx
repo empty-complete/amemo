@@ -5,6 +5,7 @@ import { mapMaterialColors } from "./colors";
 import { fillPositions, placeMap, restLength } from "./layout";
 import type { MapCanvasApi, MapCanvasProps } from "./MapCanvas";
 import { POINT_RADIUS } from "./model";
+import { LivePhysics, recallPositions, rememberPositions } from "./physics";
 import type { Camera3D } from "./view";
 
 type Graph = InstanceType<typeof ForceGraph3D>;
@@ -57,6 +58,7 @@ export default function Map3D(
   const frameIndex = useRef<number | null>(0);
   const pendingFocus = useRef<string | null>(null);
   const pendingCamera = useRef(p.initialCamera);
+  const physics = useRef<LivePhysics | null>(null);
   const colors = useMemo(() => mapMaterialColors(p.colors), [p.colors]);
   const fitGraph = useCallback((mode: "manual" | "growing" | "settled" = "manual") => {
     if (mode === "manual") {
@@ -113,7 +115,7 @@ export default function Map3D(
         return points;
       },
       live() {
-        return { running: false, scope: 0 }; // Task 8 gives 3D its live physics
+        return { running: physics.current?.running ?? false, scope: physics.current?.scope ?? 0 };
       },
     }),
     [fitGraph],
@@ -153,6 +155,20 @@ export default function Map3D(
     };
     link?.distance?.((l) => l.rest ?? restLength());
     g.current = fg;
+    // Live physics (physics.ts). The library's engine stays idle (cooldownTicks 0); a reheat only makes its next
+    // frame copy node coordinates to the spheres and links.
+    const engine = new LivePhysics({
+      dims: 3,
+      reducedMotion: () => live.current.reducedMotion,
+      onStart: () => fg.cooldownTicks(0),
+      onFrame: () => fg.d3ReheatSimulation(),
+      onSettle: (all) => {
+        fg.d3ReheatSimulation();
+        rememberPositions(`3d|${live.current.sessionKey}`, all);
+      },
+    });
+    physics.current = engine;
+    fg.onNodeDrag((n: object) => engine.grab((n as N).id)).onNodeDragEnd(() => engine.release());
     const scene = fg.scene();
     const previousBeforeRender = scene.onBeforeRender;
     pendingCamera.current = live.current.initialCamera;
@@ -201,6 +217,8 @@ export default function Map3D(
       ro.disconnect();
       el.removeEventListener("pointerdown", takeCamera, true);
       el.removeEventListener("wheel", takeCamera, true);
+      engine.stop();
+      physics.current = null;
       fg._destructor();
       g.current = null;
     };
@@ -218,20 +236,20 @@ export default function Map3D(
       const old = prev.get(n.id);
       return { ...n, x: old?.x, y: old?.y, z: old?.z };
     });
+    recallPositions(`3d|${p.sessionKey}`, graphNodes);
     if (graphNodes.some((n) => n.x == null || n.z == null)) {
       // WebGL's y points up, the 2D canvas's down: mirror y so both views read alike.
       const placed = new Map([...placeMap(p.model, 3)].map(([id, q]) => [id, { ...q, y: -q.y }]));
       fillPositions(graphNodes, placed, 3);
     }
     nodes.current = new Map(graphNodes.map((n) => [n.id, n]));
-    fg.graphData({
-      nodes: graphNodes,
-      links: p.model.links.map((l) => ({
-        ...l,
-        rest: restLength(nodes.current.get(l.source), nodes.current.get(l.target)),
-      })),
-    });
-  }, [p.model]);
+    const links = p.model.links.map((l) => ({
+      ...l,
+      rest: restLength(nodes.current.get(l.source), nodes.current.get(l.target)),
+    }));
+    fg.graphData({ nodes: graphNodes, links });
+    physics.current?.setGraph(nodes.current, links, p.model.neighbours);
+  }, [p.model, p.sessionKey]);
 
   const { dim, selected, hidden, group } = p;
   // author scope: hidden nodes stay in the layout (same coordinates as All) but are neither drawn nor picked
