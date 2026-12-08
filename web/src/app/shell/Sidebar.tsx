@@ -56,54 +56,54 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
           <Icon name="sidebar" />
         </button>
       </div>
-      <ul className="sidebar__main">
-        <li>
-          <Link
-            to="/"
-            search={{}}
-            activeOptions={{ exact: true }}
-            aria-current={capturing ? "page" : undefined}
-            {...label(t("nav.capture"))}
-          >
-            <Icon name="pencil" />
-            <span className="sidebar__label">{t("nav.capture")}</span>
-          </Link>
-        </li>
-        {mapEnabled && (
+      <div className="sidebar__content">
+        <ul className="sidebar__main">
           <li>
             <Link
               to="/"
-              search={{ view: "map" }}
+              search={{}}
               activeOptions={{ exact: true }}
-              aria-current={onMap ? "page" : undefined}
-              {...label(t("sky.name"))}
+              aria-current={capturing ? "page" : undefined}
+              {...label(t("nav.capture"))}
             >
-              <Icon name="mapNodes" />
-              <span className="sidebar__label">{t("sky.name")}</span>
+              <Icon name="pencil" />
+              <span className="sidebar__label">{t("nav.capture")}</span>
             </Link>
           </li>
-        )}
-        <li>
-          <button
-            type="button"
-            className="frow-btn sidebar__keeper"
-            aria-expanded={chatOpen}
-            aria-controls={chatOpen ? "agent-chat-panel" : undefined}
-            {...label(t("chat.title"))}
-            onClick={onChat}
-          >
-            <Icon name="chat" />
-            <span className="sidebar__label">{t("chat.title")}</span>
-          </button>
-        </li>
-        <li className="sidebar__library-rail">
-          <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
-            <Icon name="folder" />
-            <span className="sidebar__label">{t("nav.library")}</span>
-          </Link>
-        </li>
-      </ul>
-      <div className="sidebar__content">
+          {mapEnabled && (
+            <li>
+              <Link
+                to="/"
+                search={{ view: "map" }}
+                activeOptions={{ exact: true }}
+                aria-current={onMap ? "page" : undefined}
+                {...label(t("sky.name"))}
+              >
+                <Icon name="mapNodes" />
+                <span className="sidebar__label">{t("sky.name")}</span>
+              </Link>
+            </li>
+          )}
+          <li>
+            <button
+              type="button"
+              className="frow-btn sidebar__keeper"
+              aria-expanded={chatOpen}
+              aria-controls={chatOpen ? "agent-chat-panel" : undefined}
+              {...label(t("chat.title"))}
+              onClick={onChat}
+            >
+              <Icon name="chat" />
+              <span className="sidebar__label">{t("chat.title")}</span>
+            </button>
+          </li>
+          <li className="sidebar__library-rail">
+            <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
+              <Icon name="folder" />
+              <span className="sidebar__label">{t("nav.library")}</span>
+            </Link>
+          </li>
+        </ul>
         <Library />
         <ul className="sep sidebar__sections">
           <li>

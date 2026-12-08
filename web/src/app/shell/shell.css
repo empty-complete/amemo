@@ -457,33 +457,29 @@ kbd {
 }
 /* пустое место панели — тоже цель: правая кнопка (новая заметка, папка) и перенос в корень */
 .ftree {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
+  flex: 1 0 auto;
   display: grid;
   align-content: start;
   gap: var(--s-3xs);
   border-radius: 8px;
 }
+/* разделы колонки, библиотека и ссылки под ней прокручиваются одним блоком над закреплённым профилем */
 .sidebar__content {
-  display: contents;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--s-md);
+  min-height: 0;
+  overflow-y: auto;
 }
-/* В низком окне дерево и разделы прокручиваются над закреплёнными действиями. */
+/* В низком узком окне промежутки меньше, чтобы под шапкой осталось место для прокрутки. */
 @media (max-width: 60rem) and (max-height: 22rem) {
+  .sidebar,
+  .sidebar__content {
+    gap: var(--s-xs);
+  }
   .sidebar .sidebar__sections {
     padding-bottom: var(--s-2xs);
-  }
-  .sidebar__content {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: var(--s-md);
-    min-height: 0;
-    overflow-y: auto;
-  }
-  .ftree {
-    flex: none;
-    overflow: visible;
   }
 }
 .ftree[data-drop] {
