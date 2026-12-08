@@ -24,11 +24,6 @@
   font-size: 1.14rem;
   margin: 0;
 }
-.chat-slot label {
-  display: grid;
-  gap: 0.25rem;
-  font-size: 0.86rem;
-}
 .chat-log {
   flex: 1;
   min-height: 4rem;
@@ -106,27 +101,6 @@
 .chat-error {
   overflow-wrap: anywhere;
   color: var(--danger);
-}
-.chat-settings {
-  display: grid;
-  gap: 1rem;
-}
-.chat-slot {
-  min-width: 0;
-  display: grid;
-  gap: 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  padding: 0.85rem;
-}
-.chat-slot legend {
-  font-weight: 600;
-  padding-inline: 0.3rem;
-}
-.chat-slot .chat-check {
-  display: flex;
-  align-items: baseline;
-  gap: 0.45rem;
 }
 .keeper-profile {
   margin: -0.5rem 0 0;
@@ -216,13 +190,6 @@
 }
 .keeper-status[data-state="error"] .keeper-status__light {
   background: var(--danger);
-}
-.keeper-reviewer summary {
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-.keeper-reviewer[open] summary {
-  margin-block-end: 0.6rem;
 }
 .keeper-run-info {
   margin: 0;

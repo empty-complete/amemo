@@ -18,10 +18,9 @@ import { Icon, type IconName } from "../../ui/icons";
 import { useText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { AgentSettings } from "../chat/AgentSettings";
+import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { kindsStore } from "../kinds/store";
-import { MaintenanceSection } from "../maintenance/MaintenanceSection";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useProfileName } from "./profile";
@@ -257,7 +256,15 @@ function Hotkeys() {
 }
 
 /** hint — only extra words for the settings search; it is never shown. */
-type Item = { id: string; label: string; hint?: string; wide?: boolean; render: () => ReactNode };
+/** bare — the item draws its own rows (the keeper tab). */
+type Item = {
+  id: string;
+  label: string;
+  hint?: string;
+  wide?: boolean;
+  bare?: boolean;
+  render: () => ReactNode;
+};
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
 
 function useSections(): Section[] {
@@ -305,30 +312,16 @@ function useSections(): Section[] {
       items: [{ id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows /> }],
     },
     {
-      id: "linking",
-      icon: "link",
-      title: t("maintenance.title"),
-      items: [
-        {
-          id: "maintenance",
-          label: t("maintenance.title"),
-          hint: t("maintenance.lead"),
-          wide: true,
-          render: () => <MaintenanceSection embedded />,
-        },
-      ],
-    },
-    {
-      id: "agents",
+      id: "keeper",
       icon: "chat",
-      title: t("chat.settings"),
+      title: t("keeper.title"),
       items: [
         {
-          id: "chat-agents",
-          label: t("chat.settings"),
-          hint: t("chat.connectionsHelp"),
-          wide: true,
-          render: () => <AgentSettings />,
+          id: "keeper",
+          label: t("keeper.title"),
+          hint: `${t("keeper.agent")} ${t("keeper.independent")} ${t("keeper.background")}`,
+          bare: true,
+          render: () => <KeeperSettings />,
         },
       ],
     },
@@ -355,9 +348,10 @@ function useSections(): Section[] {
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
   const sections = useSections();
-  const [current, setCurrent] = useState(() =>
-    sections.some((x) => x.id === initial) ? initial : "profile",
-  );
+  const [current, setCurrent] = useState(() => {
+    const start = initial === "agents" || initial === "linking" ? "keeper" : initial; // прежние разделы
+    return sections.some((x) => x.id === start) ? start : "profile";
+  });
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
@@ -409,7 +403,9 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           >
             <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
             {x.items.map((it) =>
-              it.wide ? (
+              it.bare ? (
+                <div key={it.id}>{it.render()}</div>
+              ) : it.wide ? (
                 <div key={it.id} className="settings__wide">
                   {it.render()}
                 </div>

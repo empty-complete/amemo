@@ -1526,7 +1526,8 @@
       "run_incomplete": "A run did not finish. Proposals wait for the next pass.",
       "same_run": "A proposal is checked in a separate run and waits for the next pass.",
       "models_unavailable": "The provider did not return its model list.",
-      "model_unresolved": "Could not determine the exact model version."
+      "model_unresolved": "Could not determine the exact model version.",
+      "executor_incompatible": "Update the agent program."
     },
     "waiting_one": "{{count}} proposed link is waiting.",
     "waiting_few": "{{count}} proposed links are waiting.",

@@ -1,0 +1,38 @@
+/* «Настройки → Хранитель»: те же строки settings__row, подзаголовки разделов — как у групп настроек */
+.keeper-set {
+  display: grid;
+}
+.keeper-set h3 {
+  margin: var(--s-md) 0 var(--s-3xs);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.keeper-set__why {
+  margin: var(--s-3xs) 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--t-meta);
+}
+.keeper-set__detail code {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.keeper-set__runs {
+  padding: var(--s-sm) 0;
+  font-size: var(--t-meta);
+}
+.keeper-set__runs ul {
+  display: grid;
+  gap: var(--s-xs);
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.keeper-set__runs li {
+  display: grid;
+  gap: var(--s-3xs);
+}
+/* строки внутри вкладки разделены одной линией, как в остальных разделах настроек */
+.keeper-set > .settings__row + .settings__row {
+  border-top: 1px solid var(--separator);
+}
