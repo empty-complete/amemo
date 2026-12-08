@@ -141,8 +141,6 @@
   },
   "capture": {
     "greetByName": "{{greeting}}, {{name}}",
-    "workspace": "Home",
-    "library": "Library",
     "morning": "Good morning",
     "afternoon": "Good afternoon",
     "evening": "Good evening",
@@ -151,7 +149,6 @@
     "save": "Remember",
     "saved": "Thought saved",
     "open": "Open note",
-    "chat": "Vault keeper",
     "readOnly": "Browse notes",
     "backToCapture": "Back to capture",
     "reconnect": "Reconnect to your vault"
@@ -186,7 +183,6 @@
     "moved_many_few": "{{count}} records moved to “{{to}}”",
     "moved_many_many": "{{count}} records moved to “{{to}}”",
     "moved_many_other": "{{count}} records moved to “{{to}}”",
-    "title": "Folders",
     "all": "All records",
     "tags": "Tags",
     "unfiled": "No folder",
@@ -349,7 +345,6 @@
     "sections": "Settings sections",
     "search": "Search settings",
     "nothing": "No such setting",
-    "open": "Settings",
     "key_edit": "Read ⇄ edit a record",
     "key_save": "Save",
     "key_search": "Search",
