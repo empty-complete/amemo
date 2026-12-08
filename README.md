@@ -129,9 +129,9 @@ return to its earlier revisions and follow its links to other records.
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/en/card-dark.png">
-        <img alt="An entity card: completeness, grouped parameters with known, missing and conflicting values" src="docs/assets/readme/en/card-light.png">
+        <img alt="Properties of an object: completeness, grouped parameters with known, missing and conflicting values" src="docs/assets/readme/en/card-light.png">
       </picture>
-      <h3>Entity cards</h3>
+      <h3>Properties of objects</h3>
       A profile says which parameters an object needs. The card shows what is known, missing or in
       conflict, and it is built live from atoms, so nothing goes stale.
     </td>
@@ -155,7 +155,7 @@ return to its earlier revisions and follow its links to other records.
   `what_changed` answers "what changed since Monday" for one record or the whole base.
 - **Files that stay put.** Sources live in an OCFL object store by content digest. When a new version
   of a file arrives, every record that cites an older version gets a review item.
-- **Domain packs.** Vocabularies, templates and entity profiles are plug-in packages with versions
+- **Domain packs.** Vocabularies, templates and kind profiles are plug-in packages with versions
   and dependencies. The core itself is a pack.
 - **Bundles.** You can share a branch of knowledge between bases as a folder or a zip, with or without
   the files. Ids survive the trip, and anything that differs from the local copy goes to review.
@@ -278,7 +278,7 @@ hits = recipes.exact_fact(conn, "halfvec", agent="model:my-agent")
 print(hits["items"][0]["label"]["en"])  # pgvector indexes vector with HNSW up to 2,000 dimensions
 ```
 
-The [library reference](docs/library.md) covers the rest: the review queue, entity cards, bundles,
+The [library reference](docs/library.md) covers the rest: the review queue, properties of records, bundles,
 folders and backups.
 
 ### Try the web UI on sample data
@@ -400,12 +400,26 @@ amemo update auto off    # stop updating by itself; the web UI has the same swit
 - **Docker and source checkouts** are never updated by the service: it reports the new version and the command —
   `git pull` and `docker compose up -d --build` for the image, `git pull` and `pip install -e .` for a working copy.
   The same goes for `pipx run` and a wheel installed from a local file.
+- **0.1.0a14: an object is an atom of a preset kind.** Projects, documents, editions, organizations, people, places,
+  software, topics and artifacts are atoms of kinds of family `object` with the same UUIDs; migration
+  `0029_objects_as_atoms.sql` moves them with their history, sources, links and folders. `ent:` stays a permanent
+  alias of `atm:`. The update cannot be undone: a rollback restores the backup taken before it (records written
+  after the update are lost). Deprecated until 0.3.0, answered with `Deprecation` and `Sunset` headers:
+
+  | Where | Change |
+  |---|---|
+  | `GET /records/{ref}/properties` | New, `amem.card/2` |
+  | `GET /entities/{ref}/card` | Deprecated alias, answers `amem.card/1` |
+  | `/search`, `/records`: `target`, `entity_class` | `target=entity` → kinds of family `object`, `entity_class` → `kind` |
+  | `/submit`: `target: entity` | Converted to an atom (`entity_class` → `kind`), issue `deprecated_target` |
+  | `/vocab/entity_class` | Kinds of family `object` in the old form |
+  | All responses | `ref` is always `atm:`; `target` stays `atom` until 0.3.0 |
 
 ## Writing from the web
 
 A person writes in the web UI: a form for each kind, their own kinds, file uploads and tasks for agents.
 
-- **Forms from templates.** `GET /templates` gives every atom kind and entity class a form, with or without its
+- **Forms from templates.** `GET /templates` gives every atom kind (objects included) a form, with or without its
   own template. Fields come from the template's rules, so the form asks for what `check.submit` will check. An
   optional `ui` block in a pack template sets the body, the widgets and the labels of fields; it does not change
   the checks:
@@ -416,7 +430,7 @@ A person writes in the web UI: a form for each kind, their own kinds, file uploa
   target: atom
   applies_to: reading
   fields:
-    - {path: about, required: true, entity_classes: [artifact]}
+    - {path: about, required: true, kinds: [artifact]}
     - {path: content.values, required: true}
   ui:
     body: none                       # wanted | required | none
@@ -490,7 +504,7 @@ amemo mcp [--agent model:NAME]         MCP server on stdio, for an agent
 amemo search QUERY [--kind --limit]    search, step 1
 amemo timeline REF                     what is around a record, step 2
 amemo get REF...                       full records, step 3
-amemo card REF                         entity card
+amemo card REF                         properties of a record
 amemo submit FILE.json                 write a batch (same body as POST /submit; "-" reads stdin)
 amemo revert CHANGESET                 revert a whole batch: created records retired, edits rolled back (person only)
 amemo review list|claim|release|resolve|stats
@@ -592,11 +606,11 @@ The MCP server gives an agent 19 tools over the same operations as the HTTP API:
 
 | Tool | What it does |
 |---|---|
-| `amemo_search(query, kind?, limit?, about?)` | Step 1: short hits `{ref, label, kind, status, snippet}` and a `retrieval_id`; `about: ent:…` keeps to an object and its parts; a code with a typo is still found |
+| `amemo_search(query, kind?, limit?, about?)` | Step 1: short hits `{ref, label, kind, status, snippet}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; a code with a typo is still found |
 | `amemo_similar(query \| ref, limit?)` | Similar records, in the same form |
 | `amemo_timeline(ref)` | Step 2: recent events of the record and its neighbors |
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items |
-| `amemo_card(ref)` | Entity card `amem.card/1` |
+| `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
 | `amemo_submit(proposals, links?, reason?)` | Write a batch through `check.submit` |
 | `amemo_helpful(retrieval_id, refs)` | Mark the atoms that helped |
 | `amemo_move(ref, folder)` | Move a record to an existing folder |
@@ -821,7 +835,7 @@ flowchart LR
     agents["Agents<br/>MCP · CLI · hooks"] -- propose --> check
     people["People<br/>web UI · CLI"] -- write --> check
     check["check.submit<br/>1 schema and templates<br/>2 quote found in the file<br/>3 common sense<br/>4 duplicates"]
-    check -- one transaction --> base[("PostgreSQL + pgvector<br/>atoms · entities · links · revisions")]
+    check -- one transaction --> base[("PostgreSQL + pgvector<br/>atoms · links · revisions")]
     check -. cited files by digest .-> files[("OCFL object store")]
     base --> queue{{"review queue"}}
     queue -- confirm or reject --> people
@@ -884,7 +898,7 @@ The agent never sets the status; the checks and people do.
 | **Object** | A source file, web page or message. Files are stored once by content digest |
 | **Link** | A typed relation between records, with rules for its ends. Links are retired, never deleted |
 | **Revision** | One change of a record: a canonical body, a content hash, an author and a reason |
-| **Pack** | A domain vocabulary with templates and entity profiles. The core is a pack too |
+| **Pack** | A domain vocabulary with templates and kind profiles. The core is a pack too |
 | **Bundle** | A portable selection of records (`amem.bundle/1`), with or without files |
 
 **Search recipes.** Five named recipes return plain JSON, so agents can work with them directly:
