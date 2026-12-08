@@ -32,7 +32,7 @@
 
 **Goal:** Владелец открывает карточку атома и видит воспроизводимую роль мысли в доступном ему смысловом графе: число разных соседей и стадию роста, циклическую группу, тесное ядро и переход между двумя циклическими группами с путями-свидетелями. Те же числа отдаёт один HTTP-вход для агентов и UI.
 
-**Architecture:** Чистый детерминированный модуль `amemo/graph_roles.py` считает метрики по списку узлов и неориентированных пар. Рецепт `recipes.graph_roles` собирает проекцию из PostgreSQL одним снимком: доступные активные атомы выбранной области и действующие связи пяти смысловых типов. Затем `api.graph_roles` и маршрут `GET /api/v1/graph/roles` отдают результат. Карта (`/graph`), её раскладка и размер точек не меняются. Карточка карты (`StarCard`) читает роли отдельным запросом.
+**Architecture:** Чистый детерминированный модуль `amemo/graph_roles.py` считает метрики по списку узлов и неориентированных пар. Рецепт `recipes.graph_roles` собирает проекцию из PostgreSQL одним снимком: доступные активные атомы выбранной области и действующие связи пяти смысловых типов. Затем `api.graph_roles` и маршрут `GET /api/v1/graph/roles` отдают результат. Карта (`/graph`), её раскладка и размер точек не меняются. Карточка карты (`MapCard`) читает роли отдельным запросом.
 
 **Tech Stack:** Python 3 + psycopg 3 + PostgreSQL 18 (тестовая база `db-test`), Starlette, OpenAPI 3.1 (`docs/api/http-v1.openapi.yaml`), React + TanStack Query + i18next + MSW + Vitest, Playwright (проект со службой).
 
@@ -49,8 +49,8 @@
 | Агенты: `agent.id ~ '^(person\|model):…'`, у каждой ревизии `changeset.agent` | `0001_core.sql:34-55` | Поля «исходный автор» нет. Временная оценка: агент changeset первой ревизии (`n = 1`). Перенесённые записи с `payload ? 'provenance'` (хаб, `0004_hub.sql:2`) получают неизвестного автора. |
 | Права: служба не хранит ACL на запись. Агент сессии — `request.state.agent`, человек локальной службы — `settings.agent` (`person:…`) | `amemo/service/session.py:80-97`, `amemo/settings.py:93,161` | «Права и область» здесь означают фильтр статусов и авторства, применённый **до** расчёта. Прочие ограничения доступа появятся вместе с контрактом авторства (см. §1). |
 | Карта: `recipes.overview` / `around_entity`, `api.graph`, `GET /api/v1/graph` с `limit=all` и снимком REPEATABLE READ | `amemo/recipes.py:458-896`, `amemo/api.py:710-765`, `amemo/service/http_v1.py:180-195` | Роли не встраиваются в `/graph`. Полнота карты, `degree` и рёбра всех видов (`about`, `derived_from`, `see_also`) остаются прежними. Новый маршрут использует тот же `_heavy(snapshot=True)`. |
-| Небо: `buildSky` считает радиус атома по `atomFanRelations` | `web/src/features/sky/model.ts:33-110` | Радиус и координаты не трогаем: роли не должны сдвигать раскладку при смене фильтра. |
-| Карточка карты `StarCard` + `MapLinks` (связи на карте, сохранённое пояснение через `q.links`) | `web/src/features/sky/StarCard.tsx` | Сюда добавляется блок роли. Список связей остаётся полным, со всеми типами и направлениями. |
+| Карта: `buildMap` считает радиус атома по `atomFanRelations` | `web/src/features/map/model.ts:33-110` | Радиус и координаты не трогаем: роли не должны сдвигать раскладку при смене фильтра. |
+| Карточка карты `MapCard` + `MapLinks` (связи на карте, сохранённое пояснение через `q.links`) | `web/src/features/map/MapCard.tsx` | Сюда добавляется блок роли. Список связей остаётся полным, со всеми типами и направлениями. |
 | Запросы UI | `web/src/api/queries/index.ts:273-304` | Добавить `q.graphRoles`. |
 | Контракт HTTP — две одинаковые копии, `tests/test_service_contract.py` сверяет пути с маршрутами | `docs/api/http-v1.openapi.yaml`, `amemo/service/http-v1.openapi.yaml` | Новый путь вносится в обе копии одинаково, затем `npm run api:types`. |
 | Тестовая база | `tests/conftest.py:107-147` (`AMEMO_TEST_DSNS`, по умолчанию `postgresql://test:test@localhost:5433/test`, своя схема на тест) | Пользовательская база в тестах не участвует. |
@@ -64,7 +64,7 @@
 |---|---|---|---|
 | IN-1 | **Жизненный цикл проверенных рёбер** (план lifecycle) | Для каждого действующего `link.id` — класс проверки `manual \| accepted \| unknown`. `manual` — ручная связь человека. `accepted` — машинная связь, принятая независимым рецензентом на актуальных ревизиях. `unknown` — прежняя машинная связь без записи о проверке. Ожидающие, отклонённые, отозванные и устаревшие предложения **не** являются действующими строками `link` либо явно помечены неактивными и в проекцию не попадают. Ручной отзыв выводит связь из оборота. | `recipes._link_review_class(agent)`: `person:*` → `manual`, иначе → `unknown`. Ни одна машинная связь до появления IN-1 не считается `accepted`. Шов — одна функция, её заменяет исполнитель IN-1. |
 | IN-2 | **Авторство и поиск** (поставка «Авторство и поиск» плана полного цикла) | Для атома — исходный автор: `person:<id>`, `model:<id>` или неизвестный. «Мои» — исходный автор равен текущему владельцу. «ИИ» — автор `model:*`. Неизвестный автор доступен только во «Все». Фильтр применяется до расчёта. | `recipes._ATOM_AUTHOR_SQL`: агент changeset ревизии `n = 1`; `NULL`, если в payload первой ревизии есть `provenance`. Владелец — `request.state.agent`, если это `person:*`, иначе `settings.agent`. |
-| IN-3 | **Авторство и поиск**, UI | Переключатель «Все / Мои / ИИ» передаёт текущую область в карточку. | `StarCard` получает `scope?: "all" \| "mine" \| "ai"` со значением по умолчанию `"all"`. |
+| IN-3 | **Авторство и поиск**, UI | Переключатель «Все / Мои / ИИ» передаёт текущую область в карточку. | `MapCard` получает `scope?: "all" \| "mine" \| "ai"` со значением по умолчанию `"all"`. |
 
 ### Что этот план отдаёт другим (outputs)
 
@@ -80,8 +80,8 @@
 3. `amemo/api.py` — `graph_roles()` с проверкой параметров и подписями.
 4. `amemo/service/http_v1.py` — маршрут `GET /api/v1/graph/roles`.
 5. Обе копии OpenAPI + `web/src/api/schema.d.ts`.
-6. `web/src/api/queries/index.ts` — `q.graphRoles`. `web/src/features/sky/roles.ts` — выборка роли атома. Блок роли в `StarCard.tsx`, i18n en/ru, MSW-обработчик.
-7. Тесты: `tests/test_graph_roles.py`, `tests/test_recipes_graph_roles.py`, `tests/test_service_graph_roles.py`, `web/src/features/sky/roles.test.ts`, `web/src/features/sky/StarCard.test.tsx`, `web/e2e/service/graph-roles.spec.ts`.
+6. `web/src/api/queries/index.ts` — `q.graphRoles`. `web/src/features/map/roles.ts` — выборка роли атома. Блок роли в `MapCard.tsx`, i18n en/ru, MSW-обработчик.
+7. Тесты: `tests/test_graph_roles.py`, `tests/test_recipes_graph_roles.py`, `tests/test_service_graph_roles.py`, `web/src/features/map/roles.test.ts`, `web/src/features/map/MapCard.test.tsx`, `web/e2e/service/graph-roles.spec.ts`.
 
 **Вне объёма:** изменение `/graph`, радиуса и раскладки, «О хранилище», название темы моделью, расчёт по `project`, сами пары-предложения и рецензент (IN-1), хранение авторства (IN-2).
 
@@ -127,9 +127,9 @@
 | `tests/test_service_graph_roles.py` | Create | HTTP + контракт + неизменность `/graph` |
 | `web/src/api/schema.d.ts` | Regenerate | Типы |
 | `web/src/api/queries/index.ts` | Modify | `q.graphRoles` |
-| `web/src/features/sky/roles.ts`, `roles.test.ts` | Create | Роль одного атома из ответа |
-| `web/src/features/sky/StarCard.tsx`, `StarCard.test.tsx` | Modify / Create | Блок роли в карточке |
-| `web/src/features/sky/sky.css` | Modify | Стиль блока роли |
+| `web/src/features/map/roles.ts`, `roles.test.ts` | Create | Роль одного атома из ответа |
+| `web/src/features/map/MapCard.tsx`, `MapCard.test.tsx` | Modify / Create | Блок роли в карточке |
+| `web/src/features/map/map.css` | Modify | Стиль блока роли |
 | `web/src/i18n/en.json`, `web/src/i18n/ru.json` | Modify | Подписи |
 | `web/src/mocks/handlers-c.ts` | Modify | MSW `/api/v1/graph/roles` |
 | `web/e2e/service/graph-roles.spec.ts` | Create | Одинаковые итоги API/UI на настоящей службе |
@@ -1002,7 +1002,7 @@ git commit -m "feat(service): GET /api/v1/graph/roles with scope before calculat
 ### Task 7: Роль атома для UI — RED
 
 **Files:**
-- Test: `web/src/features/sky/roles.test.ts`
+- Test: `web/src/features/map/roles.test.ts`
 
 - [x] **Step 1: Write the failing test**
 
@@ -1065,18 +1065,18 @@ describe("roleOf", () => {
 
 - [x] **Step 2: Run test to verify it fails**
 
-Run: `cd web && npx vitest run src/features/sky/roles.test.ts`
+Run: `cd web && npx vitest run src/features/map/roles.test.ts`
 Expected: FAIL, `Failed to resolve import "./roles"`.
 
 ### Task 8: Роль атома для UI — GREEN
 
 **Files:**
-- Create: `web/src/features/sky/roles.ts`
+- Create: `web/src/features/map/roles.ts`
 - Modify: `web/src/api/queries/index.ts` (рядом с `graph`/`overview`)
 
 - [x] **Step 1: Implement**
 
-`web/src/features/sky/roles.ts`:
+`web/src/features/map/roles.ts`:
 
 ```ts
 // Роль одного атома из ответа /graph/roles: чистая выборка без DOM.
@@ -1134,13 +1134,13 @@ export function roleOf(roles: Roles, ref: string): AtomRole | null {
 
 - [x] **Step 2: Run test**
 
-Run: `cd web && npx vitest run src/features/sky/roles.test.ts && npm run typecheck`
+Run: `cd web && npx vitest run src/features/map/roles.test.ts && npm run typecheck`
 Expected: PASS, typecheck без ошибок.
 
 - [x] **Step 3: Commit**
 
 ```bash
-git add web/src/features/sky/roles.ts web/src/features/sky/roles.test.ts web/src/api/queries/index.ts
+git add web/src/features/map/roles.ts web/src/features/map/roles.test.ts web/src/api/queries/index.ts
 git commit -m "feat(web): read an atom's graph role from /graph/roles"
 ```
 
@@ -1148,7 +1148,7 @@ git commit -m "feat(web): read an atom's graph role from /graph/roles"
 
 **Files:**
 - Modify: `web/src/mocks/handlers-c.ts` (обработчик в начале `handlersC`)
-- Test: `web/src/features/sky/StarCard.test.tsx`
+- Test: `web/src/features/map/MapCard.test.tsx`
 
 - [x] **Step 1: MSW handler**
 
@@ -1172,9 +1172,9 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { buildSky } from "./model";
+import { buildMap } from "./model";
 import { NINE_ROLES } from "./roles.test";
-import { StarCard } from "./StarCard";
+import { MapCard } from "./MapCard";
 
 const graph = {
   ref: null, truncated: false, total: 9,
@@ -1186,13 +1186,13 @@ const graph = {
     .map(([a, b]) => ({ src: `atm:${a}`, dst: `atm:${b}`, rel: "refines", confidence: null })),
 };
 
-describe("StarCard role", () => {
+describe("MapCard role", () => {
   beforeEach(() => server.use(http.get("/api/v1/graph/roles", () => HttpResponse.json(NINE_ROLES))));
 
   it("explains a bridge with one path into each group and follows a step", async () => {
-    const sky = buildSky(graph);
+    const model = buildMap(graph);
     const follow = vi.fn();
-    renderWithApp(<StarCard star={sky.byId.get("atm:X")!} sky={sky} onFollow={follow} />);
+    renderWithApp(<MapCard node={model.byId.get("atm:X")!} model={model} onFollow={follow} />);
     const role = await screen.findByRole("region", { name: /role in memory/i });
     expect(within(role).getByText(/sprout · 2 neighbours/i)).toBeVisible();
     expect(within(role).getByText(/every path between these groups passes through this thought/i)).toBeVisible();
@@ -1201,34 +1201,34 @@ describe("StarCard role", () => {
   });
 
   it("shows a seed with zero neighbours and the unreviewed link apart", async () => {
-    const sky = buildSky(graph);
-    renderWithApp(<StarCard star={sky.byId.get("atm:O")!} sky={sky} onFollow={() => {}} />);
+    const model = buildMap(graph);
+    renderWithApp(<MapCard node={model.byId.get("atm:O")!} model={model} onFollow={() => {}} />);
     const role = await screen.findByRole("region", { name: /role in memory/i });
     expect(within(role).getByText(/seed · 0 neighbours/i)).toBeVisible();
     expect(within(role).getByText(/1 more link awaits review/i)).toBeVisible();
   });
 
   it("does not change the map model while roles load", async () => {
-    const sky = buildSky(graph);
-    const before = JSON.stringify(sky.nodes);
-    renderWithApp(<StarCard star={sky.byId.get("atm:C")!} sky={sky} onFollow={() => {}} />);
+    const model = buildMap(graph);
+    const before = JSON.stringify(model.nodes);
+    renderWithApp(<MapCard node={model.byId.get("atm:C")!} model={model} onFollow={() => {}} />);
     await screen.findByRole("region", { name: /role in memory/i });
-    expect(JSON.stringify(sky.nodes)).toBe(before);                      // радиус и состав звёзд прежние
+    expect(JSON.stringify(model.nodes)).toBe(before);                      // радиус и состав атомов прежние
   });
 });
 ```
 
 - [x] **Step 3: Run test to verify it fails**
 
-Run: `cd web && npx vitest run src/features/sky/StarCard.test.tsx`
+Run: `cd web && npx vitest run src/features/map/MapCard.test.tsx`
 Expected: FAIL, `Unable to find role="region" and name /role in memory/i`.
 
 ### Task 10: Блок роли в карточке карты — GREEN
 
 **Files:**
-- Modify: `web/src/features/sky/StarCard.tsx`, `web/src/features/sky/sky.css`, `web/src/i18n/en.json`, `web/src/i18n/ru.json`
+- Modify: `web/src/features/map/MapCard.tsx`, `web/src/features/map/map.css`, `web/src/i18n/en.json`, `web/src/i18n/ru.json`
 
-- [x] **Step 1: i18n (keys under the existing `sky` object)**
+- [x] **Step 1: i18n (keys under the existing `map` object)**
 
 `en.json`:
 
@@ -1270,11 +1270,11 @@ Expected: FAIL, `Unable to find role="region" and name /role in memory/i`.
 
 - [x] **Step 2: Component**
 
-В `StarCard.tsx`: добавить импорты `import { roleOf, type RoleScope } from "./roles";`, расширить пропсы `scope?: RoleScope` (по умолчанию `"all"`, шов IN-3) и отрисовать `<RoleBlock>` между `.starcard__acts` и кнопкой связей для атомов (`!star.object && !star.id.startsWith("@")`):
+В `MapCard.tsx`: добавить импорты `import { roleOf, type RoleScope } from "./roles";`, расширить пропсы `scope?: RoleScope` (по умолчанию `"all"`, шов IN-3) и отрисовать `<RoleBlock>` между `.mapcard__acts` и кнопкой связей для атомов (`!node.object && !node.id.startsWith("@")`):
 
 ```tsx
-        {!star.object && !star.id.startsWith("@") && (
-          <RoleBlock id={star.id} scope={scope} onFollow={onFollow} />
+        {!node.object && !node.id.startsWith("@") && (
+          <RoleBlock id={node.id} scope={scope} onFollow={onFollow} />
         )}
 ```
 
@@ -1287,24 +1287,24 @@ function RoleBlock({ id, scope, onFollow }: { id: string; scope: RoleScope; onFo
   const roles = useQuery(q.graphRoles(scope));
   const role = roles.data ? roleOf(roles.data, id) : null;
   if (!role) return null;
-  const stage = t(`sky.role_stage_${role.stage}`);
+  const stage = t(`map.role_stage_${role.stage}`);
   return (
-    <section className="starcard__role" aria-labelledby={titleId} data-snapshot={role.snapshot}>
-      <h4 id={titleId}>{t("sky.role_title")}</h4>
-      <p>{t("sky.role_line", { stage, count: role.neighbours })}</p>
-      {role.unreviewed > 0 && <p className="muted">{t("sky.role_unreviewed", { count: role.unreviewed })}</p>}
+    <section className="mapcard__role" aria-labelledby={titleId} data-snapshot={role.snapshot}>
+      <h4 id={titleId}>{t("map.role_title")}</h4>
+      <p>{t("map.role_line", { stage, count: role.neighbours })}</p>
+      {role.unreviewed > 0 && <p className="muted">{t("map.role_unreviewed", { count: role.unreviewed })}</p>}
       {role.core ? (
-        <p>{t("sky.role_core", { count: role.core.size })}</p>
+        <p>{t("map.role_core", { count: role.core.size })}</p>
       ) : (
-        role.block && <p>{t("sky.role_block", { count: role.block.size })}</p>
+        role.block && <p>{t("map.role_block", { count: role.block.size })}</p>
       )}
       {role.bridge && (
         <>
-          <p>{t("sky.role_bridge")}</p>
-          <ul className="starcard__paths">
+          <p>{t("map.role_bridge")}</p>
+          <ul className="mapcard__paths">
             {role.bridge.groups.map((group) => (
               <li key={group.atoms[0].ref}>
-                <span className="muted">{t("sky.role_group", { count: group.atoms.length })}: </span>
+                <span className="muted">{t("map.role_group", { count: group.atoms.length })}: </span>
                 {group.path.slice(1).map((step) => (
                   <button key={step.ref} type="button" className="navlink" onClick={() => onFollow(step.ref)}>
                     {step.label}
@@ -1320,25 +1320,25 @@ function RoleBlock({ id, scope, onFollow }: { id: string; scope: RoleScope; onFo
 }
 ```
 
-`sky.css`:
+`map.css`:
 
 ```css
-.starcard__role { border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 4px; }
-.starcard__role h4 { font-size: 13px; margin: 0; }
-.starcard__paths { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.mapcard__role { border-top: 1px solid var(--line); padding-top: 8px; display: grid; gap: 4px; }
+.mapcard__role h4 { font-size: 13px; margin: 0; }
+.mapcard__paths { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 ```
 
-(Если токена `--line` нет, взять тот, которым уже разделены секции `.starcard`, — `grep -n "border" web/src/features/sky/sky.css`.)
+(Если токена `--line` нет, взять тот, которым уже разделены секции `.mapcard`, — `grep -n "border" web/src/features/map/map.css`.)
 
 - [x] **Step 3: Run tests**
 
-Run: `cd web && npx vitest run src/features/sky && npm run typecheck && npm run lint`
-Expected: PASS (`roles.test.ts`, `StarCard.test.tsx`, существующие `Sky.test.tsx`, `model.test.ts`). Lint без ошибок.
+Run: `cd web && npx vitest run src/features/map && npm run typecheck && npm run lint`
+Expected: PASS (`roles.test.ts`, `MapCard.test.tsx`, существующие `MemoryMap.test.tsx`, `model.test.ts`). Lint без ошибок.
 
 - [x] **Step 4: Commit**
 
 ```bash
-git add web/src/features/sky/StarCard.tsx web/src/features/sky/StarCard.test.tsx web/src/features/sky/sky.css \
+git add web/src/features/map/MapCard.tsx web/src/features/map/MapCard.test.tsx web/src/features/map/map.css \
   web/src/i18n/en.json web/src/i18n/ru.json web/src/mocks/handlers-c.ts
 git commit -m "feat(web): explain an atom's role in the map card"
 ```
@@ -1379,11 +1379,11 @@ test("the map card shows the same role as /graph/roles and the map stays complet
 Run (пустая база на тестовом сервере, см. §4):
 `cd web && npm run build && AMEMO_DSN=postgresql://test:test@localhost:5433/amemo_roles_e2e npx playwright test -c playwright.service.config.ts graph-roles.spec.ts`
 
-Expected до задач 6–10 (на чистом `67ac07d`): FAIL — 404 на `/api/v1/graph/roles`. После задач 6–10: PASS. Если `?center=` не открывает карточку выбранной звезды, открыть её тем же способом, что `web/e2e/service/map-links.spec.ts` (щелчок по строке связи хаба), и не менять продуктовый код ради теста.
+Expected до задач 6–10 (на чистом `67ac07d`): FAIL — 404 на `/api/v1/graph/roles`. После задач 6–10: PASS. Если `?center=` не открывает карточку выбранного атома, открыть её тем же способом, что `web/e2e/service/map-links.spec.ts` (щелчок по строке связи хаба), и не менять продуктовый код ради теста.
 
 - [x] **Step 3: Regressions of the map**
 
-Run: `cd web && AMEMO_DSN=postgresql://test:test@localhost:5433/amemo_roles_e2e npx playwright test -c playwright.service.config.ts map-links.spec.ts service.spec.ts && npx playwright test sky.spec.ts sky-framing.spec.ts sky-history.spec.ts`
+Run: `cd web && AMEMO_DSN=postgresql://test:test@localhost:5433/amemo_roles_e2e npx playwright test -c playwright.service.config.ts map-links.spec.ts service.spec.ts && npx playwright test map.spec.ts map-framing.spec.ts map-history.spec.ts`
 Expected: PASS. Раскладка, «Вместить», возврат камеры и полная карта не изменились.
 
 - [x] **Step 4: Commit**
@@ -1405,7 +1405,7 @@ git commit -m "test(e2e): the map card and /graph/roles agree on a real service"
 
 - **IN-1 пришёл:** заменить тело `recipes._link_review_class` (или расширить запрос `graph_roles` чтением документированного контракта). Добавить в `tests/test_recipes_graph_roles.py` кейсы: принятая машинная связь входит в `pairs`; ожидающий кандидат O→A через операцию предложения не виден нигде (O: 0/0); отозванная и устаревшая связи не меняют показатели. Кейс `test_review_seam_classifies_by_author_until_the_lifecycle_contract` переписать на новый контракт.
 - **IN-2 пришёл:** заменить `_ATOM_AUTHOR_SQL` на источник авторства. `test_other_person_and_imported_atoms_are_only_in_all` и `test_mine_scope_hides_the_ai_atom_everywhere` должны остаться зелёными без правки ожиданий.
-- **IN-3 пришёл:** Sky передаёт текущую область в `StarCard scope`. Добавить в `StarCard.test.tsx` кейс `scope="mine"`: у C 2 соседа, перехода нет.
+- **IN-3 пришёл:** MemoryMap передаёт текущую область в `MapCard scope`. Добавить в `MapCard.test.tsx` кейс `scope="mine"`: у C 2 соседа, перехода нет.
 
 ## Self-review
 

@@ -12,7 +12,7 @@ GitHub theme with `<picture>`.
 
 | Screen | Page | What it shows |
 |---|---|---|
-| `sky` | `/` (en) or `/?center=` (ru) | The whole base as a constellation, family filters, folders |
+| `map` | `/` (en) or `/?center=` (ru) | The whole base as a memory map, family filters, folders |
 | `record` | `/atom/:ref` | A parameter with its value, body and formula; the PDF page with the quote highlighted |
 | `review` | `/review/:itemId` | The queue on the left; the claim, the quote and the neighbourhood; the decision |
 | `card` | `/entity/:ref?tab=card` | The entity card: completeness, grouped parameters (known, missing, conflict) |
@@ -22,7 +22,7 @@ GitHub theme with `<picture>`.
 
 `en/demo-*.gif` and `ru/demo-*.gif` are short scenes played on the same service and sample by
 `web/tools/readme-gifs.mjs`: a 1280×720 Playwright video turned into a GIF with ffmpeg (1200 px wide,
-12 fps; the sky 1000 px, 10 fps). A drawn cursor and key badges show clicks and shortcuts. Light theme only.
+12 fps; the map 1000 px, 10 fps). A drawn cursor and key badges show clicks and shortcuts. Light theme only.
 
 | Scene | What it shows |
 |---|---|
@@ -30,7 +30,7 @@ GitHub theme with `<picture>`.
 | `source` | Search, the record, the quote highlighted on the PDF page, then the dark theme |
 | `review` | The queue from the keyboard: <kbd>J</kbd> to move, <kbd>Y</kbd> to confirm |
 | `card` | A required field marked Needed, a value typed in, completeness growing after the undo window |
-| `sky` | The constellation laying itself out, arrows to pick a star, <kbd>Enter</kbd> to open its record |
+| `map` | The memory map laying itself out, arrows to pick a record, <kbd>Enter</kbd> to open its record |
 
 The scenes change the base (a new record, a review decision, a card value), so the workflow runs them after
 the screenshots. They come out as the `readme-gifs-<lang>` artifact.

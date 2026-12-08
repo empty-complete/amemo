@@ -37,7 +37,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/en/map-dark.png">
-    <img alt="The sky: records and objects from the sample base, with folders and family filters" src="docs/assets/readme/en/map-light.png" width="100%">
+    <img alt="The memory map: records and objects from the sample base, with folders and family filters" src="docs/assets/readme/en/map-light.png" width="100%">
   </picture>
 </p>
 
@@ -191,9 +191,9 @@ the undo window passes, completeness goes up.
 
 <img alt="The WS-100 station card: Needed on power consumption, 2.4 W typed in, the value lands and completeness grows" src="docs/assets/readme/en/demo-card.gif" width="100%">
 
-**The sky.** Explore the records in the sample constellation. Arrow keys pick a star and <kbd>Enter</kbd> opens its record.
+**The memory map.** Explore the records of the sample base and their links. Arrow keys pick a record and <kbd>Enter</kbd> opens it.
 
-<img alt="The sky lays itself out, arrow keys select stars, and Enter opens a record with its quoted source" src="docs/assets/readme/en/demo-map.gif" width="100%">
+<img alt="The memory map lays itself out, arrow keys select records, and Enter opens a record with its quoted source" src="docs/assets/readme/en/demo-map.gif" width="100%">
 
 ## Install with your agent
 
@@ -285,7 +285,7 @@ folders and backups.
 
 The web UI runs on the service, or on mock data of the same HTTP contract. What is there:
 
-- **Sky.** The home page is a constellation of records, colored by family (source, work, object); a new
+- **Memory map.** The records and their links, colored by family (source, work, object); a new
   record flashes as it lands. A 3D view loads on request.
 - **Reading.** A record shows its properties and body next to the source: the quote highlighted on the real
   PDF page, a spreadsheet range or a text fragment, with the file version. Entity cards, objects and a

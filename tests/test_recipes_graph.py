@@ -546,7 +546,7 @@ def test_overview_of_a_project(kb):
     assert recipes.overview(kb, project="ent:lone")["total"] == 0
 
 
-def test_overview_takes_hubs_then_their_neighbours_so_the_sky_has_lines(kb):
+def test_overview_takes_hubs_then_their_neighbours_so_the_map_has_lines(kb):
     """Top-N по degree на базе с хабами — одни хабы без линий. Отбор: limit // 4 хабов, их соседи по degree,
     остальные места — прочие узлы по degree; выдача — по degree."""
     items = []

@@ -17,7 +17,7 @@
 - `@media (max-width: 60rem)` in `shell.css`: one grid column, `.folders:not([data-open]) { display: none }`, so the tree sits above the content behind «Меню». **This narrow behaviour stays.**
 - `web/src/features/home/capture.css` (`@media (min-width: 60.001rem)`): `.capture-nav` is the home-only column (`--rail-width`). Its «Папки» button calls `menuStore.set(true)`, and `.body:has(> .folders[data-open]) > .capture-nav { visibility: hidden }` opens the drawer over it.
 - The keeper has three entries: `.capture-nav__keeper` (CaptureNav), `.bar__chat` (TopBar, every screen) and `.keeper-status__button` (`features/chat/AgentStatusBar.tsx`).
-- The map has its own «К записи мысли» and «Все записи» links in `.home__foot` (`features/home/HomeSky.tsx`). The narrow home has a `.map-entry` link (`features/home/CaptureHome.tsx`) that is hidden on desktop.
+- The map has its own «К записи мысли» and «Все записи» links in `.home__foot` (`features/home/HomeMap.tsx`). The narrow home has a `.map-entry` link (`features/home/CaptureHome.tsx`) that is hidden on desktop.
 
 ## File map
 
@@ -197,7 +197,7 @@ git commit -m "feat(shell): remember the collapsed navigation column on the devi
     "expand": "Expand sidebar"
 ```
 
-The keeper item uses the existing `chat.title` («Хранитель» / "Vault keeper"). The map item uses the existing `sky.name`. Part 3 renames it.
+The keeper item uses the existing `chat.title` («Хранитель» / "Vault keeper"). The map item uses the existing `map.name`.
 
 - [ ] **Step 2: Shorten the two folder labels that named the old panel**
 
@@ -495,7 +495,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   const { t } = useTranslation();
   const rail = useSidebarRail();
   const open = useMenuOpen();
-  const mapEnabled = useCorePlugin("sky.home");
+  const mapEnabled = useCorePlugin("map.home");
   const location = useRouterState({ select: (s) => s.location });
   // biome-ignore lint/correctness/useExhaustiveDependencies: the narrow disclosure closes on every navigation
   useEffect(() => menuStore.set(false), [location.href]);
@@ -547,10 +547,10 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               search={{ view: "map" }}
               activeOptions={{ exact: true }}
               aria-current={onMap ? "page" : undefined}
-              {...label(t("sky.name"))}
+              {...label(t("map.name"))}
             >
               <Icon name="mapNodes" />
-              <span className="sidebar__label">{t("sky.name")}</span>
+              <span className="sidebar__label">{t("map.name")}</span>
             </Link>
           </li>
         )}

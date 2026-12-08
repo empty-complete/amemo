@@ -325,7 +325,7 @@ def links() -> list[dict]:
             ("@pb10", "@ws100"), ("@an5", "@ws100"), ("@rg2", "@ws100"), ("@dl4", "@ws100"), ("@mast", "@ws100")]
     return ([{"rel": "part_of", "src": s, "dst": d} for s, d in part]
             + [{"rel": "example_of", "src": s, "dst": "@ws100"} for s in ("@ws1", "@ws2", "@ws3", "@ws4")]
-            # documents next to what they describe, so the sky has no loose stars
+            # documents next to what they describe, so the memory map has no loose records
             + [{"rel": "see_also", "src": d, "dst": e} for d, ents in (
                 ("@manual", ("@ws100", "@dl4", "@mast")), ("@sheets", ("@th20", "@pb10", "@an5", "@rg2")),
                 ("@calib", ("@ws1", "@ws2", "@ws3", "@ws4"))) for e in ents])
