@@ -149,6 +149,7 @@ class _Level1:
                                                (list(self.vocab),)).fetchall():
             self.vocab[scheme][code] = data
         self.active = templates.active(conn)
+        self.families = {code: data.get("family") for code, data in self.vocab["kind"].items()}
         self.items: list[Prepared] = []
         self.names: dict[str, int] = {}                     # @имя → номер записи пачки
         self.ids: dict[tuple[str, uuid.UUID], int] = {}     # (вид, id) правки → номер записи пачки
@@ -167,7 +168,7 @@ class _Level1:
 
     def rules(self, target: str, code: str, *, applied: bool = True) -> Rules:
         if (target, code) not in self.merged:
-            self.merged[(target, code)] = templates.rules_for(self.active, target, code)
+            self.merged[(target, code)] = templates.rules_for(self.active, target, code, families=self.families)
         rules = self.merged[(target, code)]
         if applied:
             self.applied.update(dict.fromkeys(rules.templates))

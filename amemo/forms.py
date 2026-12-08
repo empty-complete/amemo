@@ -53,13 +53,15 @@ class _Vocab:
     active: dict[str, dict]            # code шаблона → тело (template_active)
     properties: dict[str, dict]        # код величины → понятие
     via: dict[str, str]                # поле тела → вид связи, которую оно задаёт (rel.via_field)
+    families: dict[str, str]           # вид атома → семья (шаблон object для семьи object без своего шаблона)
 
 
 def _vocab(conn: psycopg.Connection) -> _Vocab:
     rows = conn.execute("SELECT scheme, code, data FROM concept WHERE scheme IN ('property', 'rel')").fetchall()
     return _Vocab(active=templates.active(conn),
                   properties={code: data for scheme, code, data in rows if scheme == "property"},
-                  via={data["via_field"]: code for scheme, code, data in rows if scheme == "rel" and data.get("via_field")})
+                  via={data["via_field"]: code for scheme, code, data in rows if scheme == "rel" and data.get("via_field")},
+                  families=vocab.families(conn))
 
 
 def form_slot(path: str, target: str) -> dict | None:
@@ -122,7 +124,7 @@ def _ui(rules: templates.Rules, ctx: _Vocab) -> tuple[dict[str, dict], str | Non
 
 
 def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[str]]:
-    rules = templates.rules_for(ctx.active, target, code)
+    rules = templates.rules_for(ctx.active, target, code, families=ctx.families)
     ui, body, widgets = _ui(rules, ctx)
     base = packs.UI_BASE[target]
     paths = [p for p in base[:1] if target == "atom"]                   # about — первым

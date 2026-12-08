@@ -46,10 +46,10 @@ def test_bad_parameters_name_file(tmp_path, parameters, message):
     assert "t.yaml" in str(e.value)
 
 
-def test_parameters_only_for_entities(tmp_path):
-    body = {"code": "t", "version": "1.0.0", "target": "atom", "parameters": [{"property": "mass"}]}
+def test_parameters_not_for_link_templates(tmp_path):
+    body = {"code": "t", "version": "1.0.0", "target": "link", "parameters": [{"property": "mass"}]}
     root = _with_template(tmp_path, body)
-    with pytest.raises(packs.PackError, match="parameters — only for templates with target entity"):
+    with pytest.raises(packs.PackError, match="parameters — only for atom templates"):
         packs.load_packs([packs.CORE_PACK, QUANTITIES, root])
 
 

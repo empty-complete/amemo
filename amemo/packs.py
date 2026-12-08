@@ -171,6 +171,8 @@ def _check_template(t: Template, file: Path, by_code: dict[str, Template], codes
     properties — код величины → её единица: умолчание профиля должно переводиться в единицу величины,
     иначе карточка покажет число, которое не с чем сравнить."""
     target = t.target
+    if t.abstract and t.applies_to:
+        raise PackError(f"{file}: abstract — a template without applies_to")
     if t.applies_to and t.applies_to not in codes.get(APPLIES_TO[target], set()):
         raise PackError(f"{file}: applies_to {t.applies_to} — not in the {APPLIES_TO[target]} vocabulary of the loaded packs")
     for parent in t.extends or []:
@@ -217,7 +219,7 @@ def _rule_paths(t: Template, by_code: dict[str, Template]) -> set[str]:
 
     collect(t.code)
     for code, other in by_code.items():
-        if other.target == t.target and not other.applies_to:
+        if other.target == t.target and not other.applies_to and not other.abstract:
             collect(code)
     return paths
 
@@ -248,10 +250,11 @@ def _check_ui(t: Template, file: Path, by_code: dict[str, Template], codes: dict
 
 
 def _check_parameters(t: Template, file: Path, codes: dict[str, set[str]], properties: dict[str, str | None]) -> None:
-    """Раздел parameters: профиль бывает только у сущностей, величина и origin — из словарей, умолчание — в UCUM."""
+    """Раздел parameters: профиль величин бывает у шаблонов записей (не связей), величина и origin — из словарей,
+    умолчание — в UCUM."""
     params = t.parameters or []
-    if params and t.target != "entity":
-        raise PackError(f"{file}: parameters — only for templates with target entity")
+    if params and t.target == "link":
+        raise PackError(f"{file}: parameters — only for atom templates")
     seen: set[str] = set()
     for rule in params:
         where = f"{file}: parameters: {rule.property}"
