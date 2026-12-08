@@ -928,7 +928,7 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     accepted, unreviewed = [], []
     for link_id, src, dst in rows:
         pair = (f"atm:{src}", f"atm:{dst}")
-        (accepted if classes.get(str(link_id)) in ("manual", "accepted") else unreviewed).append(pair)
+        (accepted if classes.get(str(link_id)) in ("manual", "accepted", "reviewed") else unreviewed).append(pair)
     return scope, [f"atm:{i}" for i in ids], accepted, unreviewed
 
 

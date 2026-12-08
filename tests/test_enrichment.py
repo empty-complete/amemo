@@ -42,6 +42,12 @@ def kb(pg):
     return pg
 
 
+@pytest.fixture
+def strict(kb):
+    """«Проверять другой моделью» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
+
+
 def note(kb, key, text, kind="note", agent=OWNER, **extra):
     written = records.commit(kb, [Item("atom", {
         "ref": f"@{key}", "kind": kind, "key": key, "label": {"ru": key}, "body": {"ru": text}, "codes": [],
@@ -184,7 +190,7 @@ def test_classification_applies_only_after_both_runs_are_sealed_and_independent(
     ("claude-opus-5-5", "gpt-5.5-codex", "observed", "claimed", "model_unattested"),
     ("claude-opus-5-5", None, "observed", "unknown", "model_unattested"),
 ])
-def test_classification_waits_without_genuine_independent_runs(kb, lm, rm, ls, rs, reason):
+def test_classification_waits_without_genuine_independent_runs(kb, lm, rm, ls, rs, reason, strict):
     q = note(kb, "q", "Как найти место?")
     lnk, rev = linker(), reviewer()
     p = classify(kb, lnk, (q, "question"))
@@ -193,6 +199,17 @@ def test_classification_waits_without_genuine_independent_runs(kb, lm, rm, ls, r
     view = enrichment.proposal(kb, p["id"])
     assert view["state"] == "pending" and view["pending_reason"] == reason
     assert head(kb, q)[2] == "note"
+
+
+def test_one_keeper_classification_applies_and_is_recorded_as_not_independent(kb):
+    q = note(kb, "q", "Как найти место?")
+    lnk, rev = linker(), reviewer()
+    p = classify(kb, lnk, (q, "question"))
+    accept(kb, p, rev)
+    seal(kb, lnk, rev, lm="claude-opus-5-5", rm="claude-opus-5-5")
+    assert enrichment.proposal(kb, p["id"])["state"] == "applied" and head(kb, q)[2] == "question"
+    assert kb.execute("SELECT independent FROM enrich_review WHERE proposal_id = %s",
+                      (p["id"],)).fetchone() == (False,)
 
 
 def test_owner_pin_wins_over_automatic_classification(kb):

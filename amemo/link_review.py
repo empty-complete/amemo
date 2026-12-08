@@ -1,4 +1,4 @@
-"""Link review lifecycle: typed proposals, staged independent verdicts, one published link (migration 0014).
+"""Link review lifecycle: typed proposals, staged verdicts, one published link (migration 0014).
 
 Spec 2026-12-04-amemo-agent-linking-policy, «Контракт обхода и проверки». Flow:
 
@@ -9,8 +9,9 @@ Spec 2026-12-04-amemo-agent-linking-policy, «Контракт обхода и �
    a headless client reports its exact model only when the run completes.
 3. The trusted runner calls complete_run() with the evidence of each finished run. That seals the run (no more
    writes under its id) and, once both the proposer and the reviewer runs are sealed, applies every staged verdict
-   atomically: publication needs attest.independent() on both finished runs, current revisions,
-   active atoms, allowed typed ends, readable atoms and no owner veto. Otherwise the proposal waits with a reason.
+   atomically: publication needs gate(): two different finished runs (two different observed models only when the
+   owner turned on independent_review), current revisions, active atoms, allowed typed ends, readable atoms and no
+   owner veto. Otherwise the proposal waits with a reason.
 
 Principals are structural (RunPrincipal); the integration builds them only from a server-issued run credential.
 Client labels, agent strings and model headers are never read here. Owner operations take a person:* agent that
@@ -283,24 +284,32 @@ def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rul
 
 # --- review class of active links (graph projection) ---------------------------------------------------------
 
-def classify(agent: str, accepted: bool) -> str:
-    """manual — a person's link; accepted — a machine link published by an applied independent review on the
-    revisions it was pinned to; unknown — any other machine link (legacy, no review record)."""
+def classify(agent: str, accepted: bool, independent: bool = True) -> str:
+    """manual — a person's link; accepted — a machine link published by a review in a separate run on a different
+    observed model (or before migration 0028); reviewed — published by a review in a separate run on the same or an
+    unconfirmed model; unknown — any other machine link (legacy, no review record)."""
     if _manual(agent):
         return "manual"
-    return "accepted" if accepted else "unknown"
+    if not accepted:
+        return "unknown"
+    return "accepted" if independent else "reviewed"
 
 
 def review_classes(conn, link_ids: Iterable | None = None) -> dict[uuid.UUID, str]:
-    """{link id: manual | accepted | unknown} for active links (all of them, or those among link_ids). Retired links
-    — withdrawn, hidden as stale, replaced — are absent, so pending, rejected and stale decisions never count."""
-    sql = ("SELECT l.id, l.agent, EXISTS (SELECT 1 FROM link_proposal p WHERE p.link_id = l.id "
-           "AND p.state = 'published' AND p.link_created) FROM link l WHERE l.retired_at IS NULL")
+    """{link id: manual | accepted | reviewed | unknown} for active links (all of them, or those among link_ids).
+    Retired links — withdrawn, hidden as stale, replaced — are absent, so pending, rejected and stale decisions never
+    count. A review applied before 0028 has independent NULL and stays accepted."""
+    sql = ("SELECT l.id, l.agent, "
+           "EXISTS (SELECT 1 FROM link_proposal p WHERE p.link_id = l.id AND p.state = 'published' "
+           "AND p.link_created), "
+           "NOT EXISTS (SELECT 1 FROM link_review r WHERE r.link_id = l.id AND r.outcome = 'applied' "
+           "AND r.independent = false) "
+           "FROM link l WHERE l.retired_at IS NULL")
     params: tuple = ()
     if link_ids is not None:
         sql += " AND l.id = ANY(%s::uuid[])"
         params = ([str(i) for i in link_ids],)
-    return {row[0]: classify(row[1], row[2]) for row in conn.execute(sql, params)}
+    return {row[0]: classify(row[1], row[2], row[3]) for row in conn.execute(sql, params)}
 
 
 # --- sealing runs and applying staged verdicts ---------------------------------------------------------------
@@ -329,12 +338,26 @@ def sealed_evidence(conn, run_id) -> attest.ModelEvidence | None:
                                 run_id=str(row["run_id"]))
 
 
-def _independent(proposer, reviewer) -> str | None:
-    """None when the two finished runs are independent (attest.independent), else the pending reason."""
+def require_independent(conn) -> bool:
+    """The owner's «Проверять другой моделью» (maintenance_state.independent_review, migration 0028)."""
+    row = conn.execute("SELECT independent_review FROM maintenance_state WHERE id = 1").fetchone()
+    return bool(row and row[0])
+
+
+def gate(conn, proposer, reviewer) -> tuple[str | None, bool]:
+    """(pending reason or None, independent) for the trusted records of two finished runs.
+
+    Always: both runs finished (a runner record exists) and they are two different runs. independent — two different
+    observed exact models (attest.independent); it is recorded on the review and required only when the owner turned
+    on independent_review. Used by link publication and by enrichment.apply_ready."""
+    strict = require_independent(conn)
     if proposer is None or reviewer is None:
-        return "model_unattested"
+        return ("model_unattested" if strict else "run_incomplete"), False
     verdict = attest.independent(proposer, reviewer)
-    return None if verdict.ok else verdict.reason
+    if strict:
+        return (None if verdict.ok else verdict.reason), verdict.ok
+    apart = attest.separate(proposer, reviewer)
+    return (None if apart.ok else apart.reason), verdict.ok
 
 
 def _seal(conn, run: _Run, evidence) -> None:
@@ -420,9 +443,10 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
         return void("lease_expired")
     if review["verdict"] == "defer":
         return _finish(conn, review_id, p["id"], state="pending", pending="deferred", key="deferred")
-    not_independent = _independent(trusted_p, trusted_r)
-    if not_independent:
-        return void(not_independent, pending=not_independent)
+    waiting, independent = gate(conn, trusted_p, trusted_r)
+    if waiting:
+        return void(waiting, pending=waiting)
+    conn.execute("UPDATE link_review SET independent = %s WHERE id = %s", (independent, review_id))
     principal = _Run(reviewer["run_id"], "reviewer", trusted_r.model, trusted_r.source)
     problem = _recheck(conn, principal, p)
     if problem == "stale_revision":
@@ -548,7 +572,8 @@ def resolve(conn, proposal_id, *, principal, verdict: str, reason: str, counter:
 
 # --- reconcile and waiting -----------------------------------------------------------------------------------
 
-WAITING_REASONS = ("reviewer_unavailable", "model_unattested", "same_model", "access_changed")
+WAITING_REASONS = ("reviewer_unavailable", "run_incomplete", "same_run", "model_unattested", "same_model",
+                   "access_changed")
 
 _OUTDATED = """
 EXISTS (SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id = a.id

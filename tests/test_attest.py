@@ -119,3 +119,11 @@ def test_publishable_sources_switch(monkeypatch):
 def test_claimed_never_publishes_even_if_owner_widens_to_it_by_mistake(monkeypatch):
     monkeypatch.setattr(attest, "PUBLISHABLE_SOURCES", frozenset({"observed", "claimed"}))
     assert attest.independent(ev("a-1"), ev("b-1", source="claimed")).reason == "model_unattested"
+
+
+def test_separate_runs_need_not_differ_in_model():
+    assert attest.separate(ev("claude-opus-5-5", run_id="r1"), ev("claude-opus-5-5", run_id="r2", sha="1" * 64)).ok
+    same = attest.separate(ev("claude-opus-5-5", run_id="r1"), ev("claude-opus-5-5", run_id="r1"))
+    assert not same.ok and same.reason == "same_run"
+    digest = attest.separate(ev("a-1", run_id="r1", sha="a" * 64), ev("b-1", run_id="r2", sha="a" * 64))
+    assert digest.reason == "same_run"

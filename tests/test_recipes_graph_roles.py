@@ -1,5 +1,5 @@
 """Recipe graph_roles: the semantic projection of visible active atoms on one snapshot (nine atoms of the linking
-policy). Scope uses original authorship; only manual and accepted links count, old machine links stay apart."""
+policy). Scope uses original authorship; only manual and reviewed (accepted or reviewed) links count, old machine links stay apart."""
 import uuid
 
 import pytest
@@ -166,3 +166,16 @@ def test_reviewed_machine_link_counts_and_unreviewed_stays_apart(kb):
     assert (by_ref(after)[o]["neighbours"], by_ref(after)[o]["unreviewed_neighbours"]) == (1, 0)
     assert after["totals"]["pairs"] == 10 and after["totals"]["unreviewed_pairs"] == 0
     assert after["snapshot"] != roles(kb, scope="mine")["snapshot"]
+
+
+def test_a_keeper_reviewed_link_counts_like_an_accepted_one(kb):
+    from amemo.ids import uuid7
+
+    refs = nine(kb)
+    o, a = refs["O"], refs["A"]
+    published(kb, o, a)
+    link_id, pid = kb.execute("SELECT link_id, id FROM link_proposal WHERE state = 'published'").fetchone()
+    kb.execute("INSERT INTO link_review (id, proposal_id, reviewer_run_id, verdict, reason, outcome, finalized_at, "
+               "link_id, independent) VALUES (%s, %s, %s, 'accept', 'same keeper', 'applied', now(), %s, false)",
+               (uuid7(), pid, uuid7(), link_id))
+    assert by_ref(roles(kb))[o]["neighbours"] == 1

@@ -73,6 +73,11 @@ def pair(kb, menv):
     return q, a
 
 
+@pytest.fixture
+def strict(kb):
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
+
+
 def maintain(env, *args):
     env = {k: v for k, v in env.items() if not k.startswith("_")}
     p = subprocess.run([sys.executable, "-m", "amemo.cli", "maintain", *args, "--json"], env=env, cwd=REPO,
@@ -102,26 +107,36 @@ def test_first_pass_backfills_and_publishes_after_independent_review(kb, menv, p
     assert "amr_" not in secretless
 
 
-def test_same_model_is_refused_and_nothing_runs(kb, menv, pair):
+def test_same_model_is_refused_and_nothing_runs(kb, menv, pair, strict):
     menv["AMEMO_MAINTAIN_REVIEWER"] = "claude-code:claude-opus-5-5"
     out = maintain(menv, "run", "--once")
     assert out["result"] == "refused" and out["reasons"] == ["same_model"]
     assert published(kb) == 0 and runs.recent(kb) == []
 
 
-def test_reviewer_without_model_evidence_leaves_proposal_pending(kb, menv, pair):
+def test_reviewer_without_model_evidence_leaves_proposal_pending(kb, menv, pair, strict):
     menv["AMEMO_FAKE_MODEL_REVIEWER"] = ""
     out = maintain(menv, "run", "--once")
     assert out["reviewer"]["model_source"] == "unknown" and "model_unattested" in out["reasons"]
     assert published(kb) == 0 and pending_reasons(kb)
 
 
-def test_default_codex_reviewer_waits_without_owner_task(kb, menv, pair):
+def test_default_codex_reviewer_waits_without_owner_task(kb, menv, pair, strict):
     menv.pop("AMEMO_MAINTAIN_REVIEWER")
     out = maintain(menv, "run", "--once")
     assert out["publication"]["reason"] == "model_unattested" and out["reviewer"]["state"] == "skipped"
     assert published(kb) == 0 and pending_reasons(kb) == ["reviewer_unavailable"]
     assert kb.execute("SELECT count(*) FROM review_item WHERE state = 'queued'").fetchone()[0] == 0
+
+
+def test_one_keeper_links_and_reviews_in_two_runs(kb, menv, pair):
+    menv.pop("AMEMO_MAINTAIN_REVIEWER")
+    out = maintain(menv, "run", "--once")
+    assert out["result"] == "done" and out["publication"] == {"enabled": True, "reason": None}
+    assert out["linker"]["run"] != out["reviewer"]["run"]
+    assert out["linker"]["observed_model"] == out["reviewer"]["observed_model"] == "claude-opus-5-5"
+    assert published(kb) == 1
+    assert list(link_review.review_classes(kb).values()) == ["reviewed"]
 
 
 def test_linker_that_never_reads_the_window_keeps_the_checkpoint(kb, menv, pair):
@@ -209,7 +224,7 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
     assert {row["model_source"] for row in runs.recent(kb)} == {"observed"}
 
 
-def test_opencode_background_uses_run_scoped_mcp_and_leaves_proposals_pending(kb, menv, pair):
+def test_opencode_background_uses_run_scoped_mcp_and_leaves_proposals_pending(kb, menv, pair, strict):
     kb.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id=1")
     menv["AMEMO_MAINTAIN_LINKER"] = "opencode:openai/gpt-5.4"
     out = maintain(menv, "run", "--once")
@@ -219,7 +234,7 @@ def test_opencode_background_uses_run_scoped_mcp_and_leaves_proposals_pending(kb
 
 
 @pytest.mark.parametrize("mismatch", [False, True])
-def test_codex_api_review_seals_only_authenticated_independent_models(kb, menv, pair, monkeypatch, mismatch):
+def test_codex_api_review_seals_only_authenticated_independent_models(kb, menv, pair, monkeypatch, mismatch, strict):
     import http.client
     from test_keeper_clients import MODEL, STREAM, Upstream
     from amemo.maintenance import runner

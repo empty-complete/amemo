@@ -12,11 +12,11 @@ parts with their exact spans) or group (several connected atoms under a name). E
 revision; identical batches are one decision. A reviewer run stages a verdict. Nothing is applied then: the trusted
 runner seals both runs with their observed model evidence through link_review.complete_run (the same link_run rows
 and the same independence rule as machine links, no second identity scheme), and apply_ready() then applies each
-accepted batch whole in one transaction, or records why it waits or closed: same_model / model_unattested (waits),
-stale_revision (an input changed), owner_pinned / owner_undone / owner_dissolved (the owner decided otherwise),
-template_unmet (the kind is kept). A machine split never decomposes its own children again, and no part may repeat
-an ancestor's text. Published batches are written by PUBLISHER, a model agent: machine parts and groups are in the
-AI scope, never attributed to a person.
+accepted batch whole in one transaction, or records why it waits or closed: run_incomplete / same_run, and with
+independent_review on same_model / model_unattested (waits), stale_revision (an input changed), owner_pinned /
+owner_undone / owner_dissolved (the owner decided otherwise), template_unmet (the kind is kept). A machine split
+never decomposes its own children again, and no part may repeat an ancestor's text. Published batches are written
+by PUBLISHER, a model agent: machine parts and groups are in the AI scope, never attributed to a person.
 
 Principals are structural (link_review._principal): only a server-issued run credential builds them; client labels
 and agent strings are refused. Owner operations take a person:* agent the caller authenticated as the owner."""
@@ -828,10 +828,12 @@ def _apply(conn, review_id, read_run) -> str | None:
     if r["verdict"] == "defer":
         finish("deferred", "pending", "deferred")
         return "deferred"
-    waiting = link_review._independent(read_run(conn, p["proposer_run_id"]), read_run(conn, r["reviewer_run_id"]))
+    waiting, independent = link_review.gate(conn, read_run(conn, p["proposer_run_id"]),
+                                            read_run(conn, r["reviewer_run_id"]))
     if waiting:
         finish("void", "pending", waiting, void_reason=waiting)
         return "waiting:" + waiting
+    conn.execute("UPDATE enrich_review SET independent = %s WHERE id = %s", (independent, review_id))
     if r["verdict"] == "reject":
         finish("rejected", "rejected", "reviewer_rejected")
         return "rejected"
