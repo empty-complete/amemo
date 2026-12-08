@@ -82,10 +82,12 @@ def _content_strings(value, shown: bool = False, lang: str | None = None) -> lis
 
 
 def _parts(payload: dict, target: Target, text) -> tuple[list[str], list[str], list[str], list[str]]:
-    """LangString-поля тела по весам A–D; text(LangString) → строки одного слота или выбранного языка."""
+    """LangString-поля тела по весам A–D; text(LangString) → строки одного слота или выбранного языка. Одинаково для
+    любой записи: у атома нет description, у бывшего объекта — summary_plain и body, поэтому документ поиска каждой
+    записи совпадает с прежним (векторы не пересчитываются)."""
     a = text(payload.get("label"))
-    b = text(payload.get("summary_plain")) + text(payload.get("body")) if target == "atom" else []
-    c = text(payload.get("description")) if target == "entity" else []
+    b = text(payload.get("summary_plain")) + text(payload.get("body"))
+    c = text(payload.get("description"))
     return a, b, c, text(payload.get("retrieval_context"))
 
 

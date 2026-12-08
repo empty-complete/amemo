@@ -90,3 +90,13 @@ def test_empty_document_is_valid_and_input_is_not_mutated():
     assert all(text.weighted[weight] == () for weight in "ABCD")
     assert text.codes == ()
     assert payload == before
+
+
+def test_search_text_is_the_same_for_an_object_body_under_either_target():
+    body = {"label": {"ru": "Метеостанция МС-1"}, "description": {"ru": "Площадка у реки"}}
+    assert search_text(body, "atom") == search_text(body, "entity")
+
+
+def test_atom_text_without_description_is_unchanged():
+    body = {"label": {"ru": "Ветер"}, "summary_plain": {"ru": "Сильный"}, "body": {"ru": "Порывы"}}
+    assert search_text(body, "atom").document.count("Сильный") == 1
