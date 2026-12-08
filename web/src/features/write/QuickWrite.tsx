@@ -41,6 +41,7 @@ import {
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
+import { titleOf } from "./title";
 
 const DEVICE_DELAY_MS = 250;
 const sessionScope = (session: { base: unknown; agent: unknown }) =>
@@ -387,7 +388,7 @@ export function QuickWrite({
     // One text in one slot: the title is the first line of the same thought, in the thought's language.
     const body = fileOnly ? (files[0]?.name ?? "") : visible;
     const slot = slotOfDraft(current, body);
-    const label = { [slot]: body.trim().split("\n")[0] ?? "" };
+    const label = { [slot]: titleOf(body.trim()) };
     const payload = {
       ref: "@n0",
       kind: "note",
