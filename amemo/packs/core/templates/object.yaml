@@ -1,0 +1,9 @@
+code: object
+version: 1.0.0
+target: atom
+abstract: true
+description: {ru: "Основа видов-объектов (проект, документ, редакция, …): подпись обязательна, «простыми словами» и источник — нет. Действует через extends и для вида семьи object без своего шаблона."}
+fields:
+  - {path: summary_plain, required: false}
+  - {path: sources, required: false}
+  - {path: sources[].selectors, required: false}

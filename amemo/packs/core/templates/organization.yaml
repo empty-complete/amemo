@@ -1,0 +1,6 @@
+code: organization
+version: 1.0.0
+target: atom
+applies_to: organization
+extends: [object]
+description: {ru: "Изготовитель, заказчик, проектировщик."}

@@ -202,7 +202,7 @@ def load_vocab(conn: psycopg.Connection) -> None:
     - шаблон с той же code и version, но другим содержимым — поднимите version;
     - из пакета исчез код, которым пользуются записи, — внешний ключ не даёт удалить понятие;
     - пакет из файла принёс код своего вида («Мои виды», amemo/mine.py) — переименуйте одно из двух;
-    - пакет из файла потерял код (величину, класс сущности), на который ссылается свой вид, — ошибка с кодом вида;
+    - пакет из файла потерял код (величину, вид), на который ссылается свой вид, — ошибка с кодом вида;
     - пакет из файла называется mine — имя занято пакетом своих видов в базе.
 
     Свои виды переживают пересборку: понятия origin = 'mine' не считаются осиротевшими, а их шаблоны (последняя
@@ -219,7 +219,7 @@ def load_vocab(conn: psycopg.Connection) -> None:
             raise MigrationError(f"a pack from a file named {MINE}: the name is taken by the pack of own kinds in the base (packs/mine) — "
                                  f"remove it from AMEMO_PACKS (own kinds of a bundle come in through import)")
         mine = {code: scheme for scheme, code in conn.execute(
-            "SELECT scheme, code FROM concept WHERE origin = %s AND scheme IN ('kind', 'entity_class')", (MINE,))}
+            "SELECT scheme, code FROM concept WHERE origin = %s AND scheme = 'kind'", (MINE,))}
         for p in loaded:
             clash = sorted({c.code for c in p.concepts if mine.get(c.code) == c.scheme}
                            | {t.code for t in p.templates if t.code in mine})

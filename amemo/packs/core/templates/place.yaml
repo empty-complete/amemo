@@ -1,0 +1,6 @@
+code: place
+version: 1.0.0
+target: atom
+applies_to: place
+extends: [object]
+description: {ru: "Город или район строительства."}
