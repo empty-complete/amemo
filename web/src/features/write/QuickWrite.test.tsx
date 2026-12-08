@@ -198,3 +198,25 @@ test("объект: «Добавить заметку» — строка не п
   expect(db.records.length).toBe(before);
   expect(loadDraft(draftKey("new", E3))?.label).toBe("Решили поставить козырёк");
 });
+
+test("the submit carries the composer's phase durations for the service's slow-request log", async () => {
+  const seen: string[] = [];
+  server.use(
+    http.post("/api/v1/submit", ({ request }) => {
+      seen.push(request.headers.get("x-amemo-client-phases") ?? "");
+      return HttpResponse.json({
+        changeset_id: "fixture",
+        complete: true,
+        records: [{ ref: "atm:fixture" }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Короткая мысль" } });
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(seen).toHaveLength(1));
+  expect(seen[0]).toMatch(/^device=\d+;session=\d+;key=\d+$/);
+});

@@ -379,10 +379,13 @@ export function QuickWrite({
     if (!persist(draft)) return;
     sending.current.add(current.id);
     setDraft({ ...draft });
+    // Phase durations (ms) go to the service with the submit: its slow-request log names the slow step.
+    const deviceStart = performance.now();
     if (files.length) {
       forgetDevice(draft.id);
       await deviceChain.current;
     } else if (!privateDraft) await writeDevice(draft);
+    const device = performance.now() - deviceStart;
     setServiceError(null);
     const folder = newNoteFolder();
     // One text in one slot: the title is the first line of the same thought, in the thought's language.
@@ -403,7 +406,9 @@ export function QuickWrite({
     let fileError = "";
     try {
       // Share the shell's handshake so the browser receives its cookie before this POST.
+      const sessionStart = performance.now();
       await qc.fetchQuery(files.length ? { ...q.session(), staleTime: 0 } : q.session());
+      const session = performance.now() - sessionStart;
       checkSession();
       if (!privateDraft) {
         for (const [index, entry] of files.entries()) {
@@ -433,6 +438,7 @@ export function QuickWrite({
         payload,
         privateDraft ? [] : (current.files ?? []),
         checkSession,
+        { device, session },
       );
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");

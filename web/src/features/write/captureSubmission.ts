@@ -30,13 +30,24 @@ export async function uploadCaptureFile(file: File, entry: CaptureFile, checkSes
   };
 }
 
-function submitAtom(payload: Record<string, unknown>, key: string, recordId?: string) {
+/** The composer's own phase durations, ms; the service logs them with a slow submit (amemo/service/timing.py). */
+export type CapturePhases = { device: number; session: number };
+const PHASES_HEADER = "x-amemo-client-phases";
+
+function submitAtom(
+  payload: Record<string, unknown>,
+  key: string,
+  recordId?: string,
+  headers?: Record<string, string>,
+) {
   const proposal = {
     target: "atom" as const,
     payload: payload as never,
     ...(recordId ? { record_id: recordId, base_revision: 1 } : {}),
   };
-  return api.POST("/submit", { body: { proposals: [proposal], links: [], client_key: key } }).then(data);
+  return api
+    .POST("/submit", { body: { proposals: [proposal], links: [], client_key: key }, headers })
+    .then(data);
 }
 
 export async function submitCapture(
@@ -45,6 +56,7 @@ export async function submitCapture(
   plain: Record<string, unknown>,
   files: CaptureFile[],
   checkSession: () => void,
+  phases?: CapturePhases,
 ) {
   const sources = files
     .filter((file) => file.role === "source")
@@ -62,10 +74,15 @@ export async function submitCapture(
     payload.sources = sources;
   }
   if (attachments.length) payload.attachments = attachments;
+  const keyStart = performance.now();
   const key = await deliveryKey(id, text, text.trim() ? undefined : files);
+  const ms = (n: number) => Math.max(0, Math.round(n));
+  const headers = phases && {
+    [PHASES_HEADER]: `device=${ms(phases.device)};session=${ms(phases.session)};key=${ms(performance.now() - keyStart)}`,
+  };
   checkSession();
   try {
-    return await submitAtom(payload, key);
+    return await submitAtom(payload, key, undefined, headers);
   } catch (error) {
     if (!(files.length && text.trim() && error instanceof ApiError && error.code === "client_key_reused"))
       throw error;
