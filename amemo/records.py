@@ -1,8 +1,12 @@
-"""Запись схемы v1: пакеты изменений, ревизии атомов и сущностей, связи, статусы, решения проверки.
+"""Запись схемы v1: пакеты изменений, ревизии атомов, связи, статусы, решения проверки.
+
+Запись одна — атом (спецификация objects-as-atoms): бывшая сущность — атом предустановленного вида семьи object
+с тем же UUID; ссылка ent: — постоянный псевдоним atm:, новые ревизии пишут только atm:. Item с устаревшим target
+entity переводится в атом (legacy_entities.as_atom_payload).
 
 Сюда приходят данные, уже проверенные моделями model_v1 (строгий JSON) и с источниками, разрешёнными
 в объекты (amemo/objects.resolve_sources). Здесь:
-- @имена и ключи (ent:sp20_13330) заменяются на UUID, проверяются вид ссылки и существование цели;
+- @имена и ключи (atm:sp20_13330) заменяются на UUID, проверяются вид ссылки и существование цели;
 - у источника проверяется версия объекта и её digest; источники ревизии раскладываются в таблицу source;
 - ревизия атома раскладывается в проекции atom_about, atom_derived и atom_property (величины content.values);
   rebuild_projections строит их заново по всем ревизиям;
@@ -22,7 +26,7 @@
 4. одно время на весь пакет — после блокировок и не раньше последнего изменения этих записей: «на момент» не увидит
    половину пакета, даже если часы ушли назад;
 5. строки новых записей — до ревизий: ссылка @имя на запись дальше в пачке проходит внешние ключи;
-6. все ссылки пачки — в ревизиях и связях — разрешаются до записи ревизий: ключи (ent:sp20_13330) ищутся по состоянию
+6. все ссылки пачки — в ревизиях и связях — разрешаются до записи ревизий: ключи (atm:sp20_13330) ищутся по состоянию
    базы до пачки, на записи этой же пачки ссылаются @имена;
 7. ревизии, затем связи — в одном порядке для всех пакетов (вид связи, концы), а не в порядке пачки: два пакета
    с общими связями в разном порядке не встают в тупик на уникальном индексе.
@@ -51,10 +55,10 @@ from psycopg.types.range import Range
 from . import attachments, canon, search, verbatim
 from .ids import uuid7
 
-Target = Literal["atom", "entity"]
-PREFIX = {"atom": "atm", "entity": "ent"}
-TARGET = {"atm": "atom", "ent": "entity"}
-SCHEMA_VERSION = {"atom": "amem.atom/1", "entity": "amem.entity/1"}
+Target = Literal["atom"]
+PREFIX = {"atom": "atm", "entity": "atm"}          # entity — устаревшее имя той же записи (до 0.3.0)
+TARGET = {"atm": "atom", "ent": "atom"}            # ent: — постоянный псевдоним atm:
+SCHEMA_VERSION = {"atom": "amem.atom/1"}
 UUID7 = re.compile(canon.UUID7)
 # ссылка на чтение: UUID в обычной записи (любой версии и регистра) или ключ по шаблону поля key схемы v1;
 # в ключе нет «-», поэтому одна строка не может быть и тем и другим
@@ -83,6 +87,12 @@ class Item:
     status: str | None = None
     review_state: Literal["none", "pending"] = "none"
     checkpoint: bool = False
+
+    def __post_init__(self):
+        if self.target == "entity":                # устаревший target: объект — атом вида семьи object
+            from . import legacy_entities
+            self.target = "atom"
+            self.payload = legacy_entities.as_atom_payload(self.payload)
 
 
 @dataclass
@@ -119,9 +129,16 @@ def _now() -> datetime:
 
 
 def check_target(target: str) -> None:
-    """Вид записи — из закрытого набора: он подставляется в имена таблиц SQL."""
-    if target not in PREFIX:
-        raise RecordError(f"unknown record target {target!r}: atom or entity is required")
+    """Вид записи — из закрытого набора: он подставляется в имена таблиц SQL. Запись одна — atom."""
+    if target != "atom":
+        raise RecordError(f"unknown record target {target!r}: atom is required")
+
+
+def as_target(target: str) -> Target:
+    """Вид записи из вызова: устаревший entity — тот же atom (до 0.3.0); другое — RecordError."""
+    if target in ("atom", "entity"):
+        return "atom"
+    raise RecordError(f"unknown record target {target!r}: atom is required")
 
 
 def as_uuid(value: uuid.UUID | str, what: str = "id") -> uuid.UUID:
@@ -168,7 +185,7 @@ def _last_change_sql(target: Target) -> str:
     return (f"SELECT greatest(max(r.status_changed_at), "
             f"(SELECT max(greatest(recorded_at, reviewed_at)) FROM {target}_revision "
             f"WHERE {target}_id = ANY(%(ids)s::uuid[])), "
-            f"(SELECT max(changed_at) FROM folder_log WHERE target = '{target}' AND record_id = ANY(%(ids)s::uuid[]))) "
+            "(SELECT max(changed_at) FROM folder_log WHERE record_id = ANY(%(ids)s::uuid[]))) "
             f"FROM {target} r WHERE r.id = ANY(%(ids)s::uuid[])")
 
 
@@ -192,16 +209,11 @@ def _lock_many(conn, pairs: Sequence[tuple[Target, uuid.UUID]]) -> datetime | No
     for (target, record_id), cur in zip(pairs, locked):
         if cur.fetchone() is None:
             raise RecordError(f"{PREFIX[target]}:{record_id}: no such record")
-    marks = []
-    for target in PREFIX:
-        chosen = [record_id for t, record_id in pairs if t == target]
-        if chosen:
-            marks.append(conn.execute(_last_change_sql(target), {"ids": chosen}).fetchone()[0])
-    return max(marks)
+    return conn.execute(_last_change_sql("atom"), {"ids": [record_id for _, record_id in pairs]}).fetchone()[0]
 
 
 def parse_ref(ref) -> tuple[Target, uuid.UUID | None, str | None]:
-    """atm:/ent: с UUID или ключом → (вид, UUID, None) или (вид, None, ключ), без обращения к базе.
+    """atm:/ent: с UUID или ключом → ("atom", UUID, None) или ("atom", None, ключ), без обращения к базе.
 
     Не такая ссылка (@имя, obj:, пустое или чужое после «:», не строка) — RecordError."""
     prefix, _, rest = ref.partition(":") if isinstance(ref, str) else ("", "", "")
@@ -214,20 +226,20 @@ def parse_ref(ref) -> tuple[Target, uuid.UUID | None, str | None]:
 
 
 def resolve(conn: psycopg.Connection, ref: str) -> tuple[Target, uuid.UUID]:
-    """atm:/ent: с UUID или ключом → (вид, UUID записи). Приставка решает только, какая таблица проверяется
-    первой: ent: — постоянный псевдоним atm: (спецификация objects-as-atoms, разд. 2.4). Записи нет —
-    RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции текущей ревизии: старый ключ не находится."""
-    target, record_id, key = parse_ref(ref)
+    """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
+    objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
+    текущей ревизии (atom.key): старый ключ записи не находится."""
+    _, record_id, key = parse_ref(ref)
     column, value = ("id", record_id) if record_id is not None else ("key", key)
-    for table in (target, "entity" if target == "atom" else "atom"):
-        row = conn.execute(f"SELECT id FROM {table} WHERE {column} = %s", (value,)).fetchone()
-        if row is not None:
-            return table, row[0]
-    raise RecordNotFound(f"{ref}: no such record" if record_id is not None else f"{ref}: no record with the key {key}")
+    row = conn.execute(f"SELECT id FROM atom WHERE {column} = %s", (value,)).fetchone()
+    if row is None:
+        raise RecordNotFound(f"{ref}: no such record" if record_id is not None
+                             else f"{ref}: no record with the key {key}")
+    return "atom", row[0]
 
 
 def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str:
-    """@имя, ключ или UUID → каноническая ссылка atm:/ent:<UUID>; цель должна существовать.
+    """@имя, ключ или UUID → каноническая ссылка atm:<UUID> (и для ent:); цель должна существовать.
 
     obj: — объект должен быть в базе (amemo/objects.py); версию и digest проверяет запись ревизии."""
     if ref.startswith("@"):
@@ -245,7 +257,7 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str
 
 def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str]) -> dict:
     body = {**payload}
-    for path in canon.REF_FIELDS[target]:
+    for path in canon.ref_fields(target):
         _replace(conn, body, path.split("."), refs, "")
     return body
 
@@ -284,22 +296,17 @@ def _ids(body: dict, path: str) -> list[str]:
 
 
 def _check_new_id(conn, target: Target, record_id: uuid.UUID, label: str) -> None:
-    """Заданный id новой записи: UUIDv7, как у CHECK таблиц, и не id записи другого вида — ссылки atm:/ent:
-    в подборке не должны указать не туда."""
+    """Заданный id новой записи — UUIDv7, как у CHECK таблиц."""
     if not UUID7.fullmatch(str(record_id)):
         raise RecordError(f"{label}: the id of a new record is not a UUIDv7")
-    other = "entity" if target == "atom" else "atom"
-    if conn.execute(f"SELECT 1 FROM {other} WHERE id = %s", (record_id,)).fetchone() is not None:
-        raise RecordError(f"{label}: the id is already taken by the record {PREFIX[other]}:{record_id}")
 
 
 def _insert_record(conn, item: Item, record_id: uuid.UUID, agent: str, at: datetime) -> None:
     target = item.target
-    kind_column = "kind" if target == "atom" else "entity_class"
     status = item.status or "draft"
-    cur = conn.execute(f"INSERT INTO {target} (id, {kind_column}, status, created_at, status_changed_at) "
+    cur = conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at) "
                        "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                       (record_id, item.payload[kind_column], status, at, at))
+                       (record_id, item.payload["kind"], status, at, at))
     if cur.rowcount == 0:
         # только при keep_ids: запись с этим id создал соседний писатель после проверки — повтор её увидит
         raise RecordError(f"{PREFIX[target]}:{record_id}: a record with this id appeared at the same time — send the "
@@ -322,7 +329,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
         raise RecordError(f"{plan.label}: {e}") from e
     if body.get("valid_from") and body.get("valid_to") and body["valid_from"] > body["valid_to"]:
         raise RecordError(f"{plan.label}: valid_from {body['valid_from']} is later than valid_to {body['valid_to']}")
-    if target == "atom" and f"atm:{plan.record_id}" in body.get("derived_from", []):
+    if f"atm:{plan.record_id}" in body.get("derived_from", []):
         raise RecordError(f"{plan.label}: derived_from: an atom cannot be derived from itself")
     _check_sources(conn, body, plan.label)
     plan.body = body
@@ -366,9 +373,9 @@ def _project_atom(conn, revision_id: uuid.UUID, body: dict) -> None:
 
     ON CONFLICT — чтобы rebuild_projections мог дописать недостающее поверх уже записанного: строки atom_about
     и atom_derived защищены триггерами от удаления, и стереть их перед перестройкой нельзя."""
-    for entity_id in _ids(body, "about[]"):
-        conn.execute("INSERT INTO atom_about (revision_id, entity_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                     (revision_id, entity_id))
+    for about_id in _ids(body, "about[]"):
+        conn.execute("INSERT INTO atom_about (revision_id, about_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                     (revision_id, about_id))
     for atom_id in _ids(body, "derived_from[]"):
         conn.execute("INSERT INTO atom_derived (revision_id, atom_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                      (revision_id, atom_id))
@@ -409,13 +416,12 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
          body.get("valid_from"), body.get("valid_to"), at, item.review_state))
     verbatim.store(conn, target, revision_id, plan.verbatim)
-    if target == "atom":
-        _project_atom(conn, revision_id, body)
+    _project_atom(conn, revision_id, body)
     for position, source in enumerate(body.get("sources", [])):
         conn.execute(
-            "INSERT INTO source (id, atom_revision_id, entity_revision_id, position, object_id, object_version, "
-            "selectors, quote, edition_id, role) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (uuid7(), revision_id if target == "atom" else None, revision_id if target == "entity" else None, position,
+            "INSERT INTO source (id, atom_revision_id, position, object_id, object_version, "
+            "selectors, quote, edition_id, role) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (uuid7(), revision_id, position,
              source["object"].split(":", 1)[1], source["object_version"],
              Jsonb(source["selectors"]) if source.get("selectors") else None, source.get("quote"),
              source["edition"].split(":", 1)[1] if source.get("edition") else None, source.get("role")))
@@ -433,36 +439,30 @@ def _hide_outdated_links(conn, target: Target, record_id: uuid.UUID) -> None:
     """In the writer's own transaction, after an atom's current revision or status may have changed: a published
     machine link pinned to an older revision (or to an inactive atom) is retired at once and its decision becomes
     stale (link_review.reconcile), so no read path shows it until a new review. Manual links are never touched."""
-    if target == "atom":
-        from . import link_review
-        link_review.reconcile(conn, atoms=[record_id])
+    from . import link_review
+    link_review.reconcile(conn, atoms=[record_id])
 
 
 def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
-    """Проекция текущей ревизии в записи: key, вид или класс; у редакции — срок действия.
-
-    Текущей ревизии нет (новая запись отклонена) — ключ и срок редакции освобождаются."""
-    row = conn.execute(f"SELECT payload FROM {target}_current WHERE {target}_id = %s", (record_id,)).fetchone()
+    """Проекция текущей ревизии в записи: key, вид; редакция и её срок действия — у любого атома с edition_of (по
+    свойствам тела, а не по коду вида; без valid_from срок пуст, как прежде у редакции без даты). Текущей ревизии нет
+    (новая запись отклонена) — ключ и срок редакции освобождаются."""
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
+    conn.execute("DELETE FROM edition WHERE atom_id = %s", (record_id,))
     if row is None:
-        conn.execute(f"UPDATE {target} SET key = NULL WHERE id = %s", (record_id,))
-        if target == "entity":
-            conn.execute("DELETE FROM edition WHERE entity_id = %s", (record_id,))
+        conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))
         return
     body = row[0]
+    kind = body.get("kind") or body.get("entity_class")          # текущая ревизия до служебной — amem.entity/1
     try:
-        if target == "atom":
-            conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), body["kind"], record_id))
-            return
-        conn.execute("UPDATE entity SET key = %s, entity_class = %s WHERE id = %s",
-                     (body.get("key"), body["entity_class"], record_id))
-        conn.execute("DELETE FROM edition WHERE entity_id = %s", (record_id,))
-        if body["entity_class"] == "edition" and body.get("edition_of"):
+        conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
+        if body.get("edition_of"):
             edition_of = body["edition_of"].split(":", 1)[1]
             if edition_of == str(record_id):
                 raise RecordError("an edition cannot be an edition of itself")
             start, end = body.get("valid_from"), body.get("valid_to")
             valid = Range(date.fromisoformat(start), date.fromisoformat(end) if end else None, "[]") if start else None
-            conn.execute("INSERT INTO edition (entity_id, edition_of, valid) VALUES (%s, %s, %s)",
+            conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
                          (record_id, edition_of, valid))
     except psycopg.errors.UniqueViolation as e:
         raise RecordError(f"the key {body.get('key')!r} is already taken by another record") from e
@@ -537,11 +537,9 @@ def _write_link(conn, plan: _LinkPlan, cs: uuid.UUID, agent: str, at: datetime, 
     try:
         with conn.transaction():             # точка сохранения: одновременный дубль не обрывает весь пакет
             conn.execute(
-                "INSERT INTO link (id, rel, src_atom, src_entity, dst_atom, dst_entity, note, qualifiers, confidence, "
-                "changeset_id, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (link_id, rel, plan.src if plan.src_kind == "atom" else None,
-                 plan.src if plan.src_kind == "entity" else None, plan.dst if plan.dst_kind == "atom" else None,
-                 plan.dst if plan.dst_kind == "entity" else None,
+                "INSERT INTO link (id, rel, src_atom, dst_atom, note, qualifiers, confidence, "
+                "changeset_id, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (link_id, rel, plan.src, plan.dst,
                  Jsonb(payload["note"]) if payload.get("note") else None,
                  Jsonb(payload["qualifiers"]) if payload.get("qualifiers") else None,
                  payload.get("confidence"), cs, agent, at))
@@ -555,8 +553,8 @@ def _write_link(conn, plan: _LinkPlan, cs: uuid.UUID, agent: str, at: datetime, 
 
 def _active_link(conn, rel: str, ends: list[tuple[str, str]]) -> uuid.UUID | None:
     for a, b in ends:
-        row = conn.execute("SELECT id FROM link WHERE rel = %s AND coalesce(src_atom, src_entity) = %s "
-                           "AND coalesce(dst_atom, dst_entity) = %s AND retired_at IS NULL", (rel, a, b)).fetchone()
+        row = conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
+                           "AND retired_at IS NULL", (rel, a, b)).fetchone()
         if row is not None:
             return row[0]
     return None
@@ -567,8 +565,8 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
            keep_ids: bool = False) -> Committed:
     """Записать принятый пакет изменений целиком или не записать ничего (порядок — в описании модуля).
 
-    keep_ids — для подборок из другой базы: record_id, которого здесь нет, — новая запись с этим id (UUIDv7, не
-    занятый записью другого вида), а не ошибка; новая связь с полем id — связь с этим id. Без него record_id —
+    keep_ids — для подборок из другой базы: record_id, которого здесь нет, — новая запись с этим id (UUIDv7), а не
+    ошибка; новая связь с полем id — связь с этим id. Без него record_id —
     только существующая запись, а id связи не читается."""
     _require_autocommit(conn)
     if not items and not links:
@@ -582,7 +580,7 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
         if not new:
             record_id = as_uuid(item.record_id, f"items[{i}].record_id")
             label = ref or f"{PREFIX[item.target]}:{record_id}"
-            if conn.execute(f"SELECT 1 FROM {item.target} WHERE id = %s", (record_id,)).fetchone() is None:
+            if conn.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is None:
                 if not keep_ids:
                     raise RecordError(f"{label}: no such record")
                 _check_new_id(conn, item.target, record_id, label)
@@ -593,11 +591,10 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
             if ref in refs:
                 raise RecordError(f"{ref}: twice in one batch")
             refs[ref] = f"{PREFIX[item.target]}:{record_id}"
-        scheme = "kind" if item.target == "atom" else "entity_class"
-        code = item.payload.get(scheme)
-        if code is not None and conn.execute("SELECT 1 FROM concept WHERE scheme = %s AND code = %s",
-                                             (scheme, code)).fetchone() is None:
-            raise RecordError(f"{label}: {scheme} {code!r}: the loaded packs have no such code")
+        code = item.payload.get("kind")
+        if code is not None and conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s",
+                                             (code,)).fetchone() is None:
+            raise RecordError(f"{label}: kind {code!r}: the loaded packs have no such code")
         planned.append(_Planned(item, record_id, label, new))
     created = [p.record_id for p in planned if p.new]
     if len(set(created)) < len(created):
@@ -652,7 +649,7 @@ def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *
 def set_status(conn: psycopg.Connection, target: Target, record_id: uuid.UUID, status: str, *, agent: str,
                reason: str | None = None) -> None:
     _require_autocommit(conn)
-    check_target(target)
+    target = as_target(target)
     record_id = as_uuid(record_id, "record_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
@@ -663,9 +660,12 @@ def set_status(conn: psycopg.Connection, target: Target, record_id: uuid.UUID, s
 
 def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, accept: bool, *, agent: str) -> None:
     """Решение человека по ревизии, ждущей проверки. Принятая становится текущей, если после неё нет более новой
-    действующей ревизии; отклонённая текущей не бывает."""
+    действующей ревизии; отклонённая текущей не бывает. Бывший объект, чья текущая ревизия после решения — amem.entity/1,
+    в той же транзакции получает служебную ревизию формы атома (legacy_entities, спецификация objects-as-atoms, разд. 3.2)."""
+    from . import legacy_entities
+
     _require_autocommit(conn)
-    check_target(target)
+    target = as_target(target)
     revision_id = as_uuid(revision_id, "revision_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
@@ -687,6 +687,7 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
         except RecordError as e:
             raise RecordError(f"{PREFIX[target]}:{record_id}: {e}") from e
         _hide_outdated_links(conn, target, record_id)
+        legacy_entities.upgrade_one(conn, record_id)
 
 
 REVERTED_STATUS = "deprecated"          # запись, которую создал отменённый пакет, выводится из оборота
@@ -706,7 +707,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
       отмена не затирает чужую позднейшую правку.
     Связи, созданные пакетом и ещё действующие, выводятся из оборота. Ответ: changeset_id отмены, reverted,
     retired, restored, declined, skipped [{ref, why}], links — число выведенных связей."""
-    from . import review
+    from . import legacy_entities, review
 
     _require_autocommit(conn)
     cs = as_uuid(changeset_id, "changeset_id")
@@ -718,10 +719,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
         if row[0] != "approved":
             raise RecordError(f"the changeset {cs} was rejected by the check: it wrote nothing to revert")
         made_at = row[1]
-        revisions = []
-        for t in PREFIX:
-            revisions += [(t, *r) for r in conn.execute(
-                f"SELECT {t}_id, id, n, review_state FROM {t}_revision WHERE changeset_id = %s", (cs,)).fetchall()]
+        revisions = [("atom", *r) for r in conn.execute(
+            "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]
         pairs = sorted({(t, record_id) for t, record_id, *_ in revisions}, key=lambda pair: pair[1])
         last = _lock_many(conn, pairs)                 # порядок блокировок — как у commit: по id записи
         at = max(_now(), last) if last is not None else _now()
@@ -758,12 +757,13 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 out["retired"].append(ref)
             else:
                 restored = verbatim.overlay(conn, t, previous[1], previous[0])   # the exact text comes back too
+                restored = legacy_entities.as_atom_payload(restored)            # тело бывшего объекта — в форме атома
                 plan = _Planned(Item(t, restored, record_id), record_id, ref, new=False)
                 _prepare_body(conn, plan, {})
                 _write_revision(conn, plan, new_cs, agent, why, at)
                 before = conn.execute(
-                    "SELECT status FROM status_log WHERE target = %s AND record_id = %s AND changed_at < %s "
-                    "ORDER BY changed_at DESC, id DESC LIMIT 1", (t, record_id, made_at)).fetchone()
+                    "SELECT status FROM status_log WHERE record_id = %s AND changed_at < %s "
+                    "ORDER BY changed_at DESC, id DESC LIMIT 1", (record_id, made_at)).fetchone()
                 if before is not None and before[0] != status:
                     set_status_locked(conn, t, record_id, before[0], agent=agent, reason=why, at=at)
                 out["restored"].append(ref)

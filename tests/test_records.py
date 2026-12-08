@@ -791,3 +791,21 @@ def test_source_row_changes_only_by_check(kb):
         kb.execute("UPDATE source SET quote = 'другая цитата'")
     with pytest.raises(psycopg.errors.RaiseException, match="нельзя удалить"):
         kb.execute("DELETE FROM source")
+
+
+def test_entity_item_is_written_as_an_atom(kb):
+    done = records.commit(kb, [Item("entity", {"entity_class": "project", "label": {"ru": "Альфа"}})], agent=AGENT)
+    rev = done.revisions[0]
+    assert rev.target == "atom"
+    assert kb.execute("SELECT kind FROM atom WHERE id = %s", (rev.record_id,)).fetchone() == ("project",)
+
+
+def test_about_and_edition_are_written_as_atm(kb):
+    doc = records.commit(kb, [Item("atom", {"kind": "document", "label": {"ru": "СП 20"}})], agent=AGENT)
+    doc_id = doc.revisions[0].record_id
+    ed = records.commit(kb, [Item("atom", {"kind": "edition", "label": {"ru": "СП 20.2016"},
+                                           "edition_of": f"ent:{doc_id}", "valid_from": "2017-06-04"})],
+                        agent=AGENT).revisions[0]
+    body = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (ed.revision_id,)).fetchone()[0]
+    assert body["edition_of"] == f"atm:{doc_id}"
+    assert kb.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (ed.record_id,)).fetchone() == (doc_id,)
