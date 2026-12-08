@@ -8,8 +8,8 @@ import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
-import { Folders } from "./Folders";
 import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
+import { Library } from "./Library";
 
 beforeEach(collapseAll);
 
@@ -29,7 +29,7 @@ function MoveHarness({ recordRef }: { recordRef: string }) {
   );
 }
 
-const nav = () => screen.getByRole("navigation", { name: "Папки" });
+const nav = () => screen.getByRole("region", { name: "Библиотека" });
 
 /** Правая кнопка по пустому месту панели — меню корня. */
 const rootMenu = () => {
@@ -47,7 +47,7 @@ test("перенос папки с клавиатуры сохраняет ра�
   record.folder = `${source}/Листы`;
   const rename = vi.spyOn(folderApi, "rename");
   try {
-    await renderWithApp(<Folders />);
+    await renderWithApp(<Library />);
     const tree = within(nav());
     const resources = await tree.findByRole("button", { name: "Раскрыть «Ресурсы»" });
     await user.click(resources);
@@ -92,7 +92,7 @@ test("свёрнутые Ресурсы скрывают Астралит, её 
   const record = db.records.find((r) => !r.folder);
   if (!record) throw new Error("нет образца");
   record.folder = "Ресурсы/Астралит";
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   const tree = within(nav());
   const resources = await tree.findByRole("button", { name: "Раскрыть «Ресурсы»" });
   const child = { name: "Астралит 1" };
@@ -111,7 +111,7 @@ test("свёрнутые Ресурсы скрывают Астралит, её 
 
 test("новая вложенная папка раскрывает родителя и сохраняет контекстное меню поля имени", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   const resources = await within(nav()).findByRole("button", { name: "Раскрыть «Ресурсы»" });
   await user.pointer({ keys: "[MouseRight]", target: resources });
   await user.click(await screen.findByRole("menuitem", { name: /папк.*внутри/i }));
@@ -127,7 +127,7 @@ test("новая вложенная папка раскрывает родите
 
 test("новая папка — правой кнопкой по пустому месту; такая уже есть — словами", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   await within(nav()).findByRole("link", { name: "Архив 2" });
   rootMenu();
   await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
@@ -141,7 +141,7 @@ test("новая папка — правой кнопкой по пустому 
 
 test("переименование переносит записи; непустую не удалить — правой кнопкой по папке", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   const archive = await within(nav()).findByRole("link", { name: "Архив 2" });
   expect(archive).toHaveAccessibleDescription("2 записи");
   await user.pointer({ keys: "[MouseRight]", target: archive });
@@ -170,7 +170,7 @@ test.each([
     saveScope(scope);
     setNewNoteFolder(dest);
     try {
-      await renderWithApp(<Folders />);
+      await renderWithApp(<Library />);
       const archive = await within(nav()).findByRole("link", { name: "Архив 2" });
       await user.pointer({ keys: "[MouseRight]", target: archive });
       await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
@@ -206,7 +206,7 @@ test("«Переместить в папку» уходит сразу; «Отм
 
 test("папка раскрывается в панели: внутри её записи и вложенные; записи без папки — в корне под папками", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   const inside = db.records.filter((r) => r.folder === "Архив/Станция 2024");
   expect(inside.length).toBeGreaterThan(0);
   // без папки — сразу в корне, без раздела «Без папки» и без «Показать ещё»
@@ -232,7 +232,7 @@ test("папка раскрывается в панели: внутри её з�
 
 test("заметки в дереве: Ctrl добавляет к выбору, правая кнопка — «Поделиться» с исходными файлами", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
   const station = await within(nav()).findByRole("button", { name: "Раскрыть «Станция 2024»" });
   await user.click(station);
@@ -256,7 +256,7 @@ test("заметки в дереве: Ctrl добавляет к выбору, �
 
 test("Shift выбирает диапазон от прошлой выбранной, без Ctrl — заменяет выбор", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<Folders />);
+  await renderWithApp(<Library />);
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
   const station = await within(nav()).findByRole("button", { name: "Раскрыть «Станция 2024»" });
   await user.click(station);
@@ -279,4 +279,22 @@ test("Shift выбирает диапазон от прошлой выбранн
   await user.click(link(first));
   await user.keyboard("{/Shift}");
   expect(nav().querySelectorAll("li[data-picked]")).toHaveLength(1);
+});
+
+test("«Все записи» и папка ведут в список; папка раскрывается на месте, без отдельной панели", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Library />);
+  const lib = within(nav());
+  expect(lib.getByRole("heading", { level: 2, name: "Библиотека" })).toBeInTheDocument();
+  expect(lib.getByRole("link", { name: "Все записи" })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/\/records$/),
+  );
+  const archive = await lib.findByRole("link", { name: "Архив 2" });
+  expect(decodeURIComponent(archive.getAttribute("href") ?? "")).toContain("/records?folder=Архив");
+  await user.click(lib.getByRole("button", { name: "Раскрыть «Архив»" }));
+  expect(await lib.findByRole("link", { name: "Станция 2024 2" })).toBeVisible();
+  expect(document.getElementById("folders")).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "Папки" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Папки" })).toBeNull();
 });

@@ -1,6 +1,6 @@
 import { createRootRoute, Outlet, useMatch, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Folders } from "../app/shell/Folders";
+import { Folders } from "../app/shell/Library";
 import { menuStore } from "../app/shell/menu";
 import { SignIn } from "../app/shell/SignIn";
 import { TopBar } from "../app/shell/TopBar";

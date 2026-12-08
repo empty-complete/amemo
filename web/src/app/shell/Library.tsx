@@ -27,22 +27,16 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ExportForm } from "../../features/bundles/ExportForm";
 import { recordPath } from "../../features/records/RecordList";
-import { settingsWindow } from "../../features/settings/store";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
-import { ColumnGrip } from "../../ui/ColumnGrip";
 import { Icon } from "../../ui/icons";
-import { MOD } from "../../ui/platform";
-import { applyTheme, readTheme, resolveTheme } from "../theme";
 import { useFolderMove } from "./FolderMove";
 import { collapseAll, setFolderOpen, treePick, useOpen, useTreePick } from "./folderTree";
-import { menuStore, useMenuOpen } from "./menu";
 
 type Folder = components["schemas"]["Folder"];
 export const RECORD_MIME = "application/x-amemo-ref";
 const FOLDER_MIME = "application/x-amemo-folder";
 type DropFolder = (from: string, parent: string | null) => Promise<void>;
-const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
 
 /** Имя папки на месте: Enter — готово, Esc — отмена; ошибки службы словами под полем. */
 function NameInput({
@@ -97,7 +91,7 @@ type Summary = components["schemas"]["RecordSummary"];
 
 /** Ссылки заметок дерева сверху вниз — для Shift-диапазона. */
 const treeOrder = () =>
-  [...document.querySelectorAll<HTMLElement>("#folders [data-ref]")].map((el) => el.dataset.ref ?? "");
+  [...document.querySelectorAll<HTMLElement>(".library [data-ref]")].map((el) => el.dataset.ref ?? "");
 
 /** Точка меню: у правого щелчка — курсор, у клавиши меню (Shift+F10) — под строкой. */
 const pointOf = (e: MouseEvent) => {
@@ -475,20 +469,14 @@ function NewFolder({ parent, onClose }: { parent: string | null; onClose: () => 
   );
 }
 
-/** Папки деревом, как в Obsidian (разд. 5.11): раздел раскрывается в панели и показывает свои записи, записи без
- * папки стоят в корне под папками; запись открывается в рабочей области. Действия — правой кнопкой: новая
- * заметка, папка, список, переименование, удаление; запись переносится перетаскиванием. */
-export function Folders() {
+/** Библиотека в левой колонке: «Все записи», папки деревом с записями внутри, записи без папки в корне. */
+export function Library() {
   const { t } = useTranslation();
   const tree = useQuery(q.folders());
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:");
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const menuOpen = useMenuOpen();
-  const href = useRouterState({ select: (st) => st.location.href });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: закрываем меню при каждом переходе
-  useEffect(() => menuStore.set(false), [href]);
   const [menu, setMenu] = useState<MenuAt | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [error, setError] = useState<{ path: string; text: string } | null>(null);
@@ -498,7 +486,6 @@ export function Folders() {
   const folderMove = useFolderMove(tree.data?.folders);
   const dropFolder = person && session.data?.can_write ? folderMove.drop : undefined;
   const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"), dropFolder);
-  const base = useQuery(q.base());
   const count = useTreePick().size;
   const items = (() => {
     if (!menu) return [];
@@ -565,98 +552,48 @@ export function Folders() {
         ? t("tree.menu", { count })
         : t("folders.root_menu");
   return (
-    <nav
-      id="folders"
-      className="folders"
-      tabIndex={-1}
-      aria-label={t("folders.title")}
-      data-open={menuOpen || undefined}
-    >
-      {/* край панели — внутри панели (ориентир страницы), но держится за сетку .body: у .folders нет position,
-          поэтому прокрутка панели его не двигает и не обрезает, а курсор не попадает на полосу прокрутки */}
-      <ColumnGrip
-        name="--folders-w"
-        label={t("folders.width")}
-        min={180}
-        max={520}
-        initial={248}
-        className="foldersgrip"
-      />
-      <div className="folders__content">
-        {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
-            заметка, папка, импорт; перетаскивание сюда — в корень */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
-        <div
-          ref={area}
-          {...dropProps}
-          className="ftree"
-          data-drop={isDropTarget || undefined}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            setMenu({ at: pointOf(e), on: "root" });
-          }}
-        >
-          {dropFolder && <span className="ftree__root">{t("folders.root")}</span>}
-          <ul>
-            {tree.data?.folders.map((f) => (
-              <FolderItem
-                key={f.path}
-                f={f}
-                edit={edit}
-                setEdit={setEdit}
-                error={error}
-                onMenu={setMenu}
-                dropFolder={dropFolder}
-                renameFolder={folderMove.rename}
-              />
-            ))}
-            {edit?.mode === "child" && edit.path === null && (
-              <li>
-                <NewFolder parent={null} onClose={() => setEdit(null)} />
-              </li>
-            )}
-          </ul>
-          <TreeRecords folder="-" onMenu={setMenu} />
-        </div>
-        <ul className="sep folders__sections">
-          <li>
-            <Link to="/kinds">
-              <Icon name="stack" />
-              <span>{t("catalogue.title")}</span>
-            </Link>
-          </li>
-          <li className="show-s">
-            <Link to="/review">
-              <Icon name="check" />
-              <span>{t("nav.review")}</span>
-              <span className="n">{base.data?.review_open || ""}</span>
-            </Link>
-          </li>
-          <li className="show-s">
-            <Link to="/changes">
-              <Icon name="history" />
-              <span>{t("nav.changes")}</span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/base">
-              <Icon name="archive" />
-              <span>{t("nav.base")}</span>
-            </Link>
-          </li>
-          <li className="show-s">
-            <Link to="/bundles">
-              <Icon name="archive" />
-              <span>{t("nav.bundles")}</span>
-            </Link>
-          </li>
-          <li className="show-s">
-            <button type="button" className="frow-btn" onClick={toggleTheme}>
-              <Icon name="theme" />
-              <span>{t("nav.theme")}</span>
-            </button>
-          </li>
+    <section className="library" aria-labelledby="library-title">
+      <h2 id="library-title" className="library__title">
+        {t("nav.library")}
+      </h2>
+      <Link className="library__all" to="/records" activeOptions={{ exact: true }}>
+        <Icon name="stack" />
+        <span>{t("folders.all")}</span>
+      </Link>
+      {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
+          заметка, папка, импорт; перетаскивание сюда — в корень */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
+      <div
+        ref={area}
+        {...dropProps}
+        className="ftree"
+        data-drop={isDropTarget || undefined}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenu({ at: pointOf(e), on: "root" });
+        }}
+      >
+        {dropFolder && <span className="ftree__root">{t("folders.root")}</span>}
+        <ul>
+          {tree.data?.folders.map((f) => (
+            <FolderItem
+              key={f.path}
+              f={f}
+              edit={edit}
+              setEdit={setEdit}
+              error={error}
+              onMenu={setMenu}
+              dropFolder={dropFolder}
+              renameFolder={folderMove.rename}
+            />
+          ))}
+          {edit?.mode === "child" && edit.path === null && (
+            <li>
+              <NewFolder parent={null} onClose={() => setEdit(null)} />
+            </li>
+          )}
         </ul>
+        <TreeRecords folder="-" onMenu={setMenu} />
       </div>
       <PointMenu
         at={menu?.at ?? null}
@@ -674,23 +611,8 @@ export function Folders() {
         }}
       />
       {folderMove.dialog}
-      {/* низ панели, как в Obsidian: импорт и настройки (окно с разделами) */}
-      <div className="folders__actions">
-        <Link className="newf" to="/bundles" search={{ tab: "import" } as never}>
-          <Icon name="inbox" size={12} />
-          {t("tree.import")}
-        </Link>
-        <button
-          type="button"
-          className="newf folders__settings"
-          aria-label={t("settings.open")}
-          title={`${t("settings.open")}, ${MOD}+,`}
-          onClick={() => settingsWindow.open()}
-        >
-          <Icon name="user" size={12} />
-          {t("settings.open")}
-        </button>
-      </div>
-    </nav>
+    </section>
   );
 }
+
+export { Library as Folders };
