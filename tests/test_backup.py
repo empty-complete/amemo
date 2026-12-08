@@ -342,3 +342,9 @@ def test_snapshot_refuses_special_files_and_missing_versions(pgdb, tmp_path, doc
     with pytest.raises(BackupError, match=f"snapshot: (no )?version {n} of the object obj:{object_id}"):
         backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW)
     assert list((tmp_path / "snap").iterdir()) == []
+
+
+def test_counted_tables_follow_applied_migrations(monkeypatch):
+    monkeypatch.setattr(backup, "COUNTED_UNTIL", {"9999_gone.sql": ("entity",)})
+    assert "entity" in backup.counted_tables({"0001_core.sql"})
+    assert "entity" not in backup.counted_tables({"0001_core.sql", "9999_gone.sql"})
