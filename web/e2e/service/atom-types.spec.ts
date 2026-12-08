@@ -57,6 +57,8 @@ test("the English menu opens the catalogue on a narrow screen, and every tile ag
     },
   });
   expect(created.ok()).toBe(true);
+  // On a narrow screen the navigation column opens from «Menu».
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
   await page
     .getByRole("navigation", { name: "Sections" })
     .getByRole("link", { name: "Atom types", exact: true })

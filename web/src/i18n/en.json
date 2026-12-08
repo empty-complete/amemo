@@ -202,7 +202,7 @@
     "name": "Folder name",
     "move_title": "Move to",
     "drag": "Drag onto a folder on the left",
-    "width": "Sidebar width",
+    "width": "Column width",
     "new_note": "New note",
     "open_list": "Open as list",
     "all_list": "All records as list",
