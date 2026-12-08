@@ -260,9 +260,7 @@
       "finished_at": "2026-12-04T03:35:00+00:00",
       "result": "done",
       "label": "The pass finished.",
-      "reasons": [
-        "model_unattested"
-      ],
+      "reasons": ["model_unattested"],
       "reason_labels": [
         "Checking by another model needs both models confirmed by their runs (Claude Code or the OpenAI API). Proposals wait."
       ]
@@ -328,12 +326,8 @@
       "finished_at": "2026-12-04T03:35:00+00:00",
       "result": "failed",
       "label": "The pass failed; the interval will be read again next time.",
-      "reasons": [
-        "model_unavailable"
-      ],
-      "reason_labels": [
-        "The model was unavailable; the next pass will try again."
-      ]
+      "reasons": ["model_unavailable"],
+      "reason_labels": ["The model was unavailable; the next pass will try again."]
     },
     "executors": {
       "linker": {
