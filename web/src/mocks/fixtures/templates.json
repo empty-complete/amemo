@@ -408,7 +408,7 @@
       "ru": "Изделие",
       "en": "Artifact"
     },
-    "target": "entity",
+    "target": "atom",
     "applies_to": "artifact",
     "description": null,
     "family": "object",

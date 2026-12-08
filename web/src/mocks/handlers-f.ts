@@ -25,8 +25,7 @@ function pick(s: Selection, anthology: boolean) {
     (r) =>
       statuses.includes(r.status) &&
       (!s.tags?.length || (r.tags ?? []).some((t) => s.tags?.includes(t))) &&
-      (!s.kinds?.length || r.target !== "atom" || s.kinds.includes(r.kind_or_class)) &&
-      (!s.entity_classes?.length || r.target !== "entity" || s.entity_classes.includes(r.kind_or_class)) &&
+      (!s.kinds?.length || [...s.kinds, ...(s.entity_classes ?? [])].includes(r.kind_or_class)) &&
       (!s.since || r.recorded_at >= s.since),
   );
 }
@@ -56,7 +55,7 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
         "with_packs: антология пакеты не копирует — у получателя нужны те же пакеты",
       );
     const rows = pick(b.selection ?? {}, !!b.anthology);
-    const atoms = rows.filter((r) => r.target === "atom").length;
+    const atoms = rows.length;
     if (b.anthology && !atoms) return problem(422, "Антология пуста", "В отборе нет проверенных записей");
     if (!rows.length) return problem(422, "Подборка пуста", "Под условия отбора не подошла ни одна запись");
     const id = newId("task");
@@ -64,14 +63,14 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
       anthology: !!b.anthology,
       title: b.title || "Антология",
       atoms,
-      entities: rows.length - atoms,
+      entities: 0,
     });
     if (b.format === "markdown")
       return HttpResponse.json({
         id,
         summary: {
           format: "amemo.notes-md/1",
-          counts: { notes: atoms, objects: rows.length - atoms, files: b.with_files ? 2 : 0 },
+          counts: { notes: atoms, files: b.with_files ? 2 : 0 },
           with_files: !!b.with_files,
           with_packs: false,
           packs: [],
@@ -82,10 +81,9 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
     return HttpResponse.json({
       id,
       summary: {
-        format: "amem.bundle/1",
+        format: "amem.bundle/2",
         counts: {
           atoms,
-          entities: rows.length - atoms,
           links: Math.round(atoms * 0.7),
           objects: b.with_files ? 2 : 0,
           sources: atoms,
@@ -126,20 +124,20 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
     const file = form.get("file") as File | null;
     if (!file) return problem(422, "Нужен файл подборки");
     if (!/\.zip$/i.test(file.name))
-      return problem(422, "Это не подборка", "Нужен zip, собранный amemo (amem.bundle/1)");
+      return problem(422, "Это не подборка", "Нужен zip, собранный amemo (amem.bundle/2 или /1)");
     const damaged = /битый|broken/i.test(file.name);
     const upload_id = newId("task");
     uploads.set(upload_id, { name: file.name, damaged });
     return HttpResponse.json({
       upload_id,
       report: {
-        format: "amem.bundle/1",
+        format: "amem.bundle/2",
         created_at: "2026-11-08T09:00:00Z",
         base_id: "0193b000-0000-7000-8000-0000000000ff",
         agent: "person:boris",
         selection: { tags: ["зима"], statuses: ["verified"] },
         packs: [{ name: "meteo", version: "1.0.0" }],
-        counts: { atoms: 5, entities: 2, links: 3, objects: 1, sources: 4 },
+        counts: { atoms: 7, links: 3, objects: 1, sources: 4 },
         ok: !damaged,
         damaged: damaged ? ["atoms.jsonl"] : [],
         unexpected: [],

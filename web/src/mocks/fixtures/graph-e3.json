@@ -1,8 +1,8 @@
 {
-  "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+  "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
   "nodes": [
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "label": "Датчик влажности В-2",
       "kind_or_class": "artifact",
       "family": "object",
@@ -52,7 +52,7 @@
       "depth": 1
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "label": "Метеостанция МС-1",
       "kind_or_class": "artifact",
       "family": "object",
@@ -82,7 +82,7 @@
       "depth": 1
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000006",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000006",
       "label": "Руководство МС-1",
       "kind_or_class": "document",
       "family": "object",
@@ -92,7 +92,7 @@
       "depth": 2
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
       "label": "Датчик температуры Т-1",
       "kind_or_class": "artifact",
       "family": "object",
@@ -122,7 +122,7 @@
       "depth": 2
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
       "label": "Метеоплощадка",
       "kind_or_class": "project",
       "family": "object",
@@ -142,7 +142,7 @@
       "depth": 2
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
       "label": "Мачта М-2",
       "kind_or_class": "artifact",
       "family": "object",
@@ -172,7 +172,7 @@
       "depth": 2
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000004",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000004",
       "label": "Датчик давления Д-3",
       "kind_or_class": "artifact",
       "family": "object",
@@ -194,110 +194,110 @@
   ],
   "edges": [
     {
-      "src": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "part_of",
       "confidence": null
     },
     {
-      "src": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "part_of",
       "confidence": null
     },
     {
-      "src": "ent:0193b7c2-5e1a-7d40-9f2e-000000000004",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000004",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "part_of",
       "confidence": null
     },
     {
-      "src": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "part_of",
       "confidence": null
     },
     {
-      "src": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
       "rel": "part_of",
       "confidence": null
     },
     {
-      "src": "ent:0193b7c2-5e1a-7d40-9f2e-000000000006",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000006",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000e",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000000f",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000010",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000014",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000016",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000018",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000019",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001a",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001c",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001d",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000001f",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
       "rel": "about",
       "confidence": null
     },

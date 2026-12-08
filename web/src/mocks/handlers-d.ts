@@ -7,6 +7,7 @@ import textManual from "./fixtures/text-manual.json";
 import vocabKind from "./fixtures/vocab-kind.json";
 import vocabProperty from "./fixtures/vocab-property.json";
 import { problem } from "./handlers-b";
+import { isObjectKind } from "./objects";
 
 type L = LangString;
 type Sel = { type: string; value?: unknown; label?: string };
@@ -39,8 +40,8 @@ const labelOf = (ref: string) =>
   db.records.find((r) => r.ref === ref)?.label ??
   (pickText((db.views[ref]?.payload as Payload | undefined)?.label) || undefined) ??
   ref;
-const familyOf = (kind: string, target: string) =>
-  target === "entity"
+const familyOf = (kind: string, _target?: string) =>
+  isObjectKind(kind)
     ? "object"
     : ["fact", "parameter", "term", "requirement", "sensor_reading"].includes(kind)
       ? "source"
@@ -67,8 +68,9 @@ function check(proposals: Proposal[]): Issue[] {
         path: "scope.folder",
         ref,
       });
-    // как шаблон ядра has_label: у каждого атома есть пояснение «простыми словами»
-    if (p.target === "atom" && !hasText(p.payload.summary_plain))
+    // как шаблон ядра has_label: у каждого атома есть пояснение «простыми словами»; виду-объекту оно не нужно
+    // (абстрактный шаблон object)
+    if (!isObjectKind(p.payload.kind) && !hasText(p.payload.summary_plain))
       out.push({
         code: "required",
         severity: "violation",
@@ -134,7 +136,7 @@ function sourceViews(p: Payload) {
 /** Карточка объекта образца отвечает на записанное: поле стало известно, вопрос открыт. */
 function touchCard(p: Payload, ref: string) {
   const card = db.card;
-  if (!p.about?.includes(card.entity.ref)) return;
+  if (!p.about?.includes(card.record.ref)) return;
   const v = p.content?.values?.[0];
   const f = v?.property ? card.fields.find((x) => x.property === v.property) : undefined;
   if (!f || !v) return;
@@ -190,7 +192,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
         review_state: "none",
       };
     }
-    const ref = newId(p.target === "entity" ? "ent" : "atm");
+    const ref = newId("atm");
     if (p.payload.ref) temp.set(String(p.payload.ref), ref);
     const about = (p.payload.about ?? []).map((r) => ({ ref: r, label: labelOf(r) }));
     const folder = p.payload.scope?.folder ?? null;
@@ -277,7 +279,10 @@ export const handlersD = [
     const raw = (u.searchParams.get("q") ?? "").toLowerCase();
     const q = raw === "*" ? "" : raw;
     const items = db.records
-      .filter((r) => r.target === target && (!q || r.label.toLowerCase().includes(q)))
+      .filter(
+        (r) =>
+          (target !== "entity" || isObjectKind(r.kind_or_class)) && (!q || r.label.toLowerCase().includes(q)),
+      )
       .slice(0, Number(u.searchParams.get("limit") ?? 8))
       .map((r, i) => ({
         ref: r.ref,
@@ -286,8 +291,7 @@ export const handlersD = [
         snippet: r.label,
         status: r.status,
         review_state: "none",
-        kind: r.target === "atom" ? r.kind_or_class : undefined,
-        entity_class: r.target === "entity" ? r.kind_or_class : undefined,
+        kind: r.kind_or_class,
         about: r.about ?? [],
         score: 1 - i / 100,
         matches: [{ channel: "label", rank: i + 1 }],
@@ -323,10 +327,16 @@ export const handlersD = [
     const body = (await request.json()) as { proposals: Proposal[]; links?: LinkP[] };
     writeLog.push("submit");
     db.submits += 1;
+    // устаревший target entity (до 0.3.0): предложение — атом вида семьи object
+    for (const p of body.proposals)
+      if (p.target === "entity") {
+        p.target = "atom";
+        p.payload = { ...p.payload, kind: p.payload.kind ?? p.payload.entity_class };
+        delete p.payload.entity_class;
+      }
     // record_id — UUID без приставки: находим запись по atm:/ent:
     for (const p of body.proposals)
-      if (p.record_id && !p.record_id.includes(":"))
-        p.record_id = `${p.target === "entity" ? "ent" : "atm"}:${p.record_id}`;
+      if (p.record_id && !p.record_id.includes(":")) p.record_id = `atm:${p.record_id}`;
     const issues = check(body.proposals);
     if (issues.length)
       return HttpResponse.json(
@@ -373,11 +383,10 @@ export const handlersD = [
         });
       }
     }
-    const count = (type: string, code: string) =>
-      db.records.filter((r) => r.target === type && r.kind_or_class === code).length;
+    const count = (_type: string, code: string) => db.records.filter((r) => r.kind_or_class === code).length;
     return HttpResponse.json(
       templates
-        .filter((t) => !target || t.target === target)
+        .filter((t) => (target === "entity" ? t.family === "object" : true))
         .map((t) => ({ ...t, records: count(t.target, t.code) })),
     );
   }),

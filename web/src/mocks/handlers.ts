@@ -8,6 +8,7 @@ import vocabClass from "./fixtures/vocab-entity_class.json";
 import vocabKind from "./fixtures/vocab-kind.json";
 import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
+import { isObjectKind } from "./objects";
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -30,8 +31,9 @@ export function filterSummaries<
   const status = url.searchParams.getAll("status").filter(Boolean);
   const kind = url.searchParams.getAll("kind").filter(Boolean);
   const tags = url.searchParams.getAll("tag").filter(Boolean);
+  // устаревший target=entity (до 0.3.0) — атомы видов семьи object
   const target = url.searchParams.get("target");
-  let items = target ? list.filter((r) => r.target === target) : list;
+  let items = target === "entity" ? list.filter((r) => isObjectKind(r.kind_or_class)) : list;
   if (folder === "-") items = items.filter((r) => !r.folder);
   else if (folder && url.searchParams.get("nested") === "false")
     items = items.filter((r) => r.folder === folder);
@@ -107,7 +109,7 @@ export const handlers = [
     const target = url.searchParams.get("target");
     const limit = Number(url.searchParams.get("limit") ?? 8);
     const rows = db.records
-      .filter((r) => !target || r.target === target)
+      .filter((r) => target !== "entity" || isObjectKind(r.kind_or_class))
       .filter((r) => !text || r.label.toLowerCase().includes(text))
       .sort(
         (a, b) =>
@@ -123,11 +125,11 @@ export const handlers = [
     const q = (url.searchParams.get("q") ?? "").trim();
     const kinds = url.searchParams.getAll("kind");
     if (q === "ошибка") return problem(503, "Служба недоступна", "База не отвечает");
-    // выбор сущности (@объект, «о чём»): ищем по всем сущностям базы, а не по образцам выдачи
+    // выбор объекта (@объект, «о чём»): ищем по всем атомам видов-объектов базы, а не по образцам выдачи
     if (url.searchParams.get("target") === "entity") {
       const w = q === "*" ? "" : q.toLowerCase();
       const hits = db.records
-        .filter((r) => r.target === "entity" && r.label.toLowerCase().includes(w))
+        .filter((r) => isObjectKind(r.kind_or_class) && r.label.toLowerCase().includes(w))
         .slice(0, Number(url.searchParams.get("limit") ?? 10))
         .map((r, i) => ({
           ref: r.ref,
@@ -136,7 +138,7 @@ export const handlers = [
           snippet: "",
           status: r.status,
           review_state: "none",
-          entity_class: r.kind_or_class,
+          kind: r.kind_or_class,
           score: 1 - i / 100,
           matches: [],
         }));

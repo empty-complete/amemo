@@ -2286,7 +2286,7 @@ export interface components {
              * @description Только у вида атома (scheme kind)
              * @enum {string}
              */
-            family?: "source" | "work";
+            family?: "source" | "work" | "object";
             /** @description Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code */
             aliases?: {
                 code: string;

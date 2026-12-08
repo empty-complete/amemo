@@ -14,7 +14,7 @@
       "body": {
         "ru": "## Суть источника\nПогрешность нормируется только в середине шкалы. У краёв — у сухого воздуха и у тумана — производитель не обещает ничего.\n\n## Моя мысль\nЗимой влажность у нас часто выше 90 %, а значит, погрешность в эти дни неизвестна. Точку росы по формуле Магнуса\n\n$$T_d = \\frac{b\\,\\gamma(T,RH)}{a - \\gamma(T,RH)}, \\qquad \\gamma = \\ln\\frac{RH}{100} + \\frac{aT}{b+T}$$\n\nпри $RH > 90\\,\\%$ лучше считать с запасом. См. [[Нужен ли обогрев В-2 зимой?]] и [[Точка росы]]."
       },
-      "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"],
+      "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"],
       "content": {
         "values": [
           {
@@ -71,21 +71,21 @@
     "folder": "Области/Приборы",
     "about": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
         "label": "Датчик влажности В-2",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "ancestors": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
         "label": "Метеоплощадка",
-        "entity_class": "project"
+        "kind": "project"
       },
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
         "label": "Метеостанция МС-1",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "sources": [
@@ -139,7 +139,7 @@
       "body": {
         "ru": "Заметили в ноябре: утром после заморозка показания застывают у 100 % на час-два.\n\n- сверили с психрометром — расхождение до 12 %;\n- после оттаивания всё возвращается.\n\nСвязано с [[Погрешность влажности В-2: ±2 %]]: вне диапазона 10–90 % производитель ничего не обещает."
       },
-      "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"],
+      "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"],
       "tags": ["зима"]
     },
     "status": "verified",
@@ -149,21 +149,21 @@
     "folder": "Области/Приборы",
     "about": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
         "label": "Датчик влажности В-2",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "ancestors": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
         "label": "Метеоплощадка",
-        "entity_class": "project"
+        "kind": "project"
       },
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
         "label": "Метеостанция МС-1",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "sources": [
@@ -222,7 +222,7 @@
       "body": {
         "ru": "Хомуты — **верхний и средний**. Отвес не больше *2°*.\n\n> Записал после бури 3 ноября."
       },
-      "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000005"],
+      "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000005"],
       "basis": "author"
     },
     "status": "draft",
@@ -232,21 +232,21 @@
     "folder": null,
     "about": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
         "label": "Мачта М-2",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "ancestors": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
         "label": "Метеоплощадка",
-        "entity_class": "project"
+        "kind": "project"
       },
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
         "label": "Метеостанция МС-1",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "sources": [],
@@ -268,7 +268,7 @@
       "body": {
         "ru": "Приближение Магнуса: $T_d = \\frac{b\\gamma}{a-\\gamma}$, где $a = 17{,}62$, $b = 243{,}12$ °C."
       },
-      "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"]
+      "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"]
     },
     "status": "verified",
     "review_state": "none",
@@ -277,21 +277,21 @@
     "folder": "Ресурсы/Методики и термины",
     "about": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
         "label": "Датчик влажности В-2",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "ancestors": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
         "label": "Метеоплощадка",
-        "entity_class": "project"
+        "kind": "project"
       },
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
         "label": "Метеостанция МС-1",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "sources": [
@@ -309,19 +309,19 @@
     "open_items": [],
     "usefulness": null
   },
-  "ent:0193b7c2-5e1a-7d40-9f2e-000000000003": {
-    "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
-    "target": "entity",
+  "atm:0193b7c2-5e1a-7d40-9f2e-000000000003": {
+    "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
+    "target": "atom",
     "revision": 1,
     "payload": {
-      "entity_class": "artifact",
       "label": {
         "ru": "Датчик влажности В-2"
       },
       "codes": ["В-2"],
       "description": {
         "ru": "Ёмкостный датчик относительной влажности в составе МС-1."
-      }
+      },
+      "kind": "artifact"
     },
     "status": "verified",
     "review_state": "none",
@@ -331,14 +331,14 @@
     "about": [],
     "ancestors": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
         "label": "Метеоплощадка",
-        "entity_class": "project"
+        "kind": "project"
       },
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
         "label": "Метеостанция МС-1",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "sources": [],
@@ -402,7 +402,7 @@
       "summary_plain": {
         "ru": "Точка росы считается по температуре и относительной влажности воздуха."
       },
-      "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"],
+      "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"],
       "basis": "author",
       "content": {
         "formula": {
@@ -454,9 +454,9 @@
     "folder": "Ресурсы/Методики и термины",
     "about": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
         "label": "Датчик влажности В-2",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "ancestors": [],
@@ -476,7 +476,7 @@
       "summary_plain": {
         "ru": "При инее В-2 показывает на 10–11 % больше психрометра."
       },
-      "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"],
+      "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"],
       "basis": "author",
       "content": {
         "table": {
@@ -536,9 +536,9 @@
     "folder": "Области/Приборы",
     "about": [
       {
-        "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+        "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
         "label": "Датчик влажности В-2",
-        "entity_class": "artifact"
+        "kind": "artifact"
       }
     ],
     "ancestors": [],

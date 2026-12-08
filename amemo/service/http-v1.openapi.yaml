@@ -2522,7 +2522,7 @@ components:
         pack: { type: string, description: "Имя пакета; schema — служебный перечень схемы, agent — добавил агент" }
         broader: { type: [string, "null"] }
         unit: { type: [string, "null"], description: "Только словарь property: единица UCUM по умолчанию" }
-        family: { type: string, enum: [source, work], description: "Только у вида атома (scheme kind)" }
+        family: { type: string, enum: [source, work, object], description: "Только у вида атома (scheme kind)" }
         aliases: { type: array, description: "Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code", items: { type: object, required: [code, label], properties: { code: { type: string }, label: { type: object, properties: { ru: { type: string }, en: { type: string } } } } } }
 
     Base:

@@ -34,7 +34,7 @@
         "body": {
           "ru": "## Суть источника\nПогрешность нормируется только в середине шкалы. У краёв — у сухого воздуха и у тумана — производитель не обещает ничего.\n\n## Моя мысль\nЗимой влажность у нас часто выше 90 %, а значит, погрешность в эти дни неизвестна. Точку росы по формуле Магнуса\n\n$$T_d = \\frac{b\\,\\gamma(T,RH)}{a - \\gamma(T,RH)}, \\qquad \\gamma = \\ln\\frac{RH}{100} + \\frac{aT}{b+T}$$\n\nпри $RH > 90\\,\\%$ лучше считать с запасом. См. [[Нужен ли обогрев В-2 зимой?]] и [[Точка росы]]."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"],
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"],
         "content": {
           "values": [
             {
@@ -91,21 +91,21 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
           "label": "Метеоплощадка",
-          "entity_class": "project"
+          "kind": "project"
         },
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "sources": [
@@ -180,7 +180,7 @@
         "body": {
           "ru": "Хомуты — **верхний и средний**. Отвес не больше *2°*.\n\n> Записал после бури 3 ноября."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000005"],
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000005"],
         "basis": "author"
       },
       "status": "draft",
@@ -190,21 +190,21 @@
       "folder": null,
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
           "label": "Мачта М-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
           "label": "Метеоплощадка",
-          "entity_class": "project"
+          "kind": "project"
         },
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "sources": [],
@@ -224,7 +224,7 @@
         "body": {
           "ru": "Хомуты — **верхний и средний**. Отвес не больше *2°*.\n\n> Записал после бури 3 ноября."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000005"],
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000005"],
         "basis": "author"
       }
     },
@@ -240,7 +240,7 @@
         "body": {
           "ru": "Хомуты — **верхний, средний и нижний**. Отвес не больше *2°*.\n\n> Записал после бури 3 ноября."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000005"],
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000005"],
         "basis": "author"
       },
       "changes": ["label", "body"],
@@ -279,7 +279,7 @@
         "summary_plain": {
           "ru": "Диапазон температуры Т-1: −40…+60 °C."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000002"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000002"]
       },
       "status": "verified",
       "review_state": "pending",
@@ -288,9 +288,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
@@ -363,7 +363,7 @@
         "summary_plain": {
           "ru": "Диапазон давления Д-3: 300…1100 гПа."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000004"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000004"]
       },
       "status": "auto_verified",
       "review_state": "pending",
@@ -372,9 +372,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000004",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000004",
           "label": "Датчик давления Д-3",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
@@ -427,7 +427,7 @@
         "summary_plain": {
           "ru": "Ток потребления МС-1: 0,4 А."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000001"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000001"]
       },
       "status": "needs_review",
       "review_state": "pending",
@@ -436,9 +436,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
@@ -480,7 +480,7 @@
         "summary_plain": {
           "ru": "Иней на корпусе искажает показания."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000003"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000003"]
       },
       "status": "needs_review",
       "review_state": "pending",
@@ -489,9 +489,9 @@
       "folder": null,
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
@@ -532,7 +532,7 @@
         "summary_plain": {
           "ru": "Степень защиты МС-1: IP65."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000001"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000001"]
       },
       "status": "verified",
       "review_state": "pending",
@@ -541,9 +541,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
@@ -584,7 +584,7 @@
         "summary_plain": {
           "ru": "Интервал опроса: 60 с."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000001"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000001"]
       },
       "status": "verified",
       "review_state": "pending",
@@ -593,9 +593,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
@@ -638,7 +638,7 @@
         "summary_plain": {
           "ru": "Диапазон Т-1 по паспорту 2019 года: −30…+50 °C."
         },
-        "about": ["ent:0193b7c2-5e1a-7d40-9f2e-000000000002"]
+        "about": ["atm:0193b7c2-5e1a-7d40-9f2e-000000000002"]
       },
       "status": "superseded",
       "review_state": "pending",
@@ -647,9 +647,9 @@
       "folder": "Архив/Станция 2024",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "ancestors": [],
