@@ -6,4 +6,4 @@ description: {ru: "Основа видов-объектов (проект, до�
 fields:
   - {path: summary_plain, required: false}
   - {path: sources, required: false}
-  - {path: sources[].selectors, required: false}
+  - {path: "sources[].selectors", required: false}
