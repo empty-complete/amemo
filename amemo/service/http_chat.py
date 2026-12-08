@@ -4,12 +4,13 @@ from __future__ import annotations
 import hashlib
 import os
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api, derived
-from ..agents import chat
+from ..agents import chat, providers
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -57,8 +58,9 @@ async def agents(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "process_new must be boolean")
 
     def change(conn):
+        profile = chat.resolve(body["profile"], env)
         with conn.transaction():
-            chat.configure(conn, body["slot"], body["profile"], env)
+            chat.configure(conn, body["slot"], profile, env)
             if "process_new" in body and runs.state(conn)["enabled"] != body["process_new"]:
                 config = request.app.state.settings.config
                 activation.set_enabled(conn, env, body["process_new"], amemo=amemo_command(env)[0],
@@ -97,6 +99,25 @@ async def apply_grouping(request: Request) -> JSONResponse:
         turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ))
 
 
+async def provider_list(request: Request) -> JSONResponse:
+    _owner(request)
+    refresh = request.query_params.get("refresh") == "true"
+    return JSONResponse(await run_in_threadpool(lambda: providers.listing(os.environ, refresh=refresh)))
+
+
+async def provider_models(request: Request) -> JSONResponse:
+    _owner(request)
+    refresh = request.query_params.get("refresh") == "true"
+    name = request.path_params["provider"]
+    try:
+        out = await run_in_threadpool(lambda: providers.models(name, os.environ, refresh=refresh))
+    except providers.ProviderError as e:
+        raise problems.Problem(e.status, e.code, str(e)) from None
+    return JSONResponse(out)
+
+
 ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
+          Route(API + "/chat/providers", provider_list, methods=["GET"]),
+          Route(API + "/chat/providers/{provider}/models", provider_models, methods=["GET"]),
           Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST", "DELETE"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

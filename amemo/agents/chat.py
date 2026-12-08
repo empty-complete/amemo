@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 
 from .. import api, lang, private
 from ..maintenance import attest, executors, runner, runs
-from . import grouping
+from . import grouping, providers
 
 SLOTS = ("linker", "reviewer")
 HISTORY_LIMIT = 40
@@ -114,11 +114,23 @@ def connections(conn, env, *, login=None, activity=None):
     return {
         "activity": _activity(conn, keeper, state, interactive),
         "enabled": state["enabled"], "paused": state["paused"],
-        "clients": [{"client": c, "available": (reason := executors.available(c, env)) is None,
-                     "model": runner.CLIENT_MODELS[c], "reason": reason, "observable": c in executors.OBSERVABLE}
-                    for c in executors.SUPPORTED],
+        "independent_review": state["independent_review"],
         "agents": agents,
     }
+
+
+def resolve(spec, env):
+    """client:model with a Claude alias replaced by the exact ID one minimal run reports (providers.exact). Anything
+    else passes through to configure(), which validates it."""
+    if not isinstance(spec, str) or ":" not in spec:
+        return spec
+    client, _, model = spec.partition(":")
+    if client not in executors.SUPPORTED:
+        return spec
+    try:
+        return client + ":" + providers.exact(client, model, env)
+    except providers.ProviderError as e:
+        raise ChatError(e.status, e.code, str(e)) from e
 
 
 def configure(conn, slot, spec, env):
@@ -128,14 +140,14 @@ def configure(conn, slot, spec, env):
         raise ChatError(409, "agent_managed", "the service environment configures this agent")
     if spec is not None:
         if not isinstance(spec, str) or len(spec) > 160:
-            raise ChatError(400, "bad_request", "expected client:exact-model or null")
+            raise ChatError(400, "bad_request", "expected client:model from the provider's list, or null")
         client, _, model = spec.partition(":")
         if client not in executors.SUPPORTED:
             raise ChatError(400, "executor_unsupported", "unknown agent client")
         try:
             attest.pin(model, client=client)
         except attest.Unpinned as e:
-            raise ChatError(400, "model_unpinned", "enter the exact model ID") from e
+            raise ChatError(400, "model_unpinned", "choose a model from the provider's list") from e
     conn.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id = 1")
     runs.set_executor(conn, slot, spec)
 
