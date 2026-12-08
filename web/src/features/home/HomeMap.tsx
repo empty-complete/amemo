@@ -271,10 +271,54 @@ export function HomeMap({
             </Button>
           </div>
         )}
+      </header>
+      <div className="home__stage">
+        <MemoryMap
+          viewRef={readView}
+          initialView={visit?.key === router.state.location.state.__TSR_key ? visit?.view : undefined}
+          height="100%"
+          centerRef={center}
+          project={project}
+          filter={filter}
+          card="floating"
+          depth={depth}
+          onDepthChange={setDepth}
+          onAround={(id) => set({ center: id })}
+          selected={selected}
+          onSelect={setSelected}
+          onSummary={setSummary}
+          scope={center ? undefined : scope}
+          author={authorScope}
+          group={group}
+        />
+        <section
+          id={`${filtersId}-stats`}
+          hidden={!statsOpen}
+          className="home__overlay home__stats"
+          aria-label={t("roles.stats")}
+        >
+          {roles.data ? (
+            <>
+              <dl>
+                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
+                  <div key={key}>
+                    <dt>{t(`roles.stat_${key}`)}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="home__label">{t("roles.note", { scope: t(`roles.scope_${authorScope}`) })}</p>
+            </>
+          ) : roles.isError ? (
+            <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
+          ) : statsOpen ? (
+            <p className="home__label">{t("region.loading")}</p>
+          ) : null}
+        </section>
         <section
           id={filtersId}
           hidden={!filtersOpen}
-          className="home__panel"
+          className="home__overlay home__filter-panel"
           aria-label={t("home.scope")}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
@@ -379,50 +423,6 @@ export function HomeMap({
               {t("home.l_pending")}
             </li>
           </ul>
-        </section>
-      </header>
-      <div className="home__stage">
-        <MemoryMap
-          viewRef={readView}
-          initialView={visit?.key === router.state.location.state.__TSR_key ? visit?.view : undefined}
-          height="100%"
-          centerRef={center}
-          project={project}
-          filter={filter}
-          card="floating"
-          depth={depth}
-          onDepthChange={setDepth}
-          onAround={(id) => set({ center: id })}
-          selected={selected}
-          onSelect={setSelected}
-          onSummary={setSummary}
-          scope={center ? undefined : scope}
-          author={authorScope}
-          group={group}
-        />
-        <section
-          id={`${filtersId}-stats`}
-          hidden={!statsOpen}
-          className="home__overlay home__stats"
-          aria-label={t("roles.stats")}
-        >
-          {roles.data ? (
-            <>
-              <dl>
-                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{t(`roles.stat_${key}`)}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="home__label">{t("roles.note", { scope: t(`roles.scope_${authorScope}`) })}</p>
-            </>
-          ) : roles.isError ? (
-            <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
-          ) : statsOpen ? (
-            <p className="home__label">{t("region.loading")}</p>
-          ) : null}
         </section>
       </div>
       <div className="home__foot">

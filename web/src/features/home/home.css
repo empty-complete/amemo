@@ -59,12 +59,9 @@
 .home__disclosure[aria-expanded="true"] svg {
   rotate: 180deg;
 }
-.home__current,
-.home__panel {
+.home__current {
   flex-basis: 100%;
   min-width: 0;
-}
-.home__current {
   color: var(--map-ink);
   font-size: var(--t-label);
   overflow-wrap: anywhere;
@@ -72,16 +69,6 @@
 .home__reset {
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-.home__panel:not([hidden]) {
-  display: grid;
-  justify-items: start;
-  gap: var(--s-xs);
-  margin-top: var(--s-2xs);
-  padding: var(--s-sm);
-  border: 1px solid var(--separator);
-  border-radius: var(--r-panel);
-  background: var(--surface);
 }
 /* panels over the map stage: they never push the map; they fade in unless the system asks for less motion */
 .home__overlay:not([hidden]) {
@@ -120,6 +107,19 @@
 @media (prefers-reduced-motion: reduce) {
   .home__overlay:not([hidden]) {
     transition: none;
+  }
+}
+.home__filter-panel:not([hidden]) {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(20rem, 100%);
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+@starting-style {
+  .home__filter-panel:not([hidden]) {
+    translate: 12px 0;
   }
 }
 .home__label {
@@ -188,6 +188,16 @@
   overflow-y: auto;
   box-shadow: var(--overlay-shadow);
 }
+/* the selected record's card stays visible to the left of the filters */
+.home__stage:has(> .home__filter-panel:not([hidden])) .home__card {
+  right: calc(min(20rem, 100%) + var(--s-md));
+}
+@media (max-width: 40rem) {
+  /* on a phone the panel covers the map; the card waits under it at its usual place */
+  .home__stage:has(> .home__filter-panel:not([hidden])) .home__card {
+    right: var(--s-md);
+  }
+}
 .home__foot {
   display: flex;
   flex-wrap: wrap;
@@ -250,8 +260,7 @@
     grid-column: 1 / -1;
   }
   .home__line,
-  .home__current,
-  .home__panel {
+  .home__current {
     grid-column: 1 / -1;
   }
   .home__keys {
@@ -264,6 +273,7 @@
 }
 @media (pointer: coarse) {
   .home__actions button,
+  .home__author,
   .home__reset,
   .home__chip,
   .home__scope .pillsel,
@@ -287,6 +297,8 @@
 /* All / Mine / AI: one segmented control above the shared map */
 .home__author {
   display: inline-flex;
+  align-items: stretch;
+  min-height: 36px;
   border: 1px solid var(--line, currentColor);
   border-radius: 999px;
   padding: 2px;
@@ -294,9 +306,11 @@
 }
 .home__author label {
   position: relative;
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 16px;
   border-radius: 999px;
-  font-size: 0.875rem;
+  font-size: var(--t-label);
   cursor: pointer;
 }
 .home__author label[data-checked] {

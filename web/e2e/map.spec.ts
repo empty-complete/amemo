@@ -101,6 +101,36 @@ test.describe("English memory map", () => {
     await expect(stats).toBeVisible();
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
   });
+
+  test("All / Mine / AI is as tall as the capture home's controls", async ({ page, isMobile }) => {
+    test.skip(isMobile, "touch screens use 44 px targets");
+    await page.goto("./?view=map");
+    const group = await page.getByRole("radiogroup", { name: "Author" }).boundingBox();
+    expect(group?.height ?? 0).toBeGreaterThanOrEqual(36);
+    const label = await page
+      .getByRole("radiogroup", { name: "Author" })
+      .locator("label")
+      .first()
+      .boundingBox();
+    expect(label?.height ?? 0).toBeGreaterThanOrEqual(30);
+  });
+
+  test("filters open in a panel on the right without moving the map", async ({ page }) => {
+    await page.goto("./?view=map");
+    const canvas = page.locator(".memory-map__canvas").first();
+    await expect(canvas).toBeVisible();
+    const before = await canvas.boundingBox();
+    await page.getByRole("button", { name: "Graph statistics" }).click();
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Graph statistics" })).toBeHidden();
+    const filters = page.getByRole("region", { name: "Memory Map filters" });
+    await expect(filters).toBeVisible();
+    expect(await canvas.boundingBox()).toEqual(before);
+    const panel = await filters.boundingBox();
+    const stage = await page.locator(".home__stage").boundingBox();
+    if (!panel || !stage) throw new Error("no layout");
+    expect(Math.abs(panel.x + panel.width - (stage.x + stage.width))).toBeLessThan(1);
+  });
 });
 
 type Handle = {
