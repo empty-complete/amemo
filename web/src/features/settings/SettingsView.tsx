@@ -26,14 +26,11 @@ import "./settings.css";
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
 
-/** Строка настройки: подпись и пояснение слева, значение справа. */
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** Строка настройки: короткая подпись слева, значение справа. Пояснений под подписью нет. */
+function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="settings__row">
-      <span>
-        {label}
-        {hint && <small className="muted">{hint}</small>}
-      </span>
+      <span>{label}</span>
       <span className="settings__ctl">{children}</span>
     </div>
   );
@@ -94,8 +91,8 @@ function ThemeSelect() {
   );
 }
 
-/** «Куда класть новые записи» — путь папки, как в Obsidian: пусто — корень; папки нет — служба заведёт её с первой
- * записью. Подсказки — пути уже заведённых папок; сохраняется по Enter и при уходе из поля. */
+/** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки.
+ * Сохраняется по Enter и при уходе из поля. */
 function NewInField() {
   const { t } = useTranslation();
   const [newIn, setNewIn] = useNewNoteFolder();
@@ -159,7 +156,6 @@ function About() {
           <Button variant="outline" onPress={() => auth.clear()}>
             {t("signin.leave")}
           </Button>
-          <p className="muted">{t("signin.leave_hint")}</p>
         </div>
       )}
     </>
@@ -233,6 +229,7 @@ function Hotkeys() {
   );
 }
 
+/** hint — only extra words for the settings search; it is never shown. */
 type Item = { id: string; label: string; hint?: string; wide?: boolean; render: () => ReactNode };
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
 
@@ -244,19 +241,7 @@ function useSections(): Section[] {
       icon: "user",
       title: t("settings.profile"),
       items: [
-        {
-          id: "display-name",
-          label: t("settings.displayName"),
-          hint: t("settings.nameHint"),
-          render: () => <DisplayName />,
-        },
-      ],
-    },
-    {
-      id: "general",
-      icon: "user",
-      title: t("settings.s_general"),
-      items: [
+        { id: "display-name", label: t("settings.displayName"), render: () => <DisplayName /> },
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
@@ -282,7 +267,6 @@ function useSections(): Section[] {
         {
           id: "new_in",
           label: t("settings.new_in"),
-          hint: t("settings.new_in_hint"),
           render: () => <NewInField />,
         },
       ],
@@ -336,7 +320,6 @@ function useSections(): Section[] {
       items: CORE_PLUGINS.map((id) => ({
         id,
         label: t(`settings.core.${id}`),
-        hint: t(`settings.core_hint.${id}`),
         render: () => <CoreToggle id={id} />,
       })),
     },
@@ -344,10 +327,12 @@ function useSections(): Section[] {
 }
 
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
-export function SettingsView({ initial = "general", titleId }: { initial?: string; titleId?: string }) {
+export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
   const sections = useSections();
-  const [current, setCurrent] = useState(initial);
+  const [current, setCurrent] = useState(() =>
+    sections.some((x) => x.id === initial) ? initial : "profile",
+  );
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
@@ -404,7 +389,7 @@ export function SettingsView({ initial = "general", titleId }: { initial?: strin
                   {it.render()}
                 </div>
               ) : (
-                <Row key={it.id} label={it.label} hint={it.hint}>
+                <Row key={it.id} label={it.label}>
                   {it.render()}
                 </Row>
               ),

@@ -91,14 +91,14 @@
   "speech": {
     "title": "Dictation",
     "models": "Transcription models",
-    "privacy": "Recordings are transcribed on the computer running your amemo service. Only the transcript is added to your draft. Up to three minutes per recording.",
+    "privacy": "Transcribed locally, up to 3 minutes at a time",
     "language": "Spoken language",
     "auto": "Auto-detect Russian or English",
     "megabytes": "About {{size}} MB",
     "active": "In use",
     "use": "Use model",
     "download": "Download",
-    "custom": "Other multilingual CTranslate2 Whisper model on Hugging Face",
+    "custom": "Other Whisper model (CTranslate2)",
     "downloading": "Downloading {{model}}…",
     "loading": "Loading dictation settings…",
     "idle": "Dictate a thought",
@@ -315,28 +315,17 @@
   },
   "settings": {
     "profile": "Profile",
-    "displayName": "What should we call you?",
+    "displayName": "Name",
     "namePlaceholder": "Your name",
-    "nameHint": "Used in the greeting on this device.",
-    "folder_depth": "Folder nesting",
-    "folder_depth_hint": "How many folder levels can be created. Nested folders that already exist are always shown.",
-    "depth_1": "One level",
-    "depth_2": "Two levels",
-    "depth_3": "Three levels",
     "title": "Settings",
     "theme": "Theme",
     "language": "Language",
     "who": "Signed in as",
     "service": "Service",
     "version": "amemo version",
-    "map_label": "Memory Map label length",
-    "map_label_hint": "Choose how many characters to show on the map. Select a record to see its full title.",
-    "map_label_n": "{{n}} characters",
-    "new_in": "Where new records go",
-    "new_in_root": "Empty — the root",
-    "new_in_hint": "A folder path, as in Obsidian, e.g. “Inbox” or “Projects/Campus”. Empty means the root. A missing folder appears with the first note. Agents' records go to the root.",
+    "new_in": "Folder for new records",
+    "new_in_root": "Root",
     "base_unnamed": "unnamed",
-    "s_general": "General",
     "s_appearance": "Appearance",
     "s_files": "Files and links",
     "s_hotkeys": "Hotkeys",
@@ -353,11 +342,6 @@
       "map.home": "Memory Map",
       "map.record": "Neighbourhood on a record",
       "map.entity": "Map on the object page"
-    },
-    "core_hint": {
-      "map.home": "Show the graph of notes and their links.",
-      "map.record": "The Neighbourhood tab in the record's right panel.",
-      "map.entity": "The object’s neighbourhood in the right column."
     }
   },
   "theme": {
@@ -1165,8 +1149,7 @@
     "remember": "Remember on this device",
     "enter": "Sign in",
     "rejected": "The token did not work: a typo, or it was revoked. Ask the owner for a new one.",
-    "leave": "Sign out",
-    "leave_hint": "The token will be erased from this device."
+    "leave": "Sign out"
   },
   "updates": {
     "title": "Version and updates",
@@ -1177,8 +1160,8 @@
     "install": "Update now",
     "auto": "Update automatically",
     "check": "Check now",
-    "manual_docker": "amemo runs in Docker: the service does not update itself — update the image.",
-    "manual_source": "amemo is installed from source or not from PyPI: update it the same way.",
+    "manual_docker": "In Docker, update the image",
+    "manual_source": "Update the way you installed amemo",
     "release": "Release {{v}}",
     "state_idle": "No update in progress",
     "state_checking": "Checking for updates",
@@ -1190,7 +1173,7 @@
     "badge_details": "View update details in Settings",
     "reload_text": "amemo was updated to {{v}} — reload the page",
     "reload": "Reload",
-    "locked": "The amemo app installs updates: turn automatic updates on or off in the amemo tray icon menu, «Update automatically»."
+    "locked": "Auto-update is in the amemo tray menu"
   },
   "window": {
     "minimize": "Minimize",

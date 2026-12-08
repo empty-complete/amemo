@@ -81,7 +81,7 @@ test("the next note is actually stored in the moved default folder", async ({ pa
   await row(page, branch.name).press("Control+,");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Files and links" }).click();
-  const field = dialog.getByRole("combobox", { name: "Where new records go" });
+  const field = dialog.getByRole("combobox", { name: "Folder for new records" });
   await field.fill(branch.folder);
   await field.press("Enter");
   await dialog.getByRole("button", { name: "Close" }).click();

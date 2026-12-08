@@ -302,10 +302,13 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();
   await page.keyboard.press("Control+Comma");
   const win = page.getByRole("dialog", { name: "Настройки" });
-  await expect(win.getByRole("button", { name: "Общие" })).toHaveAttribute("aria-current", "page");
+  await expect(win.getByRole("button", { name: "Профиль", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("папк");
   // поле пути с подсказками папок (datalist) — для доступности это combobox
-  await expect(win.getByRole("combobox", { name: "Куда класть новые записи" })).toBeVisible();
+  await expect(win.getByRole("combobox", { name: "Папка для новых записей" })).toBeVisible();
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("");
   await win.getByRole("button", { name: "Плагины ядра" }).click();
   await win.getByRole("switch", { name: "Карта памяти", exact: true }).uncheck();

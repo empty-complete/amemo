@@ -12,9 +12,9 @@ const subscribe = (f: () => void) => {
 
 let open: string | null = null;
 
-/** Открыть окно настроек на разделе (по умолчанию — «Общие»); null — закрыть. */
+/** Открыть окно настроек на разделе (по умолчанию — «Профиль»); null — закрыть. */
 export const settingsWindow = {
-  open(section = "general") {
+  open(section = "profile") {
     open = section;
     emit();
   },

@@ -79,7 +79,7 @@ test("the profile personalizes the greeting and related thoughts lead to a real 
   await page.goto("./");
   await page.getByRole("button", { name: /Профиль$/u }).click();
   const settings = page.getByRole("dialog");
-  await settings.getByRole("textbox", { name: "Как к вам обращаться?" }).fill("Саша");
+  await settings.getByRole("textbox", { name: "Имя", exact: true }).fill("Саша");
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(page.getByRole("heading", { name: /, Саша$/ })).toBeVisible();
