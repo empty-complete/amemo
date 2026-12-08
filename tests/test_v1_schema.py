@@ -206,3 +206,11 @@ def test_server_ids_match_schema():
     atom = {**RECORDS["Atom"], "id": str(uuid7()), "about": [f"ent:{uuid7()}"], "changeset": str(uuid7())}
     assert pydantic_errors("Atom", atom) == []
     assert json_errors("Atom", atom) == []
+
+
+def test_atom_accepts_object_fields():
+    payload = {"kind": "edition", "label": {"ru": "СП 20.13330.2016"}, "description": {"ru": "Нагрузки и воздействия"},
+               "external_ids": {"wikidata": "Q000000"},
+               "edition_of": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003", "valid_from": "2017-06-04"}
+    assert pydantic_errors("AtomPayload", payload) == []
+    assert json_errors("AtomPayload", payload) == []

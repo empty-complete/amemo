@@ -212,6 +212,34 @@
             "null"
           ]
         },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LangString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edition_of": {
+          "description": "Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).",
+          "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_ids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalIds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "folder": {
           "description": "Папка записи — метаданные, не часть ревизии (amemo/folders.py); null — без папки.",
           "type": [
@@ -481,6 +509,34 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LangString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edition_of": {
+          "description": "Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).",
+          "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_ids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalIds"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "key": {
@@ -1739,6 +1795,18 @@
       "description": "Правило шаблона для поля. path — через точку; [] — каждый элемент списка, ставится у промежуточных списков (sources[].edition). Правило с [] относится к каждому элементу: у нормы каждый источник — сам документ. required — поле непустое: список — хотя бы один элемент, текст — непустой ru, объект — хотя бы одно непустое поле. min_count — не меньше N элементов (для N больше 1; для одного — required). selector_types — хотя бы один селектор из перечня, с учётом цепочки refined_by. entity_classes — класс сущности, на которую ведёт ссылка. ucum — значение — код UCUM. severity по умолчанию — violation.",
       "properties": {
         "entity_classes": {
+          "description": "Устарело — читается как kinds.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kinds": {
+          "description": "Вид атома, на который ведёт ссылка.",
           "items": {
             "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
@@ -1874,7 +1942,8 @@
       "description": "Семья вида атома (Concept.family, спецификация подпроекта 4, разд. 1.2): откуда знание — из документа или из работы. По ней интерфейс группирует виды и раскрашивает граф. Вид без family считается work.",
       "enum": [
         "source",
-        "work"
+        "work",
+        "object"
       ],
       "title": "KindFamily",
       "type": "string"
@@ -2314,6 +2383,72 @@
       "title": "ParameterRule",
       "type": "object"
     },
+    "PropertyCard": {
+      "additionalProperties": false,
+      "description": "Свойства записи amem.card/2 (profile.card): поля профиля её вида, величины вне профиля (extra), сводка и свойства предков по part_of. Как amem.card/1, но запись — в поле record. Вычисляется, не хранится.",
+      "properties": {
+        "ancestors": {
+          "items": {
+            "$ref": "#/$defs/Any"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extra": {
+          "items": {
+            "$ref": "#/$defs/Any"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/CardField"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "format": {
+          "pattern": "^amem\\.card/2$",
+          "type": "string"
+        },
+        "profile": {
+          "description": "Шаблон вида с профилем (code@version) или пусто, если профиля нет.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record": {
+          "$ref": "#/$defs/Any"
+        },
+        "summary": {
+          "$ref": "#/$defs/Any"
+        },
+        "templates": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "format",
+        "record",
+        "summary"
+      ],
+      "title": "PropertyCard",
+      "type": "object"
+    },
     "Provenance": {
       "additionalProperties": false,
       "description": "Происхождение записи при переносе между базами (задел под хаб, разд. 5 спеки amemo).",
@@ -2439,6 +2574,18 @@
           ]
         },
         "to_classes": {
+          "description": "Устарело — читается как to_kinds.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "to_kinds": {
+          "description": "Вид атома на другом конце связи.",
           "items": {
             "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
@@ -2839,6 +2986,13 @@
       "additionalProperties": false,
       "description": "Шаблон вида атома, класса сущности или вида связи (applies_to) — или интерфейс (applies_to пуст): интерфейс действует на все записи своего target, даже если у вида нет своего шаблона. extends — интерфейсы и шаблоны того же target, без циклов; применяются слева направо, затем свои правила. Правила сводятся по path: правило потомка заменяет правило предка с тем же path. Данные с версией (semver).",
       "properties": {
+        "abstract": {
+          "description": "Только для extends — без applies_to, но не интерфейс — сам не применяется (спецификация objects-as-atoms, разд. 2.2).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "applies_to": {
           "pattern": "^[a-z][a-z0-9_]*$",
           "type": [
@@ -2899,7 +3053,7 @@
           ]
         },
         "parameters": {
-          "description": "Профиль параметров — только у target entity.",
+          "description": "Профиль величин вида.",
           "items": {
             "$ref": "#/$defs/ParameterRule"
           },

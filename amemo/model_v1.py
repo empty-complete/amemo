@@ -338,6 +338,7 @@ class KindFamily(str, Enum):
     """
     source = "source"
     work = "work"
+    object = "object"
 
 
 
@@ -791,6 +792,9 @@ class AtomPayload(ConfiguredBaseModel):
     body: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     aliases: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     codes: Optional[list[str]] = Field(default=None, description="""Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
+    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'Template']} })
+    external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
+    edition_of: Optional[str] = Field(default=None, description="""Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     retrieval_context: Optional[LangString] = Field(default=None, description="""Фраза агента к контексту поиска; остальное сервер собирает сам.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     content: Optional[Content] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     qualifiers: Optional[list[Qualifier]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Value', 'AtomPayload', 'LinkPayload']} })
@@ -843,6 +847,19 @@ class AtomPayload(ConfiguredBaseModel):
                     raise ValueError(err_msg)
         elif isinstance(v, str) and not pattern.fullmatch(v):
             err_msg = f"Invalid kind format: {v}"
+            raise ValueError(err_msg)
+        return v
+
+    @field_validator('edition_of')
+    def pattern_edition_of(cls, v):
+        pattern=re.compile(r"^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid edition_of format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid edition_of format: {v}"
             raise ValueError(err_msg)
         return v
 
@@ -940,6 +957,9 @@ class Atom(AtomPayload):
     body: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     aliases: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     codes: Optional[list[str]] = Field(default=None, description="""Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
+    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'Template']} })
+    external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
+    edition_of: Optional[str] = Field(default=None, description="""Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     retrieval_context: Optional[LangString] = Field(default=None, description="""Фраза агента к контексту поиска; остальное сервер собирает сам.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     content: Optional[Content] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload']} })
     qualifiers: Optional[list[Qualifier]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Value', 'AtomPayload', 'LinkPayload']} })
@@ -1073,6 +1093,19 @@ class Atom(AtomPayload):
             raise ValueError(err_msg)
         return v
 
+    @field_validator('edition_of')
+    def pattern_edition_of(cls, v):
+        pattern=re.compile(r"^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid edition_of format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid edition_of format: {v}"
+            raise ValueError(err_msg)
+        return v
+
     @field_validator('about')
     def pattern_about(cls, v):
         pattern=re.compile(r"^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$")
@@ -1134,9 +1167,9 @@ class EntityPayload(ConfiguredBaseModel):
                        'Activity']} })
     aliases: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     codes: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
-    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload', 'Template']} })
-    external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload']} })
-    edition_of: Optional[str] = Field(default=None, description="""Только у класса edition — норматив или документ, редакцией которого она является.""", json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload']} })
+    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'Template']} })
+    external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
+    edition_of: Optional[str] = Field(default=None, description="""Только у класса edition — норматив или документ, редакцией которого она является.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     valid_from: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     valid_to: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     sources: Optional[list[Source]] = Field(default=None, description="""Файлы, которыми представлена сущность (для документа и редакции), или откуда она известна.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'CardField']} })
@@ -1243,9 +1276,9 @@ class Entity(EntityPayload):
                        'Activity']} })
     aliases: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     codes: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
-    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload', 'Template']} })
-    external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload']} })
-    edition_of: Optional[str] = Field(default=None, description="""Только у класса edition — норматив или документ, редакцией которого она является.""", json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload']} })
+    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'Template']} })
+    external_ids: Optional[ExternalIds] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
+    edition_of: Optional[str] = Field(default=None, description="""Только у класса edition — норматив или документ, редакцией которого она является.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     valid_from: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     valid_to: Optional[date] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload']} })
     sources: Optional[list[Source]] = Field(default=None, description="""Файлы, которыми представлена сущность (для документа и редакции), или откуда она известна.""", json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'CardField']} })
@@ -1735,7 +1768,8 @@ class FieldRule(ConfiguredBaseModel):
     severity: Optional[Severity] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule', 'RequiredLink', 'CheckIssue']} })
     ucum: Optional[bool] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule']} })
     selector_types: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule']} })
-    entity_classes: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule']} })
+    kinds: Optional[list[str]] = Field(default=None, description="""Вид атома, на который ведёт ссылка.""", json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule']} })
+    entity_classes: Optional[list[str]] = Field(default=None, description="""Устарело — читается как kinds.""", json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule']} })
     skip_if_set: Optional[str] = Field(default=None, description="""Путь до поля того же тела; если оно непусто, правило не применяется.""", json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule']} })
     message: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule', 'CheckIssue']} })
 
@@ -1762,6 +1796,19 @@ class FieldRule(ConfiguredBaseModel):
                     raise ValueError(err_msg)
         elif isinstance(v, str) and not pattern.fullmatch(v):
             err_msg = f"Invalid selector_types format: {v}"
+            raise ValueError(err_msg)
+        return v
+
+    @field_validator('kinds')
+    def pattern_kinds(cls, v):
+        pattern=re.compile(r"^[a-z][a-z0-9_]*$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid kinds format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid kinds format: {v}"
             raise ValueError(err_msg)
         return v
 
@@ -1796,7 +1843,8 @@ class RequiredLink(ConfiguredBaseModel):
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
     rel: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['LinkPayload', 'RequiredLink']} })
-    to_classes: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['RequiredLink']} })
+    to_kinds: Optional[list[str]] = Field(default=None, description="""Вид атома на другом конце связи.""", json_schema_extra = { "linkml_meta": {'domain_of': ['RequiredLink']} })
+    to_classes: Optional[list[str]] = Field(default=None, description="""Устарело — читается как to_kinds.""", json_schema_extra = { "linkml_meta": {'domain_of': ['RequiredLink']} })
     severity: Optional[Severity] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FieldRule', 'RequiredLink', 'CheckIssue']} })
 
     @field_validator('rel')
@@ -1809,6 +1857,19 @@ class RequiredLink(ConfiguredBaseModel):
                     raise ValueError(err_msg)
         elif isinstance(v, str) and not pattern.fullmatch(v):
             err_msg = f"Invalid rel format: {v}"
+            raise ValueError(err_msg)
+        return v
+
+    @field_validator('to_kinds')
+    def pattern_to_kinds(cls, v):
+        pattern=re.compile(r"^[a-z][a-z0-9_]*$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid to_kinds format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid to_kinds format: {v}"
             raise ValueError(err_msg)
         return v
 
@@ -2002,18 +2063,47 @@ class Card(ConfiguredBaseModel):
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
-    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'BundleManifest', 'CheckReport']} })
+    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'BundleManifest', 'CheckReport']} })
     entity: Any = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card']} })
-    profile: Optional[str] = Field(default=None, description="""Шаблон класса с профилем (code@version) или пусто, если профиля нет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Card']} })
-    templates: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'CheckReport']} })
-    fields: Optional[list[CardField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'Template', 'TemplateUi']} })
-    extra: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card']} })
-    summary: Any = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card']} })
-    ancestors: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card']} })
+    profile: Optional[str] = Field(default=None, description="""Шаблон класса с профилем (code@version) или пусто, если профиля нет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+    templates: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'CheckReport']} })
+    fields: Optional[list[CardField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'Template', 'TemplateUi']} })
+    extra: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+    summary: Any = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+    ancestors: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
 
     @field_validator('format')
     def pattern_format(cls, v):
         pattern=re.compile(r"^amem\.card/1$")
+        if isinstance(v, list):
+            for element in v:
+                if isinstance(element, str) and not pattern.fullmatch(element):
+                    err_msg = f"Invalid format format: {element}"
+                    raise ValueError(err_msg)
+        elif isinstance(v, str) and not pattern.fullmatch(v):
+            err_msg = f"Invalid format format: {v}"
+            raise ValueError(err_msg)
+        return v
+
+
+class PropertyCard(ConfiguredBaseModel):
+    """
+    Свойства записи amem.card/2 (profile.card): поля профиля её вида, величины вне профиля (extra), сводка и свойства предков по part_of. Как amem.card/1, но запись — в поле record. Вычисляется, не хранится.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
+
+    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'BundleManifest', 'CheckReport']} })
+    record: Any = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['PropertyCard']} })
+    profile: Optional[str] = Field(default=None, description="""Шаблон вида с профилем (code@version) или пусто, если профиля нет.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+    templates: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'CheckReport']} })
+    fields: Optional[list[CardField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'Template', 'TemplateUi']} })
+    extra: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+    summary: Any = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+    ancestors: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard']} })
+
+    @field_validator('format')
+    def pattern_format(cls, v):
+        pattern=re.compile(r"^amem\.card/2$")
         if isinstance(v, list):
             for element in v:
                 if isinstance(element, str) and not pattern.fullmatch(element):
@@ -2031,7 +2121,7 @@ class BundleManifest(ConfiguredBaseModel):
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
-    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'BundleManifest', 'CheckReport']} })
+    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'BundleManifest', 'CheckReport']} })
     created_at: datetime  = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Atom',
                        'Entity',
                        'Link',
@@ -2105,12 +2195,13 @@ class Template(ConfiguredBaseModel):
     version: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
     target: TemplateTarget = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Template', 'ReviewItem']} })
     applies_to: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
+    abstract: Optional[bool] = Field(default=None, description="""Только для extends — без applies_to, но не интерфейс — сам не применяется (спецификация objects-as-atoms, разд. 2.2).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
     extends: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
-    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['EntityPayload', 'Template']} })
-    fields: Optional[list[FieldRule]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'Template', 'TemplateUi']} })
+    description: Optional[LangString] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'EntityPayload', 'Template']} })
+    fields: Optional[list[FieldRule]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'Template', 'TemplateUi']} })
     links: Optional[LinkRules] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Bundle', 'Template']} })
     high_risk: Optional[list[HighRiskRule]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
-    parameters: Optional[list[ParameterRule]] = Field(default=None, description="""Профиль параметров — только у target entity.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
+    parameters: Optional[list[ParameterRule]] = Field(default=None, description="""Профиль величин вида.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
     ui: Optional[TemplateUi] = Field(default=None, description="""Как показывать вид в интерфейсе — форма, текст, блоки страницы (TemplateUi).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Template']} })
 
     @field_validator('code')
@@ -2213,7 +2304,7 @@ class TemplateUi(ConfiguredBaseModel):
 
     body: Optional[TemplateBody] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     widgets: Optional[list[TemplateWidget]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateUi']} })
-    fields: Optional[list[TemplateUiField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'Template', 'TemplateUi']} })
+    fields: Optional[list[TemplateUiField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'Template', 'TemplateUi']} })
 
 
 class Agent(ConfiguredBaseModel):
@@ -2374,11 +2465,11 @@ class CheckReport(ConfiguredBaseModel):
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
-    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'BundleManifest', 'CheckReport']} })
+    format: str = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'BundleManifest', 'CheckReport']} })
     levels: Any = Field(default=..., json_schema_extra = { "linkml_meta": {'domain_of': ['CheckReport']} })
     issues: Optional[list[CheckIssue]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['CheckReport']} })
     degraded: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['CheckReport']} })
-    templates: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'CheckReport']} })
+    templates: Optional[list[str]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'CheckReport']} })
     records: Optional[list[Any]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['CheckReport']} })
 
     @field_validator('format')
@@ -2628,6 +2719,7 @@ ParameterRule.model_rebuild()
 ParameterDefault.model_rebuild()
 CardField.model_rebuild()
 Card.model_rebuild()
+PropertyCard.model_rebuild()
 BundleManifest.model_rebuild()
 Template.model_rebuild()
 TemplateUiField.model_rebuild()

@@ -420,6 +420,8 @@ enums:
         annotations: {label_ru: "источник", label_en: "source", definition_ru: "Знание взято из документа: факт, параметр, термин, требование, норма, формула."}
       work:
         annotations: {label_ru: "работа", label_en: "work", definition_ru: "Знание появилось в работе: решение, урок, методика, вопрос, заметка."}
+      object:
+        annotations: {label_ru: "объект", label_en: "object", definition_ru: "Именованный предмет: проект, документ, редакция, организация, человек, место, программа, тема, изделие."}
 
 classes:
   Any:
@@ -662,6 +664,15 @@ classes:
       codes:
         description: Марки, обозначения, символы целиком — m10, dn50, w0, 10.1.
         multivalued: true
+      description:
+        range: LangString
+        inlined: true
+      external_ids:
+        range: ExternalIds
+        inlined: true
+      edition_of:
+        description: Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).
+        pattern: '^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$'
       retrieval_context:
         description: Фраза агента к контексту поиска; остальное сервер собирает сам.
         range: LangString
@@ -978,7 +989,13 @@ classes:
         range: string
         pattern: '^[a-z][a-z0-9_]*$'
         multivalued: true
+      kinds:
+        description: Вид атома, на который ведёт ссылка.
+        range: string
+        pattern: '^[a-z][a-z0-9_]*$'
+        multivalued: true
       entity_classes:
+        description: Устарело — читается как kinds.
         range: string
         pattern: '^[a-z][a-z0-9_]*$'
         multivalued: true
@@ -995,7 +1012,13 @@ classes:
         range: string
         pattern: '^[a-z][a-z0-9_]*$'
         required: true
+      to_kinds:
+        description: Вид атома на другом конце связи.
+        range: string
+        pattern: '^[a-z][a-z0-9_]*$'
+        multivalued: true
       to_classes:
+        description: Устарело — читается как to_kinds.
         range: string
         pattern: '^[a-z][a-z0-9_]*$'
         multivalued: true
@@ -1088,6 +1111,24 @@ classes:
       summary: {range: Any, required: true}
       ancestors: {range: Any, multivalued: true}
 
+  PropertyCard:
+    description: >-
+      Свойства записи amem.card/2 (profile.card): поля профиля её вида, величины вне профиля (extra), сводка и
+      свойства предков по part_of. Как amem.card/1, но запись — в поле record. Вычисляется, не хранится.
+    attributes:
+      format: {required: true, pattern: '^amem\.card/2$'}
+      record: {range: Any, required: true}
+      profile:
+        description: Шаблон вида с профилем (code@version) или пусто, если профиля нет.
+      templates: {multivalued: true}
+      fields:
+        range: CardField
+        multivalued: true
+        inlined_as_list: true
+      extra: {range: Any, multivalued: true}
+      summary: {range: Any, required: true}
+      ancestors: {range: Any, multivalued: true}
+
   BundleManifest:
     description: >-
       Манифест подборки amem.bundle/1 (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав
@@ -1135,6 +1176,9 @@ classes:
         required: true
       applies_to:
         pattern: '^[a-z][a-z0-9_]*$'
+      abstract:
+        range: boolean
+        description: Только для extends — без applies_to, но не интерфейс — сам не применяется (спецификация objects-as-atoms, разд. 2.2).
       extends:
         multivalued: true
         pattern: '^[a-z][a-z0-9_]*$'
@@ -1152,7 +1196,7 @@ classes:
         range: HighRiskRule
         multivalued: true
       parameters:
-        description: Профиль параметров — только у target entity.
+        description: Профиль величин вида.
         range: ParameterRule
         multivalued: true
         inlined_as_list: true
