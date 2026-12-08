@@ -59,6 +59,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   const live = useRef(props);
   live.current = props;
   const nodes = useRef(new Map<string, N>());
+  /** Records from small to large: larger ones are painted and hit on top of the small ones they overlap. */
+  const order = useRef<N[]>([]);
   const flashes = useRef(new Map<string, number>());
   const needFit = useRef(true);
   const fit = useRef({ zoom: props.initialCamera?.fitZoom ?? 0, at: 0 });
@@ -133,12 +135,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         const hidden = live.current.hidden;
         return !hidden?.has(idOf(l.source)) && !hidden?.has(idOf(l.target));
       })
-      .nodePointerAreaPaint((n, color, ctx, scale) => {
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(n.x ?? 0, n.y ?? 0, paintRadius(n.r + 4, scale), 0, Math.PI * 2);
-        ctx.fill();
-      })
+      .nodePointerAreaPaint(paintHitArea)
       .linkColor((l) => {
         const p = live.current;
         const style = linkStyle.current;
@@ -184,15 +181,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         engine.release();
       })
       .onRenderFramePost((ctx, scale) => {
-        paintNodes(
-          ctx,
-          nodes.current.values(),
-          scale,
-          live.current,
-          viewBox(ctx),
-          flashes.current,
-          performance.now(),
-        );
+        paintNodes(ctx, order.current, scale, live.current, viewBox(ctx), flashes.current, performance.now());
         drawLabels(ctx, scale, live.current, nodes.current, fit.current.zoom);
       })
       .onEngineStop(() => {
@@ -209,6 +198,11 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     g.d3Force("charge", null).d3Force("center", null);
     const link = g.d3Force("link") as unknown as { distance?: (f: (l: L) => number) => void } | undefined;
     link?.distance?.((l) => l.rest ?? restLength());
+    // force-graph finds the pressed record on its hover canvas, which it repaints at most every 800 ms. A press soon
+    // after the camera moved (a large map still easing into its first fit) read the old picture there, found no
+    // record and panned instead of dragging. Setting the hit painter again flushes the pending repaint first.
+    const freshHits = () => g.nodePointerAreaPaint(paintHitArea);
+    el.addEventListener("pointerdown", freshHits, { capture: true });
     let resizeT: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       const { clientWidth: width, clientHeight: height } = el;
@@ -226,6 +220,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     return () => {
       clearTimeout(resizeT);
       ro.disconnect();
+      el.removeEventListener("pointerdown", freshHits, { capture: true });
       engine.stop();
       physics.current = null;
       g._destructor();
@@ -260,6 +255,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     if (!incremental && [...next.values()].some((n) => n.x == null))
       fillPositions(next.values(), placeMap(props.model), 2);
     nodes.current = next;
+    order.current = [...next.values()].sort((a, b) => a.r - b.r);
     if (!incremental) g.warmupTicks(0).cooldownTicks(0);
     else if (props.reducedMotion) g.warmupTicks(300).cooldownTicks(0);
     else g.warmupTicks(0).cooldownTicks(Number.POSITIVE_INFINITY);
@@ -267,7 +263,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       ...l,
       rest: restLength(next.get(l.source), next.get(l.target)),
     }));
-    g.graphData({ nodes: [...next.values()], links });
+    g.graphData({ nodes: order.current, links });
     physics.current?.setGraph(next, links, props.model.neighbours);
     if (incremental) {
       // укладывается только новый атом: остальные на миг закреплены
@@ -385,6 +381,28 @@ function fitCapped(g: ForceGraph<N, L>, reduced: boolean, fit: { at: number; zoo
 
 function withAlpha(color: string, a: number) {
   return `color-mix(in oklab, ${color} ${Math.round(a * 100)}%, transparent)`;
+}
+
+/**
+ * A record's hit area on force-graph's hover canvas: a square on whole device pixels. force-graph names the record
+ * under the pointer by the colour of one pixel there. Anti-aliased circle edges blend the colours of overlapping
+ * records into a colour that names no record, so on a dense overview (10 000 records) a press on a record often
+ * started a pan instead of a drag. Squares on whole pixels are never blended.
+ */
+function paintHitArea(n: N, color: string, ctx: CanvasRenderingContext2D, scale: number) {
+  if (n.x == null || n.y == null) return;
+  const m = ctx.getTransform();
+  const half = paintRadius(n.r + 4, scale) * m.a;
+  const cx = m.a * n.x + m.e;
+  const cy = m.d * n.y + m.f;
+  const x0 = Math.round(cx - half);
+  const y0 = Math.round(cy - half);
+  const x1 = Math.max(x0 + 1, Math.round(cx + half));
+  const y1 = Math.max(y0 + 1, Math.round(cy + half));
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = color;
+  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.setTransform(m);
 }
 
 /** The visible part of the graph in graph units, from the canvas transform. */
