@@ -122,20 +122,23 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
   const keeper = connections.agents.find((a) => a.slot === "linker");
   const reviewer = connections.agents.find((a) => a.slot === "reviewer");
   const error = save.error ?? act.change.error ?? providers.error;
+  // the agent list comes from the service: until it answers there is nothing to choose from
+  const loading = providers.isPending && <p className="muted">{t("chat.loading")}</p>;
   return (
     <>
       <h3>{t("keeper.h_connection")}</h3>
-      {keeper && (
-        <AgentRows
-          key={`linker/${keeper.client}:${keeper.model}/${list.length}`}
-          agent={keeper}
-          providers={list}
-          label={t("keeper.agent")}
-          modelLabel={t("keeper.model")}
-          busy={save.isPending}
-          onSave={(profile) => save.mutate({ slot: "linker", profile })}
-        />
-      )}
+      {keeper &&
+        (loading || (
+          <AgentRows
+            key={`linker/${keeper.client}:${keeper.model}/${list.length}`}
+            agent={keeper}
+            providers={list}
+            label={t("keeper.agent")}
+            modelLabel={t("keeper.model")}
+            busy={save.isPending}
+            onSave={(profile) => save.mutate({ slot: "linker", profile })}
+          />
+        ))}
       <Row label={t("keeper.independent")}>
         <Switch
           label={t("keeper.independent")}
@@ -149,17 +152,19 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
           }
         />
       </Row>
-      {connections.independent_review && reviewer && (
-        <AgentRows
-          key={`reviewer/${reviewer.client}:${reviewer.model}/${list.length}`}
-          agent={reviewer}
-          providers={list}
-          label={t("keeper.reviewer_agent")}
-          modelLabel={t("keeper.reviewer_model")}
-          busy={save.isPending}
-          onSave={(profile) => save.mutate({ slot: "reviewer", profile })}
-        />
-      )}
+      {connections.independent_review &&
+        reviewer &&
+        (loading || (
+          <AgentRows
+            key={`reviewer/${reviewer.client}:${reviewer.model}/${list.length}`}
+            agent={reviewer}
+            providers={list}
+            label={t("keeper.reviewer_agent")}
+            modelLabel={t("keeper.reviewer_model")}
+            busy={save.isPending}
+            onSave={(profile) => save.mutate({ slot: "reviewer", profile })}
+          />
+        ))}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       <h3>
         {t("keeper.h_providers")}{" "}

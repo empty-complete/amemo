@@ -126,6 +126,8 @@ test.describe("English memory map", () => {
     const filters = page.getByRole("region", { name: "Memory Map filters" });
     await expect(filters).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(before);
+    // the panel slides in from the right; measure where it rests
+    await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const panel = await filters.boundingBox();
     const stage = await page.locator(".home__stage").boundingBox();
     if (!panel || !stage) throw new Error("no layout");
