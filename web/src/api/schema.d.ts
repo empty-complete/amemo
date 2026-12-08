@@ -969,13 +969,52 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the vault keeper, optional independent reviewer, installed clients and live keeper activity. */
+        /** Read the keeper, the optional second model, and live keeper activity. */
         get: operations["getChatAgents"];
         /**
-         * Choose the personal vault keeper or its optional independent reviewer.
-         * @description Only the signed-in vault owner can choose a client. After an explicit connection, unconfigured slots stay disconnected. A single linker can submit proposals for later independent review.
+         * Choose the keeper or, with checking by another model on, the second model.
+         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model.
          */
         put: operations["configureChatAgent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent providers with installation and sign-in state; only the signed-in vault owner. */
+        get: operations["getAgentProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/providers/{provider}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Models the connected provider offers; only the signed-in vault owner.
+         * @description 404 not_found — the provider is not listed; 409 executor_missing or auth_required; 503 models_unavailable.
+         */
+        get: operations["getProviderModels"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1035,7 +1074,7 @@ export interface paths {
         get: operations["getMaintenance"];
         /**
          * Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access
-         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
+         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
          */
         put: operations["putMaintenance"];
         post?: never;
@@ -1778,10 +1817,10 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
             /**
-             * @description manual — a person's link; accepted — a machine link published after an independent review of two exact revisions; unknown — any other machine link (legacy or imported, no review record).
+             * @description manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record).
              * @enum {string}
              */
-            review_class?: "manual" | "accepted" | "unknown";
+            review_class?: "manual" | "accepted" | "reviewed" | "unknown";
         };
         ChangeEvent: {
             /** @enum {string} */
@@ -2329,8 +2368,11 @@ export interface components {
             client: string;
             /** @description Exact model ID passed with --model */
             model: string;
-            /** @enum {string} */
-            source: "env" | "settings" | "default";
+            /**
+             * @description keeper — the keeper reviews its own proposals (checking by another model is off)
+             * @enum {string}
+             */
+            source: "env" | "settings" | "default" | "keeper";
             available: boolean;
             /** @description executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
             reason: string | null;
@@ -2361,6 +2403,34 @@ export interface components {
         };
         /** @enum {string} */
         ChatSlot: "linker" | "reviewer";
+        AgentProvider: {
+            /** @description claude | chatgpt | openai | opencode | antigravity */
+            id: string;
+            name: string;
+            /** @description Executor client: claude-code | codex | codex-api | opencode */
+            client: string;
+            installed: boolean;
+            account: {
+                /** @enum {string} */
+                state: "signed_in" | "api_key" | "signed_out" | "missing" | "unknown";
+                /** @description Account e-mail or organization when the CLI reports it */
+                label: string | null;
+            };
+        };
+        AgentProviders: {
+            providers: components["schemas"]["AgentProvider"][];
+        };
+        ProviderModels: {
+            provider: string;
+            /** @enum {string} */
+            source: "cli" | "api" | "aliases";
+            models: {
+                id: string;
+                label: string;
+                /** @description false — an alias; saving it stores the exact ID one minimal run reports */
+                exact: boolean;
+            }[];
+        };
         ChatAgents: {
             activity: {
                 /** @enum {string} */
@@ -2369,14 +2439,7 @@ export interface components {
             };
             enabled: boolean;
             paused: boolean;
-            clients: {
-                client: string;
-                model: string;
-                available: boolean;
-                reason?: string | null;
-                /** @description Supports independent model evidence for maintenance. */
-                observable?: boolean;
-            }[];
+            independent_review: boolean;
             agents: (components["schemas"]["MaintenanceExecutor"] & {
                 slot: components["schemas"]["ChatSlot"];
                 connected: boolean;
@@ -2423,6 +2486,8 @@ export interface components {
             enabled: boolean;
             /** @default false */
             allow_clarity: boolean;
+            /** @description «Проверять другой моделью»; off by default */
+            independent_review: boolean;
             paused: boolean;
             /** @enum {string} */
             state: "off" | "paused" | "idle" | "running";
@@ -2446,7 +2511,7 @@ export interface components {
             } | null;
             publication: {
                 enabled: boolean;
-                /** @description same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
+                /** @description agent_not_connected | same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned (same_model and model_unattested only with independent_review on) */
                 reason: string | null;
                 /** @description What the owner can do about it, in English */
                 label: string | null;
@@ -2469,10 +2534,6 @@ export interface components {
                 error: string | null;
             };
             runs: components["schemas"]["MaintenanceRun"][];
-            unsupported_executors: {
-                client: string;
-                reason: string;
-            }[];
         };
         UpdateStatus: {
             /** @description Текущая версия amemo */
@@ -4802,7 +4863,7 @@ export interface operations {
             content: {
                 "application/json": {
                     slot: components["schemas"]["ChatSlot"];
-                    /** @description client:exact-model or null to disconnect */
+                    /** @description client:model from the provider's list, or null to disconnect */
                     profile: string | null;
                     /** @description Enable processing after save and the vault schedule. Omitting this keeps the existing choice. */
                     process_new?: boolean;
@@ -4817,6 +4878,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentProviders: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProviders"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProviderModels: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Models */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderModels"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -4985,6 +5094,8 @@ export interface operations {
                     reviewer?: string | null;
                     /** @description Owner permission for independently reviewed wording edits. Off initially. */
                     allow_clarity?: boolean;
+                    /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
+                    independent_review?: boolean;
                 };
             };
         };

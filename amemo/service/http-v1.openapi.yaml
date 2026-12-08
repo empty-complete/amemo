@@ -1146,14 +1146,14 @@ paths:
   /chat/agents:
     get:
       operationId: getChatAgents
-      summary: Read the vault keeper, optional independent reviewer, installed clients and live keeper activity.
+      summary: Read the keeper, the optional second model, and live keeper activity.
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: configureChatAgent
-      summary: Choose the personal vault keeper or its optional independent reviewer.
-      description: Only the signed-in vault owner can choose a client. After an explicit connection, unconfigured slots stay disconnected. A single linker can submit proposals for later independent review.
+      summary: Choose the keeper or, with checking by another model on, the second model.
+      description: Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model.
       requestBody:
         required: true
         content:
@@ -1164,10 +1164,33 @@ paths:
               required: [slot, profile]
               properties:
                 slot: { $ref: "#/components/schemas/ChatSlot" }
-                profile: { type: [string, "null"], description: "client:exact-model or null to disconnect" }
+                profile: { type: [string, "null"], description: "client:model from the provider's list, or null to disconnect" }
                 process_new: { type: boolean, description: "Enable processing after save and the vault schedule. Omitting this keeps the existing choice." }
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/providers:
+    get:
+      operationId: getAgentProviders
+      summary: Agent providers with installation and sign-in state; only the signed-in vault owner.
+      parameters:
+        - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Providers, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProviders" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/providers/{provider}/models:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getProviderModels
+      summary: Models the connected provider offers; only the signed-in vault owner.
+      description: 404 not_found — the provider is not listed; 409 executor_missing or auth_required; 503 models_unavailable.
+      parameters:
+        - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Models, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderModels" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /chat/conversations/{slot}:
@@ -1248,7 +1271,7 @@ paths:
         enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed
         registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays
         paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or
-        null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy
+        null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy
         default until an owner explicitly configures agent connections; thereafter that role stays disconnected.
         An alias is 400 model_unpinned, another client 400 executor_unsupported.
       requestBody:
@@ -1265,6 +1288,7 @@ paths:
                 linker: { type: [string, "null"] }
                 reviewer: { type: [string, "null"] }
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
+                independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -2068,8 +2092,8 @@ components:
         created_at: { type: string, format: date-time }
         review_class:
           type: string
-          enum: [manual, accepted, unknown]
-          description: "manual — a person's link; accepted — a machine link published after an independent review of two exact revisions; unknown — any other machine link (legacy or imported, no review record)."
+          enum: [manual, accepted, reviewed, unknown]
+          description: "manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record)."
 
     ChangeEvent:
       type: object
@@ -2563,7 +2587,7 @@ components:
       properties:
         client: { type: string, description: "claude-code | codex | codex-api | opencode" }
         model: { type: string, description: "Exact model ID passed with --model" }
-        source: { type: string, enum: [env, settings, default] }
+        source: { type: string, enum: [env, settings, default, keeper], description: "keeper — the keeper reviews its own proposals (checking by another model is off)" }
         available: { type: boolean }
         reason: { type: [string, "null"], description: "executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected" }
     MaintenanceRun:
@@ -2584,9 +2608,43 @@ components:
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
     ChatSlot: { type: string, enum: [linker, reviewer] }
+    AgentProvider:
+      type: object
+      required: [id, name, client, installed, account]
+      properties:
+        id: { type: string, description: "claude | chatgpt | openai | opencode | antigravity" }
+        name: { type: string }
+        client: { type: string, description: "Executor client: claude-code | codex | codex-api | opencode" }
+        installed: { type: boolean }
+        account:
+          type: object
+          required: [state, label]
+          properties:
+            state: { type: string, enum: [signed_in, api_key, signed_out, missing, unknown] }
+            label: { type: [string, "null"], description: "Account e-mail or organization when the CLI reports it" }
+    AgentProviders:
+      type: object
+      required: [providers]
+      properties:
+        providers: { type: array, items: { $ref: "#/components/schemas/AgentProvider" } }
+    ProviderModels:
+      type: object
+      required: [provider, source, models]
+      properties:
+        provider: { type: string }
+        source: { type: string, enum: [cli, api, aliases] }
+        models:
+          type: array
+          items:
+            type: object
+            required: [id, label, exact]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              exact: { type: boolean, description: "false — an alias; saving it stores the exact ID one minimal run reports" }
     ChatAgents:
       type: object
-      required: [agents, clients, enabled, paused, activity]
+      required: [agents, enabled, paused, independent_review, activity]
       properties:
         activity:
           type: object
@@ -2596,17 +2654,7 @@ components:
             reason: { type: [string, "null"] }
         enabled: { type: boolean }
         paused: { type: boolean }
-        clients:
-          type: array
-          items:
-            type: object
-            required: [client, model, available]
-            properties:
-              client: { type: string }
-              model: { type: string }
-              available: { type: boolean }
-              reason: { type: [string, "null"] }
-              observable: { type: boolean, description: "Supports independent model evidence for maintenance." }
+        independent_review: { type: boolean }
         agents:
           type: array
           items:
@@ -2670,10 +2718,11 @@ components:
 
     MaintenanceStatus:
       type: object
-      required: [enabled, paused, state, checkpoint, last_success, last_run, publication, executors, pending, schedule, runs, unsupported_executors]
+      required: [enabled, paused, independent_review, state, checkpoint, last_success, last_run, publication, executors, pending, schedule, runs]
       properties:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
+        independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }
         checkpoint: { type: [string, "null"], format: date-time, description: "null: the next pass reads the whole vault" }
@@ -2693,7 +2742,7 @@ components:
           required: [enabled, reason, label]
           properties:
             enabled: { type: boolean }
-            reason: { type: [string, "null"], description: "same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected" }
+            reason: { type: [string, "null"], description: "agent_not_connected | same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned (same_model and model_unattested only with independent_review on)" }
             label: { type: [string, "null"], description: "What the owner can do about it, in English" }
         executors:
           type: object
@@ -2711,9 +2760,6 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        unsupported_executors:
-          type: array
-          items: { type: object, required: [client, reason], properties: { client: { type: string }, reason: { type: string } } }
     UpdateStatus:
       type: object
       required: [current, latest, channel, install, auto, state, checked_at, message]
