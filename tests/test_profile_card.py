@@ -349,3 +349,15 @@ def test_card_through_submit_review_and_rebuild(ready, store, docs, monkeypatch)
     ready.execute("INSERT INTO atom_property SELECT id, 'width' FROM atom_revision")
     records.rebuild_projections(ready)
     assert profile.card(ready, sensor) == card
+
+
+def test_card_of_any_atom_kind(ready):
+    station = records.commit(ready, [Item("atom", {"kind": "artifact", "label": {"ru": "МС-1"}})],
+                             agent=PERSON).revisions[0].record_id
+    card = profile.card(ready, f"atm:{station}")
+    assert card["format"] == "amem.card/2" and card["record"]["ref"] == f"atm:{station}"
+    assert card["record"]["kind"] == "artifact" and card["fields"] == []
+    old = profile.as_card_v1(card)
+    assert old["format"] == "amem.card/1" and old["entity"]["ref"] == f"atm:{station}"
+    assert old["entity"]["entity_class"] == "artifact"
+    assert profile.card(ready, f"ent:{station}")["record"]["ref"] == f"atm:{station}"
