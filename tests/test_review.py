@@ -57,7 +57,7 @@ def status(conn, record_id, target="atom") -> str:
 
 
 def open_items(conn, record_id) -> list[tuple]:
-    return conn.execute("SELECT reason, coalesce(atom_revision_id, entity_revision_id) FROM review_item "
+    return conn.execute("SELECT reason, atom_revision_id FROM review_item "
                         "WHERE record_id = %s AND state IN ('queued', 'claimed') ORDER BY created_at, id",
                         (record_id,)).fetchall()
 
@@ -529,10 +529,10 @@ def test_auto_verified_atom_may_go_to_audit(kb, store, docs, monkeypatch):
 def test_enqueue_calibration(kb, store, docs):
     e = send(kb, store, docs, entity("@e"))
     rec = e.records[0]
-    ref = f"ent:{rec['record_id']}"
+    ref = f"ent:{rec['record_id']}"          # ent: — постоянный псевдоним atm:
     item_id = review.enqueue(kb, ref, "calibration", agent=PERSON, note="для настройки порога")
     assert review.enqueue(kb, ref, "calibration", agent=PERSON) == item_id
-    row = kb.execute("SELECT reason, state, entity_revision_id, changeset_id, created_by, details FROM review_item "
+    row = kb.execute("SELECT reason, state, atom_revision_id, changeset_id, created_by, details FROM review_item "
                      "WHERE id = %s", (item_id,)).fetchone()
     assert row[:5] == ("calibration", "queued", rec["revision_id"], None, PERSON)
     assert row[5]["note"] == "для настройки порога"

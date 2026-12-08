@@ -2,11 +2,13 @@
 
 Пакет mine — строка в таблице pack с именем mine; версия 0.0.N растёт с каждой правкой, digest — canon.content_hash
 всех действующих шаблонов mine. Шаблон своего вида — строки template (каждая правка — новая version, template_active
-переключается), понятие вида — concept с origin = 'mine' (scheme kind у атома, entity_class у сущности). Код вида,
-код шаблона и applies_to совпадают.
+переключается), понятие вида — concept с origin = 'mine' (scheme kind). Код вида, код шаблона и applies_to
+совпадают. Вид-объект — вид атома семьи object (спецификация objects-as-atoms); черновик со старым target entity
+читается как вид атома семьи object, свой вид со старым шаблоном target entity — как шаблон атома (packs.normalize).
 
 Черновик (TemplateDraft контракта) переводится в Template схемы v1:
-- поле формы — правило FieldRule (path, required; у about и полей-ссылок — entity_classes из accepts);
+- поле формы — правило FieldRule (path, required; у about и полей-ссылок — kinds из accepts.kinds, устаревшее
+  accepts.entity_classes — то же);
 - величина content.values[property=X] / qualifiers[property=X] — запись ui.fields и правило content.values /
   qualifiers, обязательное, если обязательна хоть одна величина: отбора по property у FieldRule нет;
 - период (type period) — правила valid_from и valid_to (обязательность — у valid_from);
@@ -37,7 +39,7 @@ NAME = "mine"
 CODE = re.compile(r"[a-z][a-z0-9_]{1,63}")
 SCHEMES = forms.SCHEMES                    # target → схема понятия вида
 TARGETS = {scheme: target for target, scheme in SCHEMES.items()}
-FAMILIES = {"atom": ("source", "work"), "entity": ("object",)}
+FAMILIES = {"atom": ("source", "work", "object")}
 BODIES = ("wanted", "required", "none")
 WIDGETS = ("sources", "links", "around", "values_table", "similar", "children")
 FIELD_TYPES = ("object", "record", "quantity", "date", "period", "choice", "tags", "text")
@@ -153,12 +155,13 @@ def _field(code: str, target: str, i: int, f, issues: list, properties: set[str]
         return []
     rule: dict = {"path": path, **({"required": True} if required else {})}
     accepts = f.get("accepts") if isinstance(f.get("accepts"), dict) else {}
-    classes = accepts.get("entity_classes") or []
-    if ftype in ("object", "record") and classes:
-        if not isinstance(classes, list) or not all(isinstance(c, str) for c in classes):
-            issues.append(_issue(code, f"{at}.accepts.entity_classes", "a list of codes is expected"))
+    key = "kinds" if accepts.get("kinds") else "entity_classes"
+    kinds = accepts.get(key) or []
+    if ftype in ("object", "record") and kinds:
+        if not isinstance(kinds, list) or not all(isinstance(c, str) for c in kinds):
+            issues.append(_issue(code, f"{at}.accepts.{key}", "a list of codes is expected"))
             return []
-        rule["entity_classes"] = list(classes)
+        rule["kinds"] = list(kinds)
     if path in packs.UI_BASE[target] and len(rule) == 1:
         rule = {}                                  # поле формы показывается и без правила: правило не нужно
     return [(path, rule, ui)]
@@ -176,11 +179,12 @@ def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0")
     issues: list[dict] = []
     if extra := sorted(set(draft) - DRAFT_KEYS):
         issues.append(_issue(code, "", f"extra fields: {', '.join(extra)}"))
-    target = draft.get("target")
+    target, family = draft.get("target"), draft.get("family")
+    if target == "entity":                     # устаревший черновик (до 0.3.0): вид-объект — вид атома семьи object
+        target, family = "atom", family or "object"
     if target not in SCHEMES:
-        issues.append(_issue(code, "target", "target: atom or entity"))
+        issues.append(_issue(code, "target", "target: atom"))
         target = None
-    family = draft.get("family")
     if target and family not in FAMILIES[target]:
         issues.append(_issue(code, "family", f"the family of a {target} kind: {' or '.join(FAMILIES[target])}, not "
                                              f"{family!r}"))
@@ -219,12 +223,14 @@ def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0")
         raise MineError(f"kind {code}: the draft did not pass the check ({len(issues)})", code="invalid", issues=issues)
     fields = [{k: v for k, v in r.items() if not (k == "required" and v is False)} for r in rules.values()]
     template = {"code": code, "version": version, "target": target, "applies_to": code,
+                # вид-объект: подпись обязательна, «простыми словами» и источник — нет (шаблон ядра object)
+                **({"extends": ["object"]} if family == "object" else {}),
                 **({"description": description} if description else {}),
                 **({"fields": fields} if fields else {}),
                 "ui": {"body": body, "widgets": widgets, **({"fields": ui_fields} if ui_fields else {})}}
     concept = {"scheme": SCHEMES[target], "code": code, "label": label,
                **({"definition": description} if description else {}),
-               **({"family": family} if target == "atom" else {})}
+               "family": family}
     try:
         return (Concept.model_validate_json(json.dumps(concept, ensure_ascii=False), strict=True),
                 Template.model_validate_json(json.dumps(template, ensure_ascii=False), strict=True))
@@ -235,7 +241,7 @@ def build(conn: psycopg.Connection, code: str, draft, *, version: str = "1.0.0")
 # --- пакет mine из базы ---
 
 def _concepts(conn: psycopg.Connection) -> dict[str, Concept]:
-    rows = conn.execute("SELECT data FROM concept WHERE origin = %s AND scheme IN ('kind', 'entity_class') "
+    rows = conn.execute("SELECT data FROM concept WHERE origin = %s AND scheme = 'kind' "
                         "ORDER BY code", (NAME,)).fetchall()
     return {c.code: c for c in (Concept.model_validate(data) for (data,) in rows)}
 
@@ -283,7 +289,7 @@ def _active(conn: psycopg.Connection) -> dict[str, dict]:
     rows = conn.execute(
         "SELECT t.code, t.body FROM template_active a JOIN template t ON t.code = a.code AND t.version = a.version "
         "WHERE EXISTS (SELECT 1 FROM concept c WHERE c.code = a.code AND c.origin = %s "
-        "AND c.scheme IN ('kind', 'entity_class')) ORDER BY t.code", (NAME,)).fetchall()
+        "AND c.scheme = 'kind') ORDER BY t.code", (NAME,)).fetchall()
     return dict(rows)
 
 
@@ -321,18 +327,20 @@ def as_pack(conn: psycopg.Connection) -> packs.Pack:
 
 
 def refs(conn: psycopg.Connection) -> set[tuple[str, str]]:
-    """Коды словарей, на которые ссылаются действующие шаблоны своих видов: (scheme, code) — классы сущностей и
-    типы селекторов правил, виды и классы связей, величины ui.fields и параметров профиля."""
+    """Коды словарей, на которые ссылаются действующие шаблоны своих видов: (scheme, code) — виды атомов и
+    типы селекторов правил, виды связей и виды их целей, величины ui.fields и параметров профиля."""
+    from .check import templates as rules_of
+
     out: set[tuple[str, str]] = set()
-    for body in templates(conn):
+    for body in rules_of.normalize({b["code"]: b for b in templates(conn)}).values():
         for rule in body.get("fields") or []:
-            out |= {("entity_class", c) for c in rule.get("entity_classes") or []}
+            out |= {("kind", c) for c in rule.get("kinds") or []}
             out |= {("selector_type", c) for c in rule.get("selector_types") or []}
         links = body.get("links") or {}
         out |= {("rel", r) for r in links.get("allowed") or []}
         for req in links.get("required") or []:
             out.add(("rel", req["rel"]))
-            out |= {("entity_class", c) for c in req.get("to_classes") or []}
+            out |= {("kind", c) for c in req.get("to_kinds") or []}
         for p in body.get("parameters") or []:
             out.add(("property", p["property"]))
         for f in (body.get("ui") or {}).get("fields") or []:
@@ -372,22 +380,14 @@ def _save(conn: psycopg.Connection, concept: Concept, template: Template, loaded
     if alias:
         raise MineError(f"the code {code} is a reviewed alias of {alias[0]}", code="exists")
     file_concepts, file_templates = _file_codes(loaded)
-    # код вида не должен быть занят ни видом атома, ни классом сущности: веб и ссылки различают вид по коду
-    owner = (file_templates.get(code) or file_concepts.get(("kind", code))
-             or file_concepts.get(("entity_class", code)))
-    row = conn.execute("SELECT origin FROM concept WHERE scheme IN ('kind', 'entity_class') AND code = %s "
-                       "AND origin <> %s ORDER BY scheme LIMIT 1", (code, NAME)).fetchone()
+    # код вида не должен быть занят видом пакета: веб и ссылки различают вид по коду
+    owner = file_templates.get(code) or file_concepts.get(("kind", code))
+    row = conn.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = %s "
+                       "AND origin <> %s LIMIT 1", (code, NAME)).fetchone()
     if owner is None and row is not None:
         owner = row[0]
     if owner is not None:
         raise MineError(f"the code {code} is already taken by a kind of the pack {owner}", code="exists")
-    other = conn.execute("SELECT scheme FROM concept WHERE code = %s AND origin = %s AND scheme <> %s "
-                         "AND scheme IN ('kind', 'entity_class')", (code, NAME, concept.scheme)).fetchone()
-    if other is not None:
-        raise MineError(f"the kind {code} already exists for {TARGETS[other[0]]}: target does not change — delete the "
-                        "kind and "
-                        f"create it again", code="invalid",
-                        issues=[_issue(code, "target", f"the kind {code} is {TARGETS[other[0]]}")])
     concepts = _concepts(conn)
     active = _active(conn)
     body = template.model_dump(mode="json", exclude_none=True)
@@ -425,13 +425,17 @@ def _norm_field(f: dict) -> tuple:
     path = "valid_from" if f.get("type") == "period" else f.get("path")
     accepts = f.get("accepts") if isinstance(f.get("accepts"), dict) else {}
     return (path, f.get("type"), bool(f.get("required")), json.dumps(f.get("label"), sort_keys=True),
-            json.dumps(f.get("hint"), sort_keys=True), tuple(sorted(accepts.get("entity_classes") or [])))
+            json.dumps(f.get("hint"), sort_keys=True),
+            tuple(sorted(accepts.get("kinds") or accepts.get("entity_classes") or [])))
 
 
 def _norm(draft: dict) -> tuple:
     """Черновик или TemplateView в сравнимом виде: то, что форма показывает человеку, без служебных полей
     (key, unit, scheme, property — они следуют из пути и словаря)."""
-    return (json.dumps(draft.get("label"), sort_keys=True), draft.get("target"), draft.get("family"),
+    target, family = draft.get("target"), draft.get("family")
+    if target == "entity":
+        target, family = "atom", family or "object"
+    return (json.dumps(draft.get("label"), sort_keys=True), target, family,
             json.dumps(draft.get("description"), sort_keys=True), draft.get("body"), tuple(draft.get("widgets") or ()),
             tuple(_norm_field(f) for f in draft.get("form") or [] if isinstance(f, dict)))
 
@@ -459,11 +463,12 @@ def put(conn: psycopg.Connection, code: str, draft, *, agent: str) -> dict:
 # --- пакет mine на диске и из подборки ---
 
 def _pack_kinds(pack: packs.Pack) -> list[tuple[Concept, Template]]:
-    """Свои виды пакета mine с диска: понятие вида и его шаблон; сначала классы сущностей — на них ссылаются виды
-    атомов (about). Пакет не по правилам «Моих видов» — MineError(invalid)."""
+    """Свои виды пакета mine с диска: понятие вида и его шаблон; сначала виды-объекты (семья object) — на них
+    ссылаются другие виды (about). Шаблон старого формата (target entity) читается как шаблон атома. Пакет не по
+    правилам «Моих видов» — MineError(invalid)."""
     concepts = {c.code: c for c in pack.concepts}
     kinds = []
-    for t in pack.templates:
+    for t in packs.as_atom_templates(pack.templates):
         c = concepts.pop(t.code, None)
         where = f"pack {pack.name}: template {t.code}"
         if c is None or c.scheme != SCHEMES.get(t.target):
@@ -472,7 +477,7 @@ def _pack_kinds(pack: packs.Pack) -> list[tuple[Concept, Template]]:
             raise MineError(f"{where}: the code of an own kind is [a-z][a-z0-9_]{{1,63}}, applies_to is the same code",
                             code="invalid")
         family = getattr(c.family, "value", c.family)
-        if family not in (FAMILIES["atom"] if t.target == "atom" else (None,)):
+        if family not in FAMILIES.get(t.target, (None,)):
             raise MineError(f"{where}: the kind family {c.family!r} does not fit the rules of {t.target}",
                             code="invalid")
         kinds.append((c, t))
@@ -480,7 +485,7 @@ def _pack_kinds(pack: packs.Pack) -> list[tuple[Concept, Template]]:
     loose = sorted(code for code, c in concepts.items() if c.scheme != "property")
     if loose:
         raise MineError(f"pack {pack.name}: concepts without a template: {', '.join(loose)}", code="invalid")
-    return sorted(kinds, key=lambda k: (k[0].scheme != "entity_class", k[0].code))
+    return sorted(kinds, key=lambda k: (getattr(k[0].family, "value", k[0].family) != "object", k[0].code))
 
 
 def read_pack(folder: Path) -> list[tuple[Concept, Template]]:
@@ -520,9 +525,9 @@ def compare(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]]) -> 
     """Свои виды подборки против базы: (коды, которых в базе нет, — их добавит adopt; коллизии — тот же код с другим
     содержимым или код, занятый пакетом из файла). Совпавшие виды (тело шаблона без version) — ни там, ни там."""
     concepts, active = _concepts(conn), _active(conn)
-    rows = conn.execute("SELECT scheme, code, origin FROM concept WHERE scheme IN ('kind', 'entity_class') "
+    rows = conn.execute("SELECT scheme, code, origin FROM concept WHERE scheme = 'kind' "
                         "AND code = ANY(%s)", ([c.code for c, _ in kinds],)).fetchall()
-    taken = {c: o for s, c, o in rows if o != NAME}          # код занят в любой из двух схем
+    taken = {c: o for s, c, o in rows if o != NAME}
     tpls = {c for (c,) in conn.execute("SELECT code FROM template_active WHERE code = ANY(%s)",
                                        ([c.code for c, _ in kinds],))}
     new, collisions = [], []
@@ -574,13 +579,12 @@ def delete(conn: psycopg.Connection, code: str, *, agent: str) -> None:
         concepts = _concepts(conn)
         if code not in concepts:
             raise MineError(f"no own kind {code}", code="not_found")
-        scheme = concepts[code].scheme
+        scheme = "kind"
         alias = conn.execute("SELECT alias FROM kind_alias WHERE kind = %s AND retired_at IS NULL ORDER BY alias LIMIT 1",
                              (code,)).fetchone()
         if alias:
             raise MineError(f"the kind {code} has an active alias {alias[0]} — retire it first", code="in_use")
-        table, column = ("atom", "kind") if scheme == "kind" else ("entity", "entity_class")
-        n = conn.execute(f"SELECT count(*) FROM {table} WHERE {column} = %s", (code,)).fetchone()[0]
+        n = conn.execute("SELECT count(*) FROM atom WHERE kind = %s", (code,)).fetchone()[0]
         if n:
             raise MineError(f"the kind {code} has records: {n} — change their kind first", code="in_use")
         bodies = [b for c, b in _active(conn).items() if c != code]

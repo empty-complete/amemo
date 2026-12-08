@@ -26,7 +26,7 @@ def kb(pg):
 
 
 def part() -> dict:
-    return {"ref": "@part", "entity_class": "artifact", "label": {"ru": "Кронштейн К-1"}}
+    return {"ref": "@part", "kind": "artifact", "label": {"ru": "Кронштейн К-1"}}
 
 
 def fact(ref="@a", label="Кронштейн К-1 держит 40 кг", about="@part") -> dict:
@@ -40,12 +40,11 @@ def edit(label: str, about: str) -> dict:
 
 
 def status(kb, ref: str) -> str:
-    target = "atom" if ref.startswith("atm:") else "entity"
-    return kb.execute(f"SELECT status FROM {target} WHERE id = %s", (ref.split(":", 1)[1],)).fetchone()[0]
+    return kb.execute("SELECT status FROM atom WHERE id = %s", (ref.split(":", 1)[1],)).fetchone()[0]
 
 
 def test_revert_retires_what_the_batch_created_and_its_links(kb):
-    made = commit(kb, [Item("entity", part()), Item("atom", fact()), Item("atom", fact("@b", "Кронштейн К-1 на анкере"))],
+    made = commit(kb, [Item("atom", part()), Item("atom", fact()), Item("atom", fact("@b", "Кронштейн К-1 на анкере"))],
                   [{"rel": "depends_on", "src": "@b", "dst": "@a"}], agent=MODEL)
     done = records.revert(kb, made.changeset_id, agent=PERSON)
     assert sorted(done["retired"]) == sorted(made.refs.values())
@@ -60,7 +59,7 @@ def test_revert_retires_what_the_batch_created_and_its_links(kb):
 
 
 def test_revert_of_an_edit_brings_back_the_previous_body_and_status(kb):
-    first = commit(kb, [Item("entity", part()), Item("atom", fact())], agent=PERSON)
+    first = commit(kb, [Item("atom", part()), Item("atom", fact())], agent=PERSON)
     ref = first.refs["@a"]
     records.set_status(kb, "atom", ref.split(":", 1)[1], "verified", agent=PERSON)
     before = lookup.get(kb, "atom", ref)["content_hash"]
@@ -75,7 +74,7 @@ def test_revert_of_an_edit_brings_back_the_previous_body_and_status(kb):
 
 
 def test_revert_leaves_a_record_changed_after_the_batch(kb):
-    made = commit(kb, [Item("entity", part()), Item("atom", fact())], agent=MODEL)
+    made = commit(kb, [Item("atom", part()), Item("atom", fact())], agent=MODEL)
     ref = made.refs["@a"]
     commit(kb, [Item("atom", edit("Кронштейн К-1 держит 50 кг", made.refs["@part"]), ref.split(":", 1)[1])],
            agent=PERSON)
@@ -86,7 +85,7 @@ def test_revert_leaves_a_record_changed_after_the_batch(kb):
 
 
 def test_revert_declines_a_revision_waiting_for_review(kb):
-    first = commit(kb, [Item("entity", part()), Item("atom", fact())], agent=PERSON)
+    first = commit(kb, [Item("atom", part()), Item("atom", fact())], agent=PERSON)
     ref = first.refs["@a"]
     pending = commit(kb, [Item("atom", edit("Кронштейн К-1 держит 70 кг", first.refs["@part"]), ref.split(":", 1)[1],
                                 review_state="pending")], agent=MODEL)
@@ -103,7 +102,7 @@ def test_revert_refuses_unknown_and_rejected_batches_and_models(kb):
     rejected = records.reject(kb, agent=MODEL, check_report={"format": "amem.check/1"})
     with pytest.raises(records.RecordError, match="rejected by the check"):
         records.revert(kb, rejected, agent=PERSON)
-    made = commit(kb, [Item("entity", part())], agent=MODEL)
+    made = commit(kb, [Item("atom", part())], agent=MODEL)
     with pytest.raises(api.Forbidden):
         api.revert_changeset(kb, made.changeset_id, agent=MODEL)
     with pytest.raises(api.BadRequest):

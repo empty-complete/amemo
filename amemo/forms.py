@@ -1,14 +1,15 @@
 """Форма вида для интерфейса: TemplateView и FormField контракта из шаблонов (спецификация подпроекта 4, разд. 6a.2).
 
-Форма есть у каждого вида атома (словарь kind) и класса сущности (entity_class) — и у вида без своего шаблона:
-его форму дают интерфейсы target. Правила сводятся так же, как при проверке записи (check.templates.rules_for),
+Форма есть у каждого вида атома (словарь kind), в том числе у видов-объектов семьи object (бывших классов сущностей,
+спецификация objects-as-atoms), — и у вида без своего шаблона: его форму дают интерфейсы атома (и шаблон object
+у вида семьи object). Правила сводятся так же, как при проверке записи (check.templates.rules_for),
 поэтому форма просит ровно то, что потом проверит check.submit.
 
 Поле формы — правило шаблона, чей путь — поле тела записи, которое заполняет человек (FORM_SKIP — нет: подпись,
 пояснение, текст и источники у редактора свои; правило с [] или внутри составного поля — ограничение, а не поле),
 плюс поля, которые форма показывает всегда (packs.UI_BASE), плюс величины из ui.fields
-(content.values[property=X], qualifiers[property=X]). Профиль сущности (parameters) — не поля формы: это значения
-атомов parameter о сущности, их показывает карточка (profile.card); у тела сущности нет content.
+(content.values[property=X], qualifiers[property=X]). Профиль величин (parameters) — не поля формы: это значения
+атомов parameter о записи, их показывает блок «Свойства» (profile.card).
 
 Тип — из ui.fields[path].type, иначе по пути (infer). Подпись и подсказка — из ui.fields, иначе из словаря property,
 иначе подпись поля записи (LABELS), иначе сам путь. Блок ui сводится по порядку применения шаблонов: поле — по path,
@@ -27,9 +28,9 @@ from .check import templates
 
 BODY_DEFAULT = "wanted"
 WIDGETS_DEFAULT = ("sources", "links")
-SCHEMES = {"atom": "kind", "entity": "entity_class"}
+SCHEMES = {"atom": "kind"}
 # поля тела, которые редактор записи показывает сам: правило на них — проверка, а не поле формы
-FORM_SKIP = frozenset({"ref", "key", "kind", "entity_class", "label", "summary_plain", "body", "description",
+FORM_SKIP = frozenset({"ref", "key", "kind", "label", "summary_plain", "body", "description",
                        "sources", "basis", "provenance", "confidence"})
 VALUES = "content.values"
 LABELS = {
@@ -58,7 +59,7 @@ class _Vocab:
 
 def _vocab(conn: psycopg.Connection) -> _Vocab:
     rows = conn.execute("SELECT scheme, code, data FROM concept WHERE scheme IN ('property', 'rel')").fetchall()
-    return _Vocab(active=templates.active(conn),
+    return _Vocab(active=templates.normalize(templates.active(conn)),
                   properties={code: data for scheme, code, data in rows if scheme == "property"},
                   via={data["via_field"]: code for scheme, code, data in rows if scheme == "rel" and data.get("via_field")},
                   families=vocab.families(conn))
@@ -82,9 +83,10 @@ def form_slot(path: str, target: str) -> dict | None:
 
 def infer(path: str, slot: dict, rule: dict | None, ctx: _Vocab) -> tuple[str, dict]:
     """Тип поля по пути и полю схемы; вторым — уточнения FormField (scheme, accepts)."""
-    classes = list((rule or {}).get("entity_classes") or [])
+    # виды цели: правило kinds (устаревшее entity_classes); entity_classes в ответе — то же, до 0.3.0
+    kinds = list((rule or {}).get("kinds") or (rule or {}).get("entity_classes") or [])
     if path == "about":
-        return "object", {"accepts": {"entity_classes": classes, "kinds": []}}
+        return "object", {"accepts": {"entity_classes": kinds, "kinds": kinds}}
     if path == VALUES:
         return "quantity", {}
     if path in ("valid_from", "valid_to"):
@@ -95,7 +97,7 @@ def infer(path: str, slot: dict, rule: dict | None, ctx: _Vocab) -> tuple[str, d
     if rng in _ENUM_SCHEMES:
         return "choice", {"scheme": _ENUM_SCHEMES[rng]}
     if path in ctx.via:
-        return "record", {"accepts": {"entity_classes": classes, "kinds": [], "rel": ctx.via[path]}}
+        return "record", {"accepts": {"entity_classes": kinds, "kinds": kinds, "rel": ctx.via[path]}}
     if slot.get("multivalued"):
         return "tags", {}
     return "text", {}
@@ -124,10 +126,11 @@ def _ui(rules: templates.Rules, ctx: _Vocab) -> tuple[dict[str, dict], str | Non
 
 
 def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[str]]:
+    target = "atom"                                                    # entity — устаревшее имя того же
     rules = templates.rules_for(ctx.active, target, code, families=ctx.families)
     ui, body, widgets = _ui(rules, ctx)
     base = packs.UI_BASE[target]
-    paths = [p for p in base[:1] if target == "atom"]                   # about — первым
+    paths = list(base[:1])                                             # about — первым
     paths += [p for p in rules.fields if p not in paths and form_slot(p, target) is not None]
     props = [p for p in ui if packs.UI_PROPERTY.fullmatch(p)]
     if any(p.startswith(VALUES) for p in props) and VALUES in paths:
@@ -178,26 +181,28 @@ def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[st
 
 
 def form(conn: psycopg.Connection, target: str, code: str) -> list[dict]:
-    """FormField[] вида code (target atom или entity)."""
+    """FormField[] вида code (target atom; устаревший entity — то же)."""
     return _form(_vocab(conn), target, code)[0]
 
 
 def _counts(conn: psycopg.Connection) -> dict[tuple[str, str], int]:
-    """Число записей каждого вида и класса (любого статуса) — одним запросом."""
-    rows = conn.execute("SELECT 'atom', kind, count(*) FROM atom GROUP BY kind "
-                        "UNION ALL SELECT 'entity', entity_class, count(*) FROM entity GROUP BY entity_class").fetchall()
-    return {(target, code): n for target, code, n in rows}
+    """Число записей каждого вида (любого статуса) — одним запросом."""
+    rows = conn.execute("SELECT kind, count(*) FROM atom GROUP BY kind").fetchall()
+    return {("atom", code): n for code, n in rows}
 
 
 def views(conn: psycopg.Connection, *, target: str | None = None, code: str | None = None) -> list[dict]:
-    """TemplateView[] видов и классов (target — только atom или entity; code — один вид), по target и коду."""
+    """TemplateView[] видов (code — один вид), по коду. target — atom; устаревший entity (до 0.3.0) — только виды
+    семьи object."""
     ctx = _vocab(conn)
     counts = _counts(conn)
-    targets = [target] if target else list(SCHEMES)
+    only_objects = target == "entity"
     out = []
-    for t in targets:
+    for t in ("atom",):
         rows = conn.execute("SELECT code, data, origin FROM concept WHERE scheme = %s "
-                            "AND (%s::text IS NULL OR code = %s) ORDER BY code", (SCHEMES[t], code, code)).fetchall()
+                            "AND (%s::text IS NULL OR code = %s) "
+                            "AND (NOT %s OR data->>'family' = 'object') ORDER BY code",
+                            (SCHEMES[t], code, code, only_objects)).fetchall()
         own = {body["applies_to"]: body for body in ctx.active.values()
                if body["target"] == t and body.get("applies_to")}
         for c, data, origin in rows:
@@ -206,7 +211,7 @@ def views(conn: psycopg.Connection, *, target: str | None = None, code: str | No
             out.append({
                 "code": c, "pack": origin, "label": data["label"], "target": t, "applies_to": c,
                 "description": template.get("description") or data.get("definition"),
-                "family": "object" if t == "entity" else data.get("family") or vocab.DEFAULT_FAMILY,
+                "family": data.get("family") or vocab.DEFAULT_FAMILY,
                 "form": fields, "body": body, "widgets": widgets,
                 "editable": origin == "mine", "records": counts.get((t, c), 0),
             })

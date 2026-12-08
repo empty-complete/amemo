@@ -450,7 +450,7 @@ def _names(value) -> dict:
 
 def _alias_conflict(conn, code: str, kind: str, label: dict) -> tuple[str, str] | None:
     """(error code, message) when the alias code or name would be ambiguous, else None."""
-    taken = conn.execute("SELECT scheme FROM concept WHERE code = %s AND scheme IN ('kind', 'entity_class')",
+    taken = conn.execute("SELECT scheme FROM concept WHERE code = %s AND scheme = 'kind'",
                          (code,)).fetchone()
     if taken:
         return "alias_collision", f"{code} is already a {taken[0]} code"

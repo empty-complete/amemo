@@ -66,12 +66,12 @@ def test_ui_bad_fields(tmp_path, ui, words):
         _load(_pack(tmp_path / "p", {"ui": ui}))
 
 
-def test_ui_only_for_atom_and_entity(tmp_path):
+def test_ui_only_for_atom(tmp_path):
     root = _pack(tmp_path / "p", {})
     (root / "templates" / "idea.yaml").write_text(yaml.safe_dump({
         "code": "seealso", "version": "1.0.0", "target": "link", "applies_to": "see_also",
         "ui": {"body": "none"}}), encoding="utf-8")
-    with pytest.raises(packs.PackError, match="ui — only for templates of atom and entity"):
+    with pytest.raises(packs.PackError, match="ui — only for templates of atom"):
         _load(root)
 
 
@@ -107,9 +107,11 @@ def test_form_types_from_paths(kb):
         ("rank", "rank", "choice"),
         ("derived_from", "derived_from", "record"),
         ("tags", "tags", "tags"),
+        ("codes", "codes", "tags"),
     ]
     by = {f["key"]: f for f in form}
-    assert by["about"]["accepts"] == {"entity_classes": ["artifact"], "kinds": []} and by["about"]["required"]
+    assert by["about"]["accepts"] == {"entity_classes": ["artifact"], "kinds": ["artifact"]}
+    assert by["about"]["required"]
     assert (by["humidity"]["property"], by["humidity"]["unit"]) == ("humidity", "%")
     assert (by["pressure"]["property"], by["pressure"]["unit"]) == ("pressure", "kPa")
     # правило content.values просит одно значение из двух величин — ни одна по отдельности не обязательна
@@ -144,14 +146,16 @@ def test_body_and_widgets(kb):
 def test_interface_rules_are_checks_not_fields(kb):
     """Вид без своего шаблона — форма из интерфейсов: правила подписи, источников и единиц полями не становятся."""
     for code in ("plain", "note", "fact"):
-        assert [f["path"] for f in _view(kb, code)["form"]] == ["about", "tags"], code
+        assert [f["path"] for f in _view(kb, code)["form"]] == ["about", "tags", "codes"], code
 
 
-def test_entity_profile_is_not_a_form_field(kb):
-    """Профиль сущности (parameters) — значения атомов parameter, их показывает карточка: у тела сущности нет content."""
-    device = _view(kb, "device", "entity")
-    assert [f["path"] for f in device["form"]] == ["codes"]
-    assert device["family"] == "object" and device["pack"] == "ontology"
+def test_object_kind_profile_is_not_a_form_field(kb):
+    """Профиль величин (parameters) — значения атомов parameter, их показывает блок «Свойства»: поля формы вида-объекта
+    (бывшего класса сущности пакета старого формата) — общие поля атома."""
+    device = _view(kb, "device")
+    assert [f["path"] for f in device["form"]] == ["about", "tags", "codes"]
+    assert device["family"] == "object" and device["pack"] == "ontology" and device["target"] == "atom"
+    assert [v["code"] for v in forms.views(kb, target="entity", code="device")] == ["device"]   # устаревший target
 
 
 def test_views_of_every_kind_and_class(kb):
@@ -168,5 +172,6 @@ def test_views_of_every_kind_and_class(kb):
     assert atoms["plain"]["description"] == {"ru": "Вид без своего шаблона."}                   # определение вида
     assert (atoms["plain"]["records"], atoms["reading"]["records"]) == (1, 0)
     everything = forms.views(kb)
-    assert {v["target"] for v in everything} == {"atom", "entity"}
-    assert len(everything) == len(atoms) + len(forms.views(kb, target="entity"))
+    assert {v["target"] for v in everything} == {"atom"} and len(everything) == len(atoms)
+    objects = forms.views(kb, target="entity")                       # устаревший target — виды семьи object
+    assert objects and {v["family"] for v in objects} == {"object"} and "project" in {v["code"] for v in objects}

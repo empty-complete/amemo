@@ -236,22 +236,23 @@ def test_http_search_and_records_take_the_scope(serve, pg):
 
 def test_a_writer_whose_reason_starts_with_import_keeps_the_author(kb):
     done = records.commit(kb, [note("Импорт мыслей с бумаги")], agent=OWNER, reason="import notes from paper")
-    entity = records.commit(kb, [Item("entity", {"entity_class": "document", "label": {"ru": "Тетрадь"}})],
+    entity = records.commit(kb, [Item("atom", {"kind": "document", "label": {"ru": "Тетрадь"}})],
                             agent=MODEL, reason="import of a notebook")
     mine = f"atm:{done.revisions[0].record_id}"
-    thing = f"ent:{entity.revisions[0].record_id}"
-    assert authorship.origins(kb, [mine, thing]) == {mine: OWNER, thing: MODEL}
+    thing = f"atm:{entity.revisions[0].record_id}"
+    alias = f"ent:{entity.revisions[0].record_id}"          # ent: — постоянный псевдоним atm:
+    assert authorship.origins(kb, [mine, thing, alias]) == {mine: OWNER, thing: MODEL, alias: MODEL}
 
 
-def test_bundle_import_keeps_the_author_of_an_entity(pg, pg2, store, store2, tmp_path):
+def test_bundle_import_keeps_the_author_of_an_object(pg, pg2, store, store2, tmp_path):
     db.prepare(pg)
     db.prepare(pg2)
     done = records.commit(pg, [
-        Item("entity", {"ref": "@s", "entity_class": "document", "label": {"ru": "Тетрадь наблюдений"}}),
+        Item("atom", {"ref": "@s", "kind": "document", "label": {"ru": "Тетрадь наблюдений"}}),
         Item("atom", {"kind": "note", "label": {"ru": "Запись о тетради"}, "summary_plain": {"ru": "Запись о тетради"},
                       "body": {"ru": "Запись."}, "basis": "author", "tags": ["shared"], "about": ["@s"]}),
     ], agent=OWNER)
-    thing = f"ent:{done.revisions[0].record_id}"
+    thing = f"atm:{done.revisions[0].record_id}"
     note_ref = f"atm:{done.revisions[1].record_id}"
     _export(pg, store, tmp_path / "b")
     bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
@@ -265,10 +266,12 @@ FOREIGN_BASE = "01a24244-0000-7000-8000-000000000001"
 
 def _legacy_import(conn, agent=OWNER, *, atom=True, entity=True, base=FOREIGN_BASE):
     """A changeset that an import before the amem.import/1 mark wrote: no check_report; the atom revision carries
-    provenance.origin_base (the entity schema has no provenance). Returns (changeset id, {name: ref})."""
-    items = []
+    provenance.origin_base (a former object, here entity, had no provenance). Returns (changeset id,
+    {name: ref})."""
+    items, names = [], []
     if entity:
-        items.append(Item("entity", {"ref": "@e", "entity_class": "document", "label": {"ru": "Чужой журнал"}}))
+        items.append(Item("atom", {"ref": "@e", "kind": "document", "label": {"ru": "Чужой журнал"}}))
+        names.append("entity")
     if atom:
         payload = {"kind": "note", "label": {"ru": "Чужое наблюдение"}, "summary_plain": {"ru": "Чужое наблюдение"},
                    "provenance": {"origin_base": base, "origin_revision_hash": "sha256:" + "0" * 64,
@@ -276,9 +279,9 @@ def _legacy_import(conn, agent=OWNER, *, atom=True, entity=True, base=FOREIGN_BA
         if entity:
             payload["about"] = ["@e"]
         items.append(Item("atom", payload))
+        names.append("atom")
     done = records.commit(conn, items, agent=agent, reason=f"import {base} 2026-11-01T00:00:00+00:00")
-    names = [i.target for i in items]
-    return done.changeset_id, {t: f"{authorship._PREFIX[t]}:{rev.record_id}" for t, rev in zip(names, done.revisions)}
+    return done.changeset_id, {t: f"atm:{rev.record_id}" for t, rev in zip(names, done.revisions)}
 
 
 def _history_row(conn, changeset_id, ref, agent, *, n=1, base=FOREIGN_BASE, payload=None):
@@ -319,9 +322,9 @@ def test_legacy_entity_only_import_marked_by_its_review_item_is_unknown(kb):
     _, made = _legacy_import(kb, atom=False)
     ent = made["entity"]
     record_id = uuid.UUID(ent.split(":", 1)[1])
-    cs, revision = kb.execute("SELECT changeset_id, id FROM entity_revision WHERE entity_id = %s AND n = 1",
+    cs, revision = kb.execute("SELECT changeset_id, id FROM atom_revision WHERE atom_id = %s AND n = 1",
                               (record_id,)).fetchone()
-    review.insert_item(kb, "entity", record_id, revision, "imported", changeset_id=cs,
+    review.insert_item(kb, "atom", record_id, revision, "imported", changeset_id=cs,
                        details={"origin_base": FOREIGN_BASE, "origin_status": "draft", "action": "created"},
                        agent=OWNER, at=datetime.now(timezone.utc))
     assert authorship.origins(kb, [ent]) == {ent: None}
@@ -350,11 +353,11 @@ def test_reimport_with_history_of_present_records_keeps_the_original_author(pg, 
     db.prepare(pg)
     db.prepare(pg2)
     done = records.commit(pg, [
-        Item("entity", {"ref": "@s", "entity_class": "document", "label": {"ru": "Журнал путника"}}),
+        Item("atom", {"ref": "@s", "kind": "document", "label": {"ru": "Журнал путника"}}),
         Item("atom", {"kind": "note", "label": {"ru": "Наблюдение путника"}, "summary_plain": {"ru": "Наблюдение"},
                       "body": {"ru": "Наблюдение."}, "basis": "author", "tags": ["shared"], "about": ["@s"]}),
     ], agent=OTHER)
-    thing, obs = (f"ent:{done.revisions[0].record_id}", f"atm:{done.revisions[1].record_id}")
+    thing, obs = (f"atm:{done.revisions[0].record_id}", f"atm:{done.revisions[1].record_id}")
     sel = bundle.Selection(refs=(thing, obs))
     bundle.export(pg, store=store, folder=tmp_path / "ab", selection=sel, agent=OTHER, with_history=True)
     bundle.import_(pg2, store2, tmp_path / "ab", agent=OWNER)
