@@ -1,4 +1,4 @@
-import { sidebarStore } from "./sidebar";
+import { sidebarStore } from "./sidebarRail";
 
 afterEach(() => {
   vi.restoreAllMocks();

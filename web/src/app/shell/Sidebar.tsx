@@ -11,7 +11,7 @@ import { Icon } from "../../ui/icons";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
 import { Library } from "./Library";
 import { menuStore, useMenuOpen } from "./menu";
-import { sidebarStore, useSidebarRail } from "./sidebar";
+import { sidebarStore, useSidebarRail } from "./sidebarRail";
 // shell.css first: the column rules below override its defaults
 import "./shell.css";
 import "./sidebar.css";

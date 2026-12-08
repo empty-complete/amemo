@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { menuStore } from "../app/shell/menu";
 import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
-import { useSidebarRail } from "../app/shell/sidebar";
+import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
 import { AgentStatusBar } from "../features/chat/AgentStatusBar";
 import { useKindsOpen } from "../features/kinds/store";

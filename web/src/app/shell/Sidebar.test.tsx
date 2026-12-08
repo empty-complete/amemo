@@ -4,7 +4,7 @@ import { useState } from "react";
 import { settingsWindow } from "../../features/settings/store";
 import { renderWithApp } from "../../test/render";
 import { Sidebar } from "./Sidebar";
-import { sidebarStore } from "./sidebar";
+import { sidebarStore } from "./sidebarRail";
 
 afterEach(() => {
   vi.restoreAllMocks();
