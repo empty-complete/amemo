@@ -3,7 +3,7 @@
 Fields: enabled, paused, state (off | paused | idle | running), checkpoint, last_success, last_run
 ({started_at, finished_at, result, label, reasons, reason_labels} or null), publication ({enabled, reason, label}),
 executors ({linker, reviewer}: {client, model, source, available, reason}), pending ({pending_reason: count}),
-schedule ({installed, name, platform}), runs (last ten, newest first, no secrets), unsupported_executors.
+schedule ({installed, name, platform}), runs (last ten, newest first, no secrets), independent_review.
 synthetic(kind) returns the same shape without a database, for UI tests.
 """
 from __future__ import annotations
@@ -13,10 +13,6 @@ from datetime import datetime, timezone
 
 from . import runner, runs, schedule
 
-UNSUPPORTED = (
-    {"client": "cowork", "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."},
-    {"client": "claude-code-cloud", "reason": "Cloud routines cannot reach the local database."},
-)
 RUN_LABELS = {
     ("linker", "done"): "Linker run finished.",
     ("linker", "failed"): "Linker run failed.",
@@ -84,15 +80,16 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
     roles = runner.configured(conn, env, executors=executors, st=st)
     recent = runs.recent(conn, limit=10)
     return {
-        "enabled": st["enabled"], "paused": st["paused"], "allow_clarity": st["allow_clarity"], "state": _state(st),
+        "enabled": st["enabled"], "paused": st["paused"], "allow_clarity": st["allow_clarity"],
+        "independent_review": st["independent_review"], "state": _state(st),
         "checkpoint": _iso(st["checkpoint"]), "last_success": _iso(st["last_success"]),
         "last_run": _last_run(st),
-        "publication": _publication(runner.publication(roles, executors=executors)),
+        "publication": _publication(runner.publication(roles, executors=executors,
+                                                       independent=bool(st["independent_review"]))),
         "executors": {k: v.to_json() for k, v in roles.items()},
         "pending": _pending(conn),
         "schedule": {**schedule.status(env, windows=windows, vault=_vault(conn), config=config), "error": st.get("schedule_error")},
         "runs": [_run_view(r) for r in recent],
-        "unsupported_executors": [dict(u) for u in UNSUPPORTED],
     }
 
 
@@ -112,15 +109,14 @@ def synthetic(kind: str) -> dict:
         raise ValueError(f"unknown synthetic maintenance status: {kind}")
     executors = {"linker": {"client": "claude-code", "model": "claude-opus-5-5", "source": "default",
                             "available": True, "reason": None},
-                 "reviewer": {"client": "claude-code", "model": "claude-sonnet-5-5", "source": "settings",
+                 "reviewer": {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
-    out = {"allow_clarity": False, "enabled": kind != "off", "paused": kind == "paused", "state": kind if kind in ("off", "running",
-                                                                                         "paused") else "idle",
+    out = {"allow_clarity": False, "independent_review": kind == "waiting", "enabled": kind != "off",
+           "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",
            "checkpoint": None, "last_success": None, "last_run": None, "executors": executors, "pending": {},
            "schedule": {"installed": kind != "off", "name": schedule.NAME, "platform": "systemd", "error": None},
-           "runs": [],
-           "unsupported_executors": [dict(u) for u in UNSUPPORTED]}
+           "runs": []}
     done = [_synthetic_run("reviewer", "done", "claude-sonnet-5-5", "observed", minute=5),
             _synthetic_run("linker", "done", "claude-opus-5-5", "observed", minute=0)]
     if kind in ("idle", "paused"):

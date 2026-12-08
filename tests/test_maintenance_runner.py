@@ -101,6 +101,37 @@ def go(kb, env=None, **kw):
 SAME_CLI = {"AMEMO_MAINTAIN_REVIEWER": "claude-code:claude-sonnet-5-5"}
 
 
+@pytest.fixture
+def strict(kb):
+    runs.set_flags(kb, independent_review=True)
+
+
+def test_one_keeper_reviews_in_a_second_run_with_its_own_model(kb):
+    out, spawn, _ = go(kb)
+    assert out["publication"] == {"enabled": True, "reason": None}
+    assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    linker, reviewer = spawn.seen
+    assert linker["secret"] != reviewer["secret"]
+    assert out["executors"]["reviewer"] == {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
+                                            "available": True, "reason": None}
+    assert "model_unattested" not in out["reasons"]
+
+
+def test_one_keeper_on_an_unobservable_client_still_reviews(kb):
+    out, spawn, _ = go(kb, {"AMEMO_MAINTAIN_LINKER": "codex:gpt-5.5-codex"})
+    assert out["publication"]["enabled"] and [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    assert out["result"] == "done" and "model_unattested" not in out["reasons"]
+
+
+def test_turning_on_checking_by_another_model_uses_the_saved_reviewer_again(kb):
+    runs.set_executor(kb, "reviewer", "claude-code:claude-sonnet-5-5")
+    out, _, _ = go(kb)
+    assert out["executors"]["reviewer"]["model"] == "claude-opus-5-5"
+    runs.set_flags(kb, independent_review=True)
+    out, _, _ = go(kb)
+    assert out["executors"]["reviewer"]["model"] == "claude-sonnet-5-5" and out["publication"]["enabled"]
+
+
 def test_paused_does_nothing_and_stays_paused(kb):
     runs.set_flags(kb, paused=True)
     out, spawn, store = go(kb)
@@ -215,7 +246,7 @@ def test_self_reported_model_is_dropped_from_child_env(kb):
                for c in spawn.seen)
 
 
-def test_default_codex_reviewer_cannot_publish_and_says_why(kb):
+def test_default_codex_reviewer_cannot_publish_and_says_why(kb, strict):
     out, spawn, store = go(kb)
     assert out["result"] == "done"
     assert out["publication"]["enabled"] is False and out["publication"]["reason"] == "model_unattested"
@@ -225,12 +256,12 @@ def test_default_codex_reviewer_cannot_publish_and_says_why(kb):
     assert "model_unattested" in runs.state(kb)["last_reasons"]
 
 
-def test_same_model_is_refused_before_any_spawn(kb):
+def test_same_model_is_refused_before_any_spawn(kb, strict):
     out, spawn, _ = go(kb, {"AMEMO_MAINTAIN_REVIEWER": "claude-code:claude-opus-5-5"})
     assert out["result"] == "refused" and out["reasons"] == ["same_model"] and spawn.seen == []
 
 
-def test_same_family_is_refused(kb):
+def test_same_family_is_refused(kb, strict):
     out, _, _ = go(kb, {"AMEMO_MAINTAIN_REVIEWER": "claude-code:claude-opus-5-5-20261101"})
     assert out["reasons"] == ["same_model"]
 
@@ -269,7 +300,7 @@ def test_model_unavailable_linker_fails_keeps_checkpoint_and_next_run_catches_up
     assert out["result"] == "done" and "backfill" in out["flags"] and runs.state(kb)["checkpoint"] is not None
 
 
-def test_reviewer_without_model_evidence_stays_pending(kb):
+def test_reviewer_without_model_evidence_stays_pending(kb, strict):
     spawn = Spawner(kb, {"reviewer": ("done", None, json.dumps({"modelUsage": {}}))})
     out, _, store = go(kb, SAME_CLI, spawn=spawn)
     sealed = [c for c in store.calls if c[0] == "complete_run"]
@@ -289,7 +320,7 @@ def test_text_only_pass_is_flagged(kb):
     assert "text_only" in out["flags"]
 
 
-def test_executor_from_database_and_env_overrides_it(kb):
+def test_executor_from_database_and_env_overrides_it(kb, strict):
     runs.set_executor(kb, "reviewer", "claude-code:claude-sonnet-5-5")
     out, spawn, _ = go(kb)
     assert out["publication"]["enabled"] and len(spawn.seen) == 2

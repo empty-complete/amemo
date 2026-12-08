@@ -7,8 +7,8 @@ from amemo import db
 from amemo.maintenance import runs, schedule, status
 from test_maintenance_runner import SAME_CLI, FakeExecutors, go
 
-FIELDS = {"enabled", "paused", "allow_clarity", "state", "checkpoint", "last_success", "last_run", "publication", "executors",
-          "pending", "schedule", "runs", "unsupported_executors"}
+FIELDS = {"enabled", "paused", "allow_clarity", "independent_review", "state", "checkpoint", "last_success",
+          "last_run", "publication", "executors", "pending", "schedule", "runs"}
 
 
 @pytest.fixture
@@ -31,9 +31,9 @@ def test_fresh_vault_is_off_with_all_fields(kb, tmp_path):
     assert s["schedule"] == {"installed": False, "name": schedule.name_for(base), "platform": "systemd", "error": None}
     assert s["executors"]["linker"] == {"client": "claude-code", "model": "claude-opus-5-5", "source": "default",
                                         "available": True, "reason": None}
-    assert s["publication"]["enabled"] is False and s["publication"]["reason"] == "model_unattested"
-    assert s["publication"]["label"].startswith("Automatic publication needs two different observed models")
-    assert {u["client"] for u in s["unsupported_executors"]} == {"cowork", "claude-code-cloud"}
+    assert s["independent_review"] is False
+    assert s["executors"]["reviewer"]["source"] == "keeper"
+    assert s["publication"] == {"enabled": True, "reason": None, "label": None}
 
 
 def test_states_follow_switches_and_lease(kb):

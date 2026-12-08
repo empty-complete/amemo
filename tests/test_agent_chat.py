@@ -63,7 +63,8 @@ def start(client):
 
 def test_real_local_client_search_history_retry_and_clear(client, pg):
     state = start(client)
-    assert [(a["slot"], a["connected"]) for a in state["agents"]] == [("linker", True), ("reviewer", False)]
+    assert [(a["slot"], a["connected"]) for a in state["agents"]] == [("linker", True), ("reviewer", True)]
+    assert state["agents"][1]["source"] == "keeper"                   # the keeper reviews in its own run
     for label, scope in [("violet widget", {}), ("TOP-SECRET widget", {"visibility": "private"})]:
         records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": label}, "body": {"en": label},
                                          "summary_plain": {"en": label}, "scope": scope, "basis": "author"})],
@@ -192,14 +193,14 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
     assert chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ) == {"turns": []}
 
 
-def test_one_connected_codex_can_propose_without_fallback_reviewer(client, pg):
+def test_one_connected_codex_also_reviews_in_a_separate_run(client, pg):
     from test_maintenance_runner import go
     start(client)
     out, spawn, _ = go(pg)
     assert out["result"] == "done"
-    assert [c["role"] for c in spawn.seen] == ["linker"]
-    assert out["publication"] == {"enabled": False, "reason": "reviewer_unavailable"}
-    assert out["reviewer"] == {"state": "skipped", "reason": "agent_not_connected"}
+    assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    assert out["publication"] == {"enabled": True, "reason": None}
+    assert out["executors"]["reviewer"]["source"] == "keeper"
 
 
 def test_shared_service_restricts_chat_and_executor_selection_to_owner(serve, tmp_path):

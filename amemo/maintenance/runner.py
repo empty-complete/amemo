@@ -4,8 +4,9 @@ lease → paused / disabled → executors → reconcile → linker run → revie
 process with its own one-run credential, passed only in the child's environment. After the process ends the
 runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
 completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
-verdicts are applied only when both runs are sealed with independent observed models, so a missing, mismatched,
-same or unknown model, an interrupted or expired run all leave proposals unpublished.
+verdicts are applied only when both runs are sealed (link_review.gate): an interrupted or expired run, or one run
+used twice, leaves proposals unpublished; with the owner's independent_review a missing, mismatched, same or unknown
+model does too.
 
 spawn, executors and store are injectable; the CLI and the service pass the real ones.
 """
@@ -34,22 +35,24 @@ LABELS = {
     "done": "The pass finished.",
     "failed": "The pass failed; the interval will be read again next time.",
     "skipped": "The pass was skipped; the interval will be read again next time.",
-    "refused": "The pass did not start: the configuration cannot give independent review.",
+    "refused": "The pass did not start: the keeper's connection needs attention.",
     "paused": "Paused by the owner; nothing ran.",
     "lease_held": "Another pass holds the lease; nothing ran.",
     "running": "A pass is running.",
 }
 REASONS = {
-    "agent_not_connected": "Connect an agent in Settings to use this role.",
+    "agent_not_connected": "Connect the keeper in Settings > Keeper.",
     "disabled": "Background maintenance is turned off.",
-    "same_model": "The linker and the reviewer use the same model; choose a reviewer with a different exact model.",
-    "model_unattested": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) "
-                        "or Claude Code for both roles. Pending proposals remain available.",
+    "same_model": "Checking by another model is on, but both roles use the same model; choose another model.",
+    "model_unattested": "Checking by another model needs both models confirmed by their runs (Claude Code or the "
+                        "OpenAI API). Proposals wait.",
     "model_unpinned": "An exact model ID is required, not an alias such as opus.",
-    "executor_unsupported": "Select an installed keeper client in Settings.",
+    "executor_unsupported": "Choose an agent from the list in Settings > Keeper.",
     "executor_incompatible": "Update this client to a version with the required standalone protocol.",
     "executor_missing": "The agent client is not installed or not on PATH.",
-    "reviewer_unavailable": "No reviewer ran; proposals wait for the next pass.",
+    "reviewer_unavailable": "The check did not run; proposals wait for the next pass.",
+    "run_incomplete": "A run did not finish; proposals wait for the next pass.",
+    "same_run": "A proposal is checked in a separate run; it waits for the next pass.",
     "model_unavailable": "The model was unavailable; the next pass will try again.",
     "timeout": "The agent run took too long and was stopped.",
     "auth_required": "The agent client needs you to sign in.",
@@ -74,7 +77,7 @@ class Role:
     role: str
     client: str
     model: str
-    source: str                 # env | settings | default
+    source: str                 # env | settings | default | keeper (the linker reviews in its own run)
     problem: str | None         # executor_unsupported | model_unpinned | executor_missing | None
 
     def to_json(self) -> dict:
@@ -105,13 +108,18 @@ def reason_label(code: str) -> str:
 
 
 def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str, Role]:
-    """The two roles as configured: environment over the database over the defaults."""
+    """The two roles: environment over the database over the defaults. Unless the owner turned on independent_review,
+    the keeper (the linker) also reviews, in its own run (source keeper); an environment reviewer still wins."""
     executors = executors or _executors()
     st = st if st is not None else runs.state(conn)
     out = {}
     for role in ("linker", "reviewer"):
         if env.get(ENV[role], "").strip():
             spec, source = env[ENV[role]].strip(), "env"
+        elif role == "reviewer" and not st.get("independent_review"):
+            keeper = out["linker"]
+            out[role] = Role(role, keeper.client, keeper.model, "keeper", keeper.problem)
+            continue
         elif st.get(role):
             spec, source = st[role], "settings"
         elif st.get("explicit_agents"):
@@ -134,8 +142,9 @@ def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str
     return out
 
 
-def publication(roles: dict[str, Role], *, executors=None) -> dict:
-    """Whether this configuration can publish at all, and the first reason it cannot."""
+def publication(roles: dict[str, Role], *, executors=None, independent: bool = True) -> dict:
+    """Whether this configuration can publish at all, and the first reason it cannot. independent — the owner's
+    independent_review; without it the keeper reviews its own proposals and only the roles' own problems count."""
     executors = executors or _executors()
     observable = getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)
     linker, reviewer = roles["linker"], roles["reviewer"]
@@ -144,6 +153,13 @@ def publication(roles: dict[str, Role], *, executors=None) -> dict:
     for r in (linker, reviewer):
         if r.problem in ("executor_unsupported", "executor_incompatible", "model_unpinned"):
             return {"enabled": False, "reason": r.problem}
+    if not independent:
+        if linker.problem:
+            return {"enabled": False, "reason": linker.problem}
+        if reviewer.problem:
+            return {"enabled": False, "reason": "reviewer_unavailable" if reviewer.problem in (
+                "executor_missing", "agent_not_connected") else reviewer.problem}
+        return {"enabled": True, "reason": None}
     if "auth_required" in (linker.problem, reviewer.problem):
         return {"enabled": False, "reason": "auth_required"}
     if linker.problem == "executor_missing":
@@ -274,7 +290,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         if scheduled and not st["enabled"]:
             return _finish(conn, {"result": "skipped", "reasons": ["disabled"]}, record=False)
         roles = configured(conn, env, executors=executors, st=st)
-        pub = publication(roles, executors=executors)
+        strict = bool(st.get("independent_review"))
+        pub = publication(roles, executors=executors, independent=strict)
         linker, reviewer = roles["linker"], roles["reviewer"]
         base = {"executors": {k: v.to_json() for k, v in roles.items()}, "publication": pub}
         if pub["reason"] in ("executor_unsupported", "model_unpinned", "same_model", "agent_not_connected") or (
@@ -307,7 +324,7 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
             out["reasons"].append(out["linker"]["reason"])
             out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
             return _finish(conn, out, started_at=end)
-        if out["linker"]["model_source"] != "observed":
+        if strict and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")
         runs.renew(conn, holder=holder)
         if not pub["enabled"]:
@@ -320,7 +337,7 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
                 prompt=f"Use the amemo-link-review skill: review up to {REVIEW_LIMIT} proposals.")
             if out["reviewer"]["state"] != "done":
                 out["reasons"].append(out["reviewer"]["reason"])
-            elif out["reviewer"]["model_source"] != "observed":
+            elif strict and out["reviewer"]["model_source"] != "observed":
                 out["reasons"].append("model_unattested")
         if out["reviewer"]["state"] != "done":
             store.mark_waiting(conn, reason="reviewer_unavailable")

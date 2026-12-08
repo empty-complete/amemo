@@ -71,8 +71,13 @@ class Activity:
 
 def _agents(conn, env, state):
     roles = runner.configured(conn, env, st=state)
-    return [dict(slot=k, connected=bool(state[k] or env.get(runner.ENV[k], "").strip()), **roles[k].to_json())
-            for k in SLOTS]
+    linker = bool(state["linker"] or env.get(runner.ENV["linker"], "").strip())
+
+    def connected(k):
+        if roles[k].source == "keeper":
+            return linker
+        return bool(state[k] or env.get(runner.ENV[k], "").strip())
+    return [dict(slot=k, connected=connected(k), **roles[k].to_json()) for k in SLOTS]
 
 
 def _activity(conn, keeper, state, interactive):
