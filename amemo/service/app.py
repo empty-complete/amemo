@@ -34,7 +34,7 @@ from starlette.routing import Route
 from .. import api, db, drafts, embed, lang, speech, updates
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
-from . import problems, session
+from . import problems, session, timing
 from .capture_work import CaptureWork
 
 API = "/api/v1"
@@ -104,7 +104,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app = Starlette(
         routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *maintenance_http.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
-        middleware=[Middleware(updates.Track, activity=activity),
+        middleware=[Middleware(timing.Middleware),
+                    Middleware(updates.Track, activity=activity),
                     Middleware(session.Guard, settings=settings, secret=secrets.token_urlsafe(32), tokens=tokens)],
         exception_handlers=problems.HANDLERS,
         lifespan=lifespan,
@@ -257,7 +258,10 @@ def connection(request: Request):
     """Соединение из пула службы на время запроса: with connection(request) as conn. На то же время — язык вызова
     по Accept-Language (amemo.lang.using): подписи ответов операций api — на нём, с заменой на другой слот."""
     language = lang.from_header(request.headers.get("accept-language"))
-    with request.app.state.pool.connection() as conn, lang.using(language):
+    with contextlib.ExitStack() as stack:
+        with timing.phase("pool"):                # ожидание соединения пула — отдельная фаза журнала медленных запросов
+            conn = stack.enter_context(request.app.state.pool.connection())
+        stack.enter_context(lang.using(language))
         yield conn
 
 

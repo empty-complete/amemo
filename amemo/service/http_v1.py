@@ -63,7 +63,7 @@ from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader
 from starlette.routing import Route
 
 from .. import api, bundle, drafts, journal, private
-from . import problems, session
+from . import problems, session, timing
 from .app import API, connection, provider
 
 CONTRACT = "http-v1.openapi.yaml"
@@ -360,7 +360,7 @@ async def _body(request: Request) -> dict:
 async def _call(request: Request, operation):
     """operation(conn) в пуле потоков с соединением из пула службы: библиотека синхронная."""
     def run():
-        with connection(request) as conn:
+        with connection(request) as conn, timing.phase("operation"):
             return operation(conn)
     return await run_in_threadpool(run)
 
