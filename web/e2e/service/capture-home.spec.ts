@@ -35,7 +35,7 @@ test("the first screen saves a thought, opens its record and keeps the map short
   await expect(field).toBeVisible();
 });
 
-test("the English mobile home keeps a draft while switching between the left chat and folders", async ({
+test("the English mobile home keeps a draft while switching between the keeper and the column", async ({
   page,
 }, info) => {
   await page.addInitScript(() => localStorage.setItem("amemo.locale", "en"));
@@ -50,16 +50,20 @@ test("the English mobile home keeps a draft while switching between the left cha
     scale: "css",
   });
   await field.fill("A thought to finish here");
-  const chat = page.getByRole("banner").getByRole("button", { name: "Vault keeper", exact: true });
-  await chat.click();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const column = page.getByRole("navigation", { name: "Sections" });
+  await expect(page.getByRole("banner").getByRole("button", { name: "Vault keeper" })).toHaveCount(0);
+  await menu.click();
+  const keeper = column.getByRole("button", { name: "Vault keeper", exact: true });
+  await keeper.click();
   const panel = page.locator("#agent-chat-panel");
   await expect(panel).toBeVisible();
-  await expect(chat).toHaveAttribute("aria-expanded", "true");
+  await expect(column).toBeHidden();
   await expect(field).toBeHidden();
-  await page.locator(".bar__menu").click();
+  await menu.click();
   await expect(panel).toHaveCount(0);
-  await expect(page.locator("#folders")).toBeVisible();
-  await page.locator(".bar__menu").click();
+  await expect(column).toBeVisible();
+  await menu.click();
   await expect(field).toHaveValue("A thought to finish here");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.getByRole("link", { name: "Memory Map", exact: true }).click();

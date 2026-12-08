@@ -20,7 +20,11 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const ref = saved.records[0].ref;
   const bar = page.locator(".keeper-status");
   await expect(bar).toContainText("Агент не подключён");
-  await bar.getByRole("button").click();
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Разделы" })
+    .getByRole("button", { name: "Хранитель", exact: true })
+    .click();
   const panel = page.getByRole("region", { name: "Хранитель", exact: true });
   await panel.getByRole("button", { name: "Подключить агента" }).click();
   const settings = page.getByRole("dialog");

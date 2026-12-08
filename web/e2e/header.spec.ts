@@ -34,8 +34,8 @@ for (const locale of ["en", "ru"] as const) {
       await page.goto("./?view=map");
       const bar = page.getByRole("banner");
       const menu = bar.getByRole("button", { name: copy.menu, exact: true });
-      await expect(menu).toBeInViewport({ ratio: 1 });
-      if (!isMobile) await expect(menu.getByText(copy.menu)).toBeVisible();
+      if (isMobile) await expect(menu).toBeInViewport({ ratio: 1 });
+      else await expect(menu).toBeHidden();
       const search = bar.getByRole("combobox");
       const write = bar.getByRole("button", { name: copy.write, exact: true });
       await expect(search).toBeVisible();
@@ -45,6 +45,9 @@ for (const locale of ["en", "ru"] as const) {
       await expect(write).toHaveText(copy.write);
       await expect(write).toBeInViewport({ ratio: 1 });
       await expect(search).toBeInViewport({ ratio: 1 });
+      await expect(
+        bar.getByRole("button", { name: locale === "en" ? "Vault keeper" : "Хранитель" }),
+      ).toHaveCount(0);
       expect(
         await search.evaluate((el: HTMLInputElement) => {
           const ctx = document.createElement("canvas").getContext("2d");
@@ -57,13 +60,15 @@ for (const locale of ["en", "ru"] as const) {
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
       ).toBeLessThanOrEqual(0);
       await bar.screenshot({ path: testInfo.outputPath("header.png"), scale: "css" });
-      await menu.click();
-      await expect(menu).toHaveAttribute("aria-expanded", "true");
+      if (isMobile) {
+        await menu.click();
+        await expect(menu).toHaveAttribute("aria-expanded", "true");
+      }
       await write.click();
       await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(write).toBeFocused();
-      await expect(menu).toHaveAttribute("aria-expanded", "true");
+      if (isMobile) await expect(menu).toHaveAttribute("aria-expanded", "true");
       await search.click();
       await expect(search).toBeFocused();
     });

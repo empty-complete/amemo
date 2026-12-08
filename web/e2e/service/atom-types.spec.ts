@@ -4,8 +4,10 @@ test("Settings opens the atom catalogue and a tile opens its exact ordinary list
   page,
 }, testInfo) => {
   await page.goto("./");
-  await page.getByRole("button", { name: "Меню", exact: true }).click();
-  await page.getByRole("button", { name: "Настройки", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Разделы" })
+    .getByRole("button", { name: /Профиль$/ })
+    .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Виды атомов", exact: true }).press("Enter");
   await settings.getByRole("button", { name: "Открыть таблицу" }).press("Enter");
@@ -54,8 +56,10 @@ test("the English menu opens the catalogue on a narrow screen, and every tile ag
     },
   });
   expect(created.ok()).toBe(true);
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  await page.getByRole("link", { name: "Atom types", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Sections" })
+    .getByRole("link", { name: "Atom types", exact: true })
+    .click();
   const region = page.getByRole("region", { name: "Atom types" });
   const vocab = (await (await page.request.get("/api/v1/vocab/kind")).json()) as { code: string }[];
   const tiles = region.locator("ul a");

@@ -180,7 +180,7 @@ test("папки: создать, перенести запись из меню,
   const problems = watch(page);
   const ref = await refOf(page, "Проверить растяжки мачты после ветра");
   await page.goto("./records");
-  const nav = page.getByRole("navigation", { name: "Папки" });
+  const nav = page.getByRole("navigation", { name: "Разделы" });
   // действия папок — правой кнопкой: по пустому месту панели — новая папка
   await nav.locator(".ftree").dispatchEvent("contextmenu");
   await page.getByRole("menuitem", { name: "Новая папка" }).click();

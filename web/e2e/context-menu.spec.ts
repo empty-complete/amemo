@@ -69,7 +69,7 @@ for (const desktopShell of [true, false]) {
     });
     expect(await allowsNativeMenu(heading)).toBe(true);
 
-    const tree = page.getByRole("navigation", { name: "Папки" });
+    const tree = page.getByRole("navigation", { name: "Разделы" });
     await tree.getByRole("link", { name: "Архив 2", exact: true }).click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Открыть списком" })).toBeVisible();
     await page.keyboard.press("Escape");

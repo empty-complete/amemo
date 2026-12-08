@@ -26,7 +26,7 @@ const test = base.extend<{ branch: Branch }>({
 test.use({ locale: "en-US", storageState: { cookies: [], origins: [] } });
 
 const row = (page: Page, name: string) =>
-  page.locator("#folders").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
+  page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
 const folderFilter = (page: Page) => page.getByRole("combobox", { name: "Folder", exact: true });
 const filters = (page: Page) => page.getByRole("button", { name: "Filters", exact: true });
 const filteredList = (folder: string) => `./records?folder=${encodeURIComponent(folder)}`;

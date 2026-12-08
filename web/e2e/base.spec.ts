@@ -11,7 +11,7 @@ for (const locale of ["ru", "en"] as const) {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");
-    await page.getByRole("button", { name: copy.menu, exact: true }).click();
+    if (isMobile) await page.getByRole("button", { name: copy.menu, exact: true }).click();
     await page.getByRole("link", { name: copy.title, exact: true }).click();
     await expect(page).toHaveURL(/\/base$/);
     const main = page.getByRole("main");
