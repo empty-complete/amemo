@@ -25,21 +25,12 @@ import { MaintenanceSection } from "../maintenance/MaintenanceSection";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useProfileName } from "./profile";
+import { Row, Switch } from "./Row";
 import { CORE_PLUGINS, type CorePlugin, setCorePlugin, settingsWindow, useCorePlugin } from "./store";
 import "./settings.css";
 
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
-
-/** Строка настройки: короткая подпись слева, значение справа. Пояснений под подписью нет. */
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="settings__row">
-      <span>{label}</span>
-      <span className="settings__ctl">{children}</span>
-    </div>
-  );
-}
 
 function DisplayName() {
   const { t } = useTranslation();
@@ -170,18 +161,7 @@ function About() {
 function CoreToggle({ id }: { id: CorePlugin }) {
   const { t } = useTranslation();
   const on = useCorePlugin(id);
-  return (
-    <label className="settings__switch">
-      <input
-        type="checkbox"
-        role="switch"
-        aria-checked={on}
-        checked={on}
-        onChange={(e) => setCorePlugin(id, e.target.checked)}
-      />
-      <span className="sr-only">{t(`settings.core.${id}`)}</span>
-    </label>
-  );
+  return <Switch label={t(`settings.core.${id}`)} checked={on} onChange={(v) => setCorePlugin(id, v)} />;
 }
 
 /** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей

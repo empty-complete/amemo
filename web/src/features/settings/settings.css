@@ -101,6 +101,8 @@
 .settings__ctl {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: var(--s-xs);
 }
 .settings__wide {
   padding: var(--s-sm) 0;
