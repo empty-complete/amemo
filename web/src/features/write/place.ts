@@ -42,13 +42,11 @@ const useMapNode = () =>
     () => node,
   );
 
-/** ref, о котором писать по умолчанию: атом → объект страницы → «о чём» открытой записи (её ref; подпись — в окне). */
+/** ref, о котором писать по умолчанию: узел карты → запись открытой страницы (её ref; подпись — в окне). */
 export function useWritePlace(): { ref: string | null; label: string | null } {
   const s = useMapNode();
   const path = useRouterState({ select: (st) => decodeURIComponent(st.location.pathname) });
   if (s) return s;
-  const ent = path.match(/^\/entity\/(ent:[^/]+)/);
-  if (ent) return { ref: ent[1] ?? null, label: null };
   const atom = path.match(/^\/atom\/(atm:[^/]+)/);
   if (atom) return { ref: atom[1] ?? null, label: null };
   return { ref: null, label: null };

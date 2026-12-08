@@ -1,0 +1,51 @@
+{
+ "format": "amem.bundle/1",
+ "created_at": "2026-11-20T10:00:00+00:00",
+ "base_id": "0193b7c2-5e1a-7d40-9f2e-0000000b0000",
+ "agent": "person:source",
+ "amem_version": "0.1.0a13",
+ "selection": {
+  "tags": [],
+  "project": null,
+  "kinds": [],
+  "entity_classes": [],
+  "refs": [],
+  "statuses": [
+   "draft",
+   "needs_review",
+   "auto_verified",
+   "verified",
+   "deprecated",
+   "superseded"
+  ],
+  "since": null,
+  "include_private": false
+ },
+ "packs": [
+  {
+   "name": "core",
+   "version": "1.5.3",
+   "digest": "8997e13c3cc17fe5676fe04e94e8f8ce04ea95fdb73da48eb32a93cc83c448c0",
+   "requires": {}
+  }
+ ],
+ "counts": {
+  "atoms": 1,
+  "entities": 2,
+  "links": 1,
+  "objects": 0,
+  "sources": 0,
+  "concepts": 0
+ },
+ "parts": {
+  "atoms.jsonl": "d69baef7903eb249dbcca8e892e2b48714fcadea378a22eb01926c45717bb14d",
+  "concepts.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "entities.jsonl": "60a2166dfc20d2ed7d5937cdb44f72b1805f57216641c737b746f23d661c6469",
+  "links.jsonl": "f8185a7da6b1d1a17c9024e83076c9306aa597ea6c4767539a93ecd1fab4cece",
+  "objects.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "sources.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ "with_files": false,
+ "with_history": false,
+ "with_packs": false
+}

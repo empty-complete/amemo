@@ -17,8 +17,10 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Создать объект" });
   await expect(dialog.getByRole("textbox", { name: "Название" })).toHaveValue("InchTools");
-  const kind = dialog.getByRole("combobox", { name: "Класс объекта" });
-  await kind.selectOption("project");
+  // the kind of the new object — the shared kind picker, limited to object kinds (project, document, …)
+  const kind = dialog.getByRole("group", { name: "Класс объекта" });
+  await kind.getByRole("button", { name: /Вид:/ }).click();
+  await kind.getByRole("button", { name: /^проект/i }).click();
   await page.context().clearCookies();
   const submitted = () => page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
   const entityRequest = submitted();
@@ -28,10 +30,11 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   const [{ ref: entity }] = (await entityResponse.json()).records;
   const record = async (ref: string) => (await page.request.get(`/api/v1/records/${ref}`)).json();
   const object = await record(entity);
+  expect(entity).toMatch(/^atm:/);
   expect(object).toMatchObject({
-    target: "entity",
+    target: "atom",
     agent: expect.stringMatching(/^person:/),
-    payload: { entity_class: "project", label: { en: "InchTools" } },
+    payload: { kind: "project", label: { en: "InchTools" } },
   });
   await expect(dialog).toHaveCount(0);
   await expect(picker).toBeFocused();

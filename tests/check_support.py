@@ -24,7 +24,14 @@ def atom(label, /, kind="fact", **fields) -> dict:
 
 
 def entity(label, /, cls="document", **fields) -> dict:
-    """Сущность с @именем label (None — без ref)."""
+    """Объект — атом предустановленного вида cls (семья object) с @именем label (None — без ref): подпись без
+    пояснения и источника (шаблон object их не требует)."""
+    name = label.removeprefix("@") if label else "без имени"
+    return _body({"ref": label, "kind": cls, "label": {"ru": f"Документ {name}"}}, fields)
+
+
+def legacy_entity(label, /, cls="document", **fields) -> dict:
+    """Тело сущности в прежнем формате (entity_class) — для проверок устаревшего target entity."""
     name = label.removeprefix("@") if label else "без имени"
     return _body({"ref": label, "entity_class": cls, "label": {"ru": f"Документ {name}"}}, fields)
 

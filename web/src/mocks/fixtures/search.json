@@ -20,9 +20,9 @@
       "kind": "parameter",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "score": 0.95,
@@ -43,9 +43,9 @@
       "kind": "parameter",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "score": 0.61,
@@ -70,9 +70,9 @@
       "kind": "requirement",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
           "label": "Метеоплощадка",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "score": 0.44,
@@ -93,9 +93,9 @@
       "kind": "lesson",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "score": 0.31,

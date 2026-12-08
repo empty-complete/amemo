@@ -1,9 +1,10 @@
 name: core
-version: 1.5.3
+version: 2.0.0
 title: Ядро amemo
 description: >-
-  Базовый словарь: виды атомов, классы сущностей, виды связей и селекторы,
-  общие для любого домена: вид note, класс artifact, селектор bbox; у видов — семья family (source
-  или work). Шаблоны-интерфейсы has_label, has_source, has_value и шаблоны decision, note, parameter; у decision и
-  parameter — блок ui (поля формы и блоки страницы).
+  Базовый словарь: виды атомов, в том числе предустановленные виды-объекты (семья object: проект, документ,
+  редакция, организация, человек, место, программа, тема, изделие), виды связей и селекторы, общие для любого
+  домена: вид note, вид artifact, селектор bbox; у видов — семья family (source, work или object). Шаблоны-интерфейсы
+  has_label, has_source, has_value, абстрактный шаблон object (основа видов-объектов) и шаблоны decision, note,
+  parameter, edition и видов-объектов; у decision и parameter — блок ui (поля формы и блоки страницы).
 license: MIT

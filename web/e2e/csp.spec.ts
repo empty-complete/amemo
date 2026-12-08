@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 // Сборка с моками под CSP службы (vite preview, проект «csp»): ни одного нарушения и ни одной ошибки в консоли.
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
-const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -51,7 +51,7 @@ test("CSP службы: карта, PDF с цитатой, формулы, ре�
   await expect(page.locator(".cm-editor").first()).toBeVisible();
   await page.goto("./object/0193b7c2-5e1a-7d40-9f2e-0000000000a2");
   await expect(page.locator("table").first()).toBeVisible();
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.goto("./review/5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4e01");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();

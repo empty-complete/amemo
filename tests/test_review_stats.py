@@ -93,12 +93,12 @@ def test_stats_all_sections(kb, store, docs):
     ext = check.submit(kb, store, docs, [Proposal("atom", atom("@x", label={"ru": "Крепление по письму"},
                        summary_plain={"ru": "Про письмо."}, sources=[{"object": letter.ref, "object_version": 1}]),
                        None)], agent=AUTHOR)
-    ent = check.submit(kb, store, docs, [Proposal("entity", entity("@e"), None)], agent=AUTHOR)
+    ent = check.submit(kb, store, docs, [Proposal("atom", entity("@e"), None)], agent=AUTHOR)
     bad = send(kb, store, docs, "bad", quote="Этой цитаты в документе нет")
     assert (ext.state, ent.state, bad.state) == ("approved", "approved", "rejected")
     # источник без вердикта: ещё не сверялся
     ok = kb.execute("SELECT object_id, object_version FROM source LIMIT 1").fetchone()
-    kb.execute("INSERT INTO source (id, entity_revision_id, position, object_id, object_version) "
+    kb.execute("INSERT INTO source (id, atom_revision_id, position, object_id, object_version) "
                "VALUES (%s, %s, 0, %s, %s)", (uuid7(), ent.records[0]["revision_id"], *ok))
     settle(kb)
 
@@ -129,11 +129,10 @@ def test_stats_all_sections(kb, store, docs):
     assert out["changesets"] == {"approved": 10, "rejected": 1, "error_codes": {"quote_not_found": 1}}
     assert out["audit"] == {AUTHOR: {"decided": 2, "refuted": 1}}
     assert out["verifier"] == {"last_at": None, "decided": 0}          # здесь решал только человек
-    # draft: a, b, c, o; needs_review: x (источник-письмо); verified: d1, d2, u2; rejected: u1 (аудит refuted)
-    assert out["records"]["atoms"] == {"draft": 4, "needs_review": 1, "auto_verified": 0, "verified": 3,
-                                       "rejected": 1, "deprecated": 0, "superseded": 0}
-    assert out["records"]["entities"] == {"draft": 0, "needs_review": 0, "auto_verified": 1, "verified": 0,
-                                          "rejected": 0, "deprecated": 0, "superseded": 0}
+    # draft: a, b, c, o; needs_review: x (источник-письмо); verified: d1, d2, u2; rejected: u1 (аудит refuted);
+    # auto_verified: e — объект, атом вида document (спецификация objects-as-atoms)
+    assert out["records"] == {"atoms": {"draft": 4, "needs_review": 1, "auto_verified": 1, "verified": 3,
+                                        "rejected": 1, "deprecated": 0, "superseded": 0}}
     assert out["sources"] == {"ok": 8, "moved": 0, "fuzzy": 0, "by_locator": 0, "unresolved": 0, "not_found": 0,
                               "no_file": 0, "no_text": 0, "external": 1, "error": 0, "unchecked": 1}
 

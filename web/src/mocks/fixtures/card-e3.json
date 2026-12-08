@@ -1,22 +1,22 @@
 {
-  "format": "amem.card/1",
-  "entity": {
-    "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+  "format": "amem.card/2",
+  "record": {
+    "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
     "label": "Датчик влажности В-2",
-    "entity_class": "artifact"
+    "kind": "artifact"
   },
   "profile": "sensor",
   "templates": ["sensor"],
   "ancestors": [
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
       "label": "Метеоплощадка",
-      "entity_class": "project"
+      "kind": "project"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
       "label": "Метеостанция МС-1",
-      "entity_class": "artifact"
+      "kind": "artifact"
     }
   ],
   "fields": [

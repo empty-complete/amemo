@@ -195,7 +195,7 @@ export function MemoryMap(props: MemoryMapProps) {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
   }, [node]);
   useEffect(() => () => placeStore.setMapNode(null), []);
-  const vocab = useQuery(q.vocab(node?.object ? "entity_class" : "kind"));
+  const vocab = useQuery(q.vocab("kind"));
 
   useEffect(() => {
     if (!props.onSummary) return;

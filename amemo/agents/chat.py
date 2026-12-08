@@ -345,7 +345,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         totals = _statistics(conn)
         payload["statistics"] = totals
         reply = ask("The application displays this exact snapshot next to your answer. Explain it concisely. "
-                    "atoms and entities count all statuses, links counts active links, objects counts stored files, "
+                    "atoms count all statuses (named things are atoms too; entities is always 0), links counts active links, objects counts stored files, "
                     "review_open counts open review items, pending_proposals counts pending linking and enrichment "
                     "proposals. Use only these figures. You have no evidence of trends over time.")
         return reply, [], totals, None

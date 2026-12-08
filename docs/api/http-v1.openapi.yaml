@@ -101,9 +101,9 @@ paths:
         - { $ref: "#/components/parameters/Kind" }
         - { $ref: "#/components/parameters/StatusFilter" }
         - { $ref: "#/components/parameters/EntityClass" }
-        - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — атомы видов семьи object" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
-        - { name: about, in: query, schema: { type: string }, description: "В пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of, до трёх уровней вниз). Атом — 400, нет такой сущности — 404" }
+        - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
@@ -277,13 +277,13 @@ paths:
       operationId: listRecords
       summary: Список записей для панели папок и «Все записи»
       parameters:
-        - { name: target, in: query, schema: { type: string, enum: [atom, entity] }, description: "Только атомы или только сущности; по умолчанию оба" }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object" }
         - { name: folder, in: query, schema: { type: string }, description: "scope.folder или его начало; «-» — без папки; пусто — все" }
         - { $ref: "#/components/parameters/Kind" }
         - { $ref: "#/components/parameters/StatusFilter" }
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Теги; у записи должны быть все" }
         - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
-        - { name: about, in: query, schema: { type: string }, description: "Записи о сущности или объекте (ent:… или id объекта)" }
+        - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -580,16 +580,34 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordSummary" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
-  /entities/{ref}/card:
+  /records/{ref}/properties:
     get:
       tags: [read]
-      operationId: getCard
-      summary: profile.card — карточка amem.card/1
+      operationId: getProperties
+      summary: profile.card — свойства записи по профилю её вида (amem.card/2)
       parameters:
         - { $ref: "#/components/parameters/Ref" }
         - { name: ancestors, in: query, schema: { type: boolean, default: true } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Card" } } } }
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PropertyCard" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /entities/{ref}/card:
+    get:
+      tags: [read]
+      operationId: getCard
+      deprecated: true
+      summary: "Устарело (до 0.3.0): GET /records/{ref}/properties в форме amem.card/1"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: ancestors, in: query, schema: { type: boolean, default: true } }
+      responses:
+        "200":
+          description: OK
+          headers:
+            Deprecation: { schema: { type: string, const: "true" } }
+            Sunset: { schema: { type: string }, description: "Дата выпуска 0.3.0 (HTTP-date)" }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Card" } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /graph:
@@ -711,7 +729,7 @@ paths:
       operationId: listTemplates
       summary: Шаблоны видов с формой для UI (из FieldRule, parameters и блока ui шаблона)
       parameters:
-        - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object" }
       responses:
         "200":
           description: OK
@@ -1001,8 +1019,8 @@ paths:
                   description: "Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key."
             example:
               proposals:
-                - target: entity
-                  payload: { ref: "@node", entity_class: artifact, label: { ru: "Узел крепления" } }
+                - target: atom
+                  payload: { ref: "@node", kind: artifact, label: { ru: "Узел крепления" } }
                 - target: atom
                   payload:
                     ref: "@bracket"
@@ -1037,7 +1055,7 @@ paths:
     get:
       tags: [read]
       operationId: getVocab
-      summary: Коды словаря с подписями ru/en (kind, entity_class, property, rel, …)
+      summary: "Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset"
       parameters: [{ name: scheme, in: path, required: true, schema: { type: string } }]
       responses:
         "200":
@@ -1680,7 +1698,7 @@ components:
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
     RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
-    EntityClass: { name: entity_class, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
+    EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
   requestBodies:
     KindPinChange:
@@ -1777,8 +1795,8 @@ components:
       required: [target, payload]
       description: "Предложение пакета /submit (check.Proposal). Связи — не предложения, а links (LinkProposal)"
       properties:
-        target: { type: string, enum: [atom, entity] }
-        payload: { type: object, description: "Тело атома или сущности (AtomPayload, EntityPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
+        target: { type: string, enum: [atom, entity], description: "atom. Устарело (до 0.3.0): entity — переводится в атом (entity_class → kind), в отчёте замечание deprecated_target" }
+        payload: { type: object, description: "Тело атома (AtomPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
         record_id: { type: [string, "null"], format: uuid, description: "Новая запись — без record_id или null; правка существующей — её UUID" }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
 
@@ -1892,7 +1910,7 @@ components:
       required: [ref, target, label, kind_or_class, status, recorded_at, agent]
       properties:
         ref: { type: string }
-        target: { type: string, enum: [atom, entity] }
+        target: { type: string, enum: [atom, entity], description: "Всегда atom (поле останется до 0.3.0)" }
         label: { type: string }
         kind_or_class: { type: string }
         status: { $ref: "#/components/schemas/Status" }
@@ -2201,6 +2219,20 @@ components:
         summary: { type: object }
         ancestors: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
 
+    PropertyCard:
+      type: object
+      required: [format, record, fields, summary]
+      description: "Свойства записи по профилю её вида: как Card, но запись — в поле record"
+      properties:
+        format: { type: string, const: amem.card/2 }
+        record: { $ref: "#/components/schemas/RefLabel" }
+        profile: { type: [string, "null"] }
+        templates: { type: array, items: { type: string } }
+        fields: { type: array, items: { $ref: "#/components/schemas/CardField" } }
+        extra: { type: array, items: { type: object } }
+        summary: { type: object }
+        ancestors: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
+
     GraphNode:
       type: object
       required: [ref, label, kind_or_class, family, status, pending, degree]
@@ -2490,7 +2522,7 @@ components:
         pack: { type: string, description: "Имя пакета; schema — служебный перечень схемы, agent — добавил агент" }
         broader: { type: [string, "null"] }
         unit: { type: [string, "null"], description: "Только словарь property: единица UCUM по умолчанию" }
-        family: { type: string, enum: [source, work], description: "Только у вида атома (scheme kind)" }
+        family: { type: string, enum: [source, work, object], description: "Только у вида атома (scheme kind)" }
         aliases: { type: array, description: "Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code", items: { type: object, required: [code, label], properties: { code: { type: string }, label: { type: object, properties: { ru: { type: string }, en: { type: string } } } } } }
 
     Base:

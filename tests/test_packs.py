@@ -38,7 +38,7 @@ def _commit_atom(pg, kind):
 
 def test_core_vocabulary_sizes():
     counts = Counter(c.scheme for c in packs.load_pack(packs.CORE_PACK).concepts)
-    assert counts["kind"] == 9 and counts["entity_class"] == 9
+    assert counts["kind"] == 18 and counts["entity_class"] == 0
     assert counts["rel"] == 12 and counts["selector_type"] == 13
     assert Counter(c.scheme for c in packs.service_concepts())["status"] == 7
 
@@ -56,7 +56,7 @@ def test_relations_describe_ends_and_inverse():
         assert c.pairs, code
         assert c.inverse_label and c.inverse_label.ru, code
         assert isinstance(c.symmetric, bool), code
-    assert rel["about"].pairs == ["atom>entity"]
+    assert all(c.pairs == ["atom>atom"] for c in rel.values())
     assert {code for code, c in rel.items() if c.via_field} == {"about", "derived_from"}
     assert {code for code, c in rel.items() if c.symmetric} == {"contradicts", "same_as", "see_also"}
 
@@ -126,7 +126,7 @@ def test_example_pack_adds_codes_and_template(pg, monkeypatch, tmp_path):
     monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, example])
     db.prepare(pg)
     _commit_atom(pg, "idea")
-    records.commit(pg, [Item("entity", {"entity_class": "collection", "label": {"ru": "Подборка"}})], agent=AGENT)
+    records.commit(pg, [Item("atom", {"kind": "collection", "label": {"ru": "Подборка"}})], agent=AGENT)
     origin = pg.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'idea'").fetchone()[0]
     assert origin == "example"
     assert pg.execute("SELECT 1 FROM template WHERE code = 'idea' AND version = '1.0.0'").fetchone()
@@ -148,7 +148,7 @@ def test_same_version_other_content_is_rejected(pg, monkeypatch, tmp_path):
 def test_pack_table_stores_version_and_digest(pg):
     db.prepare(pg)
     rows = pg.execute("SELECT name, version, digest FROM pack").fetchall()
-    assert [(r[0], r[1]) for r in rows] == [("core", "1.5.3")]
+    assert [(r[0], r[1]) for r in rows] == [("core", "2.0.0")]
     assert all(len(r[2]) == 64 for r in rows)
     db.prepare(pg)                                             # повторно — без ошибок и дублей
     assert pg.execute("SELECT count(*) FROM pack").fetchone()[0] == 1
@@ -222,3 +222,24 @@ def test_pack_digest_orders_files_by_path_parts_not_by_platform_rules(tmp_path):
     expected = hashlib.sha256(b"README.md\0\xd0\xbf\xd1\x80\xd0\xbe \xd0\xbf\xd0\xb0\xd0\xba\xd0\xb5\xd1\x82\n\0"
                               b"pack.yaml\0name: x\n\0").hexdigest()
     assert packs.pack_digest(one) == expected
+
+
+def test_core_has_object_kinds_and_no_entity_classes():
+    core = packs.load_pack(packs.CORE_PACK)
+    kinds = {c.code: c for c in core.concepts if c.scheme == "kind"}
+    preset = {"project", "document", "edition", "organization", "person", "place", "software", "topic", "artifact"}
+    assert preset <= set(kinds)
+    assert {getattr(kinds[k].family, "value", kinds[k].family) for k in preset} == {"object"}
+    assert not [c for c in core.concepts if c.scheme == "entity_class"]
+    assert {t.code for t in core.templates if t.extends and "object" in t.extends} == preset
+    assert next(t for t in core.templates if t.code == "object").abstract is True
+
+
+def test_old_pack_with_entity_classes_loads_as_kinds():
+    pack = packs.load_pack(Path(__file__).resolve().parents[1] / "tools" / "sample-pack" / "meteo")
+    sensor = next(c for c in pack.concepts if c.code == "sensor")
+    assert sensor.scheme == "kind" and getattr(sensor.family, "value", sensor.family) == "object"
+    assert all(pair == "atom>atom" for c in pack.concepts if c.scheme == "rel" for pair in c.pairs or [])
+    stored = next(t for t in pack.templates if t.code == "sensor")
+    assert getattr(stored.target, "value", stored.target) == "entity"           # stored as in the file
+    packs.load_packs([packs.CORE_PACK, pack.path])                 # target entity templates check as atom templates

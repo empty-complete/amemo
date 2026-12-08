@@ -1,7 +1,7 @@
-import card from "../../mocks/fixtures/card-e3.json";
+import card from "../../../mocks/fixtures/card-e3.json";
 import { summarize } from "./card";
 
-test("полоса полноты и обязательные без значения из amem.card/1", () => {
+test("полоса полноты и обязательные без значения из amem.card/2", () => {
   const s = summarize(card as never);
   expect(s.parts).toEqual({ known: 2, conflict: 1, asked: 1, missing: 2, na: 1 });
   expect(s.total).toBe(7);

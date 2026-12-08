@@ -1,6 +1,10 @@
-"""Профиль сущности и карточка amem.card/1 (спецификация 3c, разд. 3.4).
+"""Профиль величин вида и свойства записи amem.card/2 (спецификация 3c, разд. 3.4; objects-as-atoms, разд. 2.5).
 
-Карточка не хранится: для каждой величины профиля класса сущности берутся действующие атомы parameter о ней
+Свойства строятся для любого атома: профиль — parameters сведённых правил его вида (у вида без профиля поля
+пусты). amem.card/2 — как прежняя карточка amem.card/1, но запись — в поле record; as_card_v1 отдаёт старую форму
+устаревшему GET /entities/{ref}/card (до 0.3.0).
+
+Свойства не хранятся: для каждой величины профиля вида берутся действующие атомы parameter о ней
 (текущая ревизия, статус не rejected / deprecated / superseded), и по ним выводится состояние поля.
 Умолчание профиля показывается, но значением не считается. Предки — по действующим связям part_of вверх.
 Карточки «на момент» нет: у атомов нет выбора ревизии на момент (отложено до интерфейса истории).
@@ -19,36 +23,31 @@ from dataclasses import dataclass
 
 import psycopg
 
-from . import lookup, records
+from . import lookup, records, vocab
 from .check import templates, units
 
 RETIRED = ("rejected", "deprecated", "superseded")
-FORMAT = "amem.card/1"
+FORMAT = "amem.card/2"
+FORMAT_V1 = "amem.card/1"
 _VALUE_KEYS = ("amount", "unit", "value_text", "lower_bound", "upper_bound")
 _REL_TOL = 1e-9                                     # относительная точность: значения ближе — одно значение
 
 
 @dataclass(frozen=True)
 class _Context:
-    """Читается один раз на card(): активные шаблоны и единицы величин — общие для сущности и её предков."""
+    """Читается один раз на card(): активные шаблоны, семьи видов и единицы величин — общие для записи и её предков."""
     active: dict[str, dict]
     prop_units: dict[str, str | None]
+    families: dict[str, str]
 
 
-def rules_for_entity(conn: psycopg.Connection, entity_class: str) -> templates.Rules:
-    """Сведённые правила (и профиль parameters) класса сущности по активным шаблонам."""
-    return templates.rules_for(templates.active(conn), "entity", entity_class)
-
-
-def _entity_uuid(conn, ref: str) -> uuid.UUID:
-    """ent: с UUID или ключом → id сущности; не сущность — RecordError, нет такой — RecordNotFound."""
-    if not isinstance(ref, str) or not ref.startswith("ent:"):
-        raise records.RecordError(f"{ref!r}: a card is built only for an entity (ent:<UUID or key>)")
-    return records.resolve(conn, ref)[1]
+def rules_for_kind(conn: psycopg.Connection, kind: str) -> templates.Rules:
+    """Сведённые правила (и профиль parameters) вида атома по активным шаблонам."""
+    return templates.rules_for(templates.active(conn), "atom", kind, families=vocab.families(conn))
 
 
 def _atoms_about(conn, entity_id: uuid.UUID) -> dict[str, list[dict]]:
-    """Действующие атомы parameter и question о сущности, у текущей ревизии которых есть величины.
+    """Действующие атомы parameter и question о записи, у текущей ревизии которых есть величины.
 
     atom_current — DISTINCT ON по всем ревизиям: условие соединения с atom_about внутрь вида не проникает, и
     без отбора atom_id заранее PostgreSQL читал бы все ревизии базы (как в recipes.graph)."""
@@ -56,8 +55,8 @@ def _atoms_about(conn, entity_id: uuid.UUID) -> dict[str, list[dict]]:
         "SELECT r.atom_id, r.id, r.payload, a.status, c.agent, a.kind "
         "FROM atom_current r JOIN atom a ON a.id = r.atom_id JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.atom_id = ANY(ARRAY(SELECT ar.atom_id FROM atom_about g "
-        "JOIN atom_revision ar ON ar.id = g.revision_id WHERE g.entity_id = %(e)s)) "
-        "AND EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.entity_id = %(e)s) "
+        "JOIN atom_revision ar ON ar.id = g.revision_id WHERE g.about_id = %(e)s)) "
+        "AND EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = %(e)s) "
         "AND a.kind = ANY(%(kinds)s) AND a.status <> ALL(%(retired)s) "
         "AND EXISTS (SELECT 1 FROM atom_property p WHERE p.revision_id = r.id) ORDER BY r.atom_id",
         {"e": entity_id, "kinds": ["parameter", "question"], "retired": list(RETIRED)}).fetchall()
@@ -174,11 +173,11 @@ def _profile(rules: templates.Rules) -> str | None:
 
 
 def _one(conn, ctx: _Context, entity_id: uuid.UUID) -> dict:
-    record = lookup.get(conn, "entity", entity_id)
+    record = lookup.get(conn, "atom", entity_id)
     if record is None:
-        raise records.RecordNotFound(f"ent:{entity_id}: no such entity")
-    cls = record["entity_class"]
-    rules = templates.rules_for(ctx.active, "entity", cls)
+        raise records.RecordNotFound(f"atm:{entity_id}: no such record")
+    kind = record.get("kind") or record.get("entity_class")
+    rules = templates.rules_for(ctx.active, "atom", kind, families=ctx.families)
     about = _atoms_about(conn, entity_id)
     params, questions = about["parameter"], about["question"]
     sources = lookup.revisions_sources(conn, "atom", [r["revision_id"] for r in params])
@@ -192,7 +191,7 @@ def _one(conn, ctx: _Context, entity_id: uuid.UUID) -> dict:
         states[f["state"]] = states.get(f["state"], 0) + 1
     return {
         "format": FORMAT,
-        "entity": {"ref": f"ent:{entity_id}", "entity_class": cls, "label": record["label"],
+        "record": {"ref": f"atm:{entity_id}", "kind": kind, "label": record["label"],
                    "codes": record.get("codes") or [], "status": record["status"]},
         "profile": _profile(rules),
         "templates": list(rules.templates),
@@ -206,22 +205,22 @@ def _one(conn, ctx: _Context, entity_id: uuid.UUID) -> dict:
 
 
 def _parents(conn, entity_id: uuid.UUID) -> list[uuid.UUID]:
-    rows = conn.execute("SELECT DISTINCT dst_entity FROM link WHERE rel = 'part_of' AND src_entity = %s "
-                        "AND dst_entity IS NOT NULL AND retired_at IS NULL ORDER BY dst_entity",
-                        (entity_id,)).fetchall()
+    rows = conn.execute("SELECT DISTINCT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
+                        "AND retired_at IS NULL ORDER BY dst_atom", (entity_id,)).fetchall()
     return [r[0] for r in rows]
 
 
 def card(conn: psycopg.Connection, ref: str, *, ancestors: bool = True) -> dict:
-    """Карточка сущности формата amem.card/1; ref — ent: с UUID или ключом; ancestors — карточки предков
+    """Свойства записи формата amem.card/2; ref — atm:/ent: с UUID или ключом; ancestors — свойства предков
     по part_of, обход в ширину.
 
     Цикл part_of обрывается по посещённым; глубина не ограничена. Статус и автор значений не решают спор:
     черновик модели с другим значением даёт conflict и с проверенным значением человека — выбор делает только
     rank preferred (или отклонение лишнего атома)."""
-    root = _entity_uuid(conn, ref)
+    root = records.resolve(conn, ref)[1]
     ctx = _Context(active=templates.active(conn), prop_units=dict(conn.execute(
-        "SELECT code, data->>'unit' FROM concept WHERE scheme = 'property'").fetchall()))
+        "SELECT code, data->>'unit' FROM concept WHERE scheme = 'property'").fetchall()),
+        families=vocab.families(conn))
     out = _one(conn, ctx, root)
     if ancestors:
         seen, queue = {root}, _parents(conn, root)
@@ -233,3 +232,12 @@ def card(conn: psycopg.Connection, ref: str, *, ancestors: bool = True) -> dict:
             out["ancestors"].append(_one(conn, ctx, parent))
             queue.extend(_parents(conn, parent))
     return out
+
+
+def as_card_v1(card: dict) -> dict:
+    """amem.card/2 → amem.card/1 для устаревшего GET /entities/{ref}/card (до 0.3.0): запись — в поле entity,
+    вид — ещё и в entity_class."""
+    out = {k: v for k, v in card.items() if k not in ("record", "ancestors")}
+    record = card["record"]
+    return {**out, "format": FORMAT_V1, "entity": {**record, "entity_class": record.get("kind")},
+            "ancestors": [as_card_v1(a) for a in card.get("ancestors") or []]}

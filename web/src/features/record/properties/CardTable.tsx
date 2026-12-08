@@ -3,12 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { q } from "../../api/queries";
-import { formatValue, unitLabel, type ValueLike } from "../../ui/format";
-import { Icon } from "../../ui/icons";
-import { useText } from "../../ui/lang";
-import { humanize, useVocabLabel } from "../../ui/useVocabLabel";
-import { recordPath } from "../records/RecordList";
+import { q } from "../../../api/queries";
+import { formatValue, unitLabel, type ValueLike } from "../../../ui/format";
+import { Icon } from "../../../ui/icons";
+import { useText } from "../../../ui/lang";
+import { humanize, useVocabLabel } from "../../../ui/useVocabLabel";
+import { recordPath } from "../ref";
 import type { CardField } from "./card";
 
 /** Заполнение карточки на месте (разд. 5.9, п. 3): значение, вопрос или принятое умолчание. */

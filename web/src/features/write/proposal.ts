@@ -158,8 +158,9 @@ export function toProposal(
 ): { proposal: Proposal; links: LinkProposal[] } {
   const lang = opts.lang ?? i18n.language;
   const payload: Record<string, unknown> = structuredClone(opts.base ?? {});
-  if (d.target === "entity") payload.entity_class = d.kind;
-  else payload.kind = d.kind;
+  // объект — атом предустановленного вида: тело всегда атомное, старое entity_class уходит (objects-as-atoms)
+  delete payload.entity_class;
+  payload.kind = d.kind;
   putText(payload, "label", d.label, lang, d.slots?.label);
   putText(payload, "summary_plain", d.summary, lang, d.slots?.summary_plain);
   putText(payload, "body", t?.body !== "none" ? d.body : "", lang, d.slots?.body);
@@ -200,11 +201,11 @@ export function toProposal(
   const links = [...d.body.matchAll(WIKI)]
     .map((m) => opts.resolve?.(m[1] as string))
     .filter((x): x is string => !!x)
-    .map((dst) => ({ src, dst, rel: dst.startsWith("ent:") ? "about" : "see_also" }));
+    .map((dst) => ({ src, dst, rel: "see_also" }));
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
   const recordId = opts.recordId ? opts.recordId.replace(/^(atm|ent):/, "") : null;
   const base = recordId && d.revision ? { base_revision: d.revision } : {};
-  return { proposal: { target: d.target, payload, record_id: recordId, ...base }, links };
+  return { proposal: { target: "atom", payload, record_id: recordId, ...base }, links };
 }
 
 /** Пояснение «простыми словами» ядро требует у каждого атома (шаблон has_label). Где человек его не дал —

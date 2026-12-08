@@ -12,10 +12,11 @@ Order of work:
    repeat what is done.
 2. Read the document itself, the part you were given: PDF by pages, spreadsheets by sheets. A scan without text —
    say so and stop; never make numbers up.
-3. `amemo_vocab` for the kinds, classes and properties of this base. Before each record `amemo_search` by its
+3. `amemo_vocab` for the kinds and properties of this base. Before each record `amemo_search` by its
    key words and codes: the same claim exists — do not write it again; a different value — write yours and say
    that it disagrees.
-4. Entities first (the document, the things it speaks about), then the records about them. One record is one
+4. Named things first — atoms of kinds such as document, project or artifact (the document, the things it speaks
+   about), then the records about them, linked by `about` with `atm:` references. One record is one
    claim that reads without the document: the label names the subject, the body holds the claim, numbers go to
    values with units.
 5. Every record carries a source. For a PDF: the page number counted from the first page of the file and a
@@ -29,5 +30,5 @@ Order of work:
 Do not write tables of contents, forewords, repeats or intermediate numbers of a calculation. The test: could
 someone ask about this while doing their own work?
 
-Finish with three to five lines: how many entities and records are written and with which statuses, how many
+Finish with three to five lines: how many named things and records are written and with which statuses, how many
 items went to the review queue, what is not covered and why, open questions.

@@ -1,10 +1,10 @@
 """Уровень 1 автопроверки — схема и шаблон (спецификация подпроекта 3, разд. 1.1, шаги 1–3, и разд. 3).
 
 По порядку:
-1. разбор — тело проверяет Pydantic в строгом режиме JSON (AtomPayload, EntityPayload, LinkPayload); каждая ошибка —
+1. разбор — тело проверяет Pydantic в строгом режиме JSON (AtomPayload, LinkPayload); каждая ошибка —
    отдельное замечание schema; тело, которое не разобралось, дальше не проверяется (Prepared.ok = False);
 2. ссылки — @имена пачки, ключи и UUID записей базы: вид и код цели; у правки — статус записи;
-3. коды словаря (kind, entity_class, rel, тип селектора с цепочкой refined_by), правила полей шаблонов, жёсткие
+3. коды словаря (kind, rel, тип селектора с цепочкой refined_by), правила полей шаблонов, жёсткие
    правила величин (разд. 3.3), правила основания basis и уверенности confidence по агенту (спецификация 3c,
    разд. 2.1–2.2), концы связей (pairs) и правила связей шаблонов (allowed, required).
 
@@ -17,6 +17,8 @@
 
 База только читается, без блокировок: словари и шаблоны меняются редко, а статус правки, прочитанный здесь,
 submit перечитывает под блокировкой в транзакции записи (разд. 1.1). Объекты источников (obj:) проверяет уровень 2.
+Запись одна — атом (спецификация objects-as-atoms): предложение с устаревшим target entity переводится в атом
+(legacy_entities.as_atom_payload) со сведением deprecated_target (info: статус не меняет); ссылки ent: — постоянный псевдоним atm:.
 Место замечания — метка записи (@имя, items[i], links[i]) и путь поля через «: »: «@a1: sources[0].selectors».
 """
 from __future__ import annotations
@@ -32,22 +34,21 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from .. import canon, lang, model_v1, packs
+from .. import canon, lang, legacy_entities, model_v1, packs
 from ..records import PREFIX, TARGET, RecordError, as_uuid
 from . import templates, units
 from .report import Report
 from .templates import Rules
 
 LEVEL = 1
-MODELS = {"atom": model_v1.AtomPayload, "entity": model_v1.EntityPayload}
-CODE_FIELD = {"atom": "kind", "entity": "entity_class"}       # схема понятий кода записи и столбец её таблицы
+MODELS = {"atom": model_v1.AtomPayload}
+CODE_FIELD = {"atom": "kind"}       # схема понятий кода записи и столбец её таблицы
 RETIRED = frozenset({"deprecated", "superseded"})
 # величины и уточнения тела — у каждой проверяются жёсткие правила разд. 3.3
-VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifiers[]"), "entity": (),
-          "link": ("qualifiers[]",)}
+VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifiers[]"), "link": ("qualifiers[]",)}
 NAME = re.compile(r"@[a-z0-9_]+")
 UUID7 = re.compile(canon.UUID7)
-WHAT = {"atom": "an atom", "entity": "an entity"}
+WHAT = {"atom": "an atom"}
 # название — предмет записи, а не утверждение целиком: длиннее — замечание «сведения» (статус не меняет, в очередь
 # не ставит), чтобы агент перенёс утверждение в текст
 LABEL_MAX = 80
@@ -81,7 +82,7 @@ class Prepared:
     target: str
     payload: dict                  # входное тело; уровень 2 заменит его разобранным
     record_id: uuid.UUID | None
-    code: str | None               # kind / entity_class
+    code: str | None               # kind
     status: str | None             # статус существующей записи при чтении (не под блокировкой)
     rules: Rules | None
     ok: bool                       # тело разобралось — дальше идти можно
@@ -144,11 +145,12 @@ def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, a
 class _Level1:
     def __init__(self, conn, report: Report, agent: str | None = None):
         self.conn, self.report, self.agent = conn, report, agent
-        self.vocab: dict[str, dict[str, dict]] = {"kind": {}, "entity_class": {}, "rel": {}, "selector_type": {}}
+        self.vocab: dict[str, dict[str, dict]] = {"kind": {}, "rel": {}, "selector_type": {}}
         for scheme, code, data in conn.execute("SELECT scheme, code, data FROM concept WHERE scheme = ANY(%s)",
                                                (list(self.vocab),)).fetchall():
             self.vocab[scheme][code] = data
         self.active = templates.active(conn)
+        self.families = {code: data.get("family") for code, data in self.vocab["kind"].items()}
         self.items: list[Prepared] = []
         self.names: dict[str, int] = {}                     # @имя → номер записи пачки
         self.ids: dict[tuple[str, uuid.UUID], int] = {}     # (вид, id) правки → номер записи пачки
@@ -167,7 +169,7 @@ class _Level1:
 
     def rules(self, target: str, code: str, *, applied: bool = True) -> Rules:
         if (target, code) not in self.merged:
-            self.merged[(target, code)] = templates.rules_for(self.active, target, code)
+            self.merged[(target, code)] = templates.rules_for(self.active, target, code, families=self.families)
         rules = self.merged[(target, code)]
         if applied:
             self.applied.update(dict.fromkeys(rules.templates))
@@ -177,14 +179,21 @@ class _Level1:
 
     def prepare(self, i: int, proposal) -> None:
         target, payload = proposal.target, proposal.payload
+        deprecated = target == "entity"
+        if deprecated:                         # устаревший target: объект — атом вида семьи object (до 0.3.0)
+            target, payload = "atom", legacy_entities.as_atom_payload(payload)
         ref = payload.get("ref") if isinstance(payload, dict) else None
         named = isinstance(ref, str) and NAME.fullmatch(ref) is not None
         label = ref if named and ref not in self.names else f"items[{i}]"
         item = Prepared(label, target, payload, None, None, None, None, False)
         self.items.append(item)
         if target not in MODELS:
-            self.schema(f"{label}: target", [], f"unknown record target {target!r}: atom or entity is required")
+            self.schema(f"{label}: target", [], f"unknown record target {target!r}: atom is required")
             return
+        if deprecated:
+            self.add("info", "deprecated_target", f"{label}: target",
+                     "target entity is deprecated: an object is an atom of a preset kind (kind instead of "
+                     "entity_class); the proposal was read as an atom", target="entity")
         if named:
             if ref in self.names:
                 self.schema(f"{label}: ref", ["ref"],
@@ -253,12 +262,11 @@ class _Level1:
 
     def _lookup(self, ref: str) -> _Node | None:
         prefix, _, rest = ref.partition(":")
-        target = TARGET.get(prefix)
-        if target is None:
+        if TARGET.get(prefix) is None:
             return None
         by = "id" if UUID7.fullmatch(rest) else "key"
-        row = self.conn.execute(f"SELECT id, {CODE_FIELD[target]} FROM {target} WHERE {by} = %s", (rest,)).fetchone()
-        return None if row is None else self._db_node(target, row[0], row[1])
+        row = self.conn.execute(f"SELECT id, kind FROM atom WHERE {by} = %s", (rest,)).fetchone()
+        return None if row is None else self._db_node("atom", row[0], row[1])
 
     def _db_node(self, target: str, record_id: uuid.UUID, code: str | None) -> _Node:
         """Запись базы, которую правит эта же пачка, — это запись пачки: её код — из нового тела."""
@@ -294,15 +302,14 @@ class _Level1:
                      f"{scheme} {item.code!r}: the loaded packs have no such code", scheme=scheme, value=item.code)
         for where, selector in canon.values_at(body, "sources[].selectors[]"):
             self.selector_codes(label, where, selector)
-        for path, prefix in canon.REF_FIELDS[target].items():
-            if prefix != "obj":
+        for path, prefixes in canon.ref_fields(target).items():
+            if "obj" not in prefixes:
                 for where, ref in canon.values_at(body, path):
-                    self.resolve(ref, f"{label}: {where}", TARGET[prefix])
+                    self.resolve(ref, f"{label}: {where}", TARGET[prefixes[0]])
         self.field_rules(label, target, body, item.rules)
         self.hard_rules(label, target, body)
         self.label_length(label, body)
-        if target == "atom":
-            self.basis_rules(label, body)
+        self.basis_rules(label, body)
 
     def label_length(self, label: str, body: dict) -> None:
         names = body.get("label")
@@ -335,7 +342,7 @@ class _Level1:
                     continue                   # пустое поле: остальные виды правила нового о нём не скажут
                 self._rule_min_count(slot)
                 self._rule_selector_types(slot)
-                self._rule_entity_classes(slot)
+                self._rule_kinds(slot)
                 self._rule_ucum(slot)
 
     def _rule_required(self, slot: _Slot) -> bool:
@@ -358,18 +365,20 @@ class _Level1:
                 self._broken(slot, where, "selector_types",
                              f"No place of type {', '.join(types)}: neither the selector nor its refined_by has one.")
 
-    def _rule_entity_classes(self, slot: _Slot) -> None:
-        classes = slot.rule.get("entity_classes")
-        if not classes:
+    def _rule_kinds(self, slot: _Slot) -> None:
+        """kinds — вид атома, на который ведёт ссылка (устаревшее entity_classes читается так же:
+        templates.normalize)."""
+        kinds = slot.rule.get("kinds") or slot.rule.get("entity_classes")
+        if not kinds:
             return
         for where, ref in _each(slot.where, slot.value):
             if f"{slot.label}: {where}" in self.unresolved:
                 continue                       # один дефект — одно замечание: ref_unknown уже есть
             node = self.node(ref)
-            if node is not None and (node.target != "entity" or node.code not in classes):
-                whose = f"an entity of class {node.code}" if node.target == "entity" else "an atom"
-                self._broken(slot, where, "entity_classes",
-                             f"{ref} is {whose}, but an entity of class {', '.join(classes)} is needed.", ref=ref)
+            if node is not None and node.code not in kinds:
+                self._broken(slot, where, "kinds",
+                             f"{ref} is an atom of kind {node.code}, but one of {', '.join(kinds)} is needed.",
+                             ref=ref)
 
     def _rule_ucum(self, slot: _Slot) -> None:
         if slot.rule.get("ucum") and slot.value is not None and not units.is_ucum(slot.value):
@@ -524,11 +533,11 @@ class _Level1:
             for req in item.rules.required_links:
                 if any(_satisfies(rel, node, req) for rel, node in mine):
                     continue
-                classes = req.get("to_classes")
-                message = f"No link {req['rel']}" + (f" to an entity of class {', '.join(classes)}" if classes else "")
+                kinds = req.get("to_kinds") or req.get("to_classes")
+                message = f"No link {req['rel']}" + (f" to an atom of kind {', '.join(kinds)}" if kinds else "")
                 self.add(req.get("severity") or "violation", "link_required", item.label, message + ".",
                          template=item.rules.link_origins.get(req["rel"]), rel=req["rel"],
-                         **({"to_classes": classes} if classes else {}))
+                         **({"to_kinds": kinds} if kinds else {}))
 
     def _not_allowed(self, where: str, rel: str, code: str | None, rules: Rules) -> None:
         allowed = sorted(rules.allowed)
@@ -539,14 +548,13 @@ class _Level1:
     def stored_links(self, target: str, record_id: uuid.UUID) -> list[tuple[str, _Node]]:
         """Действующие связи записи в базе: исходящие и симметричные входящие — (вид, другой конец)."""
         rows = self.conn.execute(
-            "SELECT l.rel, l.dst_atom, l.dst_entity, e.entity_class FROM link l "
-            f"LEFT JOIN entity e ON e.id = l.dst_entity WHERE l.retired_at IS NULL AND l.src_{target} = %(id)s "
-            "UNION ALL SELECT l.rel, l.src_atom, l.src_entity, e.entity_class FROM link l "
-            "JOIN concept c ON c.scheme = 'rel' AND c.code = l.rel LEFT JOIN entity e ON e.id = l.src_entity "
-            f"WHERE l.retired_at IS NULL AND l.dst_{target} = %(id)s AND (c.data->>'symmetric')::boolean",
+            "SELECT l.rel, l.dst_atom, a.kind FROM link l JOIN atom a ON a.id = l.dst_atom "
+            "WHERE l.retired_at IS NULL AND l.src_atom = %(id)s "
+            "UNION ALL SELECT l.rel, l.src_atom, a.kind FROM link l JOIN atom a ON a.id = l.src_atom "
+            "JOIN concept c ON c.scheme = 'rel' AND c.code = l.rel "
+            "WHERE l.retired_at IS NULL AND l.dst_atom = %(id)s AND (c.data->>'symmetric')::boolean",
             {"id": record_id}).fetchall()
-        return [(rel, self._db_node("atom", atom_id, None) if atom_id else self._db_node("entity", entity_id, cls))
-                for rel, atom_id, entity_id, cls in rows]
+        return [(rel, self._db_node("atom", atom_id, kind)) for rel, atom_id, kind in rows]
 
 
 def _path(loc) -> str:
@@ -637,8 +645,8 @@ def _ends(link: _Link) -> list[tuple[_Node, _Node]]:
 
 
 def _satisfies(rel: str, node: _Node, req: dict) -> bool:
-    classes = req.get("to_classes")
-    return rel == req["rel"] and (not classes or (node.target == "entity" and node.code in classes))
+    kinds = req.get("to_kinds") or req.get("to_classes")
+    return rel == req["rel"] and (not kinds or node.code in kinds)
 
 
 def _span(low, high) -> str:

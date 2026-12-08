@@ -50,7 +50,7 @@ def atom(key, *, codes=(), about=(), project=None, status=None, label=None):
 
 
 def project(key, label, status="verified"):
-    return Item("entity", {"ref": f"@{key}", "entity_class": "project", "key": key, "label": {"ru": label}},
+    return Item("atom", {"ref": f"@{key}", "kind": "project", "key": key, "label": {"ru": label}},
                 status=status)
 
 
@@ -125,7 +125,7 @@ def test_session_start_without_project_gives_only_the_reminder(kb, env, tmp_path
 
 def test_project_found_by_exact_label_and_by_normalized_key(kb, env, tmp_path):
     written = records.commit(kb, [
-        Item("entity", {"ref": "@g", "entity_class": "project", "label": {"ru": "Гамма"}}, status="auto_verified"),
+        Item("atom", {"ref": "@g", "kind": "project", "label": {"ru": "Гамма"}}, status="auto_verified"),
         project("my_tool", "Инструмент"),
         atom("g1", about=["@g"]), atom("t1", project="@my_tool"),
     ], agent=AGENT)

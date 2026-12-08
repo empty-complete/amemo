@@ -11,7 +11,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from amemo import check, db, embed, model_v1, objects, records, review
 from amemo.check import Proposal, level4
 from amemo.ocfl_store import StoreError
-from check_support import CHECK_PACK, PDF, atom, entity, pack, source_pdf, value
+from check_support import CHECK_PACK, PDF, atom, entity, legacy_entity, pack, source_pdf, value
 from conftest import FakeProvider
 
 AGENT = "model:tester"
@@ -33,7 +33,7 @@ def lab(text: str) -> dict:
 
 
 def prop(body: dict, record_id=None) -> Proposal:
-    return Proposal("entity" if "entity_class" in body else "atom", body, record_id)
+    return Proposal("atom", body, record_id)
 
 
 def send(conn, store, docs, *bodies, links=(), agent=AGENT, **kw) -> check.Submitted:
@@ -47,7 +47,7 @@ def codes(result: check.Submitted) -> list[tuple[str, str, str]]:
 
 def items(conn, record_id) -> list[tuple]:
     """Пункты очереди записи: (причина, состояние, ревизия) по времени постановки."""
-    return conn.execute("SELECT reason, state, coalesce(atom_revision_id, entity_revision_id) FROM review_item "
+    return conn.execute("SELECT reason, state, atom_revision_id FROM review_item "
                         "WHERE record_id = %s ORDER BY created_at, id", (record_id,)).fetchall()
 
 
@@ -136,14 +136,15 @@ def test_rule_with_number_is_numeric_risk(kb, store, docs):
     assert [q["reason"] for q in result.queued] == ["high_risk"]
 
 
-# --- сущности ---
+# --- объекты (атомы видов семьи object) ---
 
 def test_clean_entity_is_auto_verified_and_complete(kb, store, docs):
+    """Записи без источника и основания нечего сверять по смыслу: объект проходит автопроверку, как прежде сущность."""
     result = send(kb, store, docs, entity("@e"))
     [rec] = result.records
     assert rec["status"] == "auto_verified" and result.queued == []
     assert result.complete is True and result.levels["5"] == "not_applicable"
-    assert result.report["records"] == [{"label": "@e", "target": "entity", "planned_status": "auto_verified",
+    assert result.report["records"] == [{"label": "@e", "target": "atom", "planned_status": "auto_verified",
                                          "risk": []}]
 
 
@@ -165,6 +166,7 @@ def test_in_audit_is_deterministic():
 
 
 def test_entity_with_risk_goes_to_person(pg, store, docs, monkeypatch, tmp_path):
+    """Шаблон пакета с прежним target entity читается как шаблон атома (templates.normalize)."""
     risky = pack(tmp_path / "risky", "risky", {"any_entity": {
         "code": "any_entity", "version": "1.0.0", "target": "entity",
         "description": {"ru": "Все сущности — к человеку."}, "high_risk": ["always"]}})
@@ -481,7 +483,7 @@ def test_unknown_target_is_schema_issue(kb, store, docs):
 # --- сквозные: уровни 2–4 в записи ---
 
 def test_conflict_is_risk_and_goes_to_person(kb, store, docs):
-    stored = records.commit(kb, [records.Item("entity", entity("@e")), records.Item("atom", atom(
+    stored = records.commit(kb, [records.Item("atom", entity("@e")), records.Item("atom", atom(
         "@a0", label=lab("Давление ветра района II по старым данным"), sources=None,
         content={"values": [value("pressure", 0.38, "kPa")]}, about=["@e"]))], agent=AGENT)
     ent, rival = stored.refs["@e"], stored.refs["@a0"]
@@ -505,7 +507,7 @@ def test_moved_quote_fixes_page_in_source(kb, store, docs):
     assert row[:2] == ("moved", 2) and row[2] == [{"type": "page", "value": "3"}]
 
 
-def test_similar_entity_goes_to_person_with_same_as(kb, store, docs):
+def test_similar_object_goes_to_person_with_merge(kb, store, docs):
     old = first(kb, store, docs, entity("@e0", cls="organization", label=lab("Пример"),
                                         aliases=["Пример и партнёры"]))
     result = send(kb, store, docs, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
@@ -514,7 +516,7 @@ def test_similar_entity_goes_to_person_with_same_as(kb, store, docs):
     assert queued["reason"] == "warning"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (queued["id"],)).fetchone()[0]
     [cand] = [c for c in details["candidates"] if c["code"] == "duplicate"]
-    assert cand["ref"] == f"ent:{old['record_id']}" and cand["suggest"] == "same_as"
+    assert cand["ref"] == f"atm:{old['record_id']}" and cand["suggest"] == "merge"
 
 
 def test_active_model_and_provider_give_no_degraded(kb, store, docs, monkeypatch):
@@ -538,3 +540,13 @@ def test_candidates_inside_batch_become_record_refs(kb, store, docs):
     refs = [c["ref"] for (details,) in rows for c in details.get("candidates", [])]
     assert refs and set(refs) == {f"atm:{ids['@a1']}"}
 
+
+
+def test_entity_target_is_written_as_an_atom(kb, store, docs):
+    """Устаревший target entity (до 0.3.0): запись — атом вида семьи object, в отчёте — предупреждение."""
+    result = send(kb, store, docs, Proposal("entity", legacy_entity("@p", cls="project")))
+    assert result.state == "approved", result.report["issues"]
+    [rec] = result.records
+    assert rec["target"] == "atom" and rec["status"] == "auto_verified"
+    assert ("deprecated_target", "info", "@p: target") in codes(result)
+    assert kb.execute("SELECT kind FROM atom WHERE id = %s", (rec["record_id"],)).fetchone() == ("project",)

@@ -87,10 +87,11 @@ def test_code_of_a_file_pack_is_taken(kb, code):
 
 
 def test_code_taken_in_the_other_scheme(kb):
-    """Код вида атома не может совпасть с классом сущности пакета (и наоборот): вид различают по коду."""
+    """Код своего вида не может совпасть с видом пакета, в том числе с видом-объектом: вид различают по коду."""
     with pytest.raises(mine.MineError) as e:
-        mine.put(kb, "project", draft(), agent=PERSON)                       # project — класс сущности ядра
-    assert e.value.code == "exists" and _versions(kb, "project") == (None, None)
+        mine.put(kb, "project", draft(), agent=PERSON)                       # project — вид-объект ядра
+    # шаблон project 1.0.0 — у ядра; пакет mine не появился
+    assert e.value.code == "exists" and _versions(kb, "project") == ("1.0.0", None)
     form = [{"key": "codes", "path": "codes", "label": {"ru": "Марки"}, "type": "tags"}]
     with pytest.raises(mine.MineError) as e:
         mine.put(kb, "fact", draft(target="entity", family="object", form=form), agent=PERSON)   # fact — вид атома
@@ -159,8 +160,8 @@ def test_english_only_draft(kb):
     assert tags["label"] == {"en": "Tags"} and tags["hint"] == {"en": "one word"}
 
 
-def test_entity_classes_must_exist(kb):
-    """Проверка пакета вместе с пакетами-файлами: класс сущности в accepts — из словаря."""
+def test_accepted_kinds_must_exist(kb):
+    """Проверка пакета вместе с пакетами-файлами: вид в accepts (устаревшее entity_classes — то же) — из словаря."""
     form = [{"key": "about", "path": "about", "label": {"ru": "О чём"}, "type": "object",
              "accepts": {"entity_classes": ["no_such_class"], "kinds": []}}]
     with pytest.raises(mine.MineError) as e:
@@ -168,21 +169,28 @@ def test_entity_classes_must_exist(kb):
     assert e.value.code == "invalid" and "no_such_class" in e.value.issues[0]["message"]
 
 
-@pytest.mark.parametrize("target, family", [("atom", "object"), ("entity", "work"), ("atom", None)])
+@pytest.mark.parametrize("target, family", [("atom", "thing"), ("atom", None)])
 def test_family_by_target(kb, target, family):
     with pytest.raises(mine.MineError) as e:
         mine.put(kb, "weighing", draft(target=target, family=family, form=[]), agent=PERSON)
     assert e.value.code == "invalid" and "family" in [i["path"] for i in e.value.issues]
 
 
-def test_entity_kind(kb):
+def test_object_kind(kb):
+    """Свой вид-объект — вид атома семьи object: шаблон расширяет object (подпись без пояснения и источника)."""
+    form = [{"key": "codes", "path": "codes", "label": {"ru": "Марки"}, "type": "tags"}]
+    view = mine.put(kb, "rig", draft(family="object", form=form, widgets=["children"]), agent=PERSON)
+    assert (view["target"], view["family"], view["editable"]) == ("atom", "object", True)
+    assert kb.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'rig'").fetchone() == ("mine",)
+    assert mine._active(kb)["rig"]["extends"] == ["object"]
+
+
+def test_legacy_entity_draft_is_an_object_kind(kb):
+    """Устаревший черновик target entity (до 0.3.0) — вид атома семьи object."""
     form = [{"key": "codes", "path": "codes", "label": {"ru": "Марки"}, "type": "tags"}]
     view = mine.put(kb, "rig", draft(target="entity", family="object", form=form, widgets=["children"]), agent=PERSON)
-    assert (view["target"], view["family"], view["editable"]) == ("entity", "object", True)
-    assert kb.execute("SELECT origin FROM concept WHERE scheme = 'entity_class' AND code = 'rig'").fetchone() == ("mine",)
-    with pytest.raises(mine.MineError) as e:          # величины — только у атома
-        mine.put(kb, "rig2", draft(target="entity", family="object"), agent=PERSON)
-    assert e.value.code == "invalid"
+    assert (view["target"], view["family"]) == ("atom", "object")
+    assert mine._active(kb)["rig"]["target"] == "atom"
 
 
 def test_delete(kb, store, docs):
@@ -277,7 +285,7 @@ def test_file_pack_losing_a_property_of_my_kind_is_refused(kb, tmp_path, monkeyp
 
 
 def test_file_pack_losing_a_class_of_my_kind_is_refused(kb, tmp_path, monkeypatch):
-    """Класс сущности из accepts своего вида исчез вместе с пакетом-файлом — та же ошибка, а не тихий пропуск."""
+    """Вид-объект из accepts своего вида исчез вместе с пакетом-файлом — та же ошибка, а не тихий пропуск."""
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
     db.prepare(kb)
     form = [{"key": "about", "path": "about", "label": {"ru": "Датчик"}, "type": "object",
@@ -287,7 +295,7 @@ def test_file_pack_losing_a_class_of_my_kind_is_refused(kb, tmp_path, monkeypatc
     with pytest.raises(db.MigrationError, match="own kind gauge_reading") as e:
         db.prepare(kb)
     assert "sensor" in str(e.value)
-    assert kb.execute("SELECT origin FROM concept WHERE scheme = 'entity_class' AND code = 'sensor'").fetchone() == (
+    assert kb.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'sensor'").fetchone() == (
         "ontology",)
 
 
@@ -304,12 +312,12 @@ def test_write_pack_and_read_it_back(kb, tmp_path):
     """Пакет mine на диске — обычный пакет: читается packs.load_pack, свои виды — те же."""
     mine.put(kb, "weighing", draft(), agent=PERSON)
     form = [{"key": "codes", "path": "codes", "label": {"ru": "Марки"}, "type": "tags"}]
-    mine.put(kb, "rig", draft(target="entity", family="object", form=form, widgets=["children"]), agent=PERSON)
+    mine.put(kb, "rig", draft(family="object", form=form, widgets=["children"]), agent=PERSON)
     pack = mine.write_pack(kb, tmp_path / "mine")
     assert (tmp_path / "mine" / "pack.yaml").is_file() and (tmp_path / "mine" / "templates" / "weighing.yaml").is_file()
-    assert {p.name for p in (tmp_path / "mine" / "vocab").iterdir()} == {"kind.yaml", "entity_class.yaml"}
+    assert {p.name for p in (tmp_path / "mine" / "vocab").iterdir()} == {"kind.yaml"}
     kinds = mine.read_pack(tmp_path / "mine")
-    assert [c.code for c, _ in kinds] == ["rig", "weighing"]           # классы сущностей — первыми
+    assert [c.code for c, _ in kinds] == ["rig", "weighing"]           # виды-объекты — первыми
     assert {t.code: t.model_dump(mode="json", exclude_none=True) for _, t in kinds} == {
         t.code: t.model_dump(mode="json", exclude_none=True) for t in pack.templates}
     assert mine.compare(kb, kinds) == ([], [])

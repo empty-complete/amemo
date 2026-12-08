@@ -4,7 +4,11 @@ async function findRef(page: Page, query: string, prefix: string) {
   const search = await page.request.get("/api/v1/search", { params: { q: query } });
   expect(search.ok()).toBe(true);
   const { items } = await search.json();
-  const hit = items.find((item: { ref: string }) => item.ref.startsWith(prefix));
+  // an object is an atom of a preset kind: prefix "atm:" with an exact label picks it among other atoms
+  const hit =
+    items.find(
+      (item: { ref: string; label?: string }) => item.ref.startsWith(prefix) && item.label === query,
+    ) ?? items.find((item: { ref: string }) => item.ref.startsWith(prefix));
   expect(hit, query).toBeDefined();
   return hit.ref as string;
 }
@@ -47,8 +51,8 @@ test("write a linked note from an atom and return to the same map selection", as
   await expect(card).not.toContainText("Проверено");
 });
 
-test("an object remains a subject and an old atom draft keeps its other subjects", async ({ page }) => {
-  const object = await findRef(page, "Датчик температуры", "ent:");
+test("an object remains a subject and an atom is a subject too", async ({ page }) => {
+  const object = await findRef(page, "Датчик температуры", "atm:");
   const source = await findRef(page, "Погрешность влажности", "atm:");
   await page.goto(`./?center=${encodeURIComponent(object)}`);
   await expect(page.locator(".home canvas").first()).toBeVisible();
@@ -89,9 +93,6 @@ test("an object remains a subject and an old atom draft keeps its other subjects
   expect(response.status()).toBe(200);
   const [{ ref: note }] = (await response.json()).records;
   const record = await page.request.get(`/api/v1/records/${note}`);
-  expect((await record.json()).payload.about).toEqual([object]);
-  const graph = await page.request.get("/api/v1/graph", { params: { ref: source, depth: 1 } });
-  expect((await graph.json()).edges).toContainEqual(
-    expect.objectContaining({ src: note, dst: source, rel: "see_also" }),
-  );
+  // «о чём» — любая запись (objects-as-atoms): атом остаётся в поле, связь see_also вместо него не нужна
+  expect((await record.json()).payload.about).toEqual([object, source]);
 });

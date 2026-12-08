@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { renderMarkdown } from "./markdown";
 
 export type WikiTarget =
-  | { to: "/atom/$ref" | "/entity/$ref"; params: { ref: string } }
+  | { to: "/atom/$ref"; params: { ref: string } }
   | { to: "/search"; search: { q: string } };
 
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером. */

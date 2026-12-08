@@ -31,12 +31,12 @@ def kb(pg):
 
 
 def sp20(**extra) -> dict:
-    return {"ref": "@sp20", "entity_class": "document", "key": "sp20_13330",
+    return {"ref": "@sp20", "kind": "document", "key": "sp20_13330",
             "label": {"ru": "СП 20.13330 Нагрузки и воздействия"}, **extra}
 
 
 def edition(ref="@sp20_2016", key="sp20_13330_2016", start="2017-06-04", end=None, of="@sp20") -> dict:
-    return {"ref": ref, "entity_class": "edition", "key": key, "label": {"ru": f"СП 20.13330 ред. {key[-4:]}"},
+    return {"ref": ref, "kind": "edition", "key": key, "label": {"ru": f"СП 20.13330 ред. {key[-4:]}"},
             "edition_of": of, "valid_from": start, **({"valid_to": end} if end else {})}
 
 
@@ -56,7 +56,7 @@ def by_key(norm_payload: dict) -> dict:
 
 
 def base(kb):
-    return commit(kb, [Item("entity", sp20()), Item("entity", edition()), Item("atom", fact())],
+    return commit(kb, [Item("atom", sp20()), Item("atom", edition()), Item("atom", fact())],
                   agent=AGENT, reason="СП 20, табл. 11.1")
 
 
@@ -73,14 +73,15 @@ def test_commit_resolves_refs_and_returns_valid_records(kb):
     assert record["sources"][0]["edition"] == result.refs["@sp20_2016"]
     assert record["revision"] == 1 and record["status"] == "draft" and record["agent"] == AGENT
     assert record["content_hash"].startswith("sha256-c1:") and "ref" not in record
-    entity = lookup.get(kb, "entity", result.refs["@sp20"].split(":", 1)[1])
-    model_v1.Entity.model_validate_json(json.dumps(entity), strict=True)
-    assert lookup.by_key(kb, "entity", "sp20_13330") == result.refs["@sp20"]
-    about = kb.execute("SELECT entity_id FROM atom_about").fetchall()
+    document = lookup.get(kb, "atom", result.refs["@sp20"].split(":", 1)[1])
+    model_v1.Atom.model_validate_json(json.dumps(document), strict=True)
+    assert result.refs["@sp20"].startswith("atm:") and document["kind"] == "document"
+    assert lookup.by_key(kb, "atom", "sp20_13330") == result.refs["@sp20"]
+    about = kb.execute("SELECT about_id FROM atom_about").fetchall()
     assert [str(r[0]) for r in about] == [result.refs["@sp20"].split(":", 1)[1]]
 
 
-@pytest.mark.parametrize("table", ["atom_revision", "entity_revision"])
+@pytest.mark.parametrize("table", ["atom_revision"])
 def test_hash_recomputes_from_stored_payload(kb, table):
     base(kb)
     rows = kb.execute(f"SELECT payload, content_hash FROM {table}").fetchall()
@@ -97,13 +98,14 @@ def test_same_body_gives_no_new_revision(kb):
 
 def test_changed_body_gives_next_revision_and_keeps_old(kb):
     result = base(kb)
-    first = kb.execute("SELECT payload FROM atom_revision").fetchone()[0]
+    fact_sql = "SELECT payload FROM atom_revision WHERE atom_id = %s AND n = 1"
+    first = kb.execute(fact_sql, (result.revisions[2].record_id,)).fetchone()[0]
     changed = by_key(fact(label={"ru": "w0 по ветровым районам (СП 20, табл. 11.1)"}))
     commit(kb, [Item("atom", changed, record_id=result.revisions[2].record_id)], agent=AGENT)
     history = lookup.history(kb, "atom", atom_id(result))
     assert [h["n"] for h in history] == [1, 2]
     assert lookup.get(kb, "atom", atom_id(result))["label"]["ru"].startswith("w0 по")
-    assert kb.execute("SELECT payload FROM atom_revision WHERE n = 1").fetchone()[0] == first
+    assert kb.execute(fact_sql, (result.revisions[2].record_id,)).fetchone()[0] == first
 
 
 @pytest.mark.parametrize("sql", [
@@ -147,7 +149,7 @@ def test_declined_revision_never_becomes_current(kb):
 
 
 def test_new_atom_on_review_is_current(kb):
-    result = commit(kb, [Item("entity", sp20()), Item("entity", edition()),
+    result = commit(kb, [Item("atom", sp20()), Item("atom", edition()),
                          Item("atom", fact(), status="needs_review", review_state="pending")], agent=AGENT)
     record = lookup.get(kb, "atom", atom_id(result))
     assert record["review_state"] == "pending" and record["status"] == "needs_review"
@@ -174,10 +176,10 @@ def test_as_of_shows_what_was_known_then(kb):
 
 def test_editions_in_force_on_date(kb):
     base(kb)
-    commit(kb, [Item("entity", edition("@sp20_2011", "sp20_13330_2011", "2011-05-20", "2017-06-03",
+    commit(kb, [Item("atom", edition("@sp20_2011", "sp20_13330_2011", "2011-05-20", "2017-06-03",
                                        of="ent:sp20_13330"))], agent=AGENT)
-    keys = {r[0]: r[1] for r in kb.execute("SELECT id, key FROM entity")}
-    sp20_id = lookup.by_key(kb, "entity", "sp20_13330").split(":", 1)[1]
+    keys = {r[0]: r[1] for r in kb.execute("SELECT id, key FROM atom")}
+    sp20_id = lookup.by_key(kb, "atom", "sp20_13330").split(":", 1)[1]
     assert [keys[i] for i in lookup.editions_in_force(kb, sp20_id, date(2015, 1, 1))] == ["sp20_13330_2011"]
     assert [keys[i] for i in lookup.editions_in_force(kb, sp20_id, date(2026, 10, 19))] == ["sp20_13330_2016"]
     assert lookup.editions_in_force(kb, sp20_id, date(2010, 1, 1)) == []
@@ -187,20 +189,18 @@ def test_overlapping_edition_rejected_whole_bundle(kb):
     base(kb)
     count = kb.execute("SELECT count(*) FROM changeset").fetchone()[0]
     with pytest.raises(RecordError, match="overlaps"):
-        commit(kb, [Item("entity", edition("@sp20_x", "sp20_13330_x", "2017-01-01", of="ent:sp20_13330"))],
+        commit(kb, [Item("atom", edition("@sp20_x", "sp20_13330_x", "2017-01-01", of="ent:sp20_13330"))],
                agent=AGENT)
     assert kb.execute("SELECT count(*) FROM changeset").fetchone()[0] == count      # пачка не записана
 
 
 @pytest.mark.parametrize("items, message", [
-    (lambda: [Item("entity", sp20()), Item("entity", sp20(ref="@other"))], "the key 'sp20_13330' is already taken"),
+    (lambda: [Item("atom", sp20()), Item("atom", sp20(ref="@other"))], "the key 'sp20_13330' is already taken"),
     (lambda: [Item("atom", fact(about=["ent:no_such_key"], sources=[]))], "no record with the key no_such_key"),
     (lambda: [Item("atom", fact(about=["@nobody"], sources=[]))], "@nobody: the batch has no record"),
-    (lambda: [Item("entity", sp20()), Item("entity", sp20(key="other"))], "@sp20: twice in one batch"),
-    (lambda: [Item("atom", {**fact(ref="@a", sources=[]), "about": ["@b"]}),
-              Item("atom", fact(ref="@b", key="b", sources=[], about=[]))], "ent:<UUIDv7> is required"),
+    (lambda: [Item("atom", sp20()), Item("atom", sp20(key="other"))], "@sp20: twice in one batch"),
     (lambda: [], "the batch is empty"),
-], ids=["ключ занят", "нет ключа", "нет @имени", "@имя дважды", "about на атом из пачки", "пустая пачка"])
+], ids=["ключ занят", "нет ключа", "нет @имени", "@имя дважды", "пустая пачка"])
 def test_bad_bundles_rejected(kb, items, message):
     with pytest.raises(RecordError, match=message):
         commit(kb, items(), agent=AGENT)
@@ -217,8 +217,8 @@ def test_links_written_once_checked_and_retired(kb):
                    agent=AGENT).refs["@w0b"]
     a = commit(kb, [], [{"rel": "contradicts", "src": w0, "dst": other}], agent=AGENT).links[0]
     assert commit(kb, [], [{"rel": "contradicts", "src": other, "dst": w0}], agent=AGENT).links[0] == a   # симметрична
-    with pytest.raises(RecordError, match="refines: atom → entity is not allowed"):
-        commit(kb, [], [{"rel": "refines", "src": w0, "dst": sp20_ref}], agent=AGENT)
+    with pytest.raises(RecordError, match="a record cannot point to itself"):
+        commit(kb, [], [{"rel": "refines", "src": sp20_ref, "dst": "ent:sp20_13330"}], agent=AGENT)
     before = datetime.now(timezone.utc)
     retire_link(kb, first, agent=HUMAN, reason="дубль связи about")
     assert [l["rel"] for l in lookup.links(kb, w0.split(":", 1)[1])] == ["contradicts"]
@@ -252,8 +252,9 @@ def test_jsonb_round_trip_keeps_hash_and_body(kb):
     table = {"columns": [{"code": "c", "label": {"ru": nfd}}], "rows": [[nfd, 1e23]]}
     payload = fact(label={"ru": nfd}, content={"values": [{"property": "mass", "amount": 1e16, "unit": "kg"}],
                                                "table": table})
-    commit(kb, [Item("entity", sp20()), Item("entity", edition()), Item("atom", payload)], agent=AGENT)
-    stored, content_hash = kb.execute("SELECT payload, content_hash FROM atom_revision").fetchone()
+    commit(kb, [Item("atom", sp20()), Item("atom", edition()), Item("atom", payload)], agent=AGENT)
+    stored, content_hash = kb.execute("SELECT payload, content_hash FROM atom_revision "
+                                      "WHERE payload->>'kind' = 'fact'").fetchone()
     assert canon.content_hash(stored) == content_hash
     # повторная канонизация сохранённого тела ничего не меняет: большие числа jsonb возвращает целыми,
     # канонизация снова делает их числами с плавающей точкой — хэш тот же
@@ -321,14 +322,14 @@ def test_link_to_itself_rejected(kb):
 def test_write_functions_need_autocommit(kb):
     with same_database(kb) as plain:                            # psycopg по умолчанию — без autocommit
         with pytest.raises(RecordError, match="autocommit"):
-            commit(plain, [Item("entity", sp20())], agent=AGENT)
+            commit(plain, [Item("atom", sp20())], agent=AGENT)
 
 
 def test_refs_work_in_any_order(kb):
     """@имя ссылается и на запись, которая в пачке дальше: атом раньше норматива, редакция раньше документа."""
     first = fact(derived_from=["@w0b"])
     second = fact(ref="@w0b", key="w0b", sources=[])
-    result = commit(kb, [Item("atom", first), Item("atom", second), Item("entity", edition()), Item("entity", sp20())],
+    result = commit(kb, [Item("atom", first), Item("atom", second), Item("atom", edition()), Item("atom", sp20())],
                     agent=AGENT)
     record = lookup.get(kb, "atom", atom_id(result))
     assert record["about"] == [result.refs["@sp20"]] and record["derived_from"] == [result.refs["@w0b"]]
@@ -337,19 +338,19 @@ def test_refs_work_in_any_order(kb):
 def test_declined_new_record_frees_key_and_edition(kb):
     """Отклонённая новая запись ничего за собой не оставляет: ни ключа, ни срока редакции."""
     base(kb)
-    sp20_id = lookup.by_key(kb, "entity", "sp20_13330").split(":", 1)[1]
+    sp20_id = lookup.by_key(kb, "atom", "sp20_13330").split(":", 1)[1]
     old = edition("@x", "sp20_13330_2010", "2010-01-01", "2010-12-31", of="ent:sp20_13330")
-    pending = commit(kb, [Item("entity", old, review_state="pending")], agent=AGENT)
+    pending = commit(kb, [Item("atom", old, review_state="pending")], agent=AGENT)
     assert len(lookup.editions_in_force(kb, sp20_id, date(2010, 6, 1))) == 1          # до решения — видна
-    decide(kb, "entity", pending.revisions[0].revision_id, accept=False, agent=HUMAN)
-    assert lookup.get(kb, "entity", pending.revisions[0].record_id) is None
-    assert lookup.by_key(kb, "entity", "sp20_13330_2010") is None
+    decide(kb, "atom", pending.revisions[0].revision_id, accept=False, agent=HUMAN)
+    assert lookup.get(kb, "atom", pending.revisions[0].record_id) is None
+    assert lookup.by_key(kb, "atom", "sp20_13330_2010") is None
     assert lookup.editions_in_force(kb, sp20_id, date(2010, 6, 1)) == []
-    commit(kb, [Item("entity", {**old, "ref": "@y"})], agent=AGENT)                  # ключ и срок снова свободны
+    commit(kb, [Item("atom", {**old, "ref": "@y"})], agent=AGENT)                  # ключ и срок снова свободны
 
 
 def test_as_of_decisions_taken_after_moment_are_pending(kb):
-    result = commit(kb, [Item("entity", sp20()), Item("entity", edition()),
+    result = commit(kb, [Item("atom", sp20()), Item("atom", edition()),
                          Item("atom", fact(), status="needs_review", review_state="pending")], agent=AGENT)
     record_id = result.revisions[2].record_id
     before_decision = datetime.now(timezone.utc)
@@ -364,12 +365,12 @@ def test_as_of_decisions_taken_after_moment_are_pending(kb):
 
 def test_edition_period_follows_accepted_revision(kb):
     base(kb)
-    sp20_id = lookup.by_key(kb, "entity", "sp20_13330").split(":", 1)[1]
-    edition_id = lookup.by_key(kb, "entity", "sp20_13330_2016").split(":", 1)[1]
-    pending = commit(kb, [Item("entity", {**edition(start="2017-07-01"), "edition_of": "ent:sp20_13330"},
+    sp20_id = lookup.by_key(kb, "atom", "sp20_13330").split(":", 1)[1]
+    edition_id = lookup.by_key(kb, "atom", "sp20_13330_2016").split(":", 1)[1]
+    pending = commit(kb, [Item("atom", {**edition(start="2017-07-01"), "edition_of": "ent:sp20_13330"},
                                record_id=edition_id, review_state="pending")], agent=AGENT)
     assert len(lookup.editions_in_force(kb, sp20_id, date(2017, 6, 10))) == 1        # до решения — прежний срок
-    decide(kb, "entity", pending.revisions[0].revision_id, accept=True, agent=HUMAN)
+    decide(kb, "atom", pending.revisions[0].revision_id, accept=True, agent=HUMAN)
     assert lookup.editions_in_force(kb, sp20_id, date(2017, 6, 10)) == []
 
 
@@ -444,7 +445,7 @@ def test_item_status_applies_to_existing_record_in_same_commit(kb):
 
 
 def test_duplicate_about_refs_written_once(kb):
-    sp20_ref = commit(kb, [Item("entity", sp20()), Item("entity", edition())], agent=AGENT).refs["@sp20"]
+    sp20_ref = commit(kb, [Item("atom", sp20()), Item("atom", edition())], agent=AGENT).refs["@sp20"]
     result = commit(kb, [Item("atom", {**by_key(fact()), "ref": "@w0", "about": ["ent:sp20_13330", sp20_ref]})],
                     agent=AGENT)
     assert kb.execute("SELECT count(*) FROM atom_about").fetchone()[0] == 1
@@ -462,9 +463,9 @@ def test_resubmitted_pending_body_gives_no_new_revision(kb):
 
 @pytest.mark.parametrize("bundle, message", [
     (lambda: ([Item("atom", fact(about=["ent:nope"], sources=[]))], []), r"@w0: about\[0\]: ent:nope"),
-    (lambda: ([Item("entity", edition(start="2020-01-01", end="2019-01-01", of="ent:sp20_13330"))], []),
+    (lambda: ([Item("atom", edition(start="2020-01-01", end="2019-01-01", of="ent:sp20_13330"))], []),
      "valid_from 2020-01-01 is later than valid_to 2019-01-01"),
-    (lambda: ([Item("entity", {"entity_class": "document", "key": "sp22", "label": {"ru": "СП 22"}}),
+    (lambda: ([Item("atom", {"kind": "document", "key": "sp22", "label": {"ru": "СП 22"}}),
                Item("atom", {k: v for k, v in fact(key="z", about=["ent:nope"], sources=[]).items() if k != "ref"})],
               []), r"items\[1\]: about\[0\]: ent:nope"),
     (lambda: ([], [{"rel": "supersedes", "src": "ent:sp20_13330_2016", "dst": "ent:sp20_13330"},
@@ -483,7 +484,7 @@ def test_errors_name_the_place(kb, bundle, message):
 def test_unknown_activity_rejected(kb):
     db.load_vocab(kb)
     with pytest.raises(RecordError, match="activity"):
-        commit(kb, [Item("entity", sp20())], agent=AGENT, activity=uuid7())
+        commit(kb, [Item("atom", sp20())], agent=AGENT, activity=uuid7())
 
 
 def test_links_report_provenance(kb):
@@ -501,7 +502,7 @@ def test_links_report_provenance(kb):
 def test_keys_resolve_against_state_before_bundle(kb, entity_first):
     """Ключ ищется по базе до пачки, в любом порядке пачки: на запись этой же пачки ссылаются @именем."""
     base(kb)
-    items = [Item("entity", {"entity_class": "document", "key": "sp22", "label": {"ru": "СП 22"}}),
+    items = [Item("atom", {"kind": "document", "key": "sp22", "label": {"ru": "СП 22"}}),
              Item("atom", fact(ref="@x", key="x", sources=[], about=["ent:sp22"]))]
     with pytest.raises(RecordError, match="no record with the key sp22"):
         commit(kb, items if entity_first else items[::-1], agent=AGENT)
@@ -511,10 +512,10 @@ def test_renamed_key_still_resolves_in_same_bundle(kb):
     result = base(kb)
     sp20_id = result.revisions[0].record_id
     renamed = {**{k: v for k, v in sp20().items() if k != "ref"}, "key": "sp20_13330_new"}
-    done = commit(kb, [Item("entity", renamed, record_id=sp20_id),
+    done = commit(kb, [Item("atom", renamed, record_id=sp20_id),
                        Item("atom", fact(ref="@x", key="x", sources=[], about=["ent:sp20_13330"]))], agent=AGENT)
     assert lookup.get(kb, "atom", done.refs["@x"].split(":", 1)[1])["about"] == [result.refs["@sp20"]]
-    assert lookup.by_key(kb, "entity", "sp20_13330_new") == result.refs["@sp20"]
+    assert lookup.by_key(kb, "atom", "sp20_13330_new") == result.refs["@sp20"]
 
 
 def test_old_pending_body_does_not_swallow_new_write(kb):
@@ -535,7 +536,7 @@ def test_body_accepted_without_review_replaces_pending_one(kb, existing):
         record_id = base(kb).revisions[2].record_id
         body = by_key(fact(codes=["B"]))
     else:
-        commit(kb, [Item("entity", sp20()), Item("entity", edition())], agent=AGENT)
+        commit(kb, [Item("atom", sp20()), Item("atom", edition())], agent=AGENT)
         body = by_key(fact())
         record_id = commit(kb, [Item("atom", body, review_state="pending")], agent=AGENT).revisions[0].record_id
     pending = commit(kb, [Item("atom", body, record_id=record_id, review_state="pending")], agent=AGENT)
@@ -562,7 +563,7 @@ def test_record_ids_as_text_or_uuid_in_one_bundle(kb):
     sp20_id, w0_id = result.revisions[0].record_id, result.revisions[2].record_id
     relabelled = {**{k: v for k, v in sp20().items() if k != "ref"}, "label": {"ru": "СП 20.13330 «Нагрузки»"}}
     done = commit(kb, [Item("atom", by_key(fact(codes=["s"])), record_id=str(w0_id)),
-                       Item("entity", relabelled, record_id=sp20_id)], agent=AGENT)
+                       Item("atom", relabelled, record_id=sp20_id)], agent=AGENT)
     assert [r.created for r in done.revisions] == [True, True]
     assert [r.record_id for r in done.revisions] == [w0_id, sp20_id]
 
@@ -653,18 +654,20 @@ def test_new_agent_bundle_and_decision_do_not_deadlock(kb, monkeypatch):
 def test_every_ref_field_resolved_through_commit(kb):
     """Поля-ссылки тела разрешаются при записи все — и scope.project, и term символа формулы."""
     result = base(kb)
-    project = {"ref": "@kampus", "entity_class": "project", "key": "kampus", "label": {"ru": "Кампус"}}
+    project = {"ref": "@kampus", "kind": "project", "key": "kampus", "label": {"ru": "Кампус"}}
     calc = fact(ref="@calc", key="calc", sources=[], about=["ent:sp20_13330"], scope={"project": "@kampus"},
                 attachments=[{"object": OBJ, "object_version": 1}],
                 content={"formula": {"latex": "w = w_0 k", "symbols": [{"symbol": "w_0", "term": "atm:sp20.t11_1"}]}})
-    done = commit(kb, [Item("atom", calc), Item("entity", project)], agent=AGENT)
+    done = commit(kb, [Item("atom", calc), Item("atom", project)], agent=AGENT)
     record = lookup.get(kb, "atom", done.refs["@calc"].split(":", 1)[1])
     assert record["scope"]["project"] == done.refs["@kampus"]
     assert record["content"]["formula"]["symbols"][0]["term"] == result.refs["@w0"]
     assert record["attachments"] == [{"object": OBJ, "object_version": 1, "digest": DIGEST}]
     # новое поле-ссылка в схеме — сюда же, в тело calc
+    # edition_of (редакция) проверяют test_about_and_edition_are_written_as_atm и test_editions_in_force_on_date
     assert set(canon.REF_FIELDS["atom"]) == {"about[]", "derived_from[]", "scope.project", "sources[].object",
-                                             "sources[].edition", "content.formula.symbols[].term", "attachments[].object"}
+                                             "sources[].edition", "content.formula.symbols[].term", "attachments[].object",
+                                             "edition_of"}
 
 
 @pytest.mark.parametrize("existing", [True, False], ids=["правка записи", "новая запись"])
@@ -733,12 +736,12 @@ def test_source_rows_follow_revision_body(kb):
     assert kb.execute("SELECT count(*) FROM source").fetchone()[0] == 1
 
 
-def test_entity_revision_has_sources_too(kb):
+def test_object_revision_has_sources_too(kb):
     """Файл, которым представлена редакция, — источник ревизии сущности."""
     scan = {"object": OBJ, "object_version": 1, "digest": DIGEST, "role": "primary"}
-    result = commit(kb, [Item("entity", sp20()), Item("entity", {**edition(), "sources": [scan]})], agent=AGENT)
-    [revision] = lookup.history(kb, "entity", result.revisions[1].record_id)
-    assert [(s["object"], s["role"]) for s in lookup.revision_sources(kb, "entity", revision["id"])] == \
+    result = commit(kb, [Item("atom", sp20()), Item("atom", {**edition(), "sources": [scan]})], agent=AGENT)
+    [revision] = lookup.history(kb, "atom", result.revisions[1].record_id)
+    assert [(s["object"], s["role"]) for s in lookup.revision_sources(kb, "atom", revision["id"])] == \
         [(OBJ, "primary")]
 
 
@@ -760,7 +763,7 @@ def test_sources_without_file_and_order_of_rows(kb):
     letter = _without_file(kb, "message", "Письмо от 12.03.2024")
     body = fact(sources=[{"object": site, "object_version": 1}, {"object": letter, "object_version": 1},
                          {"object": OBJ, "object_version": 1, "digest": DIGEST}])
-    result = commit(kb, [Item("entity", sp20()), Item("entity", edition()), Item("atom", body)], agent=AGENT)
+    result = commit(kb, [Item("atom", sp20()), Item("atom", edition()), Item("atom", body)], agent=AGENT)
     [revision] = lookup.history(kb, "atom", result.revisions[2].record_id)
     rows = lookup.revision_sources(kb, "atom", revision["id"])
     assert [(s["position"], s["object"]) for s in rows] == [(0, site), (1, letter), (2, OBJ)]
@@ -779,7 +782,7 @@ def test_sources_without_file_and_order_of_rows(kb):
 ], ids=["нет объекта", "не UUID", "нет версии", "чужой digest", "без digest"])
 def test_source_must_match_object_version(kb, source, message):
     with pytest.raises(RecordError, match=message):
-        commit(kb, [Item("entity", sp20()), Item("entity", edition()), Item("atom", fact(sources=[source()]))],
+        commit(kb, [Item("atom", sp20()), Item("atom", edition()), Item("atom", fact(sources=[source()]))],
                agent=AGENT)
 
 
@@ -791,3 +794,21 @@ def test_source_row_changes_only_by_check(kb):
         kb.execute("UPDATE source SET quote = 'другая цитата'")
     with pytest.raises(psycopg.errors.RaiseException, match="нельзя удалить"):
         kb.execute("DELETE FROM source")
+
+
+def test_entity_item_is_written_as_an_atom(kb):
+    done = records.commit(kb, [Item("entity", {"entity_class": "project", "label": {"ru": "Альфа"}})], agent=AGENT)
+    rev = done.revisions[0]
+    assert rev.target == "atom"
+    assert kb.execute("SELECT kind FROM atom WHERE id = %s", (rev.record_id,)).fetchone() == ("project",)
+
+
+def test_about_and_edition_are_written_as_atm(kb):
+    doc = records.commit(kb, [Item("atom", {"kind": "document", "label": {"ru": "СП 20"}})], agent=AGENT)
+    doc_id = doc.revisions[0].record_id
+    ed = records.commit(kb, [Item("atom", {"kind": "edition", "label": {"ru": "СП 20.2016"},
+                                           "edition_of": f"ent:{doc_id}", "valid_from": "2017-06-04"})],
+                        agent=AGENT).revisions[0]
+    body = kb.execute("SELECT payload FROM atom_revision WHERE id = %s", (ed.revision_id,)).fetchone()[0]
+    assert body["edition_of"] == f"atm:{doc_id}"
+    assert kb.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (ed.record_id,)).fetchone() == (doc_id,)

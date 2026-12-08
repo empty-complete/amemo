@@ -821,7 +821,7 @@ def test_export_inspect_import(run, base, pg2, tmp_path):
     out_zip = tmp_path / "out" / "подборка.zip"
     code, out, _ = run("export", str(out_zip), "--json")
     made = js(out)
-    assert code == 0 and out_zip.is_file() and made["summary"]["counts"]["atoms"] == 2
+    assert code == 0 and out_zip.is_file() and made["summary"]["counts"]["atoms"] == 3   # с объектом @node
     assert not any((tmp_path / "state" / api.BUNDLES).iterdir())     # папка состояния убрана
     assert run("export", str(out_zip))[0] == 2                         # файл не перезаписывается
 
@@ -844,7 +844,7 @@ def test_export_inspect_import(run, base, pg2, tmp_path):
     assert code == 2 and "only a person" in err
     code, out, _ = run("import", str(out_zip), "--apply", extra=other)
     assert code == 0 and "Imported in changeset" in out
-    assert pg2.execute("SELECT count(*) FROM atom").fetchone()[0] == 2
+    assert pg2.execute("SELECT count(*) FROM atom").fetchone()[0] == 3
     assert not any((tmp_path / "state" / api.UPLOADS).iterdir())
 
     anthology = tmp_path / "антология.zip"

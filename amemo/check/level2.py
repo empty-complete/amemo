@@ -9,15 +9,17 @@
    OCR, сверяются как остальные, с отметкой info quote_ocr и мягче по нечёткости; скан, который нечем распознать
    (нет языковых данных tesseract), — no_text или quote_not_found с объяснением;
 3. числа атома ищутся во фрагментах — страницах, где сверка нашла место, и страницах диапазона селектора page;
-4. редакция — если у источника атома её нет, а версия его объекта — источник ровно одной текущей сущности
-   класса edition, она подставляется в тело.
+4. редакция — если у источника атома её нет, а версия его объекта — источник ровно одной текущей редакции (атома
+   вида edition или атома с edition_of), она подставляется в тело.
 
-У сущности ошибки разбора, версии и digest — violation, замечания о цитате и месте — warning; правила PDF и сверка
-чисел к ней не применяются, а источник без цитаты и места (сам файл документа) не сверяется вовсе.
+Строгость сверки задаёт вид записи своими правилами (спецификация objects-as-atoms, разд. 2.2): у вида, чьи шаблоны
+требуют источник (has_source), — всё сказанное выше. У вида, где источник не обязателен (шаблон object: проект,
+документ, редакция, …), ошибки разбора, версии и digest — violation, замечания о цитате и месте — warning; правила PDF,
+сверка чисел и подстановка редакции не применяются, а источник без цитаты и места (сам файл документа) не сверяется.
 
-Итоги возвращаются по меткам записей, в базу уровень 2 их не пишет — это делает запись пакета. У атома итоги
+Итоги возвращаются по меткам записей, в базу уровень 2 их не пишет — это делает запись пакета. У строгой записи итоги
 fuzzy и not_found здесь тоже есть, но в строки source они не попадут: такой пакет отклоняется по violation.
-У сущности fuzzy и not_found записываются вместе с предупреждением. Объекты при разборе путей пишутся сразу
+У нестрогой fuzzy и not_found записываются вместе с предупреждением. Объекты при разборе путей пишутся сразу
 (так устроен objects: копия файла — содержимое, а не утверждение). Prepared.payload заменяется телом
 с разобранными источниками и подставленной редакцией.
 """
@@ -143,17 +145,24 @@ def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch
     return results
 
 
+def strict(rules) -> bool:
+    """Строгая сверка источника — у вида, чьи шаблоны требуют источник (правило sources required, интерфейс
+    has_source); у вида, где источник не обязателен (шаблон object), — мягкая, как прежде у сущности."""
+    return bool(rules is not None and (rules.fields.get("sources") or {}).get("required"))
+
+
 def judge_source(conn: psycopg.Connection, store: ObjectStore, target: str, source: dict, position: int,
-                 report: Report) -> SourceCheck:
+                 report: Report, *, rules=None) -> SourceCheck:
     """Сверка одного разобранного источника (object, object_version, digest) с копией версии в хранилище — те же
     resolve и judge, что у check, без разбора путей, подстановки редакции и сверки чисел. Для импорта подборки:
-    тело уже записано, итог — в его строку source. Копии файла нет — StoreError (вызывающий проверяет заранее)."""
+    тело уже записано, итог — в его строку source. Копии файла нет — StoreError (вызывающий проверяет заранее).
+    rules — сведённые правила вида записи (строгость, strict); без них сверка строгая."""
     run = _Level2(conn, store, Path("."), report, None)
     where = f"sources[{position}]"
     src = run.resolve(source, where)
     if src is None:
         return SourceCheck(position, None, None, None)
-    return run.judge(position, src, run.version(src), where, target == "atom")
+    return run.judge(position, src, run.version(src), where, True if rules is None else strict(rules))
 
 
 class _Level2:
@@ -168,7 +177,7 @@ class _Level2:
         self.report.add(LEVEL, severity, code, where, message, **details)
 
     def item(self, item: Prepared) -> list[SourceCheck]:
-        is_atom = item.target == "atom"
+        is_atom = strict(item.rules)                       # строгая сверка: у вида источник обязателен
         out: list[SourceCheck] = []
         resolved: list[dict] = []
         for i, source in enumerate(item.payload["sources"]):
@@ -237,12 +246,13 @@ class _Level2:
 
     def fill_edition(self, src: dict, where: str) -> None:
         rows = self.conn.execute(
-            "SELECT DISTINCT e.id FROM source s JOIN entity_current r ON r.id = s.entity_revision_id "
-            "JOIN entity e ON e.id = r.entity_id WHERE e.entity_class = 'edition' AND e.status <> ALL(%s) "
+            "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "JOIN atom a ON a.id = r.atom_id WHERE (a.kind = 'edition' OR EXISTS (SELECT 1 FROM edition ed "
+            "WHERE ed.atom_id = a.id)) AND a.status <> ALL(%s) "
             "AND s.object_id = %s AND s.object_version = %s",
             (list(RETIRED), objects.object_uuid(src["object"]), src["object_version"])).fetchall()
         if len(rows) == 1:
-            src["edition"] = f"ent:{rows[0][0]}"
+            src["edition"] = f"atm:{rows[0][0]}"
             self.add("info", "edition_filled", f"{where}.edition",
                      f"The edition is filled in from the file: {src['edition']}", edition=src["edition"])
 

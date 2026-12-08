@@ -4,7 +4,7 @@ ui у decision и parameter (1.4.0); 1.4.1 — только заголовок �
 1.4.4 — в amemo-remember: что исправить при отказе автопроверки и что куда записывать;
 1.4.5 — в amemo-answer: сначала память — до поиска в сети и по файлам, в том числе когда собирают сведения;
 1.4.6 — поиск внутри объекта (about) и марка с опечаткой; base_revision, revision_stale и «ответ потерялся — сначала
-проверь» в amemo-remember."""
+проверь» в amemo-remember; 2.0.0 — классы сущностей стали видами атомов семьи object, абстрактный шаблон object."""
 from amemo import packs
 from amemo.check import templates
 
@@ -16,12 +16,13 @@ def _codes(scheme):
 
 
 def test_core_version():
-    assert CORE.version == "1.5.3"
+    assert CORE.version == "2.0.0"
 
 
 def test_core_new_codes():
     assert "note" in _codes("kind")
-    assert "artifact" in _codes("entity_class")
+    assert "artifact" in _codes("kind")
+    assert not _codes("entity_class")
     assert "bbox" in _codes("selector_type")
 
 

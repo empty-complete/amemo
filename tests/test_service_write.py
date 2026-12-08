@@ -101,7 +101,11 @@ def test_contract_example_of_the_submit_body_passes_the_schema_and_the_service(s
     contract.check_request(example, "/submit", "post")
     body = contract.check(start(person=True).post(f"{V1}/submit", json=example), "/submit", "post")
     assert [r["label"] for r in body["records"]] == ["@node", "@bracket", "@anchor"]
-    assert all(r["status"] == "verified" for r in body["records"]) and body["warnings"] == []
+    assert all(r["status"] == "verified" for r in body["records"])
+    # target entity примера — устаревший (до 0.3.0): объект записан атомом, предупреждение только о нём
+    assert {w["code"] for w in body["warnings"]} <= {"deprecated_target"}
+    assert {r["target"] for r in body["records"]} == {"atom"} and all(r["ref"].startswith("atm:")
+                                                                      for r in body["records"])
     assert kb.execute("SELECT count(*) FROM link WHERE rel = 'depends_on'").fetchone()[0] == 1
 
 

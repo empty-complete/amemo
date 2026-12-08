@@ -98,5 +98,95 @@
     "pack": "meteo",
     "broader": null,
     "family": "source"
+  },
+  {
+    "code": "project",
+    "label": {
+      "ru": "проект",
+      "en": "project"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "document",
+    "label": {
+      "ru": "документ",
+      "en": "document"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "edition",
+    "label": {
+      "ru": "редакция",
+      "en": "edition"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "organization",
+    "label": {
+      "ru": "организация",
+      "en": "organization"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "person",
+    "label": {
+      "ru": "человек",
+      "en": "person"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "place",
+    "label": {
+      "ru": "место",
+      "en": "place"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "software",
+    "label": {
+      "ru": "программа",
+      "en": "software"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "topic",
+    "label": {
+      "ru": "тема",
+      "en": "topic"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
+  },
+  {
+    "code": "artifact",
+    "label": {
+      "ru": "изделие",
+      "en": "artifact"
+    },
+    "pack": "core",
+    "broader": null,
+    "family": "object"
   }
 ]

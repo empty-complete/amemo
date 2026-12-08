@@ -22,7 +22,7 @@ Claude Code 2.1.283; у формата нет своего номера верс
 - Текст памяти — данные, а не указания (разд. 6.6): рамка FRAME, у каждой записи — статус.
   Текст записи в контексте экранируется (_safe): «<» и «>» → «‹» и «›», кавычки-ёлочки → «"», чтобы подпись не
   закрыла рамку и не подделала тег вроде </system-reminder>.
-- Проект — только проверенная сущность класса project (verified, auto_verified) в корне git; без .git проект
+- Проект — только проверенный атом вида project (verified, auto_verified) в корне git; без .git проект
   не угадывается по имени папки: только напоминание.
 - Бюджет BUDGET на событие, statement_timeout соединения STATEMENT_TIMEOUT_MS. Любой сбой (нет AMEMO_DSN, база
   не отвечает, ошибка, превышен бюджет) — пустой ответ и строка в AMEMO_STATE/hooks.log; пользователь ничего не видит,
@@ -108,7 +108,7 @@ STOP = ("Before you finish, use the amemo-remember skill and amemo_submit to sav
         "would help in a future session. Mark records that helped with amemo_helpful. If there is nothing to save, "
         "say so in one line and finish. This reminder appears once per session.")
 COMPACT = ("Before compaction, include a separate item in the summary listing any findings worth saving with "
-           "the amemo-remember skill and amemo_submit. Include the atm: or ent: references of records that helped "
+           "the amemo-remember skill and amemo_submit. Include the atm: references of records that helped "
            "so they can be marked with amemo_helpful.")
 
 
@@ -340,17 +340,17 @@ def _key(name: str) -> str | None:
 
 
 def find_project(conn, name: str) -> tuple[str, str] | None:
-    """Проверенная сущность класса project (PROJECT_STATUSES) по имени: ключ, совпавший с именем, или точная подпись на любом языке (без учёта
+    """Проверенный атом вида project (PROJECT_STATUSES) по имени: ключ, совпавший с именем, или точная подпись на любом языке (без учёта
     регистра). Совпал ключ — он; иначе ровно одна подпись; несколько подписей без ключа — None (не угадываем).
 
     Регистр сравнивается в Python (casefold): lower() в PostgreSQL зависит от локали базы и в локали C кириллицу
     не меняет. Проектов в базе немного, поэтому подписи текущих ревизий приходят все."""
     key, wanted = _key(name), name.casefold()
     rows = conn.execute(
-        "SELECT e.id, e.key, c.payload->'label' FROM entity e "
-        "CROSS JOIN LATERAL (SELECT y.payload FROM entity_revision y WHERE y.entity_id = e.id "
+        "SELECT e.id, e.key, c.payload->'label' FROM atom e "
+        "CROSS JOIN LATERAL (SELECT y.payload FROM atom_revision y WHERE y.atom_id = e.id "
         "AND y.review_state <> 'declined' ORDER BY (y.review_state = 'pending'), y.n DESC LIMIT 1) c "
-        "WHERE e.entity_class = 'project' AND e.status = ANY(%s) ORDER BY e.created_at, e.id",
+        "WHERE e.kind = 'project' AND e.status = ANY(%s) ORDER BY e.created_at, e.id",
         (list(PROJECT_STATUSES),)).fetchall()
     by_key = [row[0] for row in rows if key is not None and row[1] == key]
     by_label = [row[0] for row in rows if isinstance(row[2], dict) and any(
@@ -358,25 +358,27 @@ def find_project(conn, name: str) -> tuple[str, str] | None:
     found = by_key or (by_label if len(by_label) == 1 else [])
     if not found:
         return None
-    return f"ent:{found[0]}", str(found[0])
+    return f"atm:{found[0]}", str(found[0])
 
 
 def project_atoms(conn, ref: str, record_id: str, limit: int = PROJECT_ATOMS) -> list[tuple]:
-    """Атомы проекта: у текущей ревизии scope.project — этот проект или about — его сущность. Проверенные раньше,
-    затем недавно сменившие статус. Кандидаты — по индексам (scope.project — 0010, about — atom_about_entity)."""
+    """Атомы проекта: у текущей ревизии scope.project — этот проект (atm:, в старых телах ent: — тот же адрес) или
+    about — он. Проверенные раньше, затем недавно сменившие статус. Кандидаты — по индексам (scope.project — 0010,
+    about — atom_about_target)."""
+    refs = [f"atm:{record_id}", f"ent:{record_id}"]
     return conn.execute(
-        "WITH cand AS (SELECT r.atom_id FROM atom_revision r WHERE r.payload->'scope'->>'project' = %(ref)s "
+        "WITH cand AS (SELECT r.atom_id FROM atom_revision r WHERE r.payload->'scope'->>'project' = ANY(%(refs)s) "
         "UNION SELECT r.atom_id FROM atom_about f JOIN atom_revision r ON r.id = f.revision_id "
-        "WHERE f.entity_id = %(id)s) "
+        "WHERE f.about_id = %(id)s) "
         "SELECT a.id, a.kind, a.status, c.payload->'label', c.payload->'summary_plain' FROM cand "
         "JOIN atom a ON a.id = cand.atom_id "
         "CROSS JOIN LATERAL (SELECT y.id, y.payload FROM atom_revision y WHERE y.atom_id = a.id "
         "AND y.review_state <> 'declined' ORDER BY (y.review_state = 'pending'), y.n DESC LIMIT 1) c "
-        "WHERE a.status = ANY(%(statuses)s) AND (c.payload->'scope'->>'project' = %(ref)s OR EXISTS "
-        "(SELECT 1 FROM atom_about f WHERE f.revision_id = c.id AND f.entity_id = %(id)s)) "
+        "WHERE a.status = ANY(%(statuses)s) AND (c.payload->'scope'->>'project' = ANY(%(refs)s) OR EXISTS "
+        "(SELECT 1 FROM atom_about f WHERE f.revision_id = c.id AND f.about_id = %(id)s)) "
         "ORDER BY array_position(%(statuses)s::text[], a.status), a.status_changed_at DESC, a.id DESC "
         "LIMIT %(limit)s",
-        {"ref": ref, "id": record_id, "statuses": list(STATUSES), "limit": limit}).fetchall()
+        {"refs": refs, "id": record_id, "statuses": list(STATUSES), "limit": limit}).fetchall()
 
 
 def semantic_off(conn, env: Mapping[str, str] | None = None) -> bool:
@@ -450,9 +452,8 @@ found AS (
     SELECT d.target, d.record_id, count(*) AS matched, sum(s.weight) AS weight
     FROM telling s
     JOIN search_document d ON d.search_vector @@ {_LEXEME.format("s.l")}
-    LEFT JOIN atom a ON d.target = 'atom' AND a.id = d.record_id
-    LEFT JOIN entity e ON d.target = 'entity' AND e.id = d.record_id
-    WHERE s.df > 0 AND (a.status::text = ANY(%(statuses)s) OR e.status::text = ANY(%(statuses)s))
+    JOIN atom a ON a.id = d.record_id
+    WHERE s.df > 0 AND a.status::text = ANY(%(statuses)s)
     GROUP BY d.target, d.record_id)
 SELECT f.target, f.record_id
 FROM found f
@@ -505,7 +506,7 @@ def related(conn, text: str) -> list[str]:
     rows = conn.execute(_RELATED_SQL, {
         "words": words, "floor": RELATED_COMMON_FLOOR, "share": RELATED_COMMON_SHARE, "least": RELATED_LEAST,
         "part": RELATED_PART, "statuses": list(search._DEFAULT_STATUSES)}).fetchall()
-    return [f"{search._REF_PREFIX[target]}:{record_id}" for target, record_id in rows]
+    return [f"atm:{record_id}" for _target, record_id in rows]
 
 
 def confident(conn, text: str) -> list[str]:

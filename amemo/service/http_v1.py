@@ -73,6 +73,10 @@ UPLOAD_LIMIT = bundle.MAX_UNPACKED      # байт файла подборки �
 FORM_LIMIT = 64 << 10         # байт заголовков и прочих полей формы /bundles/inspect вместе — сверх файла
 BODY_IDLE = 30.0              # с без новых байт тела записи или загрузки — 408 body_timeout
 BODY_TOTAL = 120.0            # с на всё JSON-тело записи (до 1 МиБ — с запасом и для медленной сети)
+# Устаревшие псевдонимы бывших сущностей (спецификация objects-as-atoms, разд. 4.4) отвечают с этими заголовками
+# до выпуска 0.3.0: target=entity, entity_class, /entities/{ref}/card, /vocab/entity_class.
+SUNSET = "Thu, 01 Apr 2027 00:00:00 GMT"
+DEPRECATED = {"Deprecation": "true", "Sunset": SUNSET}
 HEAVY_TIMEOUT_MS = 15_000     # statement_timeout тяжёлых чтений (/graph); дольше — 503 timeout
 # отчёт антологии открывается в новой вкладке как документ без своего источника (sandbox без allow-scripts):
 # скрипты не идут, запросы к службе и cookie ему недоступны; стили — встроенные, картинки — только data:
@@ -138,7 +142,14 @@ def search(request: Request) -> JSONResponse:
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request))
     _journal(request, result, q, started)
-    return JSONResponse(result)
+    return JSONResponse(result, headers=_deprecated(request))
+
+
+def _deprecated(request: Request) -> dict | None:
+    """Заголовки Deprecation и Sunset, если запрос пользуется устаревшим target=entity или entity_class."""
+    if request.query_params.get("target") == "entity" or "entity_class" in request.query_params:
+        return DEPRECATED
+    return None
 
 
 def similar(request: Request) -> JSONResponse:
@@ -168,7 +179,8 @@ def list_records(request: Request) -> JSONResponse:
                                             status=_many(request, "status"), tag=_many(request, "tag"),
                                             about=_q(request, "about"), limit=_q(request, "limit"),
                                             cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                            author=_q(request, "author"), owner=_owner(request)))
+                                            author=_q(request, "author"), owner=_owner(request)),
+                            headers=_deprecated(request))
 
 
 def get_record(request: Request) -> JSONResponse:
@@ -186,9 +198,16 @@ def get_links(request: Request) -> JSONResponse:
         return JSONResponse(api.links(conn, request.path_params["ref"]))
 
 
-def get_card(request: Request) -> JSONResponse:
+def get_properties(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.card(conn, request.path_params["ref"], ancestors=_q(request, "ancestors")))
+        return JSONResponse(api.properties(conn, request.path_params["ref"], ancestors=_q(request, "ancestors")))
+
+
+def get_card(request: Request) -> JSONResponse:
+    """Устарело (до 0.3.0): то же, что GET /records/{ref}/properties, в форме amem.card/1."""
+    with connection(request) as conn:
+        return JSONResponse(api.card(conn, request.path_params["ref"], ancestors=_q(request, "ancestors")),
+                            headers=DEPRECATED)
 
 
 @contextlib.contextmanager
@@ -258,7 +277,9 @@ def get_object_sheet(request: Request) -> JSONResponse:
 
 def get_vocab(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.vocab_entries(conn, request.path_params["scheme"]))
+        scheme = request.path_params["scheme"]
+        return JSONResponse(api.vocab_entries(conn, scheme),
+                            headers=DEPRECATED if scheme == "entity_class" else None)
 
 
 def get_tags(request: Request) -> JSONResponse:
@@ -274,7 +295,7 @@ def get_suggest(request: Request) -> JSONResponse:
 
 def get_templates(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.templates(conn, target=_q(request, "target")))
+        return JSONResponse(api.templates(conn, target=_q(request, "target")), headers=_deprecated(request))
 
 
 async def put_my_template(request: Request) -> JSONResponse:
@@ -934,6 +955,7 @@ ROUTES = [
     Route(f"{API}/link-vetoes", list_link_vetoes, methods=["GET"]),
     Route(f"{API}/link-vetoes/{{id}}/restore", restore_link_veto, methods=["POST"]),
     Route(f"{API}/records/{{ref}}/folder", move_record, methods=["PATCH"]),
+    Route(f"{API}/records/{{ref}}/properties", get_properties, methods=["GET"]),
     Route(f"{API}/entities/{{ref}}/card", get_card, methods=["GET"]),
     Route(f"{API}/graph", get_graph, methods=["GET"]),
     Route(f"{API}/graph/roles", get_graph_roles, methods=["GET"]),

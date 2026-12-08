@@ -12,31 +12,27 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner):
     totals, docs, abouts, ids = conn.execute("""
         WITH candidates AS (
             SELECT ri.id, ri.created_at, ri.reason = ANY(%(model)s) AS model,
-                   coalesce(src.object_id::text, CASE ri.target WHEN 'entity' THEN 'ent' ELSE '-' END) AS doc,
-                   CASE ri.target WHEN 'entity' THEN jsonb_build_array('ent:' || ri.record_id::text)
-                        ELSE CASE WHEN %(owner)s THEN coalesce(ar.payload->'about','[]'::jsonb)
-                             ELSE coalesce((SELECT jsonb_agg(a.ref) FROM jsonb_array_elements_text(ar.payload->'about') a(ref)
-                                 WHERE NOT EXISTS (SELECT FROM entity_current hidden
-                                     WHERE 'ent:' || hidden.entity_id::text = a.ref
-                                       AND hidden.payload #>> '{scope,visibility}' = 'private')), '[]'::jsonb) END END AS about
+                   coalesce(src.object_id::text, '-') AS doc,
+                   CASE WHEN %(owner)s THEN coalesce(ar.payload->'about','[]'::jsonb)
+                        ELSE coalesce((SELECT jsonb_agg(a.ref) FROM jsonb_array_elements_text(ar.payload->'about') a(ref)
+                            WHERE NOT EXISTS (SELECT FROM atom_current hidden
+                                WHERE ('atm:' || hidden.atom_id::text = a.ref OR 'ent:' || hidden.atom_id::text = a.ref)
+                                  AND hidden.payload #>> '{scope,visibility}' = 'private')), '[]'::jsonb) END AS about
             FROM review_item ri
             LEFT JOIN atom_revision ar ON ar.id = ri.atom_revision_id
-            LEFT JOIN entity_revision er ON er.id = ri.entity_revision_id
-            LEFT JOIN atom_current ac ON ac.atom_id = ri.record_id AND ri.target='atom'
-            LEFT JOIN entity_current ec ON ec.entity_id = ri.record_id AND ri.target='entity'
+            LEFT JOIN atom_current ac ON ac.atom_id = ri.record_id
             LEFT JOIN LATERAL (
                 SELECT s.object_id FROM source s
-                WHERE s.atom_revision_id = ri.atom_revision_id OR s.entity_revision_id = ri.entity_revision_id
+                WHERE s.atom_revision_id = ri.atom_revision_id
                 ORDER BY s.position LIMIT 1
             ) src ON true
             WHERE ri.state = ANY(%(states)s) AND (%(reason)s::text IS NULL OR ri.reason=%(reason)s)
-              AND (%(owner)s OR (coalesce(ar.payload,er.payload) #>> '{scope,visibility}') IS DISTINCT FROM 'private'
-                            AND (coalesce(ac.payload,ec.payload) #>> '{scope,visibility}') IS DISTINCT FROM 'private')
+              AND (%(owner)s OR (ar.payload #>> '{scope,visibility}') IS DISTINCT FROM 'private'
+                            AND (ac.payload #>> '{scope,visibility}') IS DISTINCT FROM 'private')
               AND (%(query)s = ''
-                   OR strpos(lower(coalesce(ar.payload,er.payload)->'label'->>'ru'), lower(%(query)s)) > 0
-                   OR strpos(lower(coalesce(ar.payload,er.payload)->'label'->>'en'), lower(%(query)s)) > 0
-                   OR strpos((CASE ri.target WHEN 'atom' THEN 'atm:' ELSE 'ent:' END) || ri.record_id::text,
-                             lower(%(query)s)) > 0)
+                   OR strpos(lower(ar.payload->'label'->>'ru'), lower(%(query)s)) > 0
+                   OR strpos(lower(ar.payload->'label'->>'en'), lower(%(query)s)) > 0
+                   OR strpos('atm:' || ri.record_id::text, lower(%(query)s)) > 0)
         ), scope AS (
             SELECT *, (%(doc)s::text IS NULL OR doc=%(doc)s) AS doc_match,
                       (%(about)s::text IS NULL OR about ? %(about)s) AS about_match,

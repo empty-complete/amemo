@@ -432,7 +432,9 @@
       "basis": "What the claim rests on when it is not a quote from a source: the author's word, a method default or an assumption.",
       "by": "Who recorded the current revision: a person or a model. For a model, its confidence.",
       "qualifier": "A property of this record's own, added while editing or in the kind settings."
-    }
+    },
+    "properties": "Properties",
+    "mentions": "Mentions"
   },
   "source": {
     "panel": "Source",

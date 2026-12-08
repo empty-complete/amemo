@@ -144,7 +144,9 @@ def test_export_errors(start, kb, pg):
                    "post")
     assert "tag" in body["detail"]
     problem(client.post(f"{V1}{path}", json={"selection": {"statuses": ["нет"]}}), 400, "bad_request", path, "post")
-    problem(client.post(f"{V1}{path}", json={"selection": {"project": "atm:x"}}), 400, "bad_request", path, "post")
+    problem(client.post(f"{V1}{path}", json={"selection": {"project": "obj:x"}}), 400, "bad_request", path, "post")
+    # проект — любая запись (atm:/ent:, objects-as-atoms); записи нет — отказ библиотеки подборок
+    problem(client.post(f"{V1}{path}", json={"selection": {"project": "atm:x"}}), 422, "bundle_invalid", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {"since": "вчера"}}), 400, "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "with_files": "да"}), 400, "bad_request", path, "post")
     problem(client.post(f"{V1}{path}", json={"selection": {}, "anthology": True, "with_packs": True}), 400,
@@ -256,7 +258,7 @@ def test_inspect_upload(start, kb, tmp_path):
     body = contract.check(response, "/bundles/inspect", "post")
     assert uuid.UUID(body["upload_id"]).version == 7
     report = body["report"]
-    assert report["ok"] is True and report["damaged"] == [] and report["format"] == "amem.bundle/1"
+    assert report["ok"] is True and report["damaged"] == [] and report["format"] == "amem.bundle/2"
     assert report["counts"]["atoms"] == 2
     folder = state_dir(tmp_path) / "uploads" / body["upload_id"]
     # распакована один раз — import_ читает ту же папку; zip загрузки не хранится

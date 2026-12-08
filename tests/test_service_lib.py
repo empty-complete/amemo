@@ -31,8 +31,9 @@ def atom(key, label, *, kind="fact", codes=None):
 
 
 def entity(key, label, *, cls="document", codes=None):
-    return Item("entity", {"ref": f"@{key}", "entity_class": cls, "key": key, "label": {"ru": label},
-                           "codes": codes or []})
+    """Объект — атом предустановленного вида (спецификация objects-as-atoms)."""
+    return Item("atom", {"ref": f"@{key}", "kind": cls, "key": key, "label": {"ru": label},
+                         "codes": codes or []})
 
 
 def write(kb, *items, agent=AGENT):
@@ -83,9 +84,10 @@ def test_kind_and_entity_class_accept_several_values(kb, recipe, query):
     assert refs(run(kb, query, agent=AGENT, entity_class=["project", "document"])) == {r["p"], r["d"]}
     assert refs(run(kb, query, agent=AGENT, kind="fact")) == {r["f"]}                # одно значение — строкой
     assert refs(run(kb, query, agent=AGENT, entity_class="software")) == {r["s"]}
-    # оба фильтра: атомы этих видов и сущности этих классов
+    # entity_class (устаревшее, до 0.3.0) — то же, что kind: виды обоих фильтров
     assert refs(run(kb, query, agent=AGENT, kind=["method"], entity_class=["software"])) == {r["m"], r["s"]}
-    assert refs(run(kb, query, agent=AGENT, kind=["fact"], target="atom", entity_class=["software"])) == {r["f"]}
+    assert refs(run(kb, query, agent=AGENT, kind=["fact"], target="atom", entity_class=["software"])) == {
+        r["f"], r["s"]}
     assert refs(run(kb, query, agent=AGENT, kind=[])) == set(r.values())             # пустой набор — без фильтра
     for bad in ([1], [""], 5, ["fact", None]):
         with pytest.raises(ValueError, match="kind"):
@@ -354,10 +356,12 @@ def test_concept_family_in_schema():
 
 def test_core_marks_its_kinds():
     core = packs.load_pack(packs.CORE_PACK)
-    assert core.version == "1.5.3"
+    assert core.version == "2.0.0"
     assert {c.code: c.family for c in core.concepts if c.scheme == "kind"} == {
         "fact": "source", "parameter": "source", "term": "source", "requirement": "source",
-        "decision": "work", "lesson": "work", "method": "work", "question": "work", "note": "work"}
+        "decision": "work", "lesson": "work", "method": "work", "question": "work", "note": "work",
+        **{code: "object" for code in ("project", "document", "edition", "organization", "person", "place",
+                                       "software", "topic", "artifact")}}
     assert all(c.family is None for c in core.concepts if c.scheme != "kind")
 
 
@@ -366,9 +370,15 @@ def test_family_only_for_kinds(tmp_path):
     (pack / "vocab").mkdir(parents=True)
     (pack / "pack.yaml").write_text("name: bad\nversion: 1.0.0\n", encoding="utf-8")
     (pack / "vocab" / "entity_class.yaml").write_text(
-        "scheme: entity_class\nconcepts:\n- code: device\n  label: {ru: прибор}\n  family: source\n", encoding="utf-8")
+        "scheme: selector_type\nconcepts:\n- code: device\n  label: {ru: прибор}\n  family: source\n",
+        encoding="utf-8")
     with pytest.raises(packs.PackError, match="family"):
         packs.load_pack(pack)
+    # класс сущности старого пакета — вид атома; без своей семьи — object (спецификация objects-as-atoms, разд. 4.1)
+    (pack / "vocab" / "entity_class.yaml").write_text(
+        "scheme: entity_class\nconcepts:\n- code: device\n  label: {ru: прибор}\n", encoding="utf-8")
+    [device] = packs.load_pack(pack).concepts
+    assert (device.scheme, device.family) == ("kind", "object")
     (pack / "vocab" / "entity_class.yaml").write_text(
         "scheme: kind\nconcepts:\n- code: norm\n  label: {ru: норма}\n  family: law\n", encoding="utf-8")
     with pytest.raises(packs.PackError, match="norm"):
@@ -399,8 +409,9 @@ def test_vocab_family_and_entries(kb, monkeypatch):
                     "aliases": []}                                     # reviewed aliases (amemo/enrichment.py)
     idea = next(e for e in kinds if e["code"] == "idea")
     assert idea["pack"] == "example" and idea["family"] == "work"
-    classes = vocab.entries(kb, "entity_class")
+    classes = vocab.entries(kb, "entity_class")                       # устаревшее: виды семьи object
     assert all("family" not in e for e in classes) and {"project", "document"} <= {e["code"] for e in classes}
+    assert "fact" not in {e["code"] for e in classes}
     statuses = {e["code"]: e for e in vocab.entries(kb, "status")}
     assert statuses["draft"]["pack"] == "schema" and statuses["draft"]["label"]["ru"] == "не проверен"
     assert vocab.entries(kb, "no_such_scheme") == []

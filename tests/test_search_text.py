@@ -67,14 +67,15 @@ def test_text_does_not_depend_on_dict_order_or_duplicate_fragments():
     assert search_text(first, "atom") == search_text(second, "atom")
 
 
-def test_entity_description_is_content_and_aliases_are_context():
+def test_object_description_is_content_and_aliases_are_context():
+    """Тело бывшего объекта (amem.entity/1) даёт тот же документ, что и прежде: векторы не пересчитываются."""
     text = search_text({
-        "entity_class": "standard",
+        "kind": "document",
         "label": {"ru": "СП 20"},
         "description": {"ru": "Нагрузки и воздействия"},
         "aliases": ["Свод правил"],
         "codes": ["Z50.0214"],
-    }, "entity")
+    }, "atom")
     assert text.weighted["A"] == ("СП 20",)
     assert text.weighted["B"] == ()
     assert text.weighted["C"] == ("Нагрузки и воздействия",)
@@ -90,3 +91,13 @@ def test_empty_document_is_valid_and_input_is_not_mutated():
     assert all(text.weighted[weight] == () for weight in "ABCD")
     assert text.codes == ()
     assert payload == before
+
+
+def test_search_text_is_the_same_for_an_object_body_under_either_target():
+    body = {"label": {"ru": "Метеостанция МС-1"}, "description": {"ru": "Площадка у реки"}}
+    assert search_text(body, "atom") == search_text(body, "entity")
+
+
+def test_atom_text_without_description_is_unchanged():
+    body = {"label": {"ru": "Ветер"}, "summary_plain": {"ru": "Сильный"}, "body": {"ru": "Порывы"}}
+    assert search_text(body, "atom").document.count("Сильный") == 1

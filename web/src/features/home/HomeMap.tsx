@@ -80,7 +80,6 @@ export function HomeMap({
   const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
   const kinds = useQuery(q.vocab("kind"));
-  const classes = useQuery(q.vocab("entity_class"));
   const tree = useQuery(q.folders());
   const tags = useQuery(q.tags(""));
   // без фильтров в адресе — последний выбор на этом устройстве
@@ -175,7 +174,7 @@ export function HomeMap({
       })
     : "";
 
-  const kindOptions = [...(kinds.data ?? []), ...(classes.data ?? [])];
+  const kindOptions = kinds.data ?? [];
   const highlights = [...fams].map((f) => t(`home.f_${f}`));
   if (pending) highlights.push(t("home.f_pending"));
   const active = [];
@@ -381,13 +380,6 @@ export function HomeMap({
                   {kinds.data?.map((k) => (
                     <option key={k.code} value={k.code}>
                       {kindLabel(kinds.data, k.code, i18n.language)}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label={t("filters.classes")}>
-                  {classes.data?.map((k) => (
-                    <option key={k.code} value={k.code}>
-                      {kindLabel(classes.data, k.code, i18n.language)}
                     </option>
                   ))}
                 </optgroup>

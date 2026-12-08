@@ -20,7 +20,6 @@ type Value = ValueLike & {
 };
 export type Payload = {
   kind?: string;
-  entity_class?: string;
   label: LangString;
   summary_plain?: LangString;
   description?: LangString;
@@ -82,7 +81,7 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const p = view.payload as unknown as Payload;
-  const kind = p.kind ?? p.entity_class ?? "";
+  const kind = p.kind ?? "";
   const family = useFamily();
   // описания величин — из словаря свойств: подсказка у имени значения
   const props = useQuery({ ...q.vocab("property"), enabled: !!p.content?.values?.length });
@@ -93,7 +92,7 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
   return (
     <dl className="props" aria-label={t("record.props")}>
       <Row icon="stack" name={t("record.p_kind")}>
-        <span className="pill kind" data-family={family(kind, view.target)}>
+        <span className="pill kind" data-family={family(kind)}>
           {kindLabel}
         </span>
       </Row>

@@ -180,10 +180,11 @@ export const q = {
       queryKey: ["records-about", about],
       queryFn: async () => data(await api.GET("/records", { params: { query: { about } } })),
     }),
+  /** Свойства записи по профилю её вида (amem.card/2). */
   card: (ref: string) =>
     queryOptions({
       queryKey: ["card", ref],
-      queryFn: async () => data(await api.GET("/entities/{ref}/card", { params: { path: { ref } } })),
+      queryFn: async () => data(await api.GET("/records/{ref}/properties", { params: { path: { ref } } })),
     }),
   object: (id: string) =>
     queryOptions({

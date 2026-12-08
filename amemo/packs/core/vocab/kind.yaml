@@ -1,5 +1,6 @@
 scheme: kind
-# family: source — знание из документа, work — из работы (Concept.family); вид без family — work
+# family: source — знание из документа, work — из работы, object — именованный предмет (Concept.family); вид без
+# family — work. Виды семьи object — бывшие классы сущностей (спецификация objects-as-atoms, разд. 2.1)
 concepts:
 - code: fact
   family: source
@@ -64,3 +65,66 @@ concepts:
     en: note
   definition:
     ru: Заметка человека — наблюдение, мысль, напоминание. Источник — сам автор (basis author).
+- code: project
+  family: object
+  label:
+    ru: проект
+    en: project
+  definition:
+    ru: Работа с целью и сроками — продукт, исследование, стройка, кампания.
+- code: document
+  family: object
+  label:
+    ru: документ
+    en: document
+  definition:
+    ru: Проект, отчёт, каталог, спецификация, переписка — рабочий документ.
+- code: edition
+  family: object
+  label:
+    ru: редакция
+    en: edition
+  definition:
+    ru: Редакция норматива или документа со сроком действия — СП 20.13330.2016 с изм. 1–6.
+- code: organization
+  family: object
+  label:
+    ru: организация
+    en: organization
+  definition:
+    ru: Изготовитель, заказчик, проектировщик.
+- code: person
+  family: object
+  label:
+    ru: человек
+    en: person
+  definition:
+    ru: Человек — автор, специалист, участник проекта.
+- code: place
+  family: object
+  label:
+    ru: место
+    en: place
+  definition:
+    ru: Город или район строительства.
+- code: software
+  family: object
+  label:
+    ru: программа
+    en: software
+  definition:
+    ru: Расчётная или проектная программа — COMSOL, WINDOW.
+- code: topic
+  family: object
+  label:
+    ru: тема
+    en: topic
+  definition:
+    ru: Тема или область знаний, объединяющая атомы.
+- code: artifact
+  family: object
+  label:
+    ru: изделие
+    en: artifact
+  definition:
+    ru: 'Вещь, сделанная людьми: изделие, устройство, конструкция, узел, образец. Доменные классы уточняют его через broader.'

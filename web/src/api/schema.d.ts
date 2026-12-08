@@ -457,6 +457,23 @@ export interface paths {
         patch: operations["setRecordFolder"];
         trace?: never;
     };
+    "/records/{ref}/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** profile.card — свойства записи по профилю её вида (amem.card/2) */
+        get: operations["getProperties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/entities/{ref}/card": {
         parameters: {
             query?: never;
@@ -464,7 +481,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** profile.card — карточка amem.card/1 */
+        /**
+         * Устарело (до 0.3.0): GET /records/{ref}/properties в форме amem.card/1
+         * @deprecated
+         */
         get: operations["getCard"];
         put?: never;
         post?: never;
@@ -826,7 +846,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Коды словаря с подписями ru/en (kind, entity_class, property, rel, …) */
+        /** Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset */
         get: operations["getVocab"];
         put?: never;
         post?: never;
@@ -1517,9 +1537,12 @@ export interface components {
         };
         /** @description Предложение пакета /submit (check.Proposal). Связи — не предложения, а links (LinkProposal) */
         Proposal: {
-            /** @enum {string} */
+            /**
+             * @description atom. Устарело (до 0.3.0): entity — переводится в атом (entity_class → kind), в отчёте замечание deprecated_target
+             * @enum {string}
+             */
             target: "atom" | "entity";
-            /** @description Тело атома или сущности (AtomPayload, EntityPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка */
+            /** @description Тело атома (AtomPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка */
             payload: Record<string, never>;
             /**
              * Format: uuid
@@ -1622,7 +1645,10 @@ export interface components {
         };
         RecordSummary: {
             ref: string;
-            /** @enum {string} */
+            /**
+             * @description Всегда atom (поле останется до 0.3.0)
+             * @enum {string}
+             */
             target: "atom" | "entity";
             label: string;
             kind_or_class: string;
@@ -1957,6 +1983,18 @@ export interface components {
             summary: Record<string, never>;
             ancestors?: components["schemas"]["RefLabel"][];
         };
+        /** @description Свойства записи по профилю её вида: как Card, но запись — в поле record */
+        PropertyCard: {
+            /** @constant */
+            format: "amem.card/2";
+            record: components["schemas"]["RefLabel"];
+            profile?: string | null;
+            templates?: string[];
+            fields: components["schemas"]["CardField"][];
+            extra?: Record<string, never>[];
+            summary: Record<string, never>;
+            ancestors?: components["schemas"]["RefLabel"][];
+        };
         GraphNode: {
             ref: string;
             label: string;
@@ -2248,7 +2286,7 @@ export interface components {
              * @description Только у вида атома (scheme kind)
              * @enum {string}
              */
-            family?: "source" | "work";
+            family?: "source" | "work" | "object";
             /** @description Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code */
             aliases?: {
                 code: string;
@@ -2893,6 +2931,10 @@ export interface components {
         /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
         RoleScope: "all" | "mine" | "ai";
         StatusFilter: components["schemas"]["Status"][];
+        /**
+         * @deprecated
+         * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind
+         */
         EntityClass: string[];
     };
     requestBodies: {
@@ -3061,10 +3103,18 @@ export interface operations {
                 q: string;
                 kind?: components["parameters"]["Kind"];
                 status?: components["parameters"]["StatusFilter"];
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind
+                 */
                 entity_class?: components["parameters"]["EntityClass"];
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — атомы видов семьи object
+                 */
                 target?: "atom" | "entity";
                 limit?: number;
-                /** @description В пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of, до трёх уровней вниз). Атом — 400, нет такой сущности — 404 */
+                /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
@@ -3361,7 +3411,10 @@ export interface operations {
     listRecords: {
         parameters: {
             query?: {
-                /** @description Только атомы или только сущности; по умолчанию оба */
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object
+                 */
                 target?: "atom" | "entity";
                 /** @description scope.folder или его начало; «-» — без папки; пусто — все */
                 folder?: string;
@@ -3371,7 +3424,7 @@ export interface operations {
                 tag?: string[];
                 /** @description С папкой — и вложенные папки; false — только сама папка */
                 nested?: boolean;
-                /** @description Записи о сущности или объекте (ent:… или id объекта) */
+                /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
                 limit?: number;
                 cursor?: string;
@@ -3830,6 +3883,31 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getProperties: {
+        parameters: {
+            query?: {
+                ancestors?: boolean;
+            };
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyCard"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCard: {
         parameters: {
             query?: {
@@ -3846,6 +3924,9 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    Deprecation?: "true";
+                    /** @description Дата выпуска 0.3.0 (HTTP-date) */
+                    Sunset?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4046,6 +4127,10 @@ export interface operations {
     listTemplates: {
         parameters: {
             query?: {
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object
+                 */
                 target?: "atom" | "entity";
             };
             header?: never;
@@ -4516,10 +4601,10 @@ export interface operations {
                  * @example {
                  *       "proposals": [
                  *         {
-                 *           "target": "entity",
+                 *           "target": "atom",
                  *           "payload": {
                  *             "ref": "@node",
-                 *             "entity_class": "artifact",
+                 *             "kind": "artifact",
                  *             "label": {
                  *               "ru": "Узел крепления"
                  *             }

@@ -2,7 +2,7 @@
   "ref": null,
   "nodes": [
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "label": "Влажность на метеостанции",
       "kind_or_class": "topic",
       "family": "object",
@@ -105,55 +105,55 @@
   "edges": [
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000941",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000942",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000943",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000944",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000945",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000946",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-000000000958",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094c",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },
     {
       "src": "atm:0193b7c2-5e1a-7d40-9f2e-00000000094f",
-      "dst": "ent:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
+      "dst": "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f0",
       "rel": "about",
       "confidence": null
     },

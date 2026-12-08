@@ -163,7 +163,7 @@ def test_recursive_diff_sorts_by_escaped_json_pointer():
 def test_status_link_creation_and_retirement_include_either_end(kb):
     written = records.commit(kb, [
         atom("source"),
-        Item("entity", {"ref": "@target", "entity_class": "document", "key": "target", "label": {"ru": "target"}}),
+        Item("atom", {"ref": "@target", "kind": "document", "key": "target", "label": {"ru": "target"}}),
         atom("unrelated"),
     ], agent=AGENT)
     source_ref, target_ref = written.refs["@source"], written.refs["@target"]

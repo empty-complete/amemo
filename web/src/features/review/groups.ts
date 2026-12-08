@@ -6,15 +6,13 @@ export type Grouping = "time" | "source";
 export type Row = { kind: "head"; key: string; name: string; count: number } | { kind: "item"; item: Item };
 
 export const NO_SOURCE = "-";
-export const ENTITIES = "ent";
 
-/** Ключ группы пункта: документ (объект первого источника), «Сущности» или «Без источника». */
+/** Ключ группы пункта: документ (объект первого источника) или «Без источника». */
 export function groupKey(it: Item): string {
-  if (it.source?.object) return it.source.object;
-  return it.ref.startsWith("ent:") ? ENTITIES : NO_SOURCE;
+  return it.source?.object ?? NO_SOURCE;
 }
 
-/** Фильтр по документу (ключ группы) и по объекту (ссылка ent: в about). */
+/** Фильтр по документу (ключ группы) и по записи «о чём» (ссылка в about). */
 export function filterItems(items: Item[], f: { object?: string; about?: string }): Item[] {
   return items.filter(
     (it) =>
@@ -24,11 +22,11 @@ export function filterItems(items: Item[], f: { object?: string; about?: string 
 }
 
 /** Порядок на экране и строки списка. По времени — как пришло; по документам — группы по числу пунктов
- * (больше — выше), «Сущности» и «Без источника» последними, внутри группы — по времени. */
+ * (больше — выше), «Без источника» последней, внутри группы — по времени. */
 export function arrange(
   items: Item[],
   grouping: Grouping,
-  names: { none: string; entities: string },
+  names: { none: string },
 ): { ordered: Item[]; rows: Row[] } {
   if (grouping === "time") return { ordered: items, rows: items.map((item) => ({ kind: "item", item })) };
   const groups = new Map<string, Item[]>();
@@ -36,7 +34,7 @@ export function arrange(
     const k = groupKey(it);
     groups.set(k, [...(groups.get(k) ?? []), it]);
   }
-  const tail = (k: string) => (k === NO_SOURCE ? 2 : k === ENTITIES ? 1 : 0);
+  const tail = (k: string) => (k === NO_SOURCE ? 1 : 0);
   const keys = [...groups.keys()].sort(
     (a, b) =>
       tail(a) - tail(b) ||
@@ -56,20 +54,18 @@ export function arrange(
   return { ordered, rows };
 }
 
-function nameOf(groups: Map<string, Item[]>, k: string, names: { none: string; entities: string }) {
+function nameOf(groups: Map<string, Item[]>, k: string, names: { none: string }) {
   if (k === NO_SOURCE) return names.none;
-  if (k === ENTITIES) return names.entities;
   return groups.get(k)?.[0]?.source?.object_name ?? k;
 }
 
 /** Документы и объекты очереди для фильтров: имя и число пунктов, по убыванию числа. */
-export function facets(items: Item[], names: { none: string; entities: string }) {
+export function facets(items: Item[], names: { none: string }) {
   const docs = new Map<string, { name: string; count: number }>();
   const about = new Map<string, { name: string; count: number }>();
   for (const it of items) {
     const k = groupKey(it);
-    const name =
-      k === NO_SOURCE ? names.none : k === ENTITIES ? names.entities : (it.source?.object_name ?? k);
+    const name = k === NO_SOURCE ? names.none : (it.source?.object_name ?? k);
     docs.set(k, { name, count: (docs.get(k)?.count ?? 0) + 1 });
     for (const a of it.about ?? [])
       about.set(a.ref, { name: a.label, count: (about.get(a.ref)?.count ?? 0) + 1 });

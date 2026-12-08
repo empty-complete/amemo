@@ -164,7 +164,8 @@ test("карточка по профилю пакета-образца: груп
   page,
 }) => {
   const problems = watch(page);
-  await page.goto(`./entity/${await refOf(page, "Датчик влажности В-2")}?tab=card`);
+  await page.goto(`./atom/${await refOf(page, "Датчик влажности В-2")}`);
+  await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
   const measure = page.getByRole("region", { name: "Измерение", exact: true });
   await expect(measure).toContainText(/диапазон влажности/i);
   const env = page.getByRole("region", { name: "Условия работы", exact: true });

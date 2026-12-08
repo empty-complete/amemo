@@ -1,6 +1,6 @@
 import { arrange, facets, filterItems, groupKey, type Item, nextAfter } from "./groups";
 
-const names = { none: "Без источника", entities: "Сущности" };
+const names = { none: "Без источника" };
 const item = (n: number, doc: string | null, about: string[] = [], ref = `atm:${n}`): Item =>
   ({
     id: `i${n}`,
@@ -12,15 +12,15 @@ const item = (n: number, doc: string | null, about: string[] = [], ref = `atm:${
     about: about.map((a) => ({ ref: a, label: a })),
   }) as Item;
 
-// очередь в сотни пунктов: три документа, без источника и сущности
+// очередь в сотни пунктов: два документа, без источника и запись-объект без источника
 const big = [
-  ...Array.from({ length: 70 }, (_, n) => item(n, "СП", ["ent:a"])),
-  ...Array.from({ length: 40 }, (_, n) => item(100 + n, "ГОСТ", ["ent:b"])),
+  ...Array.from({ length: 70 }, (_, n) => item(n, "СП", ["atm:a"])),
+  ...Array.from({ length: 40 }, (_, n) => item(100 + n, "ГОСТ", ["atm:b"])),
   ...Array.from({ length: 10 }, (_, n) => item(200 + n, null)),
-  item(300, null, [], "ent:x"),
+  item(300, null, [], "atm:x"),
 ];
 
-test("по документам: больше пунктов — выше, «Сущности» и «Без источника» последними", () => {
+test("по документам: больше пунктов — выше, «Без источника» последней", () => {
   const { rows, ordered } = arrange(big, "source", names);
   const heads = rows
     .filter((r) => r.kind === "head")
@@ -28,8 +28,7 @@ test("по документам: больше пунктов — выше, «С�
   expect(heads).toEqual([
     ["СП.pdf", 70],
     ["ГОСТ.pdf", 40],
-    ["Сущности", 1],
-    ["Без источника", 10],
+    ["Без источника", 11],
   ]);
   expect(ordered).toHaveLength(big.length);
   expect(groupKey(ordered[0] as Item)).toBe("o-СП");
@@ -50,14 +49,13 @@ test("следующий после решения — в той же групп
 
 test("фильтры документа и объекта; счётчики для выбора", () => {
   expect(filterItems(big, { object: "o-ГОСТ" })).toHaveLength(40);
-  expect(filterItems(big, { about: "ent:a" })).toHaveLength(70);
-  expect(filterItems(big, { about: "ent:x" })).toHaveLength(1);
+  expect(filterItems(big, { about: "atm:a" })).toHaveLength(70);
+  expect(filterItems(big, { about: "atm:x" })).toHaveLength(1);
   const f = facets(big, names);
   expect(f.docs.map((d) => [d.name, d.count])).toEqual([
     ["СП.pdf", 70],
     ["ГОСТ.pdf", 40],
-    ["Без источника", 10],
-    ["Сущности", 1],
+    ["Без источника", 11],
   ]);
-  expect(f.about[0]).toMatchObject({ key: "ent:a", count: 70 });
+  expect(f.about[0]).toMatchObject({ key: "atm:a", count: 70 });
 });

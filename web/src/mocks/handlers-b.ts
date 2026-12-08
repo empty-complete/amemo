@@ -35,9 +35,9 @@ function freshEvents() {
 }
 
 /** Сводка записи из её полного вида — для списков «о чём» (бриф источника, атомы объекта). */
-/** about=ent:… — записи о сущности; about=obj:<id> или голый id — записи, цитирующие объект (как в библиотеке). */
+/** about=atm:… — записи о записи; about=obj:<id> или голый id — записи, цитирующие файл (как в библиотеке). */
 function summaries(about: string) {
-  const obj = about.startsWith("ent:") ? null : about.replace(/^obj:/, "");
+  const obj = /^(atm|ent):/.test(about) ? null : about.replace(/^obj:/, "");
   const fromA = obj ? [] : db.records.filter((r) => r.about?.some((a) => a.ref === about));
   const fromB = Object.values(db.views)
     .filter((v) =>
@@ -114,22 +114,24 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     await delay(150);
     return HttpResponse.json(similar);
   }),
-  http.get("/api/v1/entities/:ref/card", ({ params }) =>
-    params.ref === db.card.entity.ref
-      ? HttpResponse.json(db.card)
-      : !db.views[String(params.ref)]
-        ? problem(404, `Сущности ${params.ref} нет`)
-        : // как служба: у сущности без профиля — карточка с пустыми fields
-          HttpResponse.json({
-            format: "amem.card/1",
-            entity: { ref: String(params.ref), label: String(params.ref), entity_class: "artifact" },
-            profile: null,
-            templates: [],
-            fields: [],
-            extra: [],
-            summary: { states: {}, blockers_open: 0, with_basis: [] },
-          }),
-  ),
+  // свойства записи по профилю её вида (amem.card/2): у вида без профиля — пустые fields, как у службы
+  http.get("/api/v1/records/:ref/properties", ({ params }) => {
+    const ref = String(params.ref).replace(/^ent:/, "atm:");
+    if (ref === db.card.record.ref) return HttpResponse.json(db.card);
+    const v = db.views[ref];
+    if (!v) return problem(404, `Записи ${ref} нет`);
+    const p = v.payload as { label: LangString; kind?: string };
+    return HttpResponse.json({
+      format: "amem.card/2",
+      record: { ref, label: pickText(p.label) || ref, kind: p.kind ?? "note" },
+      profile: null,
+      templates: [],
+      fields: [],
+      extra: [],
+      summary: { states: {}, blockers_open: 0, with_basis: [] },
+      ancestors: [],
+    });
+  }),
   http.get("/api/v1/objects/:id", ({ params }) => {
     const o = db.objects[String(params.id)];
     return o ? HttpResponse.json(o) : problem(404, `Объекта ${params.id} нет`);

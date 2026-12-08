@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
 test.describe("English memory map", () => {
@@ -312,7 +312,7 @@ test("фильтр «Объекты» приглушает записи и по�
 
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   await placedNode(page, E3);
   await page.getByRole("application", { name: /^Карта памяти\./ }).focus();
   await page.keyboard.press("ArrowRight");
@@ -321,11 +321,11 @@ test("клавиатура: фокус на карте, стрелка выби�
   await expect(page.getByRole("region", { name: "Выбранный объект" })).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/(atom|entity)\//);
+  await expect(page).toHaveURL(/\/atom\//);
 });
 
 test("глубина 1 уменьшает окрестность; главная загружает весь проект одним запросом", async ({ page }) => {
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.getByRole("radio", { name: "Глубина 1" }).click();
@@ -456,7 +456,7 @@ test("правая панель: ширина стрелками, свёрнут
 });
 
 test("новая запись загорается атомом", async ({ page }) => {
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.evaluate((e3) => {

@@ -57,15 +57,15 @@ def test_canonical_keeps_input_and_is_idempotent():
     ("atom", lambda p: p["sources"][0].pop("object_version"), "no object_version"),
     ("atom", lambda p: p.update(about=["ent:sp20_13330"]), r"about\[0\]"),
     ("atom", lambda p: p.update(about=["@sp20"]), r"about\[0\]"),
-    ("atom", lambda p: p.update(about=[f"atm:{uuid7()}"]), "ent:<UUIDv7> is required"),
+    ("atom", lambda p: p.update(about=[f"obj:{uuid7()}"]), "atm/ent:<UUIDv7> is required"),
     ("atom", lambda p: p.update(derived_from=[ENT]), r"derived_from\[0\]"),
     ("atom", lambda p: p.update(about="ent:sp20"), "about"),                     # одно значение вместо списка
     ("atom", lambda p: p.update(label={"ru": "w0\x00"}), r"label.ru: the character \\u0000"),
-    ("entity", lambda p: p.update(edition_of="@sp20"), "edition_of"),
-], ids=["нет объекта", "нет версии объекта", "ключ не разрешён", "@имя не разрешено", "about на атом",
+    ("atom", lambda p: p.update(edition_of="@sp20"), "edition_of"),
+], ids=["нет объекта", "нет версии объекта", "ключ не разрешён", "@имя не разрешено", "about на файл",
         "derived_from на сущность", "about не список", "символ NUL", "редакция сущности не разрешена"])
 def test_unresolved_or_wrong_refs_rejected(target, change, message):
-    payload = atom() if target == "atom" else {"entity_class": "edition", "label": {"ru": "ред. 2016"}}
+    payload = atom()
     change(payload)
     with pytest.raises(canon.CanonError, match=message):
         canon.canonical(payload, target)
@@ -167,7 +167,7 @@ def test_rows_only_in_table():
     assert owners == ["Table"]
 
 
-PREFIXES = {"^(ent:": "ent", "^(atm:": "atm", "^obj:": "obj"}
+PREFIXES = {"^((atm|ent):": ("atm", "ent"), "^(atm:": ("atm",), "^obj:": ("obj",)}
 REF_MARK = re.compile(r"\b(ent|atm|obj)\b")        # и вида ^((atm|ent):
 
 
@@ -187,7 +187,15 @@ def _ref_paths(class_name: str, prefix: str = "", seen: tuple = ()) -> dict:
     return out
 
 
-@pytest.mark.parametrize("target, class_name", [("atom", "AtomPayload"), ("entity", "EntityPayload")])
+@pytest.mark.parametrize("target, class_name", [("atom", "AtomPayload")])
 def test_ref_fields_match_schema(target, class_name):
     """REF_FIELDS — ровно все поля-ссылки тела в схеме: новое поле-ссылка не останется неразрешённым."""
     assert canon.REF_FIELDS[target] == _ref_paths(class_name)
+
+
+def test_about_takes_both_prefixes():
+    """ent: — постоянный псевдоним atm: (спецификация objects-as-atoms, разд. 2.4): старые тела остаются верными."""
+    for prefix in ("atm", "ent"):
+        payload = atom()
+        payload["about"] = [f"{prefix}:{uuid7()}"]
+        assert canon.canonical(payload, "atom")["about"] == payload["about"]

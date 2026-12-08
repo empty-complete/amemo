@@ -66,10 +66,9 @@ export function NewRecord({
   const router = useRouter();
   const fromMap = useLocation({ select: (location) => location.state.fromMapCard });
   const canGoBack = useCanGoBack();
-  // Earlier map links put the selected atom in the entity-only subject field.
-  const oldAtomSubject = subject?.startsWith("atm:") ? subject : undefined;
-  const about = oldAtomSubject ? undefined : subject;
-  const related = linkTarget ?? oldAtomSubject;
+  // «о чём» — любая запись: объект — атом предустановленного вида (objects-as-atoms)
+  const about = subject;
+  const related = linkTarget;
   const key = draftKey("new", related ?? about ?? null);
   const [issuesNow] = useState(() => peekIssues(key));
   // забираем после монтирования: StrictMode зовёт инициализатор дважды

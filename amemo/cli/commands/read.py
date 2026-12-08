@@ -17,23 +17,24 @@ def register(sub, options) -> None:
     p = add(sub, options, "search", "Step 1: find records by code, full text or semantic similarity.", run_search)
     p.add_argument("query", nargs="+", metavar="QUERY", help="text or code to search for")
     p.add_argument("--kind", action="append", help="filter by atom kind (repeatable)")
-    p.add_argument("--class", dest="entity_class", action="append", help="filter by entity class (repeatable)")
+    p.add_argument("--class", dest="entity_class", action="append", help="deprecated: the same as --kind")
     p.add_argument("--status", action="append", help="filter by status (repeatable)")
-    p.add_argument("--target", choices=("atom", "entity"), help="return only atoms or only entities")
+    p.add_argument("--target", choices=("atom", "entity"),
+                   help="deprecated: entity returns only records of object kinds (project, document, …)")
     p.add_argument("--limit", type=int, help="maximum results (1–100, default 10)")
-    p.add_argument("--about", metavar="ent:…", help="find records about this entity or its parts")
+    p.add_argument("--about", metavar="atm:…", help="find records about this record or its parts")
     p.add_argument("--author", choices=("all", "mine", "ai"),
                    help="whose records: all (default), mine (the person of the base) or ai (written by a model)")
 
     p = add(sub, options, "timeline", "Step 2: show recent events and links for a record.", run_timeline)
-    p.add_argument("ref", metavar="REF", help="an atm: or ent: reference, or search text")
+    p.add_argument("ref", metavar="REF", help="an atm: reference (ent: still resolves), or search text")
     p.add_argument("--limit", type=int, help="maximum recent events (default 10)")
 
     p = add(sub, options, "get", "Step 3: read full records, including sources and open review items.", run_get)
-    p.add_argument("refs", nargs="+", metavar="REF", help="atm: or ent: references, or search text")
+    p.add_argument("refs", nargs="+", metavar="REF", help="atm: references (ent: still resolves), or search text")
 
-    p = add(sub, options, "card", "Show an entity card (amem.card/1).", run_card)
-    p.add_argument("ref", metavar="REF", help="an ent: reference or search text")
+    p = add(sub, options, "card", "Show the properties of a record by the profile of its kind.", run_card)
+    p.add_argument("ref", metavar="REF", help="an atm: reference or search text (searched among object kinds)")
     p.add_argument("--no-ancestors", action="store_true", help="omit ancestor information")
 
 
@@ -55,7 +56,7 @@ def run_search(ctx, args) -> int:
 
 
 def _kind(item: dict) -> str:
-    kind = item.get("kind") or item.get("entity_class") or item.get("kind_or_class")
+    kind = item.get("kind") or item.get("kind_or_class")
     return f"  [{kind}]" if kind else ""
 
 
@@ -177,7 +178,7 @@ def run_card(ctx, args) -> int:
 
 def card_text(card: dict) -> str:
     entity = card["entity"]
-    lines = [f"{entity['label']}  [{entity['entity_class']}]  ({entity['ref']})"]
+    lines = [f"{entity['label']}  [{entity.get('kind') or entity['entity_class']}]  ({entity['ref']})"]
     if card.get("ancestors"):
         lines.append("Part of: " + " / ".join(a["label"] for a in card["ancestors"]))
     for field in card["fields"]:

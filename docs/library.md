@@ -13,7 +13,7 @@ The HTTP service, CLI and MCP server build on these same functions (see the [roa
   edition, organization, person, place, software, topic).
 - **Objects** — source files and references, stored by content digest (OCFL):
   a copy linked from a source is kept forever.
-- **Links** — typed relations between atoms and entities, with end-pair rules,
+- **Links** — typed relations between atoms (a named thing — project, document, artifact — is an atom of a preset kind of family `object`), with end-pair rules,
   symmetry and retirement instead of deletion.
 - **Revisions** — nothing is overwritten: every change is a new revision with
   a canonical body and a content hash (JSON Canonicalization Scheme, `sha256-c1:`).
@@ -43,7 +43,7 @@ Four named recipes in `amemo.recipes`, each returning plain JSON-compatible data
 
 - `exact_fact(conn, query, agent=…)` — codes and marks (exact and prefix), Russian full text
   and vectors merged with RRF; an exact code always comes first, ambiguity returns all candidates;
-- `similar(conn, query, agent=…)` — semantic neighbours of a text or of a record (`atm:` / `ent:` ref), with a text fallback;
+- `similar(conn, query, agent=…)` — semantic neighbours of a text or of a record (`atm:` ref; `ent:` is the same address), with a text fallback;
 - `what_changed(conn, ref=…, since=…, until=…)` — revisions, review decisions, statuses, folder moves and links over time;
 - `around_entity(conn, ref, depth=1, rels=…, statuses=…)` — shortest paths over links and the
   `about` / `derived_from` fields; a path's confidence is its weakest scored link, and its
@@ -118,8 +118,9 @@ the report. An edit of such a record by a model waits for a human decision. A lo
 
 ## Profiles and cards
 
-A template for entities (`target: entity`) may have a `parameters` section — the profile of
-an entity class: which quantities (codes of the `property` vocabulary) describe such a thing.
+An atom template may have a `parameters` section — the profile of a kind: which quantities (codes of the
+`property` vocabulary) describe such a thing. (An old pack's `target: entity` template is read as an atom template
+extending the core abstract template `object`; its `entity_class` vocabulary is read as kinds of family `object`.)
 A rule sets the quantity, `required` (a blocker if missing), `group`, `origin` (where the value
 usually comes from, vocabulary `parameter_origin`), `default` (shown, but never counted as a
 value), and `ask` / `hint` / `when` (whom to ask, where to look, when it applies). Profiles
@@ -129,7 +130,8 @@ inherit through `extends`: a descendant's rule replaces its ancestor's rule for 
 (code, label); the core does not check it, and the web UI falls back to the code itself
 (`operating_conditions` → “Operating conditions”). The sample pack `tools/sample-pack/meteo` shows all of it.
 
-`amemo.profile.card(conn, ref, ancestors=True)` builds the card of an entity (format `amem.card/1`)
+`amemo.profile.card(conn, ref, ancestors=True)` builds the properties of any record (format `amem.card/2`, the
+record in `record`; `profile.as_card_v1` gives the deprecated `amem.card/1` shape)
 from the live `parameter` atoms about it; nothing is stored. Each field in `fields` has a `state`:
 
 - `known` — one value (or several equal ones); the field also tells the `status` of the atom,
@@ -139,10 +141,10 @@ from the live `parameter` atoms about it; nothing is stored. Each field in `fiel
 - `asked` — there is no value, but a question atom about it is open;
 - `missing` — nothing is known yet.
 
-`extra` lists atoms about quantities outside the profile (an entity without a profile has only `extra`),
+`extra` lists atoms about quantities outside the profile (a kind without a profile has only `extra`),
 `summary` counts fields by state, open blockers (`blockers_open`) and fields with a basis, and
-`ancestors` holds the cards of the entities above along `part_of`. `amemo.profile.rules_for_entity(conn,
-entity_class)` returns the rules a class gets from its templates.
+`ancestors` holds the properties of the records above along `part_of`. `amemo.profile.rules_for_kind(conn,
+kind)` returns the rules a kind gets from its templates.
 
 `amemo.records.rebuild_projections(conn)` rebuilds the projections of atoms from all revisions
 (idempotent, revision bodies stay as they are): `atom_property` is erased and built again, while
@@ -150,9 +152,10 @@ entity_class)` returns the rules a class gets from its templates.
 
 ## Bundles
 
-A bundle (`amem.bundle/1`) is a selection of records carried from one database to another: a folder
+A bundle (`amem.bundle/2`; import also reads `amem.bundle/1`, whose `entities.jsonl` rows become atoms with the
+same ids) is a selection of records carried from one database to another: a folder
 or a zip with the same layout. `manifest.json` is written last and holds the sha256 of every part;
-the parts are `atoms.jsonl`, `entities.jsonl`, `links.jsonl`, `sources.jsonl`, `objects.jsonl` and
+the parts are `atoms.jsonl`, `links.jsonl`, `sources.jsonl`, `objects.jsonl` and
 `concepts.jsonl`, and optionally the files of the source documents (`objects/sha256/…`), the
 revision history and copies of the packs.
 
@@ -166,10 +169,10 @@ bundle.inspect(Path("out/shared"))        # integrity check, no database needed
 bundle.import_(conn, store, Path("out/shared"), agent="person:boris", trust="keep", dry_run=True)
 ```
 
-**Export.** `Selection` narrows by `tags`, `kinds`, `entity_classes`, explicit `refs`, `project`,
+**Export.** `Selection` narrows by `tags`, `kinds` (the deprecated `entity_classes` is merged into it), explicit `refs`, `project`,
 `statuses` and `since`; a record must match every condition that is set. By default all statuses
 except `rejected` are taken, and private records (`visibility: private`) stay out unless
-`include_private=True`. The selection is then closed over references: entities the atoms are about,
+`include_private=True`. The selection is then closed over references: records the atoms are about,
 editions of sources, links with both ends in the bundle, object records of every source, and the
 packs that own the codes used. `with_files` adds the files from the object store, `with_history`
 all revisions instead of the current one, `with_packs` copies of the pack folders. The result is
@@ -223,14 +226,15 @@ level 1 report. The returned `Imported` also carries `changeset_id`, `queued` an
 - **Folders** (`amemo.folders`) sort records for people; a folder is a path like `Projects/Alpha`
   and is not part of a revision. The registry holds the folders (`create`, `delete`, `rename`;
   a new base gets four: Projects, Areas, Resources, Archive); `move(conn, ref, folder, agent=...)`
-  moves an atom or an entity without a new revision and logs the move; `tree(conn)` returns the tree
+  moves a record without a new revision and logs the move; `tree(conn)` returns the tree
   with counts (a record in `a/b` counts in `a` too) and the number of records with no folder.
   `lookup.get` shows the record's `folder`.
-- **References** — `atm:` and `ent:` take a UUID or a `key` (`ent:sp20_13330`); an old key does not
+- **References** — `atm:` takes a UUID or a `key` (`atm:sp20_13330`); `ent:` is a permanent alias of the same
+  address. An old key does not
   resolve (`records.resolve`, `RecordNotFound`). The database has a name: `db.set_base_name` / `db.base_name`.
 - **Lists** — `lookup.list_records(conn, folder=, kinds=, statuses=, tag=, about=, limit=, cursor=)`
-  returns summaries, newest first, by cursor, with `total` of the filter. `about` is an entity
-  (`ent:...`) or an object (`obj:<UUID>` or a bare UUID): records whose current revision cites it.
+  returns summaries, newest first, by cursor, with `total` of the filter. `about` is a record
+  (`atm:...`) or a file object (`obj:<UUID>` or a bare UUID): records whose current revision cites it.
   `lookup.labels(conn, refs)` gives labels for many references in one query.
 - **Object card** — `lookup.object_view(conn, id)`: the object with versions, `status` (last mark),
   `cited_by` (sources of current revisions: record, object version, selectors, quote, verdict),

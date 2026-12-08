@@ -1,8 +1,8 @@
 {
   "items": [
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
+      "target": "atom",
       "label": "Метеостанция МС-1",
       "kind_or_class": "artifact",
       "status": "verified",
@@ -13,17 +13,17 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
+      "target": "atom",
       "label": "Датчик температуры Т-1",
       "kind_or_class": "artifact",
       "status": "verified",
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": [],
@@ -31,17 +31,17 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
+      "target": "atom",
       "label": "Датчик влажности В-2",
       "kind_or_class": "artifact",
       "status": "verified",
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": [],
@@ -49,17 +49,17 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000004",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000004",
+      "target": "atom",
       "label": "Датчик давления Д-3",
       "kind_or_class": "artifact",
       "status": "verified",
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": [],
@@ -67,17 +67,17 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
+      "target": "atom",
       "label": "Мачта М-2",
       "kind_or_class": "artifact",
       "status": "verified",
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": [],
@@ -85,17 +85,17 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000006",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000006",
+      "target": "atom",
       "label": "Руководство МС-1",
       "kind_or_class": "document",
       "status": "verified",
       "folder": "Ресурсы/Источники",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": [],
@@ -103,17 +103,17 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000007",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000007",
+      "target": "atom",
       "label": "Паспорт Т-1, 2019",
       "kind_or_class": "document",
       "status": "verified",
       "folder": "Ресурсы/Источники",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": [],
@@ -121,8 +121,8 @@
       "agent": "person:alex"
     },
     {
-      "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
-      "target": "entity",
+      "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
+      "target": "atom",
       "label": "Метеоплощадка",
       "kind_or_class": "project",
       "status": "verified",
@@ -141,9 +141,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -159,9 +159,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -177,9 +177,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -195,9 +195,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000004",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000004",
           "label": "Датчик давления Д-3",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -213,9 +213,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
           "label": "Мачта М-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -231,9 +231,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -249,9 +249,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -267,9 +267,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -285,9 +285,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -303,9 +303,9 @@
       "folder": "Архив/Станция 2024",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -321,9 +321,9 @@
       "folder": "Ресурсы/Требования",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
           "label": "Метеоплощадка",
-          "entity_class": "project"
+          "kind": "project"
         }
       ],
       "tags": ["метео"],
@@ -339,9 +339,9 @@
       "folder": "Ресурсы/Методики и термины",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -357,9 +357,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
           "label": "Мачта М-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -375,9 +375,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -393,9 +393,9 @@
       "folder": "Ресурсы/Методики и термины",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000002",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000002",
           "label": "Датчик температуры Т-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -411,9 +411,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -429,9 +429,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -447,9 +447,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -465,9 +465,9 @@
       "folder": "Проекты/Метеоплощадка",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000008",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000008",
           "label": "Метеоплощадка",
-          "entity_class": "project"
+          "kind": "project"
         }
       ],
       "tags": ["метео"],
@@ -483,9 +483,9 @@
       "folder": "Архив/Станция 2024",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000001",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
           "label": "Метеостанция МС-1",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -501,9 +501,9 @@
       "folder": "Области/Приборы",
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -519,9 +519,9 @@
       "folder": null,
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000005",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000005",
           "label": "Мачта М-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],
@@ -537,9 +537,9 @@
       "folder": null,
       "about": [
         {
-          "ref": "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+          "ref": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
           "label": "Датчик влажности В-2",
-          "entity_class": "artifact"
+          "kind": "artifact"
         }
       ],
       "tags": ["метео"],

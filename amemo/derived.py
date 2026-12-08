@@ -343,12 +343,11 @@ def split_undo(conn: psycopg.Connection, op_id, *, agent: str, reason: str | Non
                 report["modified"].append({"ref": ref, "revision": current[0] if current else later[0],
                                            "changed_by": later[1]})
             for link_id, rel, src, dst in conn.execute(
-                    "SELECT id, rel, coalesce(src_atom, src_entity), coalesce(dst_atom, dst_entity) FROM link "
+                    "SELECT id, rel, src_atom, dst_atom FROM link "
                     "WHERE retired_at IS NULL AND (src_atom = %s OR dst_atom = %s) ORDER BY id", (child, child)):
                 other = dst if src == child else src
-                prefix = "atm" if conn.execute("SELECT 1 FROM atom WHERE id = %s", (other,)).fetchone() else "ent"
                 report["external_links"].append({"link_id": str(link_id), "rel": rel, "child": ref,
-                                                 "other": f"{prefix}:{other}"})
+                                                 "other": f"atm:{other}"})
             for (molecule_id,) in conn.execute(
                     "SELECT m.molecule_id FROM molecule_member m WHERE m.atom_id = %s AND m.removed_at IS NULL "
                     "ORDER BY m.molecule_id", (child,)):

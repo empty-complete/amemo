@@ -13,8 +13,8 @@ VALID = [
     ("AtomPayload", "atom_fact.yaml"),
     ("AtomPayload", "atom_formula_10_1.yaml"),
     ("AtomPayload", "atom_table_11_1.yaml"),
-    ("EntityPayload", "entity_sp20.yaml"),
-    ("EntityPayload", "entity_sp20_2016.yaml"),
+    ("AtomPayload", "object_sp20.yaml"),
+    ("AtomPayload", "object_sp20_2016.yaml"),
     ("LinkPayload", "link_depends_on.yaml"),
     ("Bundle", "bundle.yaml"),
 ]
@@ -32,7 +32,7 @@ ATOM_V7 = "atm:01929f3a-7c4e-7b21-9a6f-3d2c8e1f0a55"
 
 INVALID = {
     "старый вид «таблица»": lambda d: d.update(kind="таблица"),
-    "about ведёт на атом": lambda d: d.update(about=[ATOM_V7]),
+    "about ведёт на файл": lambda d: d.update(about=[ATOM_V7.replace("atm:", "obj:")]),
     "старое поле props": lambda d: d.update(props={"w0, кПа": 0.3}),
     "нет подписи": lambda d: d.pop("label"),
     "подпись без слотов": lambda d: d.update(label={}),
@@ -99,14 +99,12 @@ def test_invalid_links_rejected(change):
 
 
 FOREIGN_PREFIX = {
-    "редакция источника — атом": ("AtomPayload", "atom_table_11_1.yaml",
-                                  lambda d: d["sources"][0].update(edition=ATOM_V7)),
+    "редакция источника — файл": ("AtomPayload", "atom_table_11_1.yaml",
+                                  lambda d: d["sources"][0].update(edition="obj:01929f3a-7c4e-7b21-9a6f-3d2c8e1f0a55")),
     "термин обозначения — сущность": ("AtomPayload", "atom_formula_10_1.yaml",
                                       lambda d: d["content"]["formula"]["symbols"][1].update(term="ent:sp20_13330")),
-    "объект в scope — атом": ("AtomPayload", "atom_fact.yaml",
-                              lambda d: d["scope"].update(project=ATOM_V7)),
-    "edition_of — атом": ("EntityPayload", "entity_sp20_2016.yaml",
-                          lambda d: d.update(edition_of=ATOM_V7)),
+    "edition_of — файл": ("AtomPayload", "object_sp20_2016.yaml",
+                          lambda d: d.update(edition_of="obj:01929f3a-7c4e-7b21-9a6f-3d2c8e1f0a55")),
     "derived_from — сущность": ("AtomPayload", "atom_table_11_1.yaml",
                                 lambda d: d.update(derived_from=["ent:sp20_13330"])),
 }
@@ -122,7 +120,7 @@ def test_reference_with_wrong_prefix_rejected(class_name, name, change):
 # Python-библиотека jsonschema ищет шаблон через re.search, и `$` у неё совпадает перед завершающим переводом строки;
 # NaN она считает числом. Сервер проверяет вход моделями Pydantic (fullmatch, NaN и Infinity запрещены) — поэтому тут только они.
 PYDANTIC_ONLY = {
-    "ключ с переводом строки в конце": ("EntityPayload", "entity_sp20.yaml",
+    "ключ с переводом строки в конце": ("AtomPayload", "object_sp20.yaml",
                                         lambda d: d.update(key="sp20_13330\n")),
     "число NaN": ("AtomPayload", "atom_fact.yaml",
                   lambda d: d["content"]["values"][0].update(amount=float("nan"))),
@@ -134,10 +132,10 @@ def test_pydantic_only_rejections(class_name, name, change):
     assert pydantic_errors(class_name, changed(name, change))
 
 
-def test_entity_class_required():
-    data = changed("entity_sp20.yaml", lambda d: d.pop("entity_class"))
-    assert pydantic_errors("EntityPayload", data)
-    assert json_errors("EntityPayload", data)
+def test_object_kind_required():
+    data = changed("object_sp20.yaml", lambda d: d.pop("kind"))
+    assert pydantic_errors("AtomPayload", data)
+    assert json_errors("AtomPayload", data)
 
 
 def test_table_rows_are_lists():
@@ -150,10 +148,10 @@ def test_table_rows_are_lists():
 
 
 def test_open_codes_have_code_pattern():
-    """kind, entity_class и rel — не перечисления, а строки с шаблоном кода: значения дают пакеты."""
+    """kind и rel — не перечисления, а строки с шаблоном кода: значения дают пакеты."""
     schema = yaml.safe_load(SCHEMA_YAML.read_text(encoding="utf-8"))
     assert not {"Kind", "EntityClass", "Rel", "LinkRel", "SelectorType"} & set(schema["enums"])
-    for cls, field in [("AtomPayload", "kind"), ("EntityPayload", "entity_class"), ("LinkPayload", "rel")]:
+    for cls, field in [("AtomPayload", "kind"), ("LinkPayload", "rel")]:
         slot = schema["classes"][cls]["attributes"][field]
         assert slot["range"] == "string" and slot["pattern"] == "^[a-z][a-z0-9_]*$", (cls, field)
 
@@ -166,8 +164,6 @@ HASH = "sha256-c1:" + "0123456789abcdef" * 4      # хэш каноническ�
 RECORDS = {
     "Atom": {"kind": "fact", "label": {"ru": "Факт"}, "id": UUID_A, "schema_version": "amem.atom/1", "revision": 1,
              "content_hash": HASH, "status": "auto_verified", "agent": "model:claude"},
-    "Entity": {"entity_class": "document", "label": {"ru": "СП 20.13330"}, "id": UUID_A, "schema_version": "amem.entity/1",
-               "revision": 1, "content_hash": HASH, "status": "draft", "agent": "person:filipp"},
     "Link": {"id": UUID_A, "rel": "depends_on", "src": f"atm:{UUID_A}", "dst": "ent:sp20_13330",
              "created_at": "2026-10-19T12:00:00+05:00"},
     "ObjectRecord": {"id": UUID_A, "kind": "file", "versions": [{"n": 1, "digest": DIGEST}]},
@@ -185,13 +181,11 @@ def test_record_classes(class_name):
 @pytest.mark.parametrize("class_name, change", [
     ("Atom", lambda d: d.update(schema_version="amem.atom/١")),     # арабо-индийская цифра: \d принял бы её, [0-9] — нет
     ("Atom", lambda d: d.update(schema_version="atomdb.atom/1")),     # версия до переименования не принимается
-    ("Entity", lambda d: d.update(schema_version="atomdb.entity/1")),
     ("Changeset", lambda d: d.update(agent="claude")),                 # агент — person:… или model:…
     ("Atom", lambda d: d.update(content_hash=DIGEST)),                 # у хэша ревизии — метка версии канонизации
-    ("Entity", lambda d: d.update(content_hash=DIGEST)),
     ("Atom", lambda d: d.update(content_hash=HASH.replace("-c1:", "-c0:"))),   # версии с 1
     ("Atom", lambda d: d.update(content_hash=HASH.replace("-c1:", "-c01:"))),  # одна версия — одно написание
-], ids=["цифра не из ASCII в schema_version", "версия atomdb у атома", "версия atomdb у сущности", "агент без приставки", "хэш ревизии без метки канонизации", "хэш сущности без метки", "метка c0", "метка c01"])
+], ids=["цифра не из ASCII в schema_version", "версия atomdb у атома", "агент без приставки", "хэш ревизии без метки канонизации", "метка c0", "метка c01"])
 def test_record_classes_reject_bad_values(class_name, change):
     data = dict(RECORDS[class_name])
     change(data)
@@ -206,3 +200,18 @@ def test_server_ids_match_schema():
     atom = {**RECORDS["Atom"], "id": str(uuid7()), "about": [f"ent:{uuid7()}"], "changeset": str(uuid7())}
     assert pydantic_errors("Atom", atom) == []
     assert json_errors("Atom", atom) == []
+
+
+def test_atom_accepts_object_fields():
+    payload = {"kind": "edition", "label": {"ru": "СП 20.13330.2016"}, "description": {"ru": "Нагрузки и воздействия"},
+               "external_ids": {"wikidata": "Q000000"},
+               "edition_of": "atm:0193b7c2-5e1a-7d40-9f2e-000000000003", "valid_from": "2017-06-04"}
+    assert pydantic_errors("AtomPayload", payload) == []
+    assert json_errors("AtomPayload", payload) == []
+
+
+def test_about_accepts_both_prefixes():
+    for ref in ("atm:0193b7c2-5e1a-7d40-9f2e-000000000003", "ent:0193b7c2-5e1a-7d40-9f2e-000000000003"):
+        payload = {"kind": "note", "label": {"ru": "x"}, "about": [ref]}
+        assert pydantic_errors("AtomPayload", payload) == []
+        assert json_errors("AtomPayload", payload) == []

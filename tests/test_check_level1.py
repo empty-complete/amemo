@@ -12,14 +12,15 @@ from datetime import date
 import pytest
 
 from amemo import db, lang, model_v1, records
-from amemo.check import Proposal, level1, templates
+from amemo.check import Proposal, level1
 from amemo.check.report import Issue, Report
 from amemo.ids import uuid7
-from check_support import CHECK_PACK, MD, PDF, atom, entity, pack, source_md, source_pdf, value
+from check_support import CHECK_PACK, MD, PDF, atom, entity, legacy_entity, pack, source_md, source_pdf, value
 
 AGENT = "model:tester"
 HUMAN = "person:reviewer"
 INTERFACES = ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0")
+OBJECT = ("object@1.0.0",)
 DOC = entity("@doc")
 
 
@@ -30,7 +31,7 @@ def rule(**fields) -> dict:
 
 
 def proposal(body: dict, record_id=None) -> Proposal:
-    return Proposal("entity" if "entity_class" in body else "atom", body, record_id)
+    return Proposal("atom", body, record_id)
 
 
 def run(conn, *items, links=()):
@@ -108,11 +109,13 @@ def test_clean_batch_describes_records_refs_and_templates(kb):
     assert (r.label, r.target, r.code, r.record_id, r.status, r.ok) == ("@r", "atom", "rule", None, None, True)
     assert r.payload == rule()
     assert r.rules.templates == (*INTERFACES, "rule@1.0.0") and r.rules.high_risk == frozenset({"numeric"})
-    assert (doc.target, doc.code) == ("entity", "document")
-    assert doc.rules == templates.Rules(templates=(), fields={}, allowed=None, required_links=(), high_risk=frozenset())
+    assert (doc.target, doc.code) == ("atom", "document")
+    # объект — атом вида семьи object: шаблон object снимает обязательность пояснения и источника
+    assert doc.rules.templates == (*INTERFACES, *OBJECT, "document@1.0.0")
+    assert doc.rules.fields["summary_plain"]["required"] is False and doc.rules.fields["sources"]["required"] is False
     assert i.rules.templates == (*INTERFACES, "idea@1.0.0")
-    assert batch.refs == {"@r": ("atom", "rule"), "@doc": ("entity", "document"), "@i": ("atom", "idea")}
-    assert batch.templates == (*INTERFACES, "rule@1.0.0", "idea@1.0.0")
+    assert batch.refs == {"@r": ("atom", "rule"), "@doc": ("atom", "document"), "@i": ("atom", "idea")}
+    assert batch.templates == (*INTERFACES, "rule@1.0.0", *OBJECT, "document@1.0.0", "idea@1.0.0")
     assert batch.links == [link]
 
 
@@ -147,7 +150,6 @@ ONE = {
     "not_json": ([atom("@a", valid_from=date(2026, 1, 1))], [], ("schema", "violation", "@a")),
     # коды словаря
     "unknown_kind": ([atom("@a", kind="nope")], [], ("unknown_code", "violation", "@a: kind")),
-    "unknown_class": ([entity("@e", cls="nope")], [], ("unknown_code", "violation", "@e: entity_class")),
     "unknown_selector": ([atom("@a", sources=[source_md(MD, selectors=[{"type": "pagee", "value": "2"}])])], [],
                          ("unknown_code", "violation", "@a: sources[0].selectors[0].type")),
     "unknown_selector_in_refined_by": (
@@ -158,11 +160,9 @@ ONE = {
     "unknown_key": ([atom("@a", about=["ent:missing_key"])], [], ("ref_unknown", "violation", "@a: about[0]")),
     "unknown_uuid": ([atom("@a", about=[f"ent:{uuid7()}"])], [], ("ref_unknown", "violation", "@a: about[0]")),
     "unknown_name": ([atom("@a", derived_from=["@nope"])], [], ("ref_unknown", "violation", "@a: derived_from[0]")),
-    "name_of_atom_where_entity": ([atom("@a", about=["@b"]), atom("@b")], [],
-                                  ("ref_unknown", "violation", "@a: about[0]")),
     "unknown_edition": ([atom("@a", sources=[source_md(MD, edition="ent:missing_edition")])], [],
                         ("ref_unknown", "violation", "@a: sources[0].edition")),
-    "unknown_edition_of": ([entity("@e", cls="edition", edition_of="@nope")], [],
+    "unknown_edition_of": ([entity("@e", cls="edition", edition_of="@nope", valid_from="2017-06-04")], [],
                            ("ref_unknown", "violation", "@e: edition_of")),
     # шаблоны ядра и пакета
     "rule_without_values": ([rule(content=None), DOC], [], ("template", "violation", "@r: content.values")),
@@ -209,8 +209,6 @@ ONE = {
     "rule_without_about": ([rule(about=None)], [], ("link_required", "warning", "@r")),
     "rule_about_project": ([rule(about=["@p"]), entity("@p", cls="project")], [],
                            ("link_required", "warning", "@r")),
-    "link_pair": ([atom("@a"), DOC], [{"rel": "refines", "src": "@a", "dst": "@doc"}],
-                  ("link_pair", "violation", "links[0]")),
     "link_to_itself": ([atom("@a")], [{"rel": "see_also", "src": "@a", "dst": "@a"}],
                        ("link_pair", "violation", "links[0]")),
     "link_by_field_rel": ([atom("@a"), DOC], [{"rel": "about", "src": "@a", "dst": "@doc"}],
@@ -244,6 +242,7 @@ def test_english_text_is_enough(kb):
 
 def test_found_batch_name_gives_no_issue(kb):
     assert run(kb, atom("@a", about=["@b"]), entity("@b"))[1] == []
+    assert run(kb, atom("@a", about=["@b"]), atom("@b"))[1] == []          # «о чём» — любой атом
     assert run(kb, entity("@b"), atom("@a", about=["@b"], derived_from=["@c"]), atom("@c"))[1] == []    # любой порядок
 
 
@@ -276,12 +275,12 @@ def test_template_issue_names_template_path_and_rule(kb):
                              "unit": "кПа"}
     _, _, report = run(kb, rule(about=None))
     [issue] = report.issues
-    assert issue.details == {"template": "rule@1.0.0", "rel": "about", "to_classes": ["document"]}
+    # пакет check задаёт to_classes (прежнее имя) — оно читается как to_kinds
+    assert issue.details == {"template": "rule@1.0.0", "rel": "about", "to_kinds": ["document"]}
 
 
 @pytest.mark.parametrize("items, links, details", [
     ([atom("@a", kind="nope")], [], {"scheme": "kind", "value": "nope"}),
-    ([entity("@e", cls="nope")], [], {"scheme": "entity_class", "value": "nope"}),
     ([atom("@a", sources=[source_md(MD, selectors=[{"type": "table", "value": "1", "refined_by":
                                                     {"type": "pagee", "value": "2"}}])])], [],
      {"scheme": "selector_type", "value": "pagee"}),
@@ -312,9 +311,10 @@ def test_refs_to_existing_records_by_key_and_uuid(kb):
 
 
 def test_unknown_record_id(kb):
-    ids = existing(kb, atom("@a", sources=None))
+    existing(kb, atom("@a", sources=None))
     assert run(kb, Proposal("atom", atom("@a"), uuid7()))[1] == [("ref_unknown", "violation", "@a: record_id")]
-    assert run(kb, Proposal("entity", entity("@e"), ids["@a"]))[1] == [("ref_unknown", "violation", "@e: record_id")]
+    assert run(kb, Proposal("entity", legacy_entity("@e"), uuid7()))[1] == [
+        ("deprecated_target", "info", "@e: target"), ("ref_unknown", "violation", "@e: record_id")]
     assert run(kb, Proposal("atom", atom("@a"), "not-a-uuid"))[1] == [("schema", "violation", "@a: record_id")]
 
 
@@ -410,8 +410,10 @@ MEMO = {
     # правило memo с тем же путём заменило has_source: required-предупреждения нет, есть selector_types
     "no_selectors": ([memo(sources=[{"path": PDF, "quote": "Нормативное значение"}]), DOC], [],
                      ("template", "violation", "@m: sources[0].selectors")),
-    # один дефект — одно замечание: ref_unknown, а entity_classes по этой ссылке молчит
-    "about_atom": ([memo(about=["@doc", "@a"]), DOC, atom("@a")], [], ("ref_unknown", "violation", "@m: about[1]")),
+    # «о чём» ведёт на любой атом; правило kinds (в пакете — прежнее entity_classes) требует документ или редакцию
+    "about_atom": ([memo(about=["@doc", "@a"]), DOC, atom("@a")], [], ("template", "violation", "@m: about[1]")),
+    # один дефект — одно замечание: ref_unknown, а kinds по этой ссылке молчит
+    "about_unknown": ([memo(about=["@doc", "atm:missing_key"]), DOC], [], ("ref_unknown", "violation", "@m: about[1]")),
     "one_code": ([memo(codes=["w0"]), DOC], [], ("template", "warning", "@m: codes")),
     "no_codes": ([memo(codes=None), DOC], [], ("template", "warning", "@m: codes")),
     "note_linked": ([note(), atom("@a")], [SEE], None),
@@ -463,7 +465,7 @@ def test_rule_message_in_call_language(memo_kb):
     assert issue.message == "Two designations are needed."
 
 
-def test_existing_entity_class_breaks_template_rule(memo_kb):
+def test_existing_record_kind_breaks_template_rule(memo_kb):
     existing(memo_kb, entity("@p", cls="project", key="tower"), entity("@d", key="doc1"))
     assert run(memo_kb, memo(about=["ent:doc1", "ent:tower"]))[1] == [("template", "violation", "@m: about[1]")]
 
@@ -487,3 +489,22 @@ def test_long_label_is_advice_not_a_warning(kb):
     assert issues == [("label_long", "info", "@a: label.ru")]
     assert report.issues[0].details == {"length": len(long), "limit": 80}
     assert "label_long — @a: label.ru" in report.summary()
+
+
+def test_entity_target_is_read_as_an_atom_with_a_warning(kb):
+    """Устаревший target entity (до 0.3.0): тело с entity_class читается как атом вида семьи object."""
+    batch, issues, report = run(kb, Proposal("entity", legacy_entity("@p", cls="project")))
+    assert issues == [("deprecated_target", "info", "@p: target")]
+    item = batch.items[0]
+    assert (item.target, item.code, item.ok) == ("atom", "project", True)
+    assert item.payload == entity("@p", cls="project")
+    assert report.issues[0].details == {"target": "entity"}
+
+
+def test_object_kind_needs_no_summary_or_source(kb):
+    assert run(kb, entity("@p", cls="person"))[1] == []
+    assert run(kb, entity("@e", cls="edition", edition_of="@doc", valid_from="2017-06-04"), DOC)[1] == []
+    # шаблон edition: edition_of ведёт на документ (kinds), ссылка на другой вид — предупреждение
+    _, issues, _ = run(kb, entity("@e", cls="edition", edition_of="@p", valid_from="2017-06-04"),
+                       entity("@p", cls="project"))
+    assert issues == [("template", "warning", "@e: edition_of")]

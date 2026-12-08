@@ -64,11 +64,11 @@ def test_model_submit_of_a_semantic_link_is_rejected_and_writes_nothing(start, k
 
 
 def test_model_submit_keeps_structural_links(start, kb):
-    """part_of between entities and the atom fields about/derived_from are not semantic edges between thoughts."""
+    """part_of between objects and the atom fields about/derived_from are not semantic edges between thoughts."""
     client = start()
     body = {"proposals": [
-        {"target": "entity", "payload": {"ref": "@site", "entity_class": "project", "label": {"ru": "Площадка"}}},
-        {"target": "entity", "payload": {"ref": "@st", "entity_class": "document", "label": {"ru": "Паспорт станции"}}}],
+        {"target": "atom", "payload": {"ref": "@site", "kind": "project", "label": {"ru": "Площадка"}}},
+        {"target": "atom", "payload": {"ref": "@st", "kind": "document", "label": {"ru": "Паспорт станции"}}}],
         "links": [{"rel": "part_of", "src": "@st", "dst": "@site"}]}
     response = client.post(f"{V1}/submit", json=body)
     assert response.status_code == 200, response.text
@@ -118,9 +118,11 @@ def test_backup_facts_of_a_pre_0014_base_keep_the_old_manifest_shape(kb):
         for table in reversed(REVIEW_TABLES[name]):
             kb.execute(f"DROP TABLE {table} CASCADE")
         kb.execute("DELETE FROM schema_migrations WHERE name = %s", (name,))
-    kb.execute("DELETE FROM schema_migrations WHERE name > '0014'")
+    # 0029 stays recorded: the entity tables it removed are gone from this base, so they are not counted either
+    kb.execute("DELETE FROM schema_migrations WHERE name > '0014' AND name < '0029'")
+    applied = {r[0] for r in kb.execute("SELECT name FROM schema_migrations")}
     counts = backup._facts(kb)["counts"]
-    assert set(counts) == set(backup.COUNTED)
+    assert set(counts) == set(backup.counted_tables(applied)) == set(backup.COUNTED)
 
 
 # --- review class on the normal read route ---------------------------------------------------------------------
@@ -281,8 +283,8 @@ def test_owner_withdraws_and_restores_a_link_over_http(start, kb):
 
 
 def test_withdraw_refuses_a_structural_link(start, kb):
-    written = records.commit(kb, [Item("entity", {"ref": "@p", "entity_class": "project", "label": {"ru": "П"}}),
-                                  Item("entity", {"ref": "@d", "entity_class": "document", "label": {"ru": "Д"}})],
+    written = records.commit(kb, [Item("atom", {"ref": "@p", "kind": "project", "label": {"ru": "П"}}),
+                                  Item("atom", {"ref": "@d", "kind": "document", "label": {"ru": "Д"}})],
                              [{"rel": "part_of", "src": "@d", "dst": "@p"}], agent=PERSON)
     response = start(person=True).post(f"{V1}/links/{written.links[0]}/withdraw", json={"reason": "x"})
     assert response.status_code == 400 and response.json()["code"] == "bad_request"
