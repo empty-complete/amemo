@@ -2,10 +2,11 @@
 // и в окне (кнопка внизу панели папок, Ctrl+,), и на странице /settings.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthToken } from "../../api/auth";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { changeLocale, type Locale } from "../../app/i18n";
@@ -14,8 +15,12 @@ import { useNewNoteFolder } from "../../app/shell/folderTree";
 import { applyTheme, readTheme, type Theme } from "../../app/theme";
 import { agentName } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
+import { useText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
+import { RegionState } from "../../ui/RegionState";
 import { AgentSettings } from "../chat/AgentSettings";
+import { personKinds, sentence } from "../kinds/shown";
+import { kindsStore } from "../kinds/store";
 import { MaintenanceSection } from "../maintenance/MaintenanceSection";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
@@ -179,19 +184,61 @@ function CoreToggle({ id }: { id: CorePlugin }) {
   );
 }
 
-function KindsLink() {
+/** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
+ * скрыты (kinds/shown.ts); свои виды правятся в «Мои виды». */
+function KindRows() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const { lang, text } = useText();
+  const types = useQuery({ ...q.templates("atom"), staleTime: 0 });
+  const session = useQuery(q.session());
+  if (types.error)
+    return (
+      <RegionState
+        state="error"
+        message={errorText(types.error, t("region.offline"))}
+        retry={() => void types.refetch()}
+      />
+    );
+  if (!types.data) return <RegionState state="loading" />;
+  const byName = new Intl.Collator(lang);
+  const rows = personKinds(types.data)
+    .map((type) => ({ type, label: sentence(text(type.label) || type.code, lang) }))
+    .sort(
+      (a, b) =>
+        Number(b.type.code === "note") - Number(a.type.code === "note") || byName.compare(a.label, b.label),
+    );
   return (
-    <Button
-      variant="outline"
-      onPress={() => {
-        settingsWindow.close();
-        void navigate({ to: "/kinds" });
-      }}
-    >
-      {t("catalogue.open")}
-    </Button>
+    <>
+      <ul className="settings__list">
+        {rows.map(({ type, label }) => (
+          <li key={type.code}>
+            <Link
+              className="settings__item"
+              to="/records"
+              search={{ target: "atom", kind: [type.code] }}
+              onClick={() => settingsWindow.close()}
+            >
+              <span>{label}</span>
+              {typeof type.records === "number" && (
+                <span className="muted">{t("records.count", { count: type.records })}</span>
+              )}
+              <Icon name="chev" size={13} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {session.data?.can_write && session.data.agent.startsWith("person:") && (
+        <Button
+          variant="outline"
+          onPress={() => {
+            settingsWindow.close();
+            kindsStore.open();
+          }}
+        >
+          {t("kinds.title")}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -275,9 +322,7 @@ function useSections(): Section[] {
       id: "kinds",
       icon: "stack",
       title: t("catalogue.title"),
-      items: [
-        { id: "kinds", label: t("catalogue.title"), hint: t("catalogue.hint"), render: () => <KindsLink /> },
-      ],
+      items: [{ id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows /> }],
     },
     {
       id: "linking",

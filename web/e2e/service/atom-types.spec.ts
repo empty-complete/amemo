@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Settings opens the atom catalogue and a tile opens its exact ordinary list by keyboard", async ({
+test("Settings lists atom kinds in place and a row opens its exact ordinary list by keyboard", async ({
   page,
 }, testInfo) => {
   await page.goto("./");
@@ -10,26 +10,27 @@ test("Settings opens the atom catalogue and a tile opens its exact ordinary list
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Виды атомов", exact: true }).press("Enter");
-  await settings.getByRole("button", { name: "Открыть таблицу" }).press("Enter");
-  const catalogue = page.getByRole("region", { name: "Виды атомов" });
-  const tile = catalogue.getByRole("link", { name: /Вопрос/ });
+  await expect(settings.getByRole("button", { name: "Открыть таблицу" })).toHaveCount(0);
+  const kinds = settings.getByRole("region", { name: "Виды атомов" });
+  const row = kinds.getByRole("link", { name: /^Вопрос/ });
   const count = (await (await page.request.get("/api/v1/records?target=atom&kind=question")).json()).total;
-  await expect(tile).toContainText(String(count));
-  await expect(tile).toContainText(/Открытый вопрос/);
-  await page.screenshot({ path: testInfo.outputPath("ru-light-desktop.png") });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: testInfo.outputPath("ru-light-narrow.png") });
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("link", { name: "Настроить шаблоны" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(catalogue.locator("ul a").first()).toBeFocused();
-  await tile.focus();
+  await expect(row).toContainText(String(count));
+  await page.screenshot({ path: testInfo.outputPath("ru-settings-kinds.png") });
+  await row.focus();
   await page.keyboard.press("Enter");
+  await expect(settings).toHaveCount(0);
   await expect(page).toHaveURL(/\/records\?/);
   expect(new URL(page.url()).searchParams.get("target")).toBe("atom");
   await expect(page.getByRole("combobox", { name: "Вид", exact: true })).toHaveValue("question");
   await expect(page.locator("main .page-head .count")).toHaveText(new RegExp(`^${count} `));
-  await page.screenshot({ path: testInfo.outputPath("ru-question-list.png") });
+
+  // the full table stays at /kinds: tiles after «Настроить шаблоны» in tab order
+  await page.goto("./kinds");
+  const catalogue = page.getByRole("region", { name: "Виды атомов" });
+  await expect(catalogue.getByRole("link", { name: /Вопрос/ })).toContainText(/Открытый вопрос/);
+  await page.getByRole("link", { name: "Настроить шаблоны" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(catalogue.locator("ul a").first()).toBeFocused();
 });
 
 test("the English menu opens the catalogue on a narrow screen, and every tile agrees with its public list", async ({

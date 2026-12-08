@@ -220,3 +220,37 @@
     padding: var(--s-md);
   }
 }
+
+/* список внутри раздела (виды атомов): строки-ссылки с одним разделителем между ними */
+.settings__list {
+  display: grid;
+  margin: 0 0 var(--s-sm);
+  padding: 0;
+  list-style: none;
+}
+.settings__list > li + li {
+  border-top: 1px solid var(--separator);
+}
+.settings__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  padding: var(--s-sm) 0;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  text-decoration: none;
+}
+.settings__item > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.settings__item svg {
+  color: var(--muted);
+}
+.settings__item:hover > span:first-child {
+  text-decoration: underline;
+}
+.settings__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

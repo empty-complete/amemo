@@ -1,6 +1,15 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
+import { kindsStore } from "../kinds/store";
 import { SettingsView } from "./SettingsView";
+import { settingsWindow } from "./store";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  act(() => kindsStore.close());
+});
 
 test("Profile holds what General had: name, language, updates and who is signed in", async () => {
   await renderWithApp(<SettingsView />);
@@ -33,4 +42,44 @@ test("Core plugins: switches with labels only", async () => {
   await renderWithApp(<SettingsView initial="core" />);
   expect(screen.getByRole("switch", { name: "Карта памяти" })).toBeInTheDocument();
   expect(screen.queryByText(/Показывать карту/)).toBeNull();
+});
+
+test("atom kinds are listed in place: note first, no table button, no empty pack kinds", async () => {
+  for (const r of db.records)
+    if (r.target === "atom" && r.kind_or_class === "decision") r.kind_or_class = "fact";
+  await renderWithApp(<SettingsView initial="kinds" />);
+  const region = screen.getByRole("region", { name: "Виды атомов" });
+  const rows = await within(region).findAllByRole("link");
+  expect(rows[0]).toHaveAccessibleName(/^Заметка/);
+  expect(within(region).getByRole("link", { name: /^Вопрос/ })).toHaveAttribute(
+    "href",
+    expect.stringContaining("question"),
+  );
+  // core «decision» without records and the meteo pack's «sensor_reading» (0 records in the sample) are hidden
+  expect(within(region).queryByRole("link", { name: /Решение/i })).toBeNull();
+  expect(within(region).queryByRole("link", { name: /Показание датчика/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Открыть таблицу" })).toBeNull();
+});
+
+test("a pack kind in use is listed in sentence case with its count", async () => {
+  const sensor = db.templates.find((x) => x.code === "sensor_reading");
+  const fact = db.records.find((r) => r.target === "atom" && r.kind_or_class === "fact");
+  if (!sensor || !fact) throw new Error("fixture");
+  sensor.label = { ru: "показание датчика", en: "sensor reading" };
+  fact.kind_or_class = "sensor_reading";
+  await renderWithApp(<SettingsView initial="kinds" />);
+  const region = screen.getByRole("region", { name: "Виды атомов" });
+  expect(await within(region).findByRole("link", { name: /^Показание датчика/ })).toHaveTextContent(
+    "1 запись",
+  );
+});
+
+test("«Мои виды» closes Settings and opens the kind editor", async () => {
+  const user = userEvent.setup();
+  const close = vi.spyOn(settingsWindow, "close");
+  const open = vi.spyOn(kindsStore, "open");
+  await renderWithApp(<SettingsView initial="kinds" />);
+  await user.click(await screen.findByRole("button", { name: "Мои виды" }));
+  expect(close).toHaveBeenCalled();
+  expect(open).toHaveBeenCalledWith();
 });
