@@ -28,9 +28,10 @@ def atom(label, *, key=None, kind="fact", tags=None, about=None, ref=None, **ite
 
 
 def entity(label, *, key=None, cls="project", ref=None) -> Item:
-    payload = {"entity_class": cls, "label": {"ru": label}}
+    """Объект — атом предустановленного вида (семья object)."""
+    payload = {"kind": cls, "label": {"ru": label}}
     payload |= {name: value for name, value in (("key", key), ("ref", ref)) if value is not None}
-    return Item("entity", payload)
+    return Item("atom", payload)
 
 
 def commit(kb, *items, agent=MODEL):
@@ -70,15 +71,17 @@ def test_resolve_by_uuid_and_key(kb):
     a, e = commit(kb, atom("Ветровая нагрузка", key="wind_load"), entity("Проект Альфа", key="alpha")).revisions
     assert records.resolve(kb, f"atm:{a.record_id}") == ("atom", a.record_id)
     assert records.resolve(kb, "atm:wind_load") == ("atom", a.record_id)
-    assert records.resolve(kb, "ent:alpha") == ("entity", e.record_id)
-    assert records.resolve(kb, f"ent:{e.record_id}") == ("entity", e.record_id)
+    assert records.resolve(kb, "atm:alpha") == ("atom", e.record_id)
+    assert records.resolve(kb, "ent:alpha") == ("atom", e.record_id)                 # ent: — псевдоним atm:
+    assert records.resolve(kb, f"ent:{e.record_id}") == ("atom", e.record_id)
+    assert records.resolve(kb, "ent:wind_load") == ("atom", a.record_id)
     assert records.resolve(kb, f"atm:{str(a.record_id).upper()}") == ("atom", a.record_id)
 
 
 def test_resolve_unknown_record_is_not_found(kb):
-    a = commit(kb, atom("Ветровая нагрузка", key="wind_load")).revisions[0]
+    commit(kb, atom("Ветровая нагрузка", key="wind_load"))
     assert issubclass(RecordNotFound, RecordError)
-    for ref in (f"atm:{ids.uuid7()}", "atm:no_such_key", "ent:wind_load", f"ent:{a.record_id}"):
+    for ref in (f"atm:{ids.uuid7()}", "atm:no_such_key", "ent:no_such_key", f"ent:{ids.uuid7()}"):
         with pytest.raises(RecordNotFound, match="no such record|no record with the key"):
             records.resolve(kb, ref)
 
@@ -94,8 +97,8 @@ def test_resolve_finds_current_key_not_old_one(kb):
 
 
 def test_resolve_key_pattern_matches_schema():
-    """Ключ в ссылке — по тому же шаблону, что поле key атома и сущности: другой разбор ключа разошёлся бы с записью."""
-    for cls in ("AtomPayload", "EntityPayload"):
+    """Ключ в ссылке — по тому же шаблону, что поле key атома: другой разбор ключа разошёлся бы с записью."""
+    for cls in ("AtomPayload",):
         assert schema_attrs(cls)["key"]["pattern"] == f"^{records._KEY.pattern}$"
 
 
@@ -117,8 +120,9 @@ def test_lookup_get_and_history_accept_ref(kb):
     assert lookup.get(kb, "atom", ids.uuid7()) is None
     assert lookup.history(kb, "atom", "atm:wind_load") == lookup.history(kb, "atom", a.record_id)
     assert lookup.history(kb, "atom", "atm:no_such_key") == []
+    assert lookup.get(kb, "entity", "atm:wind_load") == by_id                # устаревший target — тот же атом
     with pytest.raises(RecordError, match="atom"):
-        lookup.get(kb, "entity", "atm:wind_load")
+        lookup.get(kb, "link", "atm:wind_load")
     with pytest.raises(RecordError):
         lookup.get(kb, "atom", "atm:Не ключ")
 
@@ -144,7 +148,7 @@ def test_recipes_and_card_find_record_by_key(kb):
     assert ref_of(other) in found and atom_ref not in found                 # сама запись — не похожая
 
     card = profile.card(kb, "ent:alpha")
-    assert card["entity"]["ref"] == ent_ref and card["entity"]["label"] == {"ru": "Проект Альфа"}
+    assert card["record"]["ref"] == ent_ref and card["record"]["label"] == {"ru": "Проект Альфа"}
 
 
 def test_recipes_and_card_unknown_key_is_not_found(kb):
@@ -159,8 +163,7 @@ def test_recipes_and_card_unknown_key_is_not_found(kb):
     for name, call in calls.items():
         with pytest.raises(RecordNotFound):
             call()
-    with pytest.raises(RecordError, match="entity"):
-        profile.card(kb, "atm:wind_load")                                   # карточка — только у сущности
+    assert profile.card(kb, "atm:wind_load")["record"]["kind"] == "fact"   # свойства — у любой записи
 
 
 # --- lookup.list_records ---
@@ -181,7 +184,7 @@ def test_list_records_summary_fields(kb):
         "status": "draft", "folder": "Проекты/Альфа", "about": [ref_of(e)], "tags": ["ветер", "фасад"],
         "recorded_at": recorded.isoformat(), "agent": MODEL}
     assert items[ref_of(e)] == {
-        "ref": ref_of(e), "target": "entity", "label": "Проект Альфа", "kind_or_class": "project",
+        "ref": ref_of(e), "target": "atom", "label": "Проект Альфа", "kind_or_class": "project",
         "status": "draft", "folder": None, "about": [], "tags": [], "recorded_at": recorded.isoformat(),
         "agent": MODEL}
     assert json.loads(json.dumps(result)) == result                          # JSON-совместимо
@@ -235,6 +238,9 @@ def test_list_records_filters(kb):
     assert listed(kb, tag="снег") == {ref_of(snow)}
     assert listed(kb, about="ent:alpha") == {ref_of(wind)}
     assert listed(kb, about=ref_of(alpha)) == {ref_of(wind)}
+    assert listed(kb, target="entity") == {ref_of(alpha), ref_of(doc)}       # устаревший фильтр — виды семьи object
+    assert lookup.list_records(kb, target="entity")["total"] == 2
+    assert listed(kb, target="atom") == every
     assert listed(kb, folder="Проекты", kinds=["fact"], statuses=["draft"], tag="ветер",
                   about="ent:alpha") == {ref_of(wind)}
 
@@ -255,7 +261,7 @@ def test_list_records_about_unknown_is_empty(kb):
 
 
 def test_list_records_about_object(kb, tmp_path):
-    """about=obj:<UUID> или голый UUID — записи (атомы и сущности), у текущей ревизии которых источник на объект."""
+    """about=obj:<UUID> или голый UUID — записи, у текущей ревизии которых источник на объект-файл."""
     from amemo import objects
     from amemo.ocfl_store import ObjectStore
     from samples import make_docs
@@ -268,7 +274,7 @@ def test_list_records_about_object(kb, tmp_path):
 
     wind, other, spec, old = commit(
         kb, atom("Ветер", key="wind", sources=src(pdf)), atom("Про заметку", sources=src(note)),
-        Item("entity", {"entity_class": "document", "label": {"ru": "СП 99"}, "sources": src(pdf)}),
+        Item("atom", {"kind": "document", "label": {"ru": "СП 99"}, "sources": src(pdf)}),
         atom("Было из СП", sources=src(pdf))).revisions
     commit(kb, atom("Стало без источника", record_id=old.record_id))      # текущая ревизия — без источника
     assert listed(kb, about=pdf.ref) == {ref_of(wind), ref_of(spec)}
@@ -293,7 +299,7 @@ def test_list_records_rejects_bad_filters(kb):
     commit(kb, atom("Ветер", key="wind"))
     with pytest.raises(FolderError):
         lookup.list_records(kb, folder="a//b")
-    bad = [{"about": "atm:wind"}, {"about": "мусор"}, {"statuses": ["nope"]}, {"statuses": "draft"},
+    bad = [{"about": "мусор"}, {"statuses": ["nope"]}, {"statuses": "draft"},
            {"kinds": "fact"}, {"kinds": [1]}, {"tag": 5}, {"limit": 0}, {"limit": 201}, {"limit": True},
            {"limit": "10"}, {"cursor": "мусор"}, {"cursor": "bm90IGEgY3Vyc29y"}]
     for filters in bad:
@@ -374,7 +380,7 @@ def test_labels_one_query_and_unknown_refs_omitted(kb):
     e, a = commit(kb, entity("Проект Альфа", key="alpha"), atom("Ветер", key="wind", kind="decision")).revisions
     commit(kb, atom("Ветер, ждёт проверки", key="wind", kind="decision", record_id=a.record_id,
                     review_state="pending"))
-    records.set_status(kb, "entity", e.record_id, "verified", agent=HUMAN)
+    records.set_status(kb, "atom", e.record_id, "verified", agent=HUMAN)
     counting = Counting(kb)
 
     got = lookup.labels(counting, [ref_of(a), "ent:alpha", ref_of(e), f"atm:{ids.uuid7()}", "atm:nope",
@@ -383,8 +389,9 @@ def test_labels_one_query_and_unknown_refs_omitted(kb):
     assert counting.queries == 1
     assert got == {
         ref_of(a): {"label": "Ветер", "kind": "decision", "status": "draft"},
-        "ent:alpha": {"label": "Проект Альфа", "entity_class": "project", "status": "verified"},
-        ref_of(e): {"label": "Проект Альфа", "entity_class": "project", "status": "verified"},
+        "ent:alpha": {"label": "Проект Альфа", "kind": "project", "status": "verified"},
+        ref_of(e): {"label": "Проект Альфа", "kind": "project", "status": "verified"},
+        "ent:wind": {"label": "Ветер", "kind": "decision", "status": "draft"},       # ent: — псевдоним atm:
     }
     empty = Counting(kb)
     assert lookup.labels(empty, []) == {} and lookup.labels(empty, ["мусор"]) == {} and empty.queries == 0

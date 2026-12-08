@@ -27,8 +27,9 @@ def atom(key, label, *, codes=None):
 
 
 def entity(key, label, *, codes=None):
-    return Item("entity", {
-        "ref": f"@{key}", "entity_class": "document", "key": key,
+    """Объект — атом предустановленного вида document."""
+    return Item("atom", {
+        "ref": f"@{key}", "kind": "document", "key": key,
         "label": {"ru": label}, "codes": codes or [],
     })
 
@@ -83,19 +84,19 @@ def test_text_search_records_origin_and_final_atom_ranks(kb):
     stored = kb.execute("SELECT atom_id, rank FROM retrieval_item WHERE retrieval_id = %s",
                         (result["retrieval_id"],)).fetchall()
     assert {str(atom_id): rank for atom_id, rank in stored} == expected
-    assert set(expected) == {str(written.revisions[0].record_id)}
+    assert set(expected) == {str(r.record_id) for r in written.revisions}         # объект — тоже атом
     json.dumps(result)
 
 
-def test_entity_only_search_creates_retrieval_without_atom_items(kb):
-    write(kb, entity("doc", "Только сущность", codes=["ENT-1"]))
+def test_deprecated_entity_target_finds_object_kinds_as_atoms(kb):
+    write(kb, entity("doc", "Только объект", codes=["ENT-1"]), atom("fact", "Факт", codes=["ENT-1"]))
 
     result = find(kb, "ENT-1", target="entity")
 
-    assert result["items"] and all(item["ref"].startswith("ent:") for item in result["items"])
+    assert len(result["items"]) == 1 and result["items"][0]["ref"].startswith("atm:")
     assert kb.execute("SELECT count(*) FROM retrieval").fetchone()[0] == 1
     assert kb.execute("SELECT count(*) FROM retrieval_item WHERE retrieval_id = %s",
-                      (result["retrieval_id"],)).fetchone()[0] == 0
+                      (result["retrieval_id"],)).fetchone()[0] == 1
 
 
 def test_empty_search_also_creates_one_retrieval(kb):
@@ -116,7 +117,6 @@ def test_mark_helpful_rejects_whole_invalid_batch(kb):
                     atom("foreign", "Чужой атом"))
     refs = {key: f"atm:{revision.record_id}" for key, revision in zip(
         ("first", "second", "entity", "foreign"), written.revisions)}
-    refs["entity"] = f"ent:{written.revisions[2].record_id}"
     result = find(kb, "Общая полезность", activity=activity)
     retrieval_id = result["retrieval_id"]
     assert refs["first"] in {item["ref"] for item in result["items"]}
@@ -125,7 +125,7 @@ def test_mark_helpful_rejects_whole_invalid_batch(kb):
 
     invalid_calls = [
         ([refs["first"], refs["foreign"]], activity),
-        ([refs["entity"]], activity),
+        ([refs["entity"].replace("atm:", "ent:")], activity),                 # отметка — только по atm:
         ([refs["first"]], other_activity),
         ([refs["first"]], None),
     ]

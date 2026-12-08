@@ -24,8 +24,9 @@ def atom(key, *, about=(), derived_from=(), sources=(), status=None):
 
 
 def entity(key, *, sources=(), status=None):
-    return Item("entity", {
-        "ref": f"@{key}", "entity_class": "document", "key": key,
+    """Объект — атом предустановленного вида document (семья object)."""
+    return Item("atom", {
+        "ref": f"@{key}", "kind": "document", "key": key,
         "label": {"ru": key}, "sources": list(sources),
     }, status=status)
 
@@ -223,7 +224,7 @@ def test_path_evidence_role_uses_current_atom_sources_and_ignores_usefulness(kb)
 
     assert path_to(before, refs["@a"])["evidence_role"] == "secondary"
     assert path_to(before, refs["@b"])["evidence_role"] == "derived"
-    assert path_to(before, refs["@c"])["evidence_role"] == "primary"  # middle — сущность без источников
+    assert path_to(before, refs["@c"])["evidence_role"] == "primary"  # middle — объект без источников
     assert path_to(before, refs["@unsupported"])["evidence_role"] is None
 
     activity = ids.uuid7()
@@ -348,7 +349,7 @@ def test_evidence_role_counts_start_atom_and_sources_without_role(kb):
     from_start = around(kb, refs["@start"])
     assert path_to(from_start, refs["@strong"])["evidence_role"] is None          # у старта источников нет
     from_anchor = around(kb, refs["@anchor"], depth=2)
-    assert path_to(from_anchor, refs["@hub"])["evidence_role"] == "primary"       # сущность роль не меняет
+    assert path_to(from_anchor, refs["@hub"])["evidence_role"] == "primary"       # объект роль не меняет
     assert path_to(from_anchor, refs["@mixed"])["evidence_role"] is None
     assert path_to(from_anchor, refs["@plain"])["evidence_role"] is None
 
@@ -443,9 +444,8 @@ def test_degree_counts_current_links_of_the_whole_base_and_pending_open_items(kb
 def overview_order(kb, nodes):
     """Ожидаемый порядок обзора: degree по убыванию, затем новые первыми (время создания, id)."""
     created = {}
-    for target in ("atom", "entity"):
-        for record_id, at in kb.execute(f"SELECT id, created_at FROM {target}").fetchall():
-            created[f"{records.PREFIX[target]}:{record_id}"] = (at, record_id)
+    for record_id, at in kb.execute("SELECT id, created_at FROM atom").fetchall():
+        created[f"atm:{record_id}"] = (at, record_id)
     return sorted(nodes, key=lambda ref: (nodes[ref], created[ref]), reverse=True)
 
 
@@ -502,7 +502,8 @@ def test_overview_statuses_and_records_without_current_revision(kb):
 
 
 def test_overview_of_a_project(kb):
-    """project — атомы, у текущей ревизии которых scope.project — этот проект, и сущности, связанные с ними."""
+    """project — атомы, у текущей ревизии которых scope.project — эта запись, и записи, связанные с ними. Проект
+    из прежнего Item("entity") — тот же атом вида project; ent:proj — тот же адрес, что atm:proj."""
     moved = atom("moved", about=["@e3"])
     moved.payload["scope"] = {"project": "@proj"}
     p1 = atom("p1", about=["@e1"])
@@ -539,8 +540,8 @@ def test_overview_of_a_project(kb):
         {refs["@p3"]}
     assert {n["ref"] for n in recipes.overview(kb, project="ent:else")["nodes"]} == \
         {refs["@other"], refs["@moved"], refs["@e4"], refs["@e3"]}
-    with pytest.raises(RecordError, match="an entity"):
-        recipes.overview(kb, project=refs["@p1"])
+    assert recipes.overview(kb, project=refs["@p1"])["total"] == 0          # проектом может быть любая запись
+    assert recipes.overview(kb, project="atm:proj")["project"] == refs["@proj"]
     with pytest.raises(RecordNotFound):
         recipes.overview(kb, project="ent:no_such")
     assert recipes.overview(kb, project="ent:lone")["total"] == 0
@@ -583,8 +584,8 @@ def test_overview_takes_hubs_then_their_neighbours_so_the_map_has_lines(kb):
 
 
 def test_overview_filters_by_tags_kind_and_folder(kb):
-    """Фильтры обзора, как у списка записей: теги — все сразу (с ними — и объекты, связанные с отобранными
-    атомами), вид или класс, папка с вложенными и «-» — без папки."""
+    """Фильтры обзора, как у списка записей: теги — все сразу (у любой записи, объекты — такие же атомы), вид, папка
+    с вложенными и «-» — без папки."""
     sci1 = atom("sci1", about=["@e1"])
     sci1.payload["tags"] = ["наука"]
     sci2 = atom("sci2")
@@ -597,11 +598,11 @@ def test_overview_filters_by_tags_kind_and_folder(kb):
     def picked(**kw):
         return {n["ref"] for n in recipes.overview(kb, **kw)["nodes"]}
 
-    assert picked(tags=["наука"]) == {refs["@sci1"], refs["@sci2"], refs["@e1"]}
+    assert picked(tags=["наука"]) == {refs["@sci1"], refs["@sci2"]}
     assert picked(tags=["наука", "ветер"]) == {refs["@sci2"]}
     assert picked(kinds=["lesson"]) == {refs["@sci2"]}
     assert picked(kinds=["document"]) == {refs["@e1"], refs["@e2"], refs["@lone"]}
     assert picked(folder="Наука") == {refs["@sci1"]}
     assert picked(folder="-") == {refs["@sci2"], refs["@plain"], refs["@e1"], refs["@e2"], refs["@lone"]}
     assert picked(tags=["наука"], kinds=["fact"]) == {refs["@sci1"]}          # вид сужает и объекты
-    assert recipes.overview(kb, tags=["наука"])["total"] == 3
+    assert recipes.overview(kb, tags=["наука"])["total"] == 2

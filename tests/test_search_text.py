@@ -67,14 +67,15 @@ def test_text_does_not_depend_on_dict_order_or_duplicate_fragments():
     assert search_text(first, "atom") == search_text(second, "atom")
 
 
-def test_entity_description_is_content_and_aliases_are_context():
+def test_object_description_is_content_and_aliases_are_context():
+    """Тело бывшего объекта (amem.entity/1) даёт тот же документ, что и прежде: векторы не пересчитываются."""
     text = search_text({
-        "entity_class": "standard",
+        "kind": "document",
         "label": {"ru": "СП 20"},
         "description": {"ru": "Нагрузки и воздействия"},
         "aliases": ["Свод правил"],
         "codes": ["Z50.0214"],
-    }, "entity")
+    }, "atom")
     assert text.weighted["A"] == ("СП 20",)
     assert text.weighted["B"] == ()
     assert text.weighted["C"] == ("Нагрузки и воздействия",)

@@ -336,10 +336,11 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     author — scope all / mine / ai relative to owner (amemo.authorship): a condition inside every channel, so it
     applies before ranking and the limit.
 
-    about — id сущности: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
+    about — id записи: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
     Марка не нашлась ни целиком, ни по началу — запасной канал code_fuzzy (марки на одну-две правки).
 
-    kind и entity_class — код строкой или несколько кодов (search._codes); log=False — выдача не пишется
+    kind — код строкой или несколько кодов (search._codes); устаревший entity_class — то же, что kind (до 0.3.0);
+    log=False — выдача не пишется
     в retrieval, retrieval_id равен None. on_semantic_error — что делать, если provider не может посчитать вектор
     запроса (не та модель, нет fastembed, сбой модели, неизвестный AMEMO_BACKEND): raise — EmbeddingError, skip —
     смысловой канал пропускается с причиной в channels.reasons.vector, остальные каналы отвечают как обычно.
@@ -465,24 +466,21 @@ def _graph_node_rows(conn: psycopg.Connection, refs) -> dict:
     if not refs:
         return {}
     ids = [ref.split(":", 1)[1] for ref in refs]
-    rows = []
     with conn.cursor(row_factory=dict_row) as cur:
-        for target in ("atom", "entity"):
-            kind = "kind" if target == "atom" else "entity_class"
-            selected = cur.execute(
-                f"SELECT %(target)s AS target, rec.id, rec.key, rec.{kind} AS kind, rec.status, "
-                f"r.id AS revision_id, r.n AS revision FROM {target} rec "
-                f"JOIN {target}_current r ON r.{target}_id = rec.id "
-                f"WHERE rec.id = ANY(%(ids)s::uuid[]) AND r.{target}_id = ANY(%(ids)s::uuid[])",
-                {"target": target, "ids": ids}).fetchall()
-            rows.extend(selected)
+        rows = cur.execute(
+            "SELECT rec.id, rec.key, rec.kind, rec.status, r.id AS revision_id, r.n AS revision, "
+            "coalesce(k.data->>'family', 'work') AS family FROM atom rec "
+            "JOIN atom_current r ON r.atom_id = rec.id "
+            "LEFT JOIN concept k ON k.scheme = 'kind' AND k.code = rec.kind "
+            "WHERE rec.id = ANY(%(ids)s::uuid[]) AND r.atom_id = ANY(%(ids)s::uuid[])",
+            {"ids": ids}).fetchall()
     nodes = {}
     for row in rows:
-        ref = f"{records.PREFIX[row['target']]}:{row['id']}"
+        ref = f"atm:{row['id']}"
         nodes[ref] = {
-            "ref": ref, "target": row["target"], "key": row["key"],
-            "kind" if row["target"] == "atom" else "entity_class": row["kind"],
+            "ref": ref, "target": "atom", "key": row["key"], "kind": row["kind"],
             "status": row["status"], "revision": row["revision"], "_revision_id": row["revision_id"],
+            "_family": row["family"],
         }
     return nodes
 
@@ -518,26 +516,21 @@ def _graph_edges(conn: psycopg.Connection, frontier, rels: frozenset[str] | None
         if link_rels is None or link_rels:
             condition = "AND l.rel = ANY(%(rels)s)" if link_rels is not None else ""
             rows = cur.execute(
-                "SELECT l.id, l.rel, coalesce(l.src_atom, l.src_entity) AS src, "
-                "CASE WHEN l.src_atom IS NULL THEN 'ent' ELSE 'atm' END AS src_prefix, "
-                "coalesce(l.dst_atom, l.dst_entity) AS dst, "
-                "CASE WHEN l.dst_atom IS NULL THEN 'ent' ELSE 'atm' END AS dst_prefix, "
+                "SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, "
                 "l.qualifiers, l.confidence, l.changeset_id, l.agent, l.created_at FROM link l "
-                "WHERE l.retired_at IS NULL AND (coalesce(l.src_atom, l.src_entity) = ANY(%(ids)s::uuid[]) "
-                f"{join} coalesce(l.dst_atom, l.dst_entity) = ANY(%(ids)s::uuid[])) {condition} ORDER BY l.id",
+                "WHERE l.retired_at IS NULL AND (l.src_atom = ANY(%(ids)s::uuid[]) "
+                f"{join} l.dst_atom = ANY(%(ids)s::uuid[])) {condition} ORDER BY l.id",
                 params).fetchall()
             for row in rows:
                 edges.append({
                     "id": str(row["id"]), "rel": row["rel"],
-                    "src": f"{row['src_prefix']}:{row['src']}", "dst": f"{row['dst_prefix']}:{row['dst']}",
+                    "src": f"atm:{row['src']}", "dst": f"atm:{row['dst']}",
                     "changeset": str(row["changeset_id"]), "agent": row["agent"],
                     "created_at": row["created_at"].isoformat(), "confidence": row["confidence"],
                     **({"qualifiers": row["qualifiers"]} if row["qualifiers"] is not None else {}),
                 })
         for field in sorted(_GRAPH_STRUCTURAL if rels is None else _GRAPH_STRUCTURAL & rels):
-            table = "atom_about" if field == "about" else "atom_derived"
-            other = "entity_id" if field == "about" else "atom_id"
-            prefix = "ent" if field == "about" else "atm"
+            table, other = _GRAPH_FIELD_TABLES[field]
             # исходящие (поле атома из frontier) и входящие (поле другого атома ведёт во frontier); условие
             # на atom_id без OR — его PostgreSQL подставляет внутрь atom_current, а не читает все ревизии
             select = (f"SELECT r.atom_id, f.{other} AS other_id, r.id AS revision_id, r.changeset_id, cs.agent, "
@@ -556,15 +549,16 @@ def _graph_edges(conn: psycopg.Connection, frontier, rels: frozenset[str] | None
             for row in rows:
                 edges.append({
                     "id": f"{field}:{row['revision_id']}:{row['other_id']}", "rel": field,
-                    "src": f"atm:{row['atom_id']}", "dst": f"{prefix}:{row['other_id']}",
+                    "src": f"atm:{row['atom_id']}", "dst": f"atm:{row['other_id']}",
                     "changeset": str(row["changeset_id"]), "agent": row["agent"],
                     "created_at": row["created_at"].isoformat(), "confidence": None,
                 })
     return edges
 
 
-# структурные поля: таблица и столбец второго конца (atom_about → сущность, atom_derived → атом)
-_GRAPH_FIELD_TABLES = {"about": ("atom_about", "entity_id"), "derived_from": ("atom_derived", "atom_id")}
+# структурные поля: таблица и столбец второго конца — атома, о котором говорит (about, упоминание) или из которого
+# выведен (derived_from) атом
+_GRAPH_FIELD_TABLES = {"about": ("atom_about", "about_id"), "derived_from": ("atom_derived", "atom_id")}
 
 
 def _graph_adjacent_sql(rels: frozenset[str] | None, *, ids: str = "%(ids)s::uuid[]") -> str:
@@ -577,9 +571,8 @@ def _graph_adjacent_sql(rels: frozenset[str] | None, *, ids: str = "%(ids)s::uui
     if link_rels is None or link_rels:
         condition = " AND l.rel = ANY(%(rels)s)" if link_rels is not None else ""
         for near, far in (("src", "dst"), ("dst", "src")):
-            parts.append(f"SELECT coalesce(l.{near}_atom, l.{near}_entity) AS near, "
-                         f"coalesce(l.{far}_atom, l.{far}_entity) AS far FROM link l WHERE l.retired_at IS NULL "
-                         f"AND coalesce(l.{near}_atom, l.{near}_entity) = ANY({ids}){condition}")
+            parts.append(f"SELECT l.{near}_atom AS near, l.{far}_atom AS far FROM link l WHERE l.retired_at IS NULL "
+                         f"AND l.{near}_atom = ANY({ids}){condition}")
     for field in sorted(_GRAPH_STRUCTURAL if rels is None else _GRAPH_STRUCTURAL & rels):
         table, other = _GRAPH_FIELD_TABLES[field]
         joined = f"FROM atom_current r JOIN {table} f ON f.revision_id = r.id"
@@ -619,9 +612,7 @@ def _graph_neighbours(conn: psycopg.Connection, frontier, rels: frozenset[str] |
     rows = conn.execute(
         f"WITH n AS (SELECT DISTINCT far AS id FROM ({_graph_adjacent_sql(rels)}) e) "
         "SELECT 'atm', a.id FROM atom a JOIN n ON n.id = a.id WHERE a.status = ANY(%(statuses)s) "
-        "AND EXISTS (SELECT 1 FROM atom_revision r WHERE r.atom_id = a.id AND r.review_state <> 'declined') "
-        "UNION ALL SELECT 'ent', e.id FROM entity e JOIN n ON n.id = e.id WHERE e.status = ANY(%(statuses)s) "
-        "AND EXISTS (SELECT 1 FROM entity_revision r WHERE r.entity_id = e.id AND r.review_state <> 'declined')",
+        "AND EXISTS (SELECT 1 FROM atom_revision r WHERE r.atom_id = a.id AND r.review_state <> 'declined')",
         {"ids": ids, "rels": None if rels is None else sorted(rels - _GRAPH_STRUCTURAL),
          "statuses": list(statuses)}).fetchall()
     return {f"{prefix}:{record_id}" for prefix, record_id in rows}
@@ -650,8 +641,8 @@ def _path_confidence(path: dict, edges: dict):
 def _path_evidence_role(path: dict, nodes: dict, roles: dict):
     weakest = None
     for ref in path["nodes"]:
-        if nodes[ref]["target"] != "atom":
-            continue
+        if nodes[ref].get("_family") == "object":
+            continue                     # именованный предмет (проект, документ…) — не утверждение, доказательства нет
         atom_roles = roles[ref]
         if not atom_roles or any(role not in _GRAPH_ROLE_RANK for role in atom_roles):
             return None
@@ -761,75 +752,58 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
 _OVERVIEW_DEGREE = (
     "cur AS MATERIALIZED (SELECT id, atom_id FROM atom_current), "
     "degree AS (SELECT id, count(*) AS n FROM ("
-    "SELECT coalesce(src_atom, src_entity) AS id FROM link WHERE retired_at IS NULL "
-    "UNION ALL SELECT coalesce(dst_atom, dst_entity) FROM link WHERE retired_at IS NULL "
+    "SELECT src_atom AS id FROM link WHERE retired_at IS NULL "
+    "UNION ALL SELECT dst_atom FROM link WHERE retired_at IS NULL "
     "UNION ALL SELECT c.atom_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
-    "UNION ALL SELECT f.entity_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
+    "UNION ALL SELECT f.about_id FROM cur c JOIN atom_about f ON f.revision_id = c.id "
     "UNION ALL SELECT c.atom_id FROM cur c JOIN atom_derived f ON f.revision_id = c.id "
     "UNION ALL SELECT f.atom_id FROM cur c JOIN atom_derived f ON f.revision_id = c.id) e GROUP BY id)")
-_CURRENT_ENTITY = "EXISTS (SELECT 1 FROM entity_revision r WHERE r.entity_id = e.id AND r.review_state <> 'declined')"
 # Узлы обзора: записи с текущей ревизией и статусом из набора. С проектом — атомы со статусом из набора, у текущей
-# ревизии которых scope.project — этот проект (кандидаты — по индексу 0010, текущая ли ревизия — по cur), и сущности
-# на другом конце текущего ребра хотя бы одного такого атома (смежность — по индексам рёбер, как в обходе): сущность,
-# связанная только с атомом проекта вне фильтра статусов, в обзор не попадает.
+# ревизии которых scope.project — этот проект (atm: или прежний ent: того же UUID; кандидаты — по индексу 0010,
+# текущая ли ревизия — по cur), и записи на другом конце текущего ребра хотя бы одного такого атома (смежность — по
+# индексам рёбер, как в обходе), с текущей ревизией и статусом из набора.
 _PROJECT_MEMBERS = (
     "project_atoms AS MATERIALIZED (SELECT r.atom_id AS id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
-    "WHERE r.payload->'scope'->>'project' = %(project)s AND r.id IN (SELECT id FROM cur) "
+    "WHERE r.payload->'scope'->>'project' = ANY(%(project)s::text[]) AND r.id IN (SELECT id FROM cur) "
     "AND a.status = ANY(%(statuses)s)), "
-    "project_entities AS (SELECT far AS id FROM ("
+    "project_near AS (SELECT far AS id FROM ("
     + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM project_atoms)") + ") e), ")
 _OVERVIEW_NODES = {
     False: (
         # cur — одна строка на атом: соединение, а не IN, — PostgreSQL 16 иначе идёт по индексу atom 50 тыс. раз
         "nodes AS (SELECT 'atm' AS prefix, a.id, a.created_at FROM atom a JOIN cur c ON c.atom_id = a.id "
-        "WHERE a.status = ANY(%(statuses)s) "
-        f"UNION ALL SELECT 'ent', e.id, e.created_at FROM entity e WHERE e.status = ANY(%(statuses)s) "
-        f"AND {_CURRENT_ENTITY})"),
+        "WHERE a.status = ANY(%(statuses)s))"),
     True: _PROJECT_MEMBERS + (
-        "nodes AS (SELECT 'atm' AS prefix, a.id, a.created_at FROM atom a "
-        "WHERE a.id IN (SELECT id FROM project_atoms) "
-        "UNION ALL SELECT 'ent', e.id, e.created_at FROM entity e WHERE e.status = ANY(%(statuses)s) "
-        f"AND e.id IN (SELECT id FROM project_entities) AND {_CURRENT_ENTITY})"),
+        "nodes AS (SELECT 'atm' AS prefix, a.id, a.created_at FROM atom a JOIN cur c ON c.atom_id = a.id "
+        "WHERE a.status = ANY(%(statuses)s) AND (a.id IN (SELECT id FROM project_atoms) "
+        "OR a.id IN (SELECT id FROM project_near)))"),
 }
 
 
-# Узлы обзора с фильтрами (небо на главной: «только тег наука и вид факт»): атомы с текущей ревизией и статусом из
-# набора, у которых все теги %(tags)s, вид из %(kinds)s и папка %(folder)s (с вложенными); сущности — с классом из
-# %(kinds)s и папкой, а с тегами — только связанные хотя бы с одним отобранным атомом (у сущностей тегов нет).
-# Пустой фильтр — без условия.
+# Узлы обзора с фильтрами (карта на главной: «только тег наука и вид факт»): записи с текущей ревизией и статусом из
+# набора, у которых все теги %(tags)s, вид из %(kinds)s и папка %(folder)s (с вложенными). Пустой фильтр — без условия.
 def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool) -> str:
-    def where(col_kind: str) -> list[str]:
-        out = []
-        if kinds:
-            out.append(f"x.{col_kind} = ANY(%(kinds)s::text[])")
-        if folder == "-":                                           # «-» — без папки, как в списке записей
-            out.append("x.folder IS NULL")
-        elif folder:
-            out.append("(x.folder = %(folder)s OR starts_with(x.folder, %(folder)s || '/'))")
-        return out
-    atom_where = ["x.status = ANY(%(statuses)s)", *where("kind")]
+    where = ["x.status = ANY(%(statuses)s)"]
+    if kinds:
+        where.append("x.kind = ANY(%(kinds)s::text[])")
+    if folder == "-":                                           # «-» — без папки, как в списке записей
+        where.append("x.folder IS NULL")
+    elif folder:
+        where.append("(x.folder = %(folder)s OR starts_with(x.folder, %(folder)s || '/'))")
     if tags:
-        atom_where.append("r.payload->'tags' @> %(tags)s")
-    entity_where = ["x.status = ANY(%(statuses)s)", *where("entity_class"), _CURRENT_ENTITY.replace("e.id", "x.id")]
+        where.append("r.payload->'tags' @> %(tags)s")
     sql = ""
     if project:
         sql = _PROJECT_MEMBERS
-        atom_where.append("x.id IN (SELECT id FROM project_atoms)")
-        entity_where.append("x.id IN (SELECT id FROM project_entities)")
-    sql += ("picked_atoms AS MATERIALIZED (SELECT x.id, x.created_at FROM atom x JOIN cur c ON c.atom_id = x.id "
-           f"JOIN atom_revision r ON r.id = c.id WHERE {' AND '.join(atom_where)}), ")
-    if tags:
-        sql += ("tag_entities AS (SELECT far AS id FROM ("
-                + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM picked_atoms)") + ") e), ")
-        entity_where.append("x.id IN (SELECT id FROM tag_entities)")
-    return sql + ("nodes AS (SELECT 'atm' AS prefix, id, created_at FROM picked_atoms "
-                  f"UNION ALL SELECT 'ent', x.id, x.created_at FROM entity x WHERE {' AND '.join(entity_where)})")
+        where.append("(x.id IN (SELECT id FROM project_atoms) OR x.id IN (SELECT id FROM project_near))")
+    return sql + ("nodes AS (SELECT 'atm' AS prefix, x.id, x.created_at FROM atom x JOIN cur c ON c.atom_id = x.id "
+                  f"JOIN atom_revision r ON r.id = c.id WHERE {' AND '.join(where)})")
 
 
 # Отбор обзора: ranked — все узлы под фильтром по degree (при равенстве новые первыми) с номером и total; хабы —
 # первые %(hubs)s; near — соседи хабов по текущим рёбрам (тем же, что считает degree). Предел заполняется по очереди:
-# хабы, их соседи по degree, остальные по degree — иначе top-N по degree на базе с хабами — почти одни сущности,
-# и линий между ними нет.
+# хабы, их соседи по degree, остальные по degree — иначе top-N по degree на базе с хабами — почти одни
+# предметы-хабы (проекты, документы), и линий между ними нет.
 _OVERVIEW_PICK = (
     "ranked AS MATERIALIZED (SELECT n.prefix, n.id, coalesce(d.n, 0) AS degree, row_number() OVER ("
     "ORDER BY coalesce(d.n, 0) DESC, n.created_at DESC, n.id DESC) AS rank, count(*) OVER () AS total "
@@ -843,7 +817,7 @@ _OVERVIEW_PICK = (
 
 def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, project: str | None = None,
              statuses=None, rels=None, tags=None, kinds=None, folder: str | None = None) -> dict:
-    """Обзор базы без начальной записи (небо на главной): текущие сущности и записи, не больше limit узлов (None —
+    """Обзор базы без начальной записи (карта на главной): текущие записи, не больше limit узлов (None —
     все). Отбор: хабы — limit // 4 узлов (не меньше одного) с наибольшим degree, затем их соседи по текущим рёбрам
     по degree, оставшиеся места — прочие узлы по degree; при равенстве degree — новые первыми (время создания записи,
     затем id). Так в выдаче есть и линии, а не одни хабы без связей между собой. Порядок выдачи — по degree тем же
@@ -851,12 +825,12 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
 
     degree — число текущих связей узла во всей базе (входящих и исходящих, в том числе к узлам вне фильтра и вне
     выдачи), pending — открытый пункт очереди проверки. Рёбра — только между вернувшимися узлами. total — сколько
-    узлов было бы без предела (с тем же project и статусами), truncated — total > limit. project — ent:<UUID или
-    ключ>: атомы с scope.project этого проекта и сущности, связанные хотя бы с одним из них (атомы — под фильтром
-    статусов). statuses — как у других рецептов, ко всем шагам отбора; rels — виды рёбер выдачи (как
-    у around_entity), на отбор узлов и степень не влияют. tags (все сразу), kinds (виды атомов и классы сущностей)
-    и folder (с вложенными) сужают узлы, как фильтры списка записей; сущности с tags — только связанные с отобранными
-    атомами. В полном обзоре эти фильтры сужают и проект. При числовом limit проект сохраняет свой отбор.
+    узлов было бы без предела (с тем же project и статусами), truncated — total > limit. project — atm:/ent:<UUID
+    или ключ> любой записи: атомы с scope.project этой записи и записи, связанные хотя бы с одним из них (всё — под
+    фильтром статусов). statuses — как у других рецептов, ко всем шагам отбора; rels — виды рёбер выдачи (как
+    у around_entity), на отбор узлов и степень не влияют. tags (все сразу), kinds (виды атомов) и folder (с
+    вложенными) сужают узлы, как фильтры списка записей. В полном обзоре эти фильтры сужают и проект. При числовом
+    limit проект сохраняет свой отбор.
 
     Отбор — один запрос: степень агрегатом по всем рёбрам, номер по degree и total — оконными функциями, соседи
     хабов — по индексам рёбер, предел — в базе; в Python приходят только вернувшиеся узлы."""
@@ -867,10 +841,8 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     project_ref = None
     if project is not None:
         if not isinstance(project, str):
-            raise records.RecordError("project must be a reference ent:<UUID or key>")
-        target, _, project_ref = _history_ref(conn, project)
-        if target != "entity":
-            raise records.RecordError(f"project {project}: an entity ent: is required, not an atom")
+            raise records.RecordError("project must be a reference atm:<UUID or key>")
+        _, _, project_ref = _history_ref(conn, project)
     tags = sorted({unicodedata.normalize("NFC", t) for t in (tags or ()) if isinstance(t, str) and t})
     kinds = sorted({k for k in (kinds or ()) if isinstance(k, str) and k})
     folder = folder or None
@@ -879,7 +851,8 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
                  else _OVERVIEW_NODES[project_ref is not None])
     rows = conn.execute(
         f"WITH {_OVERVIEW_DEGREE}, {nodes_sql}, {_OVERVIEW_PICK}",
-        {"statuses": list(allowed_statuses), "project": project_ref, "limit": limit,
+        {"statuses": list(allowed_statuses),
+         "project": [project_ref, "ent:" + project_ref[4:]] if project_ref else None, "limit": limit,
          "hubs": max(1, limit // 4) if limit is not None else 0, "tags": Jsonb(tags), "kinds": kinds,
          "folder": folder}, prepare=False).fetchall()
     rows.sort(key=lambda row: row[4])                             # выдача — по degree, как номер в ranked

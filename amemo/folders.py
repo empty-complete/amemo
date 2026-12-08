@@ -1,6 +1,6 @@
 """Папки записей: порядок одной базы, а не утверждение о мире (спецификация подпроекта 4, разд. 1.1).
 
-Папка — метаданные записи, как статус: столбец folder у atom и entity. Перенос не создаёт ревизию, content_hash
+Папка — метаданные записи, как статус: столбец folder у atom (записи одна таблица: бывший объект — атом вида семьи object). Перенос не создаёт ревизию, content_hash
 прежний; каждый перенос — строка неизменяемого журнала folder_log (откуда, куда, кто, когда). Пустые папки живут
 в реестре folder; путь записи и его родители попадают в реестр при переносе. Переносить вправе и модель.
 
@@ -123,11 +123,8 @@ def seed_defaults(conn: psycopg.Connection, at: datetime | None = None) -> None:
 
 def _records_in(conn: psycopg.Connection, path: str) -> list[tuple[str, uuid.UUID, str]]:
     """Записи папки и вложенных: (вид, id, папка), по возрастанию id."""
-    found = []
-    for target in ("atom", "entity"):
-        found += [(target, rid, folder) for rid, folder in conn.execute(
-            f"SELECT id, folder FROM {target} WHERE folder = %(p)s OR starts_with(folder, %(p)s || '/')",
-            {"p": path})]
+    found = [("atom", rid, folder) for rid, folder in conn.execute(
+        "SELECT id, folder FROM atom WHERE folder = %(p)s OR starts_with(folder, %(p)s || '/')", {"p": path})]
     return sorted(found, key=lambda row: row[1])
 
 
@@ -135,8 +132,7 @@ def _has_content(conn: psycopg.Connection, path: str) -> bool:
     """Есть ли в папке вложенные папки реестра или записи (и во вложенных)."""
     return conn.execute(
         "SELECT EXISTS (SELECT 1 FROM folder WHERE starts_with(path, %(p)s || '/')) "
-        "OR EXISTS (SELECT 1 FROM atom WHERE folder = %(p)s OR starts_with(folder, %(p)s || '/')) "
-        "OR EXISTS (SELECT 1 FROM entity WHERE folder = %(p)s OR starts_with(folder, %(p)s || '/'))",
+        "OR EXISTS (SELECT 1 FROM atom WHERE folder = %(p)s OR starts_with(folder, %(p)s || '/'))",
         {"p": path}).fetchone()[0]
 
 
@@ -266,7 +262,7 @@ def rename(conn: psycopg.Connection, path: str, new_path: str, *, agent: str) ->
             conn.execute("UPDATE folder AS f SET path = u.new FROM unnest(%s::text[], %s::text[]) AS u(old, new) "
                          "WHERE f.path = u.old", (listed, [renamed[p] for p in listed]))
         _register(conn, [new, *renamed.values()], agent, at)   # родители нового пути; пути записей вне реестра
-        for target in records.PREFIX:
+        for target in ("atom",):
             rows = [(record_id, before) for t, record_id, before in found if t == target]
             if rows:
                 conn.execute(f"UPDATE {target} AS r SET folder = u.folder "
@@ -297,7 +293,7 @@ def tree(conn: psycopg.Connection) -> dict:
     # одним запросом — один снимок: реестр и счётчики не расходятся
     rows = conn.execute(
         "SELECT path, 0::bigint FROM folder UNION ALL "
-        "SELECT folder, count(*) FROM (SELECT folder FROM atom UNION ALL SELECT folder FROM entity) r GROUP BY folder"
+        "SELECT folder, count(*) FROM (SELECT folder FROM atom) r GROUP BY folder"
     ).fetchall()
     counts: dict[str, int] = {}
     unfiled = total = 0

@@ -14,9 +14,9 @@ def kb(pg):
     return pg
 
 
-def project(ref="@project", key="project", entity_class="project", codes=None):
-    return {"ref": ref, "entity_class": entity_class, "key": key,
-            "label": {"ru": key}, "codes": codes or []}
+def project(ref="@project", key="project", kind="project", codes=None):
+    """Объект — атом предустановленного вида (семья object)."""
+    return {"ref": ref, "kind": kind, "key": key, "label": {"ru": key}, "codes": codes or []}
 
 
 def atom(ref, codes, label="Проверка", kind="fact", about=None):
@@ -33,7 +33,7 @@ def refs(rows):
 
 
 def test_code_exact_normalizes_query_and_returns_stable_candidates(kb):
-    result = write(kb, Item("entity", project()),
+    result = write(kb, Item("atom", project()),
                    Item("atom", atom("@b", ["Вн-45"], "Вторая")),
                    Item("atom", atom("@a", ["ВН–45"], "Первая")))
 
@@ -104,20 +104,25 @@ def test_default_and_explicit_status_filters(kb):
 
 
 def test_target_kind_and_entity_class_filters(kb):
+    """Запись одна — атом; устаревшие target=entity (виды семьи object) и entity_class (то же, что kind) — до 0.3.0."""
     write(kb,
-          Item("entity", project(codes=["TYPE-1"])),
-          Item("entity", project("@software", "software", "software", ["TYPE-1"])),
+          Item("atom", project(codes=["TYPE-1"])),
+          Item("atom", project("@software", "software", "software", ["TYPE-1"])),
           Item("atom", atom("@fact", ["TYPE-1"], kind="fact")),
           Item("atom", atom("@requirement", ["TYPE-1"], kind="requirement")))
 
-    assert len(search._code_exact(kb, "TYPE-1", target="atom")) == 2
+    assert len(search._code_exact(kb, "TYPE-1", target="atom")) == 4
+    assert len(search._code_exact(kb, "TYPE-1")) == 4
+    objects = search._code_exact(kb, "TYPE-1", target="entity")
+    assert {lookup.get(kb, "atom", row["record_id"])["kind"] for row in objects} == {"project", "software"}
+    assert all(row["target"] == "atom" and row["ref"].startswith("atm:") for row in objects)
     requirement = search._code_exact(kb, "TYPE-1", kind="requirement")
     assert len(requirement) == 1 and lookup.get(kb, "atom", requirement[0]["record_id"])["kind"] == "requirement"
     software = search._code_exact(kb, "TYPE-1", entity_class="software")
     assert len(software) == 1
-    assert lookup.get(kb, "entity", software[0]["record_id"])["entity_class"] == "software"
+    assert lookup.get(kb, "atom", software[0]["record_id"])["kind"] == "software"
     assert search._code_exact(kb, "TYPE-1", target="entity", kind="fact") == []
-    assert search._code_exact(kb, "TYPE-1", target="atom", entity_class="project") == []
+    assert len(search._code_exact(kb, "TYPE-1", kind="fact", entity_class="project")) == 2
 
 
 def test_filters_are_applied_before_channel_limit(kb):

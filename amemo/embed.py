@@ -273,6 +273,7 @@ def embed_revision(conn: psycopg.Connection, target: Target, revision_id, model_
     """Вектор одной текущей ревизии; совпадающий хэш повторно provider не вызывает."""
     if target not in ("atom", "entity"):
         raise EmbeddingError(f"unknown record target {target!r}")
+    target = "atom"                       # entity — устаревшее имя той же записи (до 0.3.0)
     model = _model_row(conn, model_id)
     row = conn.execute(
         "SELECT d.target, d.record_id, d.revision_id, d.document, e.text_hash, e.dims "
