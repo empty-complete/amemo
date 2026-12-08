@@ -77,11 +77,11 @@ test("свёрнутая колонка сохраняет имена пункт
   const user = userEvent.setup();
   const first = await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />);
   const nav = screen.getByRole("navigation", { name: "Разделы" });
-  const collapse = column().getByRole("button", { name: "Свернуть панель" });
+  const collapse = column().getByRole("button", { name: "Свернуть колонку" });
   expect(collapse).toHaveAttribute("aria-expanded", "true");
   await user.click(collapse);
   expect(nav).toHaveAttribute("data-rail");
-  expect(column().getByRole("button", { name: "Развернуть панель" })).toHaveAttribute(
+  expect(column().getByRole("button", { name: "Развернуть колонку" })).toHaveAttribute(
     "aria-expanded",
     "false",
   );
