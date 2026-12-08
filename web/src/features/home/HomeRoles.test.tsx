@@ -49,38 +49,38 @@ afterEach(async () => {
 
 const X = "Вывод агента: влажность и температура связаны";
 
-test("a selected bridge shows its stage, verified neighbours, scope and rule, and the real path on demand", async () => {
+test("a selected bridge shows its stage, confirmed links, scope and the real path on demand", async () => {
   const user = userEvent.setup();
   await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: X }));
   const card = screen.getByRole("region", { name: "Selected atom" });
   const role = await within(card).findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Sprout");
-  expect(role).toHaveTextContent("2 verified semantic neighbours");
-  expect(role).toHaveTextContent("Bridge between 2 cyclic groups");
-  expect(role).toHaveTextContent("All authors · rules graph-roles/1");
+  expect(role).toHaveTextContent("Linked to 2 thoughts");
+  expect(role).toHaveTextContent("Connects 2 loops");
+  expect(role).toHaveTextContent("All authors · only confirmed links count");
   expect(within(card).getByText("Author: AI")).toBeVisible();
-  await user.click(within(role).getByRole("button", { name: "Show cycles and paths" }));
+  await user.click(within(role).getByRole("button", { name: "Show loops and paths" }));
   const groups = await within(role).findAllByRole("listitem");
   expect(groups).toHaveLength(2);
   expect(groups[0]).toHaveTextContent(`Path: ${X} → Нагрев корпуса днём`);
-  expect(groups[0]).toHaveTextContent("Cycle: ");
+  expect(groups[0]).toHaveTextContent("Loop: ");
   expect(groups[0]).toHaveTextContent("4 thoughts");
 });
 
-test("a member of a cyclic group and an isolated seed", async () => {
+test("a member of a loop and an isolated seed", async () => {
   const user = userEvent.setup();
   await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: "Почему датчик врёт ночью" }));
   let role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Tree");
-  expect(role).toHaveTextContent("3 verified semantic neighbours");
-  expect(role).toHaveTextContent("In a cyclic group of 3 thoughts");
-  expect(within(role).queryByRole("button", { name: "Show cycles and paths" })).toBeNull();
+  expect(role).toHaveTextContent("Linked to 3 thoughts");
+  expect(role).toHaveTextContent("In a loop of 3 thoughts");
+  expect(within(role).queryByRole("button", { name: "Show loops and paths" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Отдельная мысль о питании" }));
   role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Seed");
-  expect(role).toHaveTextContent("No verified semantic neighbours yet");
+  expect(role).toHaveTextContent("No confirmed links yet");
 });
 
 test("All / Mine / AI hides other authors' records on the same layout and scopes the role", async () => {
@@ -105,8 +105,8 @@ test("All / Mine / AI hides other authors' records on the same layout and scopes
   expect(within(card).getByText("On this map: 4")).toBeVisible();
   expect(within(card).queryByRole("button", { name: new RegExp(X) })).toBeNull();
   const role = await screen.findByRole("group", { name: "Role in the graph" });
-  expect(role).toHaveTextContent("2 verified semantic neighbours");
-  expect(role).toHaveTextContent("Mine · rules graph-roles/1");
+  expect(role).toHaveTextContent("Linked to 2 thoughts");
+  expect(role).toHaveTextContent("Mine · only confirmed links count");
   await user.click(within(author).getByRole("radio", { name: "AI" }));
   expect(screen.getByRole("button", { name: X })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Нагрев корпуса днём" })).toBeNull();
@@ -114,18 +114,25 @@ test("All / Mine / AI hides other authors' records on the same layout and scopes
   expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
 });
 
-test("plain vault statistics with precise 2-core and tight-core names", async () => {
+test("graph statistics open over the map in plain words", async () => {
   const user = userEvent.setup();
   await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
-  await user.click(await screen.findByRole("button", { name: "Graph statistics" }));
+  const button = await screen.findByRole("button", { name: "Graph statistics" });
+  await user.click(button);
   const stats = await screen.findByRole("region", { name: "Graph statistics" });
+  // an overlay on the map stage, not a row of the header that would push the map down
+  expect(stats.closest(".home__stage")).not.toBeNull();
+  expect(stats.closest(".home__head")).toBeNull();
   const value = (term: string) => within(stats).getByText(term).nextElementSibling?.textContent;
   expect(value("Thoughts")).toBe("32");
-  expect(value("Verified neighbour pairs")).toBe("9");
-  expect(value("Without verified neighbours")).toBe("24");
-  expect(value("Cyclic groups")).toBe("2");
-  expect(value("In the 2-core (after peeling leaves)")).toBe("7");
-  expect(value("In tight cores")).toBe("0");
-  expect(value("Bridges between groups")).toBe("1");
-  expect(value("Unreviewed machine pairs (not counted)")).toBe("0");
+  expect(value("Confirmed links")).toBe("9");
+  expect(value("Without confirmed links")).toBe("24");
+  expect(value("Closed loops")).toBe("2");
+  expect(value("Not at a loose end")).toBe("7");
+  expect(value("In dense knots")).toBe("0");
+  expect(value("Bridges between loops")).toBe("1");
+  expect(value("AI links awaiting review")).toBe("0");
+  expect(stats).toHaveTextContent("All authors · only confirmed links count");
+  await user.click(button);
+  expect(screen.queryByRole("region", { name: "Graph statistics" })).toBeNull();
 });

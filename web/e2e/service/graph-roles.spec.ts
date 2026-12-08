@@ -108,16 +108,16 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(card.getByRole("heading")).toHaveText(LABEL.X);
     const role = card.getByRole("group", { name: "Роль в графе" });
     await expect(role).toContainText("Росток");
-    await expect(role).toContainText("2 проверенных смысловых соседа");
-    await expect(role).toContainText("Переход между 2 циклическими группами");
-    await expect(role).toContainText("Все авторы · правила graph-roles/1");
+    await expect(role).toContainText("Связана с 2 мыслями");
+    await expect(role).toContainText("Соединяет 2 круга");
+    await expect(role).toContainText("Все авторы · считаются только подтверждённые связи");
     await expect(card.getByText("Автор: вы")).toBeVisible();
-    await role.getByRole("button", { name: "Показать циклы и пути" }).click();
+    await role.getByRole("button", { name: "Показать круги и пути" }).click();
     const groups = role.getByRole("listitem");
     await expect(groups).toHaveCount(2);
     await expect(groups.nth(0)).toContainText(`Путь: ${LABEL.X} → ${LABEL.C}`);
     await expect(groups.nth(1)).toContainText(`Путь: ${LABEL.X} → ${LABEL.D}`);
-    await expect(groups.nth(0)).toContainText("Цикл: ");
+    await expect(groups.nth(0)).toContainText("Круг: ");
     const colors = await role.evaluate((el) => {
       const s = getComputedStyle(el);
       const card = getComputedStyle(el.closest(".mapcard") as Element);
@@ -150,11 +150,11 @@ for (const scheme of ["light", "dark"] as const) {
     const value = (term: string) =>
       stats.locator("div", { has: page.getByText(term, { exact: true }) }).locator("dd");
     await expect(value("Мыслей")).toHaveText(String(mine.totals.atoms));
-    await expect(value("Пар проверенных соседей")).toHaveText(String(mine.totals.pairs));
-    await expect(value("В 2-ядре (после отсева листьев)")).toHaveText(String(mine.totals.two_core_atoms));
-    await expect(value("В тесных ядрах")).toHaveText(String(mine.totals.tight_core_atoms));
-    await expect(value("Переходов между группами")).toHaveText(String(mine.bridges.length));
-    await expect(stats).toContainText("Мои · правила graph-roles/1");
+    await expect(value("Подтверждённых связей")).toHaveText(String(mine.totals.pairs));
+    await expect(value("Не на концах цепочек")).toHaveText(String(mine.totals.two_core_atoms));
+    await expect(value("В плотных узлах")).toHaveText(String(mine.totals.tight_core_atoms));
+    await expect(value("Мостов между кругами")).toHaveText(String(mine.bridges.length));
+    await expect(stats).toContainText("Мои · считаются только подтверждённые связи");
     await info.attach(`home-${scheme}`, {
       body: await page.screenshot({ path: info.outputPath(`home-${scheme}.png`) }),
       contentType: "image/png",

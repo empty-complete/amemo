@@ -238,7 +238,10 @@ export function HomeMap({
             className="home__disclosure"
             aria-expanded={statsOpen}
             aria-controls={`${filtersId}-stats`}
-            onPress={() => setStatsOpen(!statsOpen)}
+            onPress={() => {
+              setStatsOpen(!statsOpen);
+              setFiltersOpen(false);
+            }}
           >
             {t("roles.stats")}
             <Icon name="down" size={14} />
@@ -251,7 +254,10 @@ export function HomeMap({
             aria-expanded={filtersOpen}
             aria-controls={filtersId}
             aria-describedby={active.length ? `${filtersId}-active` : undefined}
-            onPress={() => setFiltersOpen(!filtersOpen)}
+            onPress={() => {
+              setFiltersOpen(!filtersOpen);
+              setStatsOpen(false);
+            }}
           >
             {t("filters.title")}
             <Icon name="down" size={14} />
@@ -265,32 +271,6 @@ export function HomeMap({
             </Button>
           </div>
         )}
-        <section
-          id={`${filtersId}-stats`}
-          hidden={!statsOpen}
-          className="home__panel home__stats"
-          aria-label={t("roles.stats")}
-        >
-          {roles.data ? (
-            <>
-              <dl>
-                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{t(`roles.stat_${key}`)}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="home__label">
-                {t("roles.rule", { scope: t(`roles.scope_${authorScope}`), rules: roles.data.rules })}
-              </p>
-            </>
-          ) : roles.isError ? (
-            <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
-          ) : statsOpen ? (
-            <p className="home__label">{t("region.loading")}</p>
-          ) : null}
-        </section>
         <section
           id={filtersId}
           hidden={!filtersOpen}
@@ -420,6 +400,30 @@ export function HomeMap({
           author={authorScope}
           group={group}
         />
+        <section
+          id={`${filtersId}-stats`}
+          hidden={!statsOpen}
+          className="home__overlay home__stats"
+          aria-label={t("roles.stats")}
+        >
+          {roles.data ? (
+            <>
+              <dl>
+                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
+                  <div key={key}>
+                    <dt>{t(`roles.stat_${key}`)}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="home__label">{t("roles.note", { scope: t(`roles.scope_${authorScope}`) })}</p>
+            </>
+          ) : roles.isError ? (
+            <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
+          ) : statsOpen ? (
+            <p className="home__label">{t("region.loading")}</p>
+          ) : null}
+        </section>
       </div>
       <div className="home__foot">
         <span className="home__keys">{t("home.keys")}</span>

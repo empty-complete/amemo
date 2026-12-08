@@ -80,6 +80,27 @@ test.describe("English memory map", () => {
       "false",
     );
   });
+
+  test("statistics open over the map without moving it", async ({ page }) => {
+    await page.goto("./?view=map&project=roles");
+    const canvas = page.locator(".memory-map__canvas").first();
+    await expect(canvas).toBeVisible();
+    const before = await canvas.boundingBox();
+    await page.getByRole("button", { name: "Graph statistics" }).click();
+    const stats = page.getByRole("region", { name: "Graph statistics" });
+    await expect(stats).toContainText("Thoughts");
+    expect(await canvas.boundingBox()).toEqual(before);
+    expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).not.toBe("0s");
+  });
+
+  test("with reduced motion the panels appear without a transition", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("./?view=map&project=roles");
+    await page.getByRole("button", { name: "Graph statistics" }).click();
+    const stats = page.getByRole("region", { name: "Graph statistics" });
+    await expect(stats).toBeVisible();
+    expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
+  });
 });
 
 type Handle = {

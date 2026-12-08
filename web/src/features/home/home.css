@@ -83,6 +83,45 @@
   border-radius: var(--r-panel);
   background: var(--surface);
 }
+/* panels over the map stage: they never push the map; they fade in unless the system asks for less motion */
+.home__overlay:not([hidden]) {
+  position: absolute;
+  z-index: 4;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--s-xs);
+  padding: var(--s-sm);
+  border: 1px solid var(--separator);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow);
+  overflow-y: auto;
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    opacity 160ms ease-out,
+    translate 160ms ease-out;
+}
+.home__stats:not([hidden]) {
+  top: var(--s-sm);
+  left: var(--s-md);
+  width: min(34rem, calc(100% - 2 * var(--s-md)));
+  max-height: calc(100% - 2 * var(--s-sm));
+}
+@starting-style {
+  .home__overlay:not([hidden]) {
+    opacity: 0;
+  }
+  .home__stats:not([hidden]) {
+    translate: 0 -6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home__overlay:not([hidden]) {
+    transition: none;
+  }
+}
 .home__label {
   margin: 0;
   color: var(--ink-2);

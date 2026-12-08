@@ -56,9 +56,7 @@ export function RoleBlock({ atom, scope }: { atom: string; scope: AuthorScope })
               </div>
             </>
           )}
-          <p className="mapcard__meta muted">
-            {t("roles.rule", { scope: scopeName, rules: roles.data.rules })}
-          </p>
+          <p className="mapcard__meta muted">{t("roles.note", { scope: scopeName })}</p>
         </>
       )}
     </section>
