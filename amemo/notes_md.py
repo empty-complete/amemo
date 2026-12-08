@@ -1,5 +1,6 @@
-"""Заметки Markdown, как в Obsidian: записи отбора — .md-файлами по папкам пользователя, объекты без папки —
-в «Объекты/», файлы источников — в «Источники/» под исходными именами (а не по хэшу, как в подборке amem.bundle/1).
+"""Заметки Markdown, как в Obsidian: каждая запись отбора — .md-файл в своей папке, запись без папки — в корне;
+объект (атом вида проект, документ, …) — такая же заметка (спецификация objects-as-atoms, разд. 4.3). Файлы
+источников — в «Источники/» под исходными именами (а не по хэшу, как в подборке amem.bundle/2).
 
 Заметка — YAML-шапка (amemo_id, вид, статус, теги, псевдонимы, «о чём» ссылками [[…]]) и текст: тело записи,
 значения таблицей, формула, таблица, связи и источники ссылками на файлы. Имя файла — название записи без знаков,
@@ -29,7 +30,7 @@ FORMAT = "amemo.notes-md/1"
 MANIFEST = "amemo-notes.json"
 NAME_MAX = 120                       # знаков в имени файла без расширения
 _BAD = re.compile(r'[\\/:*?"<>|#^\[\]\x00-\x1f]')
-DIRS = {"ru": ("Объекты", "Источники"), "en": ("Objects", "Sources")}
+DIRS = {"ru": "Источники", "en": "Sources"}
 HEAD = {"ru": ("Значения", "Формула", "Таблица", "Связи", "Источники", "стр."),
         "en": ("Values", "Formula", "Table", "Links", "Sources", "p.")}
 
@@ -71,10 +72,10 @@ class _Names:
         return path
 
 
-def _folders(conn, target: str, ids: list[uuid.UUID]) -> dict[uuid.UUID, str | None]:
+def _folders(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, str | None]:
     if not ids:
         return {}
-    rows = conn.execute(f"SELECT id, folder FROM {target} WHERE id = ANY(%s)", (ids,)).fetchall()
+    rows = conn.execute("SELECT id, folder FROM atom WHERE id = ANY(%s)", (ids,)).fetchall()
     return {r[0]: r[1] for r in rows}
 
 
@@ -120,30 +121,27 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
     if with_files and store is None:
         raise bundle.BundleError("with_files: the object store is required (store)")
     lang = lang if lang in DIRS else "ru"
-    objects_dir, sources_dir = DIRS[lang]
+    sources_dir = DIRS[lang]
     head = HEAD[lang]
-    atoms, entities = bundle.gather(conn, selection)
-    folder_of = _folders(conn, "atom", list(atoms)) | _folders(conn, "entity", list(entities))
+    atoms = bundle.gather(conn, selection)
+    folder_of = _folders(conn, list(atoms))
     names = _Names()
     path_of: dict[uuid.UUID, str] = {}
     label_of: dict[uuid.UUID, str] = {}
-    for target, rows in (("entity", entities), ("atom", atoms)):
-        for rid in sorted(rows):
-            label = _text(rows[rid]["payload"].get("label"), lang)
-            label_of[rid] = label or f"{'ent' if target == 'entity' else 'atm'}:{rid}"
-            folder = folder_of.get(rid) or (objects_dir if target == "entity" else "")
-            path_of[rid] = names.place(folder, _safe(label, str(rid)), ".md")
+    for rid in sorted(atoms):
+        label = _text(atoms[rid]["payload"].get("label"), lang)
+        label_of[rid] = label or f"atm:{rid}"
+        path_of[rid] = names.place(folder_of.get(rid) or "", _safe(label, str(rid)), ".md")
 
     def wiki(rid: uuid.UUID) -> str:
         return f"[[{path_of[rid][:-3]}|{label_of[rid]}]]"
 
     # источники текущих ревизий и файлы под исходными именами
-    revisions = {"atom": [r["id"] for r in atoms.values()], "entity": [r["id"] for r in entities.values()]}
-    found = {t: lookup.revisions_sources(conn, t, ids) for t, ids in revisions.items()}
-    object_ids = {bundle._ref_uuid(s["object"]) for f in found.values() for ss in f.values() for s in ss}
+    found = lookup.revisions_sources(conn, "atom", [r["id"] for r in atoms.values()])
+    object_ids = {bundle._ref_uuid(s["object"]) for ss in found.values() for s in ss}
     objects = {o: lookup.get_object(conn, o) for o in sorted(object_ids)}
     file_of: dict[tuple[uuid.UUID, int], str] = {}
-    links = bundle._links(conn, set(atoms) | set(entities))
+    links = bundle._links(conn, set(atoms))
 
     work = out.parent / f".{out.name}.{uuid7()}.part"
     work.mkdir(parents=True)
@@ -163,52 +161,50 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     except (StoreError, OSError) as e:
                         raise bundle.BundleError(f"obj:{oid} version {v['n']}: the file is not copied from the store: "
                                                  f"{bundle._reason(e)}") from e
-        counts = {"notes": 0, "objects": 0, "files": len(file_of) if with_files else 0}
-        for target, rows in (("entity", entities), ("atom", atoms)):
-            for rid, row in rows.items():
-                p = row["payload"]
-                about = [wiki(e) for e in (bundle._ref_uuid(a) for a in p.get("about") or []) if e in path_of]
-                meta = {"amemo_id": f"{'ent' if target == 'entity' else 'atm'}:{rid}",
-                        ("class" if target == "entity" else "kind"): row["code"],
-                        "status": row["status"], "title": label_of[rid],
-                        "tags": p.get("tags") or [], "aliases": p.get("aliases") or [],
-                        "codes": p.get("codes") or [], "about": about,
-                        "updated": row["recorded_at"].isoformat()}
-                lines = ["---", *(f"{k}: {_yaml(v)}" for k, v in meta.items() if v not in ([], None, "")), "---", ""]
-                text = _text(p.get("body"), lang) or _text(p.get("description"), lang)
-                if text:
-                    lines += [text.rstrip(), ""]
-                content = p.get("content") or {}
-                lines += _values(content.get("values") or [], lang, head)
-                if (formula := content.get("formula")) and formula.get("latex"):
-                    lines += [f"## {head[1]}", "", "$$", formula["latex"], "$$", ""]
-                if content.get("table"):
-                    lines += _table(content["table"], lang, head)
-                mine = [lk for lk in links if bundle._ref_uuid(lk["src"]) == rid and not lk["retired_at"]]
-                linked = [(lk["rel"], bundle._ref_uuid(lk["dst"])) for lk in mine]
-                linked = [(rel, d) for rel, d in linked if d in path_of]
-                if linked:
-                    lines += [f"## {head[3]}", "", *(f"- {rel}: {wiki(d)}" for rel, d in linked), ""]
-                srcs = found[target].get(row["id"], [])
-                if srcs:
-                    lines += [f"## {head[4]}", ""]
-                    for s in srcs:
-                        oid = bundle._ref_uuid(s["object"])
-                        o = objects.get(oid) or {}
-                        rel = file_of.get((oid, s["object_version"]))
-                        # страница — только у PDF: у текста, таблицы, документа «стр. 1» ничего не говорит
-                        name = (rel or o.get("original_name") or "").lower()
-                        page = s.get("page") if name.endswith(".pdf") else None
-                        ref = (f"[[{rel}{f'#page={page}' if page else ''}]]"
-                               if rel else o.get("url") or o.get("original_name") or s["object"])
-                        where = f", {head[5]} {page}" if page else ""
-                        quote = f" — «{s['quote']}»" if s.get("quote") else ""
-                        lines.append(f"- {ref}{where}{quote}")
-                    lines.append("")
-                file = work / path_of[rid]
-                file.parent.mkdir(parents=True, exist_ok=True)
-                file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-                counts["objects" if target == "entity" else "notes"] += 1
+        counts = {"notes": 0, "files": len(file_of) if with_files else 0}
+        for rid, row in atoms.items():
+            p = row["payload"]
+            about = [wiki(e) for e in (bundle._ref_uuid(a) for a in p.get("about") or []) if e in path_of]
+            meta = {"amemo_id": f"atm:{rid}", "kind": row["code"],
+                    "status": row["status"], "title": label_of[rid],
+                    "tags": p.get("tags") or [], "aliases": p.get("aliases") or [],
+                    "codes": p.get("codes") or [], "about": about,
+                    "updated": row["recorded_at"].isoformat()}
+            lines = ["---", *(f"{k}: {_yaml(v)}" for k, v in meta.items() if v not in ([], None, "")), "---", ""]
+            text = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            if text:
+                lines += [text.rstrip(), ""]
+            content = p.get("content") or {}
+            lines += _values(content.get("values") or [], lang, head)
+            if (formula := content.get("formula")) and formula.get("latex"):
+                lines += [f"## {head[1]}", "", "$$", formula["latex"], "$$", ""]
+            if content.get("table"):
+                lines += _table(content["table"], lang, head)
+            mine = [lk for lk in links if bundle._ref_uuid(lk["src"]) == rid and not lk["retired_at"]]
+            linked = [(lk["rel"], bundle._ref_uuid(lk["dst"])) for lk in mine]
+            linked = [(rel, d) for rel, d in linked if d in path_of]
+            if linked:
+                lines += [f"## {head[3]}", "", *(f"- {rel}: {wiki(d)}" for rel, d in linked), ""]
+            srcs = found.get(row["id"], [])
+            if srcs:
+                lines += [f"## {head[4]}", ""]
+                for s in srcs:
+                    oid = bundle._ref_uuid(s["object"])
+                    o = objects.get(oid) or {}
+                    rel = file_of.get((oid, s["object_version"]))
+                    # страница — только у PDF: у текста, таблицы, документа «стр. 1» ничего не говорит
+                    name = (rel or o.get("original_name") or "").lower()
+                    page = s.get("page") if name.endswith(".pdf") else None
+                    ref = (f"[[{rel}{f'#page={page}' if page else ''}]]"
+                           if rel else o.get("url") or o.get("original_name") or s["object"])
+                    where = f", {head[5]} {page}" if page else ""
+                    quote = f" — «{s['quote']}»" if s.get("quote") else ""
+                    lines.append(f"- {ref}{where}{quote}")
+                lines.append("")
+            file = work / path_of[rid]
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+            counts["notes"] += 1
         manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(), "agent": agent,
                     "amem_version": __version__, "selection": selection.as_json(), "counts": counts,
                     "with_files": with_files, "lang": lang}
@@ -302,7 +298,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             lang: str = "ru") -> dict:
     """Заметки папки root (распакованная загрузка) → записи: с amemo_id существующей записи — её новая ревизия
     (если поменялись название, текст или теги), иначе — новая заметка (вид из шапки kind, иначе note) в папке по
-    пути файла. Объекты выгрузки (шапка class) не трогаются. dry_run — только план. Ответ — как у bundle.import_:
+    пути файла. Объекты выгрузок до 0.1.0a14 (шапка class) не трогаются; объект с шапкой kind — обычная запись. dry_run — только план. Ответ — как у bundle.import_:
     counts (new, changed, same, skipped — ключи как у подборки), changeset_id, warnings, queued, collisions, complete."""
     from . import check, folders
     from .check import Proposal
@@ -321,7 +317,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             continue
         ref = str(meta.get("amemo_id") or "")
         current = None
-        if ref.startswith("atm:"):
+        if ref.startswith(("atm:", "ent:")):
             try:
                 current = bundle._current(conn, "atom", {bundle._ref_uuid(ref)}).get(bundle._ref_uuid(ref))
             except (ValueError, bundle.BundleError):
@@ -330,12 +326,15 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
                 warnings.append(f"{rel.as_posix()}: записи {ref} в базе нет — загружается как новая")
         if current is not None:
             p = dict(current["payload"])
-            before = (_text(p.get("label"), lang), _text(p.get("body"), lang), p.get("tags") or [])
+            # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка
+            shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            before = (_text(p.get("label"), lang), shown, p.get("tags") or [])
             if before == (note["title"], note["body"], note["tags"]):
                 counts["same"] += 1
                 continue
             p["label"] = {**(p.get("label") or {}), lang: note["title"]}
-            p["body"] = {**(p.get("body") or {}), lang: note["body"]} if note["body"] else p.get("body")
+            if note["body"] != shown or p.get("body"):
+                p["body"] = {**(p.get("body") or {}), lang: note["body"]} if note["body"] else p.get("body")
             p["tags"] = note["tags"] or None
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1
