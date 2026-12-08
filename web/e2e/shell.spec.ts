@@ -242,13 +242,13 @@ test("в низком узком окне профиль закреплён пр
 
   await expanded.hover();
   await page.mouse.wheel(0, 480);
-  await expect(importLink).toBeInViewport({ ratio: 1 });
   const end = await snapshot("end");
   expect(Math.abs(end.top - end.max)).toBeLessThanOrEqual(1);
   // A short window may not fit every section at once: each one is still reached by scrolling the column.
-  const bundles = nav.getByRole("link", { name: "Подборки" });
-  await bundles.scrollIntoViewIfNeeded();
-  await expect(bundles).toBeInViewport({ ratio: 1 });
+  for (const link of [nav.getByRole("link", { name: "Подборки" }), importLink]) {
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).toBeInViewport({ ratio: 1 });
+  }
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Настройки" });

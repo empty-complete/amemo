@@ -153,8 +153,8 @@
     "forward": "Forward",
     "capture": "Capture",
     "library": "Library",
-    "collapse": "Collapse sidebar",
-    "expand": "Expand sidebar"
+    "collapse": "Collapse the column",
+    "expand": "Expand the column"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
