@@ -11,6 +11,7 @@ import {
   placeLabels,
   visibleLabels,
 } from "./model";
+import { paintNodes, paintRadius, type ViewBox } from "./paint";
 import { clip, LABEL_DEFAULT } from "./prefs";
 import type { Camera2D, MapView } from "./view";
 
@@ -46,9 +47,6 @@ export interface MapCanvasProps {
 const idOf = (x: string | N) => (typeof x === "string" ? x : x.id);
 const groupKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 const MIN_ZOOM = 0.3;
-// At overview scale the smallest point still spans two CSS pixels. Apply the
-// same floor to glyphs, hit areas and label clearance in graph coordinates.
-const paintRadius = (r: number, scale: number) => r * Math.max(1, 0.4 / scale);
 
 const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(props, ref) {
   const box = useRef<HTMLDivElement>(null);
@@ -61,6 +59,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   const fit = useRef({ zoom: props.initialCamera?.fitZoom ?? 0, at: 0 });
   const touched = useRef(false);
   const pendingCamera = useRef(props.initialCamera);
+  const linkStyle = useRef(linkStyles(props.colors));
 
   // один экземпляр force-graph на окно
   useEffect(() => {
@@ -100,7 +99,10 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       .d3VelocityDecay(0.35)
       .minZoom(MIN_ZOOM)
       .maxZoom(8)
-      .nodeCanvasObject((n, ctx, scale) => drawNode(n, ctx, scale, live.current, flashes.current))
+      // records are painted in batches after the links (paint.ts); force-graph only keeps their hit areas
+      .nodeCanvasObject(() => {})
+      // links are not pointer targets: the hover canvas skips one stroke per link
+      .linkPointerAreaPaint(() => {})
       .nodeVisibility((n) => !live.current.hidden?.has(n.id))
       .linkVisibility((l) => {
         const hidden = live.current.hidden;
@@ -114,12 +116,13 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       })
       .linkColor((l) => {
         const p = live.current;
+        const style = linkStyle.current;
         const s = idOf(l.source);
         const t = idOf(l.target);
-        if (p.dim.has(s) || p.dim.has(t)) return withAlpha(p.colors.muted, 0.08);
-        if (p.group?.links.has(groupKey(s, t))) return withAlpha(p.colors.focus, 0.9);
-        if (p.selected && (s === p.selected || t === p.selected)) return withAlpha(p.colors.ink, 0.75);
-        return withAlpha(p.colors.muted, p.selected ? 0.18 : 0.38);
+        if (p.dim.has(s) || p.dim.has(t)) return style.dim;
+        if (p.group?.links.has(groupKey(s, t))) return style.group;
+        if (p.selected && (s === p.selected || t === p.selected)) return style.selected;
+        return p.selected ? style.quiet : style.base;
       })
       .linkWidth((l) => {
         const p = live.current;
@@ -150,9 +153,18 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         n.fx = undefined;
         n.fy = undefined;
       })
-      .onRenderFramePost((ctx, scale) =>
-        drawLabels(ctx, scale, live.current, nodes.current, fit.current.zoom),
-      )
+      .onRenderFramePost((ctx, scale) => {
+        paintNodes(
+          ctx,
+          nodes.current.values(),
+          scale,
+          live.current,
+          viewBox(ctx),
+          flashes.current,
+          performance.now(),
+        );
+        drawLabels(ctx, scale, live.current, nodes.current, fit.current.zoom);
+      })
       .onEngineStop(() => {
         // вписываем, когда укладка остыла, — один раз на новые данные
         // вписываем на каждой остановке, пока карту не трогали руками
@@ -257,6 +269,10 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     }
   }, [props.model, props.reducedMotion]);
 
+  useEffect(() => {
+    linkStyle.current = linkStyles(props.colors);
+  }, [props.colors]);
+
   // выбор, приглушение, цвета — только перерисовка (холст читает их из live.current)
   // biome-ignore lint/correctness/useExhaustiveDependencies: зависимости — триггер перерисовки, внутри они не читаются
   useEffect(() => {
@@ -327,61 +343,23 @@ function withAlpha(color: string, a: number) {
   return `color-mix(in oklab, ${color} ${Math.round(a * 100)}%, transparent)`;
 }
 
-function drawNode(
-  n: N,
-  ctx: CanvasRenderingContext2D,
-  scale: number,
-  p: MapCanvasProps,
-  flashes: Map<string, number>,
-) {
-  const x = n.x ?? 0;
-  const y = n.y ?? 0;
-  const sel = p.selected === n.id;
-  const near = p.selected ? p.model.neighbours.get(p.selected)?.has(n.id) : false;
-  const faded = p.dim.has(n.id) || (p.selected && !sel && !near);
-  const r = sel ? n.r * 1.35 : n.r;
-  ctx.globalAlpha = p.dim.has(n.id) ? 0.18 : faded ? 0.45 : 1;
-  ctx.fillStyle = p.colors.fam[n.family];
-  ctx.beginPath();
-  ctx.arc(x, y, paintRadius(r, scale), 0, Math.PI * 2);
-  ctx.fill();
-  const lw = 1.2 / scale;
-  if (n.pending) {
-    ctx.strokeStyle = p.colors.ink;
-    ctx.lineWidth = lw;
-    ctx.setLineDash([2 / scale, 2 / scale]);
-    ctx.beginPath();
-    ctx.arc(x, y, paintRadius(r + 3, scale), 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  if (p.group?.members.has(n.id)) {
-    // group member: an accent ring outside the selection ring, the fill keeps its family colour
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = p.colors.focus;
-    ctx.lineWidth = 2.4 / scale;
-    ctx.beginPath();
-    ctx.arc(x, y, paintRadius(r + 7, scale), 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  if (sel) {
-    ctx.strokeStyle = p.colors.ink;
-    ctx.lineWidth = 2 / scale;
-    ctx.beginPath();
-    ctx.arc(x, y, paintRadius(r + 4, scale), 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  const f = flashes.get(n.id);
-  if (f != null) {
-    const t = Math.min(1, (performance.now() - f) / 600);
-    ctx.globalAlpha = 1 - t;
-    ctx.strokeStyle = p.colors.fam[n.family];
-    ctx.lineWidth = 2 / scale;
-    ctx.beginPath();
-    ctx.arc(x, y, paintRadius(r + 14 * t, scale), 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
+/** The visible part of the graph in graph units, from the canvas transform. */
+function viewBox(ctx: CanvasRenderingContext2D): ViewBox {
+  const m = ctx.getTransform().inverse();
+  const a = m.transformPoint({ x: 0, y: 0 });
+  const b = m.transformPoint({ x: ctx.canvas.width, y: ctx.canvas.height });
+  return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+}
+
+/** The five link colours, built once per theme instead of once per link and frame. */
+function linkStyles(c: MapColors) {
+  return {
+    dim: withAlpha(c.muted, 0.08),
+    group: withAlpha(c.focus, 0.9),
+    selected: withAlpha(c.ink, 0.75),
+    quiet: withAlpha(c.muted, 0.18),
+    base: withAlpha(c.muted, 0.38),
+  };
 }
 
 function drawLabels(
