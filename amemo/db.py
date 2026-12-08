@@ -317,6 +317,8 @@ def prepare(conn: psycopg.Connection) -> list[str]:
             folders.seed_defaults(conn)
     search.ensure_projection(conn)
     seed_ids(conn)
+    from . import legacy_entities              # records импортирует db: локальный импорт
+    legacy_entities.upgrade(conn)              # 0029: текущие тела бывших объектов — в форме атома
     return applied
 
 

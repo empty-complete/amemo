@@ -16,7 +16,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import authorship, embed, graph_roles as roles_, link_review, records, search, usefulness
+from . import authorship, embed, graph_roles as roles_, legacy_entities, link_review, records, search, usefulness
 
 
 def _availability(conn: psycopg.Connection, provider):
@@ -241,47 +241,49 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         timed_events.append((at, {"type": kind, "id": str(event_id), "at": at.isoformat(), **fields}))
 
     with conn.cursor(row_factory=dict_row) as cur:
-        for item_target in ("atom", "entity"):
-            if target is not None and target != item_target:
-                continue
-            t = item_target                                  # только из закрытого набора выше
-            scope = f"AND r.{t}_id = %(record_id)s" if target == t else ""
-            # сначала limit новых ревизий, потом их предшественницы: тела старых ревизий не читаются
-            rows = cur.execute(
-                f"SELECT r.*, p.payload AS previous_payload, p.content_hash AS previous_content_hash FROM ("
-                f"SELECT r.id, r.{t}_id AS record_id, r.n, r.payload, r.content_hash, r.valid_from, r.valid_to, "
-                f"r.recorded_at, r.changeset_id, cs.agent FROM {t}_revision r JOIN changeset cs ON cs.id = r.changeset_id "
-                f"WHERE {_history_interval('r.recorded_at', since, until)} AND {_history_who('cs.agent', who)} "
-                f"{scope} ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
-                f"LEFT JOIN {t}_revision p ON p.{t}_id = r.record_id AND p.n = r.n - 1", params).fetchall()
-            for row in rows:
-                previous = row["previous_payload"]
-                add("revision", row["id"], row["recorded_at"], ref=f"{records.PREFIX[t]}:{row['record_id']}",
-                    revision=row["n"], agent=row["agent"], recorded_at=row["recorded_at"].isoformat(),
-                    changeset=str(row["changeset_id"]),
-                    previous_content_hash=row["previous_content_hash"], content_hash=row["content_hash"],
-                    valid_from=row["valid_from"].isoformat() if row["valid_from"] else None,
-                    valid_to=row["valid_to"].isoformat() if row["valid_to"] else None,
-                    changes=diff(previous if previous is not None else {}, row["payload"]))
-            rows = cur.execute(
-                f"SELECT r.id, r.{t}_id AS record_id, r.n, r.review_state, r.reviewed_by, r.reviewed_at "
-                f"FROM {t}_revision r WHERE r.reviewed_at IS NOT NULL "
-                f"AND {_history_interval('r.reviewed_at', since, until)} AND {_history_who('r.reviewed_by', who)} "
-                f"{scope} ORDER BY r.reviewed_at DESC, r.id DESC LIMIT %(limit)s", params).fetchall()
-            for row in rows:
-                add("review", row["id"], row["reviewed_at"], ref=f"{records.PREFIX[t]}:{row['record_id']}",
-                    revision=row["n"], agent=row["reviewed_by"], review_state=row["review_state"],
-                    reviewed_at=row["reviewed_at"].isoformat(), reviewed_by=row["reviewed_by"])
+        scope = "AND r.atom_id = %(record_id)s" if target is not None else \
+            "AND cs.activity IS DISTINCT FROM ALL(ARRAY(SELECT id FROM activity WHERE kind = 'migration'))"
+        # сначала limit новых ревизий, потом их предшественницы: тела старых ревизий не читаются. Лента всей базы не
+        # показывает служебные ревизии миграций (legacy_entities), история записи — показывает
+        rows = cur.execute(
+            "SELECT r.*, p.payload AS previous_payload, p.content_hash AS previous_content_hash, "
+            "p.schema_version AS previous_schema FROM ("
+            "SELECT r.id, r.atom_id AS record_id, r.n, r.payload, r.content_hash, r.valid_from, r.valid_to, "
+            "r.recorded_at, r.changeset_id, cs.agent FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+            f"WHERE {_history_interval('r.recorded_at', since, until)} AND {_history_who('cs.agent', who)} "
+            f"{scope} ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
+            "LEFT JOIN atom_revision p ON p.atom_id = r.record_id AND p.n = r.n - 1", params).fetchall()
+        for row in rows:
+            previous = row["previous_payload"]
+            if previous is not None and row["previous_schema"] == legacy_entities.LEGACY_SCHEMA:
+                previous = legacy_entities.as_atom_payload(previous)     # тело бывшего объекта — в форме атома
+            add("revision", row["id"], row["recorded_at"], ref=f"atm:{row['record_id']}",
+                revision=row["n"], agent=row["agent"], recorded_at=row["recorded_at"].isoformat(),
+                changeset=str(row["changeset_id"]),
+                previous_content_hash=row["previous_content_hash"], content_hash=row["content_hash"],
+                valid_from=row["valid_from"].isoformat() if row["valid_from"] else None,
+                valid_to=row["valid_to"].isoformat() if row["valid_to"] else None,
+                changes=diff(previous if previous is not None else {}, row["payload"]))
+        scope = "AND r.atom_id = %(record_id)s" if target is not None else ""
+        rows = cur.execute(
+            "SELECT r.id, r.atom_id AS record_id, r.n, r.review_state, r.reviewed_by, r.reviewed_at "
+            "FROM atom_revision r WHERE r.reviewed_at IS NOT NULL "
+            f"AND {_history_interval('r.reviewed_at', since, until)} AND {_history_who('r.reviewed_by', who)} "
+            f"{scope} ORDER BY r.reviewed_at DESC, r.id DESC LIMIT %(limit)s", params).fetchall()
+        for row in rows:
+            add("review", row["id"], row["reviewed_at"], ref=f"atm:{row['record_id']}",
+                revision=row["n"], agent=row["reviewed_by"], review_state=row["review_state"],
+                reviewed_at=row["reviewed_at"].isoformat(), reviewed_by=row["reviewed_by"])
 
         changed_at = _history_interval("changed_at", since, until)
-        scope = "AND target = %(target)s AND record_id = %(record_id)s" if target is not None else ""
+        scope = "AND record_id = %(record_id)s" if target is not None else ""
         rows = cur.execute(
             f"SELECT id, target, record_id, status, agent, reason, changed_at FROM status_log "
             f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} "
             "ORDER BY changed_at DESC, id DESC LIMIT %(limit)s", params).fetchall()
         for row in rows:
             add("status", row["id"], row["changed_at"],
-                ref=f"{records.PREFIX[row['target']]}:{row['record_id']}", status=row["status"],
+                ref=f"atm:{row['record_id']}", status=row["status"],
                 changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=row["reason"])
 
         # переносы по папкам (amemo/folders.py): from / to — путь или None («без папки»)
@@ -291,17 +293,12 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             "ORDER BY changed_at DESC, id DESC LIMIT %(limit)s", params).fetchall()
         for row in rows:
             add("folder", row["id"], row["changed_at"],
-                ref=f"{records.PREFIX[row['target']]}:{row['record_id']}",
+                ref=f"atm:{row['record_id']}",
                 changed_at=row["changed_at"].isoformat(), agent=row["agent"],
                 **{"from": row["folder_from"], "to": row["folder_to"]})
 
-        if target == "atom":
-            scope = "AND (l.src_atom = %(record_id)s OR l.dst_atom = %(record_id)s)"
-        elif target == "entity":
-            scope = "AND (l.src_entity = %(record_id)s OR l.dst_entity = %(record_id)s)"
-        else:
-            scope = ""
-        ends = "l.id, l.rel, l.src_atom, l.src_entity, l.dst_atom, l.dst_entity"
+        scope = "AND (l.src_atom = %(record_id)s OR l.dst_atom = %(record_id)s)" if target is not None else ""
+        ends = "l.id, l.rel, l.src_atom, l.dst_atom"
         created = cur.execute(
             f"SELECT {ends}, l.created_at AS at, l.agent, l.changeset_id FROM link l "
             f"WHERE {_history_interval('l.created_at', since, until)} AND {_history_who('l.agent', who)} {scope} "
@@ -314,8 +311,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             "ORDER BY l.retired_at DESC, l.id DESC LIMIT %(limit)s", params).fetchall()
         for kind, rows, moment in (("link_created", created, "created_at"), ("link_retired", retired, "retired_at")):
             for row in rows:
-                src = f"{'atm' if row['src_atom'] is not None else 'ent'}:{row['src_atom'] or row['src_entity']}"
-                dst = f"{'atm' if row['dst_atom'] is not None else 'ent'}:{row['dst_atom'] or row['dst_entity']}"
+                src, dst = f"atm:{row['src_atom']}", f"atm:{row['dst_atom']}"
                 made = {"changeset": str(row["changeset_id"])} if kind == "link_created" else {}
                 add(kind, row["id"], row["at"], rel=row["rel"], src=src, dst=dst, agent=row["agent"],
                     **{moment: row["at"].isoformat()}, **made)
