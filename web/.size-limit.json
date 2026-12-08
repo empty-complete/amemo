@@ -23,7 +23,7 @@
       "!python/amemo_web/dist/assets/Settings*-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
-      "!python/amemo_web/dist/assets/layout-*.js"
+      "!python/amemo_web/dist/assets/physics-*.js"
     ],
     "limit": "485 kB",
     "gzip": true
@@ -41,8 +41,8 @@
     "gzip": true
   },
   {
-    "name": "Лениво: общая укладка графа 2D и 3D",
-    "path": "python/amemo_web/dist/assets/layout-*.js",
+    "name": "Лениво: общая укладка и живая физика графа 2D и 3D",
+    "path": "python/amemo_web/dist/assets/physics-*.js",
     "limit": "47 kB",
     "gzip": true
   },
