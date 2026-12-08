@@ -158,7 +158,7 @@ def test_pack_missing_refuses_model_and_person_installs_bundled_packs(pg, pg2, m
     got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert got.warnings[0] == "packs of kinds from the bundle are installed: ontology 1.0.0"
     assert (packs.installed_root() / "ontology" / "pack.yaml").is_file()
-    assert _count(pg2, "atom") == 2
+    assert _count(pg2, "atom") == 3                                  # объект @s — тоже атом
     db.prepare(pg2)
     assert ("ontology", "1.0.0") in pg2.execute("SELECT name, version FROM pack").fetchall()
 
@@ -199,7 +199,7 @@ def test_key_collision_refuses(pg, pg2, monkeypatch, store, store2, docs, tmp_pa
     with pytest.raises(bundle.BundleError, match="sensor_1") as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert e.value.code == "bundle_key_collision" and len(e.value.details["collisions"]) == 1
-    assert _count(pg2, "atom") == 0 and _count(pg2, "object") == 0
+    assert _count(pg2, "atom") == 1 and _count(pg2, "object") == 0           # только свой объект @x
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)     # план — с коллизиями
     assert plan.changeset_id is None and len(plan.collisions) == 1 and not plan.complete
 

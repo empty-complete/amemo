@@ -141,13 +141,13 @@ def test_core_parameter_and_decision_forms(serve, pg):
     atoms = contract.check(serve().get(f"{V1}/templates", params={"target": "atom"}), "/templates")
     by = {v["code"]: v for v in atoms}
     parameter = {f["key"]: f for f in by["parameter"]["form"]}
-    assert list(parameter) == ["about", "value", "valid", "tags"]
+    assert list(parameter) == ["about", "value", "valid", "tags", "codes"]
     assert (parameter["value"]["path"], parameter["value"]["type"]) == ("content.values", "quantity")
     assert (parameter["valid"]["path"], parameter["valid"]["type"]) == ("valid_from", "period")
     assert not any(f["required"] for f in parameter.values())
     assert "values_table" in by["parameter"]["widgets"] and by["parameter"]["pack"] == "core"
     decision = {f["key"]: f for f in by["decision"]["form"]}
-    assert list(decision) == ["about", "valid_from", "tags"]
+    assert list(decision) == ["about", "valid_from", "tags", "codes"]
     assert (decision["valid_from"]["type"], decision["valid_from"]["required"]) == ("date", False)
     assert by["decision"]["widgets"] == ["sources", "links", "around", "similar"]
 

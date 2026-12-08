@@ -238,7 +238,8 @@ def test_manifest_counts_new_tables_only_after_their_migration(pgdb, tmp_path):
                   "enrich_review", "kind_alias"):
         assert full["counts"][table] == 0
     with psycopg.connect(src, autocommit=True) as conn:              # a vault as it stood before 0016
-        conn.execute("DELETE FROM schema_migrations WHERE name >= '0016'")
+        # 0029 stays recorded: the tables it removed are gone from this base (backup.COUNTED_UNTIL)
+        conn.execute("DELETE FROM schema_migrations WHERE name >= '0016' AND name < '0029'")
     old = backup.create(src, tmp_path / "old", now=NOW)
     assert "link_veto" in old["counts"] and "maintenance_run" in old["counts"]
     assert not {"submit_receipt", "derived_op", "molecule"} & set(old["counts"])

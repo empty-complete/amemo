@@ -364,7 +364,7 @@ def test_records_list_pages_by_cursor(serve, world):
 
 
 @pytest.mark.parametrize("params", [{"limit": "0"}, {"limit": "201"}, {"status": "забыт"}, {"cursor": "не-курсор"},
-                                    {"about": "atm:w0_ii"}, {"nested": "иногда"}, {"target": "folder"}])
+                                    {"about": "мусор"}, {"nested": "иногда"}, {"target": "folder"}])
 def test_records_list_bad_parameters(serve, world, params):
     problem(serve().get(f"{V1}/records", params=params), 400, "bad_request", "/records")
 
@@ -631,9 +631,9 @@ def test_graph_without_ref_is_the_overview(serve, world):
     assert body["total"] == 5 and all("depth" not in n for n in body["nodes"])
     assert {n["ref"] for n in body["nodes"] if n["pending"]} == {world.w0}
     assert len(body["edges"]) == 5 and contract.check(client.get(f"{V1}/graph", params={"ref": ""}), "/graph") == body
-    # фильтры обзора: тег (w0 — «ветер») с объектом, о котором он; вид; папка
+    # фильтры обзора: тег (w0 — «ветер»; объект — такой же атом: без тега не попадает); вид; папка
     by_tag = contract.check(client.get(f"{V1}/graph", params={"tag": "ветер"}), "/graph")
-    assert {n["ref"] for n in by_tag["nodes"]} == {world.w0, world.sensor}
+    assert {n["ref"] for n in by_tag["nodes"]} == {world.w0}
     assert {n["ref"] for n in contract.check(client.get(f"{V1}/graph", params={"kind": "lesson"}),
                                              "/graph")["nodes"]} == {world.gusts}
     assert {n["ref"] for n in contract.check(client.get(f"{V1}/graph", params={"folder": "Проекты"}),
@@ -650,7 +650,8 @@ def test_graph_without_ref_is_the_overview(serve, world):
 
 
 def test_graph_overview_of_a_project(serve, world):
-    """project — атомы с scope.project и сущности, связанные с ними; с ref project окрестность не сужает."""
+    """project — атомы с scope.project и записи, связанные с ними; с ref project окрестность не сужает. Фильтры
+    (тег, вид, папка) — одинаково ко всем записям: объект — такой же атом."""
     records.commit(world.conn, [Item("atom", {
         "kind": "lesson", "key": "mast", "label": {"ru": "Мачта качается"}, "about": [world.station],
         "summary_plain": {"ru": "В сильный ветер мачта станции качается."}, "tags": ["мачта"],
@@ -664,7 +665,7 @@ def test_graph_overview_of_a_project(serve, world):
     assert [(e["src"], e["dst"], e["rel"]) for e in body["edges"]] == [(mast, world.station, "about")]
     assert {n["ref"]: n["degree"] for n in body["nodes"]}[world.station] == 3            # part_of ×2 и about
     for filters, expected in [({}, {mast, world.station}), ({"kind": "artifact"}, {world.station}),
-                              ({"tag": "мачта", "folder": "-"}, {mast, world.station}),
+                              ({"tag": "мачта", "folder": "-"}, {mast}),
                               ({"rels": "part_of"}, {mast, world.station}), ({"tag": "ветер"}, set()),
                               ({"folder": "Проекты"}, set()), ({"status": "verified"}, set())]:
         full = contract.check(client.get(f"{V1}/graph", params={"limit": "all", "project": "ent:area", **filters}),

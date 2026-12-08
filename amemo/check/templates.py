@@ -51,8 +51,10 @@ def normalize(bodies: dict[str, dict]) -> dict[str, dict]:
         if body.get("target") == "entity":
             body["target"] = "atom"
             if not body.get("applies_to"):
+                # интерфейс: object не наследует — иначе object применился бы раньше has_label и has_source, и они
+                # вернули бы обязательность пояснения и источника; object даёт шаблон вида (или запасной путь ниже)
                 body[OBJECT_INTERFACE] = True
-            if code != "object":
+            elif code != "object":
                 body["extends"] = ["object", *[e for e in body.get("extends") or [] if e != "object"]]
         if body.get("fields"):
             body["fields"] = [{**{k: v for k, v in r.items() if k != "entity_classes"},

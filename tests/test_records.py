@@ -664,8 +664,10 @@ def test_every_ref_field_resolved_through_commit(kb):
     assert record["content"]["formula"]["symbols"][0]["term"] == result.refs["@w0"]
     assert record["attachments"] == [{"object": OBJ, "object_version": 1, "digest": DIGEST}]
     # новое поле-ссылка в схеме — сюда же, в тело calc
+    # edition_of (редакция) проверяют test_about_and_edition_are_written_as_atm и test_editions_in_force_on_date
     assert set(canon.REF_FIELDS["atom"]) == {"about[]", "derived_from[]", "scope.project", "sources[].object",
-                                             "sources[].edition", "content.formula.symbols[].term", "attachments[].object"}
+                                             "sources[].edition", "content.formula.symbols[].term", "attachments[].object",
+                                             "edition_of"}
 
 
 @pytest.mark.parametrize("existing", [True, False], ids=["правка записи", "новая запись"])

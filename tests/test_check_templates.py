@@ -14,6 +14,8 @@ from amemo.check import templates
 
 CHECK = Path(__file__).with_name("packs") / "check"
 INTERFACES = ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0")
+# шаблоны видов-объектов ядра 2.0.0 (расширяют абстрактный object)
+PRESET = ("project", "document", "edition", "organization", "person", "place", "software", "topic", "artifact")
 
 
 def _t(code, **extra):
@@ -143,11 +145,12 @@ def _prepare(pg, monkeypatch, *extra: Path) -> dict[str, dict]:
 
 def test_active_reads_bodies_of_active_versions(pg, monkeypatch):
     active = _prepare(pg, monkeypatch)
-    assert set(active) == {"has_label", "has_source", "has_value", "decision", "note", "parameter", "rule", "idea"}
+    core = {"has_label", "has_source", "has_value", "decision", "note", "parameter", "object", *PRESET}
+    assert set(active) == core | {"rule", "idea"}
     assert active["rule"]["version"] == "1.0.0" and active["rule"]["applies_to"] == "rule"
     monkeypatch.delenv("AMEMO_PACKS")
     db.prepare(pg)
-    assert set(templates.active(pg)) == {"has_label", "has_source", "has_value", "decision", "note", "parameter"}
+    assert set(templates.active(pg)) == core
 
 
 def test_rules_of_kind_with_own_template(pg, monkeypatch):
@@ -158,7 +161,8 @@ def test_rules_of_kind_with_own_template(pg, monkeypatch):
     assert rules.fields["content.values"]["severity"] == "violation"
     assert rules.fields["label"]["required"] is True                         # от интерфейса has_label
     assert rules.fields["content.values[].unit"]["ucum"] is True             # от интерфейса has_value
-    assert rules.required_links == ({"rel": "about", "to_classes": ["document"], "severity": "warning"},)
+    # пакет check задаёт to_classes — прежнее имя читается как to_kinds (templates.normalize)
+    assert rules.required_links == ({"rel": "about", "to_kinds": ["document"], "severity": "warning"},)
 
 
 def test_decision_is_always_high_risk(pg, monkeypatch):
@@ -227,7 +231,7 @@ def test_merge_follows_application_order(pg, monkeypatch, chain):
     rules = templates.rules_for(_prepare(pg, monkeypatch, chain), "atom", "memo")
     assert rules.fields["body"]["severity"] == "violation"                  # note_b применён после note_c
     assert rules.allowed == frozenset({"refines"})                          # последний задавший — note_a
-    assert rules.required_links == ({"rel": "about", "to_classes": ["project"]}, {"rel": "see_also"})
+    assert rules.required_links == ({"rel": "about", "to_kinds": ["project"]}, {"rel": "see_also"})
     assert rules.high_risk == frozenset({"always", "numeric"})
     # шаблон действующего правила — для замечаний: body и about заменил note_b, see_also остался от note_c
     assert rules.field_origins["body"] == "note_b@1.0.0" and rules.field_origins["label"] == "has_label@1.0.0"

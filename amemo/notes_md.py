@@ -240,7 +240,7 @@ def is_notes(root: Path) -> bool:
 def _notes(root: Path):
     """Заметки загрузки: .md вне служебных папок; у выгрузки amemo (есть MANIFEST) .md в «Источники/» — файлы
     источников, а не заметки."""
-    sources = {d[1] for d in DIRS.values()} if (root / MANIFEST).is_file() else set()
+    sources = set(DIRS.values()) if (root / MANIFEST).is_file() else set()
     for f in sorted(root.rglob("*.md")):
         rel = f.relative_to(root)
         if rel.parts[0] in sources:

@@ -44,8 +44,8 @@ def old(pg, migrations_before):
 def test_objects_keep_ids_revisions_and_hashes(pg, old):
     before = pg.execute("SELECT id, payload, content_hash FROM entity_revision ORDER BY id").fetchall()
     counts = pg.execute("SELECT (SELECT count(*) FROM atom) + (SELECT count(*) FROM entity), "
-                        "(SELECT count(*) FROM link), (SELECT count(*) FROM source), "
-                        "(SELECT count(*) FROM review_item)").fetchone()
+                        "(SELECT count(*) FROM link), (SELECT count(*) FROM review_item)").fetchone()
+    sources = {r[0] for r in pg.execute("SELECT id FROM source")}
     db.prepare(pg)
     assert pg.execute("SELECT to_regclass('entity'), to_regclass('entity_revision'), "
                       "to_regclass('entity_current')").fetchone() == (None, None, None)
@@ -57,7 +57,9 @@ def test_objects_keep_ids_revisions_and_hashes(pg, old):
     ids = {r[0] for r in pg.execute("SELECT id FROM atom")}
     assert {old["project"], old["station"], old["document"], old["edition"], old["note"]} <= ids
     assert pg.execute("SELECT (SELECT count(*) FROM atom), (SELECT count(*) FROM link), "
-                      "(SELECT count(*) FROM source), (SELECT count(*) FROM review_item)").fetchone() == counts
+                      "(SELECT count(*) FROM review_item)").fetchone() == counts
+    # the old source rows stay; the migration revision of the document cites the same file version once more
+    assert sources <= {r[0] for r in pg.execute("SELECT id FROM source")}
 
 
 def test_current_body_of_an_object_is_an_atom_body(pg, old):

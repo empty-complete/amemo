@@ -162,7 +162,7 @@ ONE = {
     "unknown_name": ([atom("@a", derived_from=["@nope"])], [], ("ref_unknown", "violation", "@a: derived_from[0]")),
     "unknown_edition": ([atom("@a", sources=[source_md(MD, edition="ent:missing_edition")])], [],
                         ("ref_unknown", "violation", "@a: sources[0].edition")),
-    "unknown_edition_of": ([entity("@e", cls="edition", edition_of="@nope")], [],
+    "unknown_edition_of": ([entity("@e", cls="edition", edition_of="@nope", valid_from="2017-06-04")], [],
                            ("ref_unknown", "violation", "@e: edition_of")),
     # шаблоны ядра и пакета
     "rule_without_values": ([rule(content=None), DOC], [], ("template", "violation", "@r: content.values")),

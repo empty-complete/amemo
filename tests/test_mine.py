@@ -90,7 +90,8 @@ def test_code_taken_in_the_other_scheme(kb):
     """Код своего вида не может совпасть с видом пакета, в том числе с видом-объектом: вид различают по коду."""
     with pytest.raises(mine.MineError) as e:
         mine.put(kb, "project", draft(), agent=PERSON)                       # project — вид-объект ядра
-    assert e.value.code == "exists" and _versions(kb, "project") == (None, None)
+    # шаблон project 1.0.0 — у ядра; пакет mine не появился
+    assert e.value.code == "exists" and _versions(kb, "project") == ("1.0.0", None)
     form = [{"key": "codes", "path": "codes", "label": {"ru": "Марки"}, "type": "tags"}]
     with pytest.raises(mine.MineError) as e:
         mine.put(kb, "fact", draft(target="entity", family="object", form=form), agent=PERSON)   # fact — вид атома

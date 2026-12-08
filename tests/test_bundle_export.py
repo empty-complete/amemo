@@ -81,7 +81,7 @@ def test_record_rows_carry_current_revision_as_is(world, tmp_path):
     pg, refs = world
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(refs=(refs["@m"],)), agent=PERSON)
-    [row] = _rows(out / "atoms.jsonl")
+    [row] = [r for r in _rows(out / "atoms.jsonl") if r["id"] == _id(refs["@m"])]   # и объекты @s, @p замыканием
     current = pg.execute("SELECT id, n, content_hash, payload FROM atom_current WHERE atom_id = %s",
                          (_id(refs["@m"]),)).fetchone()
     rev = row["revision"]
@@ -186,7 +186,7 @@ def test_export_with_files_and_inspect(world, tmp_path, store):
     [obj] = _rows(out / "objects.jsonl")
     assert obj["versions"][0]["digest"] == f"sha256:{file.name}"
     info = bundle.inspect(out)
-    assert info["ok"] is True and info["damaged"] == [] and info["counts"]["atoms"] == 1
+    assert info["ok"] is True and info["damaged"] == [] and info["counts"]["atoms"] == 3      # @m, @s, @p
     assert f"objects/sha256/{file.name}" in info["parts"]
     (out / "atoms.jsonl").write_text("{}\n", encoding="utf-8")
     file.write_bytes(b"other")
@@ -248,7 +248,7 @@ def test_export_zip(world, tmp_path, store):
     assert "manifest.json" in names and set(m["parts"]) <= set(names)
     assert all(i.compress_type == zipfile.ZIP_STORED for n, i in names.items() if n.startswith("objects/"))
     info = bundle.inspect(out)
-    assert info["ok"] is True and info["counts"]["atoms"] == 2
+    assert info["ok"] is True and info["counts"]["atoms"] == 4          # @m, @n и объекты @s, @p
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith((".b", "b"))] == ["b.zip"]   # без временных
 
 

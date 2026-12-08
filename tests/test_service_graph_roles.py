@@ -34,7 +34,8 @@ def nine(pg):
 def test_roles_over_http(serve, nine):
     client = serve()
     body = contract.check(client.get(f"{V1}/graph/roles"), "/graph/roles")
-    assert body["scope"] == "all" and body["totals"]["atoms"] == 9 and body["totals"]["pairs"] == 9
+    # the project topic is an atom too (a node without semantic pairs: about is a mention)
+    assert body["scope"] == "all" and body["totals"]["atoms"] == 10 and body["totals"]["pairs"] == 9
     assert body["totals"]["two_core_atoms"] == 7 and body["totals"]["tight_core_atoms"] == 0
     nodes = {n["ref"]: n for n in body["nodes"]}
     assert nodes[nine["X"]]["label"] == "Мысль X" and nodes[nine["O"]]["stage"] == "seed"
@@ -70,7 +71,7 @@ def test_mine_scope_over_http_hides_x(serve, nine):
     client = serve()
     response = client.get(f"{V1}/graph/roles", params={"scope": "mine"})
     body = contract.check(response, "/graph/roles")
-    assert body["totals"]["atoms"] == 8 and body["totals"]["pairs"] == 7 and body["bridges"] == []
+    assert body["totals"]["atoms"] == 9 and body["totals"]["pairs"] == 7 and body["bridges"] == []   # with topic
     assert nine["X"] not in response.text
 
 

@@ -242,7 +242,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
 
     with conn.cursor(row_factory=dict_row) as cur:
         scope = "AND r.atom_id = %(record_id)s" if target is not None else \
-            "AND cs.activity IS DISTINCT FROM ALL(ARRAY(SELECT id FROM activity WHERE kind = 'migration'))"
+            "AND NOT EXISTS (SELECT 1 FROM activity m WHERE m.id = cs.activity AND m.kind = 'migration')"
         # сначала limit новых ревизий, потом их предшественницы: тела старых ревизий не читаются. Лента всей базы не
         # показывает служебные ревизии миграций (legacy_entities), история записи — показывает
         rows = cur.execute(

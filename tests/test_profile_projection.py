@@ -82,7 +82,7 @@ def test_rebuild_adds_missing_about_and_derived(pg):
         pg.execute(f"ALTER TABLE {table} DISABLE TRIGGER {table}_immutable")
         pg.execute(f"DELETE FROM {table}")
         pg.execute(f"ALTER TABLE {table} ENABLE TRIGGER {table}_immutable")
-    assert records.rebuild_projections(pg) == 2
+    assert records.rebuild_projections(pg) == 3          # три ревизии: документ — тоже атом
     assert set(pg.execute("SELECT * FROM atom_about").fetchall()) == about
     assert set(pg.execute("SELECT * FROM atom_derived").fetchall()) == derived
     records.rebuild_projections(pg)                                    # повтор не дублирует и не падает

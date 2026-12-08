@@ -673,7 +673,8 @@ def test_atom_explorer_receipts_and_widget_over_read_only_http(http, base, tmp_p
     assert read["note"]["ref"] == first and read["note"]["body"]
     assert [(n["ref"], n["rel"]) for n in read["neighbors"]] == [(second, "depends_on")]
     trail = use("amemo_explore", read_ids=[read["read_id"], get["read_id"], read["read_id"]])
-    assert [v["ref"] for v in trail["visits"]] == [first, second, first]
+    # объект @node — тоже атом (спецификация objects-as-atoms): его чтение — такое же посещение
+    assert [v["ref"] for v in trail["visits"]] == [first, base["@node"], second, first]
     assert trail["note"] == read["note"]
     other = _open(client, **auth)
     denied = _tool(client, other, "amemo_explore", {"read_ids": [get["read_id"]]}, **auth)
