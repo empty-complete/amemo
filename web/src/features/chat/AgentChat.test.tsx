@@ -78,7 +78,7 @@ test("shows source links on replies and leaves private history hidden from other
         activity: { state: "idle", reason: null },
         enabled: false,
         paused: false,
-        clients: [],
+        independent_review: false,
         agents: [
           {
             slot: "linker",

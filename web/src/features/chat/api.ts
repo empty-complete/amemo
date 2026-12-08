@@ -14,9 +14,9 @@ export type KeeperTask = "ask" | "statistics" | "organize";
 export const keeperOf = (connections?: Connections) =>
   connections?.agents.find((a) => a.slot === "linker" && a.connected);
 const clientNames: Record<string, string> = {
-  codex: "Codex",
-  "codex-api": "Codex (OpenAI API)",
-  "claude-code": "Claude Code",
+  "claude-code": "Claude",
+  codex: "ChatGPT",
+  "codex-api": "OpenAI API",
   opencode: "OpenCode",
 };
 export const clientName = (client: string) => clientNames[client] ?? client;
