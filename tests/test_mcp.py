@@ -104,7 +104,7 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
             assert node["target"] == "atom" and node["ref"].startswith("atm:")
 
             err, card = await call(client, "amemo_card", ref="Узел крепления")    # текст с явным лидером
-            assert not err and card["entity"]["ref"] == base["@node"]
+            assert not err and card["format"] == "amem.card/2" and card["record"]["ref"] == base["@node"]
 
             err, similar = await call(client, "amemo_similar", ref=ref)
             assert not err and "retrieval_id" in similar
@@ -113,6 +113,9 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
 
             err, vocab = await call(client, "amemo_vocab", scheme="kind")
             assert not err and "fact" in {e["code"] for e in vocab["entries"]}
+            err, objects = await call(client, "amemo_vocab", scheme="entity_class")      # устарело до 0.3.0
+            assert not err and objects["deprecated"] is True
+            assert "artifact" in {e["code"] for e in objects["entries"]}
             err, body = await call(client, "amemo_vocab", scheme="нет_такой")
             assert err and body["code"] == "bad_request" and "kind" in body["detail"]
     sync(main)
