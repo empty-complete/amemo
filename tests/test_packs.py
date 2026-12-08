@@ -38,7 +38,7 @@ def _commit_atom(pg, kind):
 
 def test_core_vocabulary_sizes():
     counts = Counter(c.scheme for c in packs.load_pack(packs.CORE_PACK).concepts)
-    assert counts["kind"] == 9 and counts["entity_class"] == 9
+    assert counts["kind"] == 18 and counts["entity_class"] == 0
     assert counts["rel"] == 12 and counts["selector_type"] == 13
     assert Counter(c.scheme for c in packs.service_concepts())["status"] == 7
 
@@ -56,7 +56,7 @@ def test_relations_describe_ends_and_inverse():
         assert c.pairs, code
         assert c.inverse_label and c.inverse_label.ru, code
         assert isinstance(c.symmetric, bool), code
-    assert rel["about"].pairs == ["atom>entity"]
+    assert all(c.pairs == ["atom>atom"] for c in rel.values())
     assert {code for code, c in rel.items() if c.via_field} == {"about", "derived_from"}
     assert {code for code, c in rel.items() if c.symmetric} == {"contradicts", "same_as", "see_also"}
 
@@ -126,7 +126,7 @@ def test_example_pack_adds_codes_and_template(pg, monkeypatch, tmp_path):
     monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, example])
     db.prepare(pg)
     _commit_atom(pg, "idea")
-    records.commit(pg, [Item("entity", {"entity_class": "collection", "label": {"ru": "Подборка"}})], agent=AGENT)
+    records.commit(pg, [Item("atom", {"kind": "collection", "label": {"ru": "Подборка"}})], agent=AGENT)
     origin = pg.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'idea'").fetchone()[0]
     assert origin == "example"
     assert pg.execute("SELECT 1 FROM template WHERE code = 'idea' AND version = '1.0.0'").fetchone()
@@ -148,7 +148,7 @@ def test_same_version_other_content_is_rejected(pg, monkeypatch, tmp_path):
 def test_pack_table_stores_version_and_digest(pg):
     db.prepare(pg)
     rows = pg.execute("SELECT name, version, digest FROM pack").fetchall()
-    assert [(r[0], r[1]) for r in rows] == [("core", "1.5.3")]
+    assert [(r[0], r[1]) for r in rows] == [("core", "2.0.0")]
     assert all(len(r[2]) == 64 for r in rows)
     db.prepare(pg)                                             # повторно — без ошибок и дублей
     assert pg.execute("SELECT count(*) FROM pack").fetchone()[0] == 1

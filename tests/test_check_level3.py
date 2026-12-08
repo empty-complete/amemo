@@ -15,7 +15,7 @@ AGENT = "model:tester"
 
 
 def prop(body: dict) -> Proposal:
-    return Proposal("entity" if "entity_class" in body else "atom", body, None)
+    return Proposal("atom", body, None)
 
 
 def vals(*values, **fields) -> dict:

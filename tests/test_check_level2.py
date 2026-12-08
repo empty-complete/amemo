@@ -38,7 +38,7 @@ def more(docs):
 
 
 def proposal(body: dict) -> Proposal:
-    return Proposal("entity" if "entity_class" in body else "atom", body)
+    return Proposal("atom", body)
 
 
 def run(conn, store, docs, *bodies):
@@ -341,7 +341,7 @@ def test_missing_copy_raises_store_error(kb, store, docs):
 def edition(conn, store, docs, name):
     body = objects.resolve_sources(conn, store, docs, entity(name, cls="edition", sources=[{"path": PDF}]),
                                    agent=AGENT)
-    result = records.commit(conn, [records.Item("entity", body)], agent=AGENT)
+    result = records.commit(conn, [records.Item("atom", body)], agent=AGENT)
     return result.refs[name]
 
 
@@ -486,7 +486,7 @@ def test_external_edition_not_looked_up(kb, store, docs):
     v = objects.web(kb, "https://example.org/norms")
     body = objects.resolve_sources(kb, store, docs, entity("@ed", cls="edition", sources=[
         {"object": v.ref, "object_version": 1}]), agent=AGENT)
-    records.commit(kb, [records.Item("entity", body)], agent=AGENT)
+    records.commit(kb, [records.Item("atom", body)], agent=AGENT)
     _, issues, body, _ = one(kb, store, docs, atom("@a", sources=[{"object": v.ref, "object_version": 1}]))
     assert "edition" not in body["sources"][0]
     assert issues == [("external_source", "warning", "@a: sources[0]")]

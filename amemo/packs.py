@@ -284,7 +284,8 @@ def as_atom_templates(parsed: list[Template]) -> list[Template]:
     """Шаблоны пакета в новом формате (check.templates.normalize): target entity — шаблон атома, расширяющий object."""
     from .check import templates as rules          # check импортирует packs: локальный импорт
     bodies = rules.normalize({t.code: t.model_dump(mode="json", exclude_none=True) for t in parsed})
-    return [Template.model_validate(bodies[t.code]) for t in parsed]
+    return [Template.model_validate({k: v for k, v in bodies[t.code].items() if k != rules.OBJECT_INTERFACE})
+            for t in parsed]
 
 
 def _as_kind(scheme: str, raw: dict) -> tuple[str, dict]:

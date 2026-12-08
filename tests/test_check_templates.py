@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from amemo import db, packs
+from amemo import db, packs, vocab
 from amemo.check import templates
 
 CHECK = Path(__file__).with_name("packs") / "check"
@@ -49,23 +49,27 @@ def test_check_pack_loads():
 
 BAD = {
     "extends_missing": ({"memo": _t("memo", applies_to="memo", extends=["nope"])}, r"memo\.yaml.*nope"),
-    "extends_other_target": ({"memo": _t("memo", applies_to="memo", extends=["ent_base"]),
-                              "ent_base": _t("ent_base", target="entity")}, r"memo\.yaml.*ent_base.*entity"),
+    "extends_other_target": ({"memo": _t("memo", applies_to="memo", extends=["link_base"]),
+                              "link_base": _t("link_base", target="link")}, r"memo\.yaml.*link_base.*link"),
     "cycle": ({"a": _t("a", extends=["b"]), "b": _t("b", extends=["a"])}, r"b\.yaml.*cycle.*a → b → a"),
     "self_cycle": ({"a": _t("a", extends=["a"])}, r"a\.yaml.*cycle.*a → a"),
     "applies_to_unknown": ({"memo": _t("memo", applies_to="nope")}, r"memo\.yaml.*applies_to nope"),
-    "applies_to_other_scheme": ({"memo": _t("memo", target="entity", applies_to="memo")},
+    "applies_to_other_scheme": ({"memo": _t("memo", target="link", applies_to="memo")},
                                 r"memo\.yaml.*applies_to memo"),
     "path": ({"memo": _t("memo", fields=[{"path": "content.vals", "required": True}])},
              r"memo\.yaml.*content\.vals.*vals"),
     "selector_types": ({"memo": _t("memo", fields=[{"path": "sources[].selectors", "selector_types": ["nope"]}])},
                        r"memo\.yaml.*selector_types.*nope"),
+    "kinds": ({"memo": _t("memo", fields=[{"path": "about", "kinds": ["nope"]}])}, r"memo\.yaml.*kinds.*nope"),
+    # прежнее имя правила читается как kinds (templates.normalize)
     "entity_classes": ({"memo": _t("memo", fields=[{"path": "about", "entity_classes": ["nope"]}])},
-                       r"memo\.yaml.*entity_classes.*nope"),
+                       r"memo\.yaml.*kinds.*nope"),
     "links_allowed": ({"memo": _t("memo", links={"allowed": ["refines", "nope"]})}, r"memo\.yaml.*links.*nope"),
     "links_required_rel": ({"memo": _t("memo", links={"required": [{"rel": "nope"}]})}, r"memo\.yaml.*links.*nope"),
+    "links_to_kinds": ({"memo": _t("memo", links={"required": [{"rel": "about", "to_kinds": ["nope"]}]})},
+                       r"memo\.yaml.*to_kinds.*nope"),
     "links_to_classes": ({"memo": _t("memo", links={"required": [{"rel": "about", "to_classes": ["nope"]}]})},
-                         r"memo\.yaml.*to_classes.*nope"),
+                         r"memo\.yaml.*to_kinds.*nope"),
     "pair_twice": ({"memo": _t("memo", applies_to="memo"), "memo_two": _t("memo_two", applies_to="memo")},
                    r"memo_two\.yaml.*atom memo.*memo"),
     "code_twice_in_pack": ({"memo": _t("memo"), "memo_copy": _t("memo")}, r"memo_copy\.yaml.*memo.*memo\.yaml"),
@@ -96,7 +100,7 @@ def test_bad_rule_path_is_rejected(tmp_path, path, match):
 def test_check_path_returns_last_field():
     assert packs.check_path("content.values", "atom")["multivalued"] is True
     assert packs.check_path("sources[].selectors", "atom")["range"] == "Selector"
-    assert packs.check_path("edition_of", "entity")["pattern"].startswith("^(ent:")
+    assert packs.check_path("edition_of", "atom")["pattern"].startswith("^((atm|ent):")
     assert packs.check_path("rel", "link")["required"] is True
 
 
@@ -171,9 +175,10 @@ def test_kind_without_template_gets_only_interfaces(pg, monkeypatch):
     assert set(rules.fields) == {"label", "summary_plain", "sources", "sources[].selectors",
                                  "content.values[].unit", "content.values[].qualifiers[].unit",
                                  "content.table.columns[].unit", "content.formula.symbols[].unit", "qualifiers[].unit"}
-    nothing = templates.rules_for(active, "entity", "document")             # у сущностей шаблонов нет
-    assert nothing == templates.Rules(templates=(), fields={}, allowed=None, required_links=(),
-                                      high_risk=frozenset())
+    # объект — атом вида семьи object: его шаблон расширяет object, тот снимает обязательность пояснения и источника
+    document = templates.rules_for(active, "atom", "document", families=vocab.families(pg))
+    assert document.templates == (*INTERFACES, "object@1.0.0", "document@1.0.0")
+    assert document.fields["summary_plain"]["required"] is False and document.fields["sources"]["required"] is False
 
 
 def test_descendant_rule_replaces_interface_rule(pg, monkeypatch, tmp_path):

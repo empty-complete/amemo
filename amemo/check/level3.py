@@ -4,11 +4,11 @@
 - словарь величин: код, которого нет в загруженной схеме property, — unknown_property (если схема не пуста);
 - диапазон: amount и границы переводятся в единицу понятия; вне [plausible_min, plausible_max] — out_of_range,
   перевести нельзя — unit_mismatch;
-- согласие: атомы об одной сущности с той же величиной, теми же уточнениями и пересекающимися сроками, но другим
+- согласие: атомы об одной записи с той же величиной, теми же уточнениями и пересекающимися сроками, но другим
   значением, — conflict (замечание и риск). Соперники — текущие атомы базы в рабочих статусах и атомы пачки.
 
-Сущность в about: @имя пачки, ent:<uuid> или ent:<ключ> записи базы (у правки сущности пачки — её id). Новая
-сущность пачки по ent:<ключ> не ссылается: уровень 1 даёт ей ref_unknown. Ссылка, не нашедшая записи, пропускается.
+Цель about — любой атом (спецификация objects-as-atoms, разд. 2.3): @имя пачки, atm:/ent:<uuid> или <ключ> записи
+базы (у правки записи пачки — её id). Новая запись пачки по ключу не ссылается: уровень 1 даёт ей ref_unknown.
 База только читается. Ссылки about, не нашедшие записи, пропускаются: ref_unknown уже дал уровень 1.
 """
 from __future__ import annotations
@@ -88,8 +88,8 @@ class _Level3:
 
     # --- согласие ---
 
-    def entity(self, ref) -> tuple | None:
-        """Тождество сущности по ссылке about: запись базы или запись пачки без id; нет такой — None."""
+    def about_target(self, ref) -> tuple | None:
+        """Тождество цели ссылки about: запись базы или запись пачки без id; нет такой — None."""
         if not isinstance(ref, str):
             return None
         if ref.startswith("@"):
@@ -97,22 +97,20 @@ class _Level3:
             if i is None:
                 return None
             item = self.batch.items[i]
-            if item.target != "entity":
-                return None
             return ("db", item.record_id) if item.record_id else ("item", i)
         if ref not in self.found:
             prefix, _, rest = ref.partition(":")
             found = None
-            if TARGET.get(prefix) == "entity":
+            if TARGET.get(prefix) == "atom":
                 by = "id" if UUID7.fullmatch(rest) else "key"
-                row = self.conn.execute(f"SELECT id FROM entity WHERE {by} = %s", (rest,)).fetchone()
+                row = self.conn.execute(f"SELECT id FROM atom WHERE {by} = %s", (rest,)).fetchone()
                 found = row[0] if row else None
             self.found[ref] = found
         return None if self.found[ref] is None else ("db", self.found[ref])
 
     def about(self, item: Prepared) -> set[tuple]:
         refs = item.payload.get("about") or []
-        return {e for e in map(self.entity, refs) if e is not None}
+        return {e for e in map(self.about_target, refs) if e is not None}
 
     def agreement(self) -> dict[str, list[str]]:
         mine = {it.label: self.about(it) for it in self.atoms}
@@ -143,16 +141,16 @@ class _Level3:
             if found:
                 risks[item.label] = ["conflict"]
                 self.add("conflict", item.label,
-                         "Another value of the same property for the same entity under the same conditions: "
+                         "Another value of the same property for the same record under the same conditions: "
                          + ", ".join(found) + ".", candidates=[{"ref": ref, "suggest": "contradicts"} for ref in found])
         return risks
 
     def stored(self, entities: set) -> list[tuple[uuid.UUID, dict, set]]:
-        """Текущие ревизии атомов в рабочих статусах об этих сущностях: (id атома, их величины, их сущности)."""
+        """Текущие ревизии атомов в рабочих статусах о этих записях: (id атома, их величины, их цели about)."""
         rows = self.conn.execute(
-            "SELECT c.atom_id, c.payload, ab.entity_id FROM atom_about ab "
+            "SELECT c.atom_id, c.payload, ab.about_id FROM atom_about ab "
             "JOIN atom_current c ON c.id = ab.revision_id JOIN atom a ON a.id = c.atom_id "
-            "WHERE ab.entity_id = ANY(%s) AND a.status = ANY(%s)", (list(entities), list(LIVE))).fetchall()
+            "WHERE ab.about_id = ANY(%s) AND a.status = ANY(%s)", (list(entities), list(LIVE))).fetchall()
         merged: dict[uuid.UUID, tuple[dict, set]] = {}
         for atom_id, payload, entity_id in rows:
             merged.setdefault(atom_id, (payload, set()))[1].add(("db", entity_id))

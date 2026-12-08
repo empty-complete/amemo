@@ -185,6 +185,7 @@ class CheckCode(str, Enum):
     schema = "schema"
     unknown_code = "unknown_code"
     ref_unknown = "ref_unknown"
+    deprecated_target = "deprecated_target"
     template = "template"
     ucum = "ucum"
     unit_required = "unit_required"
@@ -1828,7 +1829,7 @@ class PropertyCard(ConfiguredBaseModel):
 
 class BundleManifest(ConfiguredBaseModel):
     """
-    Манифест подборки amem.bundle/1 (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.
+    Манифест подборки amem.bundle/2 (импорт читает и /1) (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
 
@@ -1852,7 +1853,7 @@ class BundleManifest(ConfiguredBaseModel):
 
     @field_validator('format')
     def pattern_format(cls, v):
-        pattern=re.compile(r"^amem\.bundle/1$")
+        pattern=re.compile(r"^amem\.bundle/[12]$")
         if isinstance(v, list):
             for element in v:
                 if isinstance(element, str) and not pattern.fullmatch(element):

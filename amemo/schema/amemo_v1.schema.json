@@ -752,7 +752,7 @@
     },
     "BundleManifest": {
       "additionalProperties": false,
-      "description": "Манифест подборки amem.bundle/1 (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.",
+      "description": "Манифест подборки amem.bundle/2 (импорт читает и /1) (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.",
       "properties": {
         "agent": {
           "pattern": "^(person|model):[a-z0-9_.-]+$",
@@ -773,7 +773,7 @@
           "type": "string"
         },
         "format": {
-          "pattern": "^amem\\.bundle/1$",
+          "pattern": "^amem\\.bundle/[12]$",
           "type": "string"
         },
         "packs": {
@@ -1137,6 +1137,7 @@
         "schema",
         "unknown_code",
         "ref_unknown",
+        "deprecated_target",
         "template",
         "ucum",
         "unit_required",

@@ -1,14 +1,14 @@
 """Уровень 4 автопроверки — дубли (спецификация подпроекта 3, разд. 6).
 
-Кандидаты — текущие записи базы того же вида атома (класса сущности) в рабочих статусах, кроме самой записи и
+Кандидаты — текущие записи базы того же вида атома в рабочих статусах, кроме самой записи и
 записей, которые правит эта же пачка (их новые тела сравниваются внутри пачки). Каналы:
 - текст: лексемы подписи через «или» — до CANDIDATES кандидатов, схожесть — token_sort_ratio нормализованных
-  подписей; у сущности — лучшая пара среди подписей и aliases;
+  подписей — лучшая пара среди подписей и aliases (у бывшего объекта, как прежде у сущности, они есть);
 - вектор: вектор поискового документа тела против свежих векторов активной модели, схожесть = 1 − cosine distance.
 Внутри пачки записи сравниваются попарно, текстом: дубль отмечается у более поздней.
 
 Итог по кандидату: duplicate (warning) — выше порога дубля в любом канале, related (info) — выше порога связи,
-не больше RELATED. Без вектора работает только текст, причина — в возвращаемом degraded. База только читается;
+не больше RELATED. Подсказка дубля одна для всех записей — merge (спецификация objects-as-atoms, разд. 2.6). Без вектора работает только текст, причина — в возвращаемом degraded. База только читается;
 журнал выдачи (retrieval) не пишется — это не поиск пользователя.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ REL_VECTOR = 0.80
 CANDIDATES = 20
 RELATED = 5
 LIVE = ("draft", "needs_review", "auto_verified", "verified")
-SUGGEST = {"atom": "merge", "entity": "same_as"}
+SUGGEST = {"atom": "merge"}
 _PUNCT = re.compile(r"[^\w\s]+")
 _SPACE = re.compile(r"\s+")
 
@@ -89,11 +89,10 @@ def _normalize(text: str) -> str:
 
 
 def _names(payload: dict, target: str) -> list[str]:
-    """Подписи на всех языках, у сущности — и aliases; нормализованные, без пустых."""
+    """Подписи на всех языках и aliases; нормализованные, без пустых."""
     label = payload.get("label")
     names = [v for v in label.values() if isinstance(v, str)] if isinstance(label, dict) else []
-    if target == "entity":
-        names += [a for a in payload.get("aliases") or [] if isinstance(a, str)]
+    names += [a for a in payload.get("aliases") or [] if isinstance(a, str)]
     return [n for n in map(_normalize, names) if n]
 
 
@@ -153,7 +152,7 @@ def _vector_channel(conn, items: list[Prepared], edited: set, found: dict, expli
         if not document:
             continue
         vector = next(vectors)
-        filters = {"kind": item.code} if item.target == "atom" else {"entity_class": item.code}
+        filters = {"kind": item.code}
         exclude = (item.target, item.record_id) if item.record_id is not None else None
         for row in search._vector(conn, vector, model[0], target=item.target, statuses=LIVE,
                                   exclude=exclude, **filters)[:CANDIDATES]:
@@ -195,7 +194,7 @@ def _report(report: Report, item: Prepared, found: dict[str, dict]) -> None:
     if dup:
         report.add(LEVEL, "warning", "duplicate", item.label,
                    "Looks like " + ", ".join(c["ref"] for c in dup)
-                   + (": a candidate for same_as." if item.target == "entity" else ": a candidate for a merge."),
+                   + ": a candidate for a merge.",
                    candidates=dup)
     if rel:
         report.add(LEVEL, "info", "related", item.label,

@@ -205,6 +205,8 @@ enums:
         annotations: {label_ru: "неизвестный код", label_en: "unknown code", definition_ru: "Нет кода вида, класса, связи или типа селектора в загруженных пакетах."}
       ref_unknown:
         annotations: {label_ru: "ссылка в никуда", label_en: "unknown reference", definition_ru: "Ссылка на запись, которой нет."}
+      deprecated_target:
+        annotations: {label_ru: "устаревший target", label_en: "deprecated target", definition_ru: "Предложение с target entity прочитано как атом вида семьи object."}
       template:
         annotations: {label_ru: "правило шаблона", label_en: "template", definition_ru: "Не выполнено правило поля шаблона."}
       ucum:
@@ -1056,10 +1058,10 @@ classes:
 
   BundleManifest:
     description: >-
-      Манифест подборки amem.bundle/1 (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав
+      Манифест подборки amem.bundle/2 (импорт читает и /1) (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав
       и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.
     attributes:
-      format: {required: true, pattern: '^amem\.bundle/1$'}
+      format: {required: true, pattern: '^amem\.bundle/[12]$'}
       created_at: {range: datetime, required: true}
       base_id:
         required: true

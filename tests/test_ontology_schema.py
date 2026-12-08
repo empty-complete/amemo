@@ -38,7 +38,7 @@ def test_field_rule_skip_if_set():
 
 
 def test_template_parameters():
-    body = {"code": "device", "version": "1.0.0", "target": "entity", "applies_to": "device",
+    body = {"code": "device", "version": "1.0.0", "target": "atom", "applies_to": "device",
             "parameters": [{"property": "mass", "required": True, "group": "body",
                             "default": {"amount": 1.0, "unit": "kg"},
                             "ask": {"ru": "изготовитель"}, "hint": {"ru": "паспорт"}, "when": {"ru": "всегда"}}]}

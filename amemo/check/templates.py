@@ -30,21 +30,28 @@ class Rules:
 
 
 def active(conn) -> dict[str, dict]:
-    """code → тело шаблона (с version) из template_active ⋈ template."""
+    """code → тело шаблона (с version) из template_active ⋈ template, в новом формате (normalize): шаблон класса
+    сущности — шаблон атома, расширяющий object."""
     rows = conn.execute("SELECT t.code, t.body FROM template_active a "
                         "JOIN template t ON t.code = a.code AND t.version = a.version ORDER BY t.code").fetchall()
-    return {code: body for code, body in rows}
+    return normalize({code: body for code, body in rows})
+
+
+OBJECT_INTERFACE = "object_interface"      # метка normalize, не поле схемы: packs.as_atom_templates её снимает
 
 
 def normalize(bodies: dict[str, dict]) -> dict[str, dict]:
     """Старый формат шаблона читается как новый (спецификация objects-as-atoms, разд. 4.1): target entity —
-    шаблон атома, расширяющий object; entity_classes — kinds, to_classes — to_kinds. Тело в таблице template не
-    меняется: body_hash загруженных версий тот же."""
+    шаблон атома, расширяющий object; entity_classes — kinds, to_classes — to_kinds. Интерфейс старого формата
+    (target entity без applies_to) действует только на виды семьи object (метка OBJECT_INTERFACE). Тело в таблице
+    template не меняется: body_hash загруженных версий тот же."""
     out = {}
     for code, body in bodies.items():
         body = dict(body)
         if body.get("target") == "entity":
             body["target"] = "atom"
+            if not body.get("applies_to"):
+                body[OBJECT_INTERFACE] = True
             if code != "object":
                 body["extends"] = ["object", *[e for e in body.get("extends") or [] if e != "object"]]
         if body.get("fields"):
@@ -78,10 +85,12 @@ def rules_for(active: dict[str, dict], target: str, code: str, *, families: dict
         order.append(name)
 
     of_target = {name: t for name, t in active.items() if t["target"] == target}
-    for name in sorted(n for n, t in of_target.items() if not t.get("applies_to") and not t.get("abstract")):
+    is_object = (families or {}).get(code) == "object"
+    for name in sorted(n for n, t in of_target.items() if not t.get("applies_to") and not t.get("abstract")
+                       and (is_object or not t.get(OBJECT_INTERFACE))):
         apply(name)
     own = next((name for name, t in of_target.items() if t.get("applies_to") == code), None)
-    if own is None and (families or {}).get(code) == "object" and "object" in of_target:
+    if own is None and is_object and "object" in of_target:
         own = "object"
     if own is not None:
         apply(own)

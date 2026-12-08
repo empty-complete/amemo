@@ -1,4 +1,5 @@
-"""Карточка сущности: состояния полей, признаки значения, предки по part_of, extra."""
+"""Свойства записи (amem.card/2) по профилю её вида: состояния полей, признаки значения, предки по part_of, extra.
+Объекты — атомы видов семьи object (пакет ontology: device, sensor; ядро: document)."""
 import os
 from pathlib import Path
 
@@ -20,8 +21,8 @@ def ready(pg, monkeypatch):
 
 
 def _entity(conn, label, cls, **fields):
-    done = records.commit(conn, [Item("entity", entity(label, cls=cls, **fields))], agent=PERSON)
-    return f"ent:{done.revisions[0].record_id}"
+    done = records.commit(conn, [Item("atom", entity(label, cls=cls, **fields))], agent=PERSON)
+    return f"atm:{done.revisions[0].record_id}"
 
 
 def _param(conn, about, prop, amount, unit, *, agent=MODEL, status="draft", **extra):
@@ -40,7 +41,7 @@ def _field(card, prop):
 def test_missing_and_known(ready):
     dev = _entity(ready, "Насос", "device")
     card = profile.card(ready, dev)
-    assert card["format"] == "amem.card/1" and card["profile"] == "device@1.0.0"
+    assert card["format"] == "amem.card/2" and card["profile"] == "device@1.0.0"
     assert [f["property"] for f in card["fields"]] == ["mass", "temperature"]
     assert _field(card, "mass")["state"] == "missing" and _field(card, "mass")["required"] is True
     assert _field(card, "temperature")["default"] == {"amount": 20, "unit": "Cel"}
@@ -99,7 +100,7 @@ def test_ancestors_by_part_of(ready):
     records.commit(ready, [], [{"rel": "part_of", "src": sensor, "dst": rack}], agent=PERSON)
     _param(ready, rack, "mass", 40, "kg")
     card = profile.card(ready, sensor)
-    assert [a["entity"]["ref"] for a in card["ancestors"]] == [rack]
+    assert [a["record"]["ref"] for a in card["ancestors"]] == [rack]
     assert _field(card["ancestors"][0], "mass")["state"] == "known"
     assert profile.card(ready, sensor, ancestors=False)["ancestors"] == []
     records.commit(ready, [], [{"rel": "part_of", "src": rack, "dst": sensor}], agent=PERSON)   # цикл
@@ -121,7 +122,7 @@ def test_known_signs_by_source_role_confidence(ready):
     assert f["confidence"] == 0.7 and f["source_role"] is None and f["sources"] == []
     card = profile.card(ready, dev)
     assert card["summary"]["states"] == {"known": 1, "missing": 1}
-    assert card["entity"]["entity_class"] == "device" and card["templates"] == ["device@1.0.0"]
+    assert card["record"]["kind"] == "device" and card["templates"][-2:] == ["object@1.0.0", "device@1.0.0"]
 
 
 def test_sensor_profile_inherits_device(ready):
@@ -153,9 +154,10 @@ def test_card_validates_against_model(ready):
     _param(ready, sensor, "mass", 15, "kg")
     _param(ready, sensor, "width", 2, "m")
     card = profile.card(ready, sensor)
-    model_v1.Card.model_validate(card)
+    model_v1.PropertyCard.model_validate(card)
     with pytest.raises(Exception):
-        model_v1.Card.model_validate({**card, "format": "amem.card/2"})
+        model_v1.PropertyCard.model_validate({**card, "format": "amem.card/1"})
+    model_v1.Card.model_validate(profile.as_card_v1(card))         # устаревший GET /entities/{ref}/card
 
 
 def test_two_preferred_disagree_and_deprecated_rank_ignored(ready):
@@ -226,7 +228,7 @@ def interface(ready, tmp_path, monkeypatch):
     """Профиль только из интерфейса (без applies_to) с величиной, которой нет в словаре."""
     from check_support import pack
     extra = pack(tmp_path / "iface", "iface", {"weighted": {
-        "code": "weighted", "version": "1.0.0", "target": "entity",
+        "code": "weighted", "version": "1.0.0", "target": "atom",
         "parameters": [{"property": "load", "required": True}]}})
     (extra / "vocab").mkdir()
     (extra / "vocab" / "property.yaml").write_text(
@@ -254,12 +256,12 @@ def test_unit_of_first_value_when_vocab_has_none(interface):
     assert _field(profile.card(interface, doc), "load")["state"] == "conflict"
 
 
-def test_rules_for_entity(ready):
-    rules = profile.rules_for_entity(ready, "sensor")
+def test_rules_for_kind(ready):
+    rules = profile.rules_for_kind(ready, "sensor")
     assert rules.templates[-2:] == ("device@1.0.0", "sensor@1.0.0")
     assert [p["property"] for p in rules.parameters] == ["mass", "temperature", "length"]
     assert rules.parameter_origins["temperature"] == "sensor@1.0.0"
-    assert profile.rules_for_entity(ready, "document").parameters == ()
+    assert profile.rules_for_kind(ready, "document").parameters == ()
 
 
 def test_conflict_atoms_are_live_candidates(ready):
@@ -297,8 +299,7 @@ def test_card_through_submit_review_and_rebuild(ready, store, docs, monkeypatch)
     monkeypatch.setenv("AMEMO_BACKEND", "none")
 
     def submit(body, agent, record_id=None):
-        done = check.submit(ready, store, docs, [Proposal(body.get("entity_class") and "entity" or "atom", body,
-                                                          record_id)], agent=agent)
+        done = check.submit(ready, store, docs, [Proposal("atom", body, record_id)], agent=agent)
         assert done.state == "approved", done.report
         return done
 
@@ -308,8 +309,8 @@ def test_card_through_submit_review_and_rebuild(ready, store, docs, monkeypatch)
                     content={"values": [value("mass", amount, "kg")]})
         return submit(body, agent, record_id)
 
-    done = submit({"ref": "@e", "entity_class": "sensor", "label": {"ru": "Датчик давления"}}, PERSON)
-    sensor = f"ent:{done.records[0]['record_id']}"
+    done = submit({"ref": "@e", "kind": "sensor", "label": {"ru": "Датчик давления"}}, PERSON)
+    sensor = f"atm:{done.records[0]['record_id']}"
     assert _field(profile.card(ready, sensor), "mass")["state"] == "missing"
 
     first = mass(3, MODEL).records[0]["record_id"]                 # черновик модели, источник сверен

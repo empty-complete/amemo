@@ -70,7 +70,7 @@ def test_rebuild_drops_stale_property_rows(pg):
 def test_rebuild_adds_missing_about_and_derived(pg):
     """atom_about и atom_derived защищены от удаления: перестройка только добавляет недостающие строки."""
     db.prepare(pg)
-    done = records.commit(pg, [Item("entity", entity("@doc")),
+    done = records.commit(pg, [Item("atom", entity("@doc")),
                                Item("atom", {**_param("@base", value("mass", 3, "kg")), "about": ["@doc"]}),
                                Item("atom", {**_param("@calc", value("mass", 6, "kg")),
                                              "derived_from": ["@base"]})], agent="person:alice")
