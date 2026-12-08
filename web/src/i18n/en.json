@@ -172,7 +172,11 @@
     "bundles": "Bundles",
     "sections": "Sections",
     "back": "Back",
-    "forward": "Forward"
+    "forward": "Forward",
+    "capture": "Capture",
+    "library": "Library",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
@@ -202,12 +206,12 @@
     "name": "Folder name",
     "move_title": "Move to",
     "drag": "Drag onto a folder on the left",
-    "width": "Folder panel width",
+    "width": "Sidebar width",
     "new_note": "New note",
     "open_list": "Open as list",
     "all_list": "All records as list",
     "collapse": "Collapse all folders",
-    "root_menu": "Folder panel: actions"
+    "root_menu": "Library: actions"
   },
   "records": {
     "empty": "Nothing here yet. Agents write to the base over MCP, and you can write the first note.",
