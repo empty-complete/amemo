@@ -1,6 +1,7 @@
 {
   "off": {
     "allow_clarity": false,
+    "independent_review": false,
     "enabled": false,
     "paused": false,
     "state": "off",
@@ -17,8 +18,8 @@
       },
       "reviewer": {
         "client": "claude-code",
-        "model": "claude-sonnet-5-5",
-        "source": "settings",
+        "model": "claude-opus-5-5",
+        "source": "keeper",
         "available": true,
         "reason": null
       }
@@ -31,16 +32,6 @@
       "error": null
     },
     "runs": [],
-    "unsupported_executors": [
-      {
-        "client": "cowork",
-        "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."
-      },
-      {
-        "client": "claude-code-cloud",
-        "reason": "Cloud routines cannot reach the local database."
-      }
-    ],
     "publication": {
       "enabled": true,
       "reason": null,
@@ -49,6 +40,7 @@
   },
   "idle": {
     "allow_clarity": false,
+    "independent_review": false,
     "enabled": true,
     "paused": false,
     "state": "idle",
@@ -72,8 +64,8 @@
       },
       "reviewer": {
         "client": "claude-code",
-        "model": "claude-sonnet-5-5",
-        "source": "settings",
+        "model": "claude-opus-5-5",
+        "source": "keeper",
         "available": true,
         "reason": null
       }
@@ -117,16 +109,6 @@
         "finished_at": "2026-12-04T03:30:00+00:00"
       }
     ],
-    "unsupported_executors": [
-      {
-        "client": "cowork",
-        "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."
-      },
-      {
-        "client": "claude-code-cloud",
-        "reason": "Cloud routines cannot reach the local database."
-      }
-    ],
     "publication": {
       "enabled": true,
       "reason": null,
@@ -135,6 +117,7 @@
   },
   "running": {
     "allow_clarity": false,
+    "independent_review": false,
     "enabled": true,
     "paused": false,
     "state": "running",
@@ -151,8 +134,8 @@
       },
       "reviewer": {
         "client": "claude-code",
-        "model": "claude-sonnet-5-5",
-        "source": "settings",
+        "model": "claude-opus-5-5",
+        "source": "keeper",
         "available": true,
         "reason": null
       }
@@ -181,16 +164,6 @@
         "finished_at": null
       }
     ],
-    "unsupported_executors": [
-      {
-        "client": "cowork",
-        "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."
-      },
-      {
-        "client": "claude-code-cloud",
-        "reason": "Cloud routines cannot reach the local database."
-      }
-    ],
     "publication": {
       "enabled": true,
       "reason": null,
@@ -199,6 +172,7 @@
   },
   "paused": {
     "allow_clarity": false,
+    "independent_review": false,
     "enabled": true,
     "paused": true,
     "state": "paused",
@@ -222,8 +196,8 @@
       },
       "reviewer": {
         "client": "claude-code",
-        "model": "claude-sonnet-5-5",
-        "source": "settings",
+        "model": "claude-opus-5-5",
+        "source": "keeper",
         "available": true,
         "reason": null
       }
@@ -267,16 +241,6 @@
         "finished_at": "2026-12-04T03:30:00+00:00"
       }
     ],
-    "unsupported_executors": [
-      {
-        "client": "cowork",
-        "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."
-      },
-      {
-        "client": "claude-code-cloud",
-        "reason": "Cloud routines cannot reach the local database."
-      }
-    ],
     "publication": {
       "enabled": true,
       "reason": null,
@@ -285,6 +249,7 @@
   },
   "waiting": {
     "allow_clarity": false,
+    "independent_review": true,
     "enabled": true,
     "paused": false,
     "state": "idle",
@@ -295,9 +260,11 @@
       "finished_at": "2026-12-04T03:35:00+00:00",
       "result": "done",
       "label": "The pass finished.",
-      "reasons": ["model_unattested"],
+      "reasons": [
+        "model_unattested"
+      ],
       "reason_labels": [
-        "Automatic publication needs two different observed models. Choose Codex (OpenAI API) or Claude Code for both roles. Pending proposals remain available."
+        "Checking by another model needs both models confirmed by their runs (Claude Code or the OpenAI API). Proposals wait."
       ]
     },
     "executors": {
@@ -342,24 +309,15 @@
         "finished_at": "2026-12-04T03:30:00+00:00"
       }
     ],
-    "unsupported_executors": [
-      {
-        "client": "cowork",
-        "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."
-      },
-      {
-        "client": "claude-code-cloud",
-        "reason": "Cloud routines cannot reach the local database."
-      }
-    ],
     "publication": {
       "enabled": false,
       "reason": "model_unattested",
-      "label": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) or Claude Code for both roles. Pending proposals remain available."
+      "label": "Checking by another model needs both models confirmed by their runs (Claude Code or the OpenAI API). Proposals wait."
     }
   },
   "failed": {
     "allow_clarity": false,
+    "independent_review": false,
     "enabled": true,
     "paused": false,
     "state": "idle",
@@ -370,8 +328,12 @@
       "finished_at": "2026-12-04T03:35:00+00:00",
       "result": "failed",
       "label": "The pass failed; the interval will be read again next time.",
-      "reasons": ["model_unavailable"],
-      "reason_labels": ["The model was unavailable; the next pass will try again."]
+      "reasons": [
+        "model_unavailable"
+      ],
+      "reason_labels": [
+        "The model was unavailable; the next pass will try again."
+      ]
     },
     "executors": {
       "linker": {
@@ -383,8 +345,8 @@
       },
       "reviewer": {
         "client": "claude-code",
-        "model": "claude-sonnet-5-5",
-        "source": "settings",
+        "model": "claude-opus-5-5",
+        "source": "keeper",
         "available": true,
         "reason": null
       }
@@ -411,16 +373,6 @@
         "label": "Linker run failed.",
         "started_at": "2026-12-04T03:30:00+00:00",
         "finished_at": "2026-12-04T03:30:00+00:00"
-      }
-    ],
-    "unsupported_executors": [
-      {
-        "client": "cowork",
-        "reason": "Cowork runs the local MCP server only in an interactive Claude-app session."
-      },
-      {
-        "client": "claude-code-cloud",
-        "reason": "Cloud routines cannot reach the local database."
       }
     ],
     "publication": {
