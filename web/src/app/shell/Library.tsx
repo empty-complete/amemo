@@ -614,5 +614,3 @@ export function Library() {
     </section>
   );
 }
-
-export { Library as Folders };

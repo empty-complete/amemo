@@ -264,9 +264,7 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
   const { query, scope, owner, session } = useConnections();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (
-      document.activeElement?.matches(".bar__chat, .keeper-status__button, [aria-controls=agent-chat-panel]")
-    )
+    if (document.activeElement?.matches(".sidebar__keeper, [aria-controls=agent-chat-panel]"))
       heading.current?.focus({ preventScroll: true });
   }, []);
   const selected = keeperOf(query.data);

@@ -47,6 +47,8 @@ test("one personal keeper serves the panel and status bar, including when a sepa
     ).toBeVisible(),
   );
   const bar = screen.getByRole("contentinfo");
+  expect(within(bar).queryByRole("button")).toBeNull();
+  expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
   expect(bar).toHaveTextContent("Codex");
   expect(bar).toHaveTextContent("Idle");
   expect(bar).not.toHaveTextContent("Claude");

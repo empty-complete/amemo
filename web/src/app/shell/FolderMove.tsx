@@ -31,11 +31,9 @@ export function useFolderMove(folders: Folder[] | undefined) {
     const row = document.querySelector<HTMLElement>(`[data-folder-path="${CSS.escape(focus)}"]`);
     if (row) {
       row.focus();
-      // A rewritten filter closes the narrow drawer. Its hidden link cannot receive focus.
+      // A rewritten filter closes the narrow column. Its hidden link cannot receive focus.
       if (document.activeElement !== row) {
-        document
-          .querySelector<HTMLButtonElement>('button[aria-controls="folders"][aria-expanded="false"]')
-          ?.focus();
+        document.querySelector<HTMLButtonElement>('.bar__menu[aria-expanded="false"]')?.focus();
       }
       setFocus(null);
     }

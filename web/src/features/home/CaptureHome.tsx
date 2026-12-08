@@ -53,7 +53,7 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
       const noteRef = active instanceof HTMLElement ? active.dataset.thoughtRef : undefined;
       const selector = noteRef
         ? ".thought-suggestions h2"
-        : [searchInput, ".map-entry-desktop", ".map-entry"].find((candidate) => active?.closest(candidate));
+        : [searchInput, ".map-entry"].find((candidate) => active?.closest(candidate));
       if (selector) returnFocus.set(state.__TSR_index, { key: state.__TSR_key, selector, noteRef });
       else returnFocus.delete(state.__TSR_index);
     });
