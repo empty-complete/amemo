@@ -487,9 +487,11 @@ def test_card(serve, world):
     client = serve()
     body = contract.check(client.get(f"{V1}/entities/{world.sensor}/card"), "/entities/{ref}/card")
     assert body["format"] == "amem.card/1"
-    assert body["entity"] == {"ref": world.sensor, "label": "Датчик ветра", "entity_class": "artifact"}
+    assert body["entity"] == {"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact",
+                              "entity_class": "artifact"}
     assert [a["ref"] for a in body["ancestors"]] == [world.area, world.station]   # от корня
-    assert body["ancestors"][0] == {"ref": world.area, "label": "Площадка", "entity_class": "project"}
+    assert body["ancestors"][0] == {"ref": world.area, "label": "Площадка", "kind": "project",
+                                    "entity_class": "project"}
     flat = contract.check(client.get(f"{V1}/entities/ent:sensor/card", params={"ancestors": "false"}),
                           "/entities/{ref}/card")
     assert flat["ancestors"] == []
@@ -499,6 +501,24 @@ def test_card(serve, world):
     problem(client.get(f"{V1}/entities/ent:no_such/card"), 404, "not_found", "/entities/{ref}/card")
     problem(client.get(f"{V1}/entities/{world.sensor}/card", params={"ancestors": "может"}), 400, "bad_request",
             "/entities/{ref}/card")
+
+
+def test_properties_route_and_deprecated_card_alias(serve, world):
+    client = serve()
+    new = client.get(f"{V1}/records/{world.sensor}/properties")
+    body = contract.check(new, "/records/{ref}/properties")
+    assert body["format"] == "amem.card/2"
+    assert body["record"] == {"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}
+    assert "Deprecation" not in new.headers
+    old = client.get(f"{V1}/entities/{world.sensor.replace('atm:', 'ent:')}/card")
+    assert old.status_code == 200 and old.json()["format"] == "amem.card/1"
+    assert old.headers["Deprecation"] == "true" and "2027" in old.headers["Sunset"]
+    listed = client.get(f"{V1}/records", params={"target": "entity"})
+    assert listed.status_code == 200 and listed.headers["Deprecation"] == "true"
+    assert all(i["ref"].startswith("atm:") for i in listed.json()["items"])
+    assert "Deprecation" not in client.get(f"{V1}/records").headers
+    vocab = client.get(f"{V1}/vocab/entity_class")
+    assert vocab.headers["Deprecation"] == "true" and "artifact" in {e["code"] for e in vocab.json()}
 
 
 def test_card_fields_have_property_labels_and_text_prompts(serve, pg, monkeypatch):

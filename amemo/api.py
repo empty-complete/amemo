@@ -809,26 +809,37 @@ def pick(conn: psycopg.Connection, text, *, target=None) -> str:
 
 # --- карточка и граф ---
 
-def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
-    """Card (amem.card/1, устаревший GET /entities/{ref}/card до 0.3.0): свойства любой записи (profile.card,
-    amem.card/2) в прежней форме; поля профиля с подписями величин; предки свёрнуты в RefLabel, от корня."""
-    full = profile.as_card_v1(profile.card(conn, _ref(ref), ancestors=_bool(ancestors, "ancestors", default=True)))
-    properties = {code: _text(data.get("label")) for code, data in conn.execute(
+def properties(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
+    """PropertyCard (amem.card/2, GET /records/{ref}/properties): свойства любой записи по профилю её вида
+    (profile.card); поля профиля с подписями величин; предки свёрнуты в RefLabel, от корня."""
+    full = profile.card(conn, _ref(ref), ancestors=_bool(ancestors, "ancestors", default=True))
+    labels = {code: _text(data.get("label")) for code, data in conn.execute(
         "SELECT code, data FROM concept WHERE scheme = 'property' AND code = ANY(%s)",
         ([f["property"] for f in full["fields"]],)).fetchall()}
     fields = []
     for field in full["fields"]:
         field = {**field, **{key: _text(field.get(key)) for key in ("ask", "hint", "when")}}
-        if properties.get(field["property"]):
-            field["label"] = properties[field["property"]]
+        if labels.get(field["property"]):
+            field["label"] = labels[field["property"]]
         fields.append(field)
 
-    def entity(view: dict) -> dict:
-        return {"ref": view["ref"], "label": _text(view["label"]) or view["ref"],
-                "entity_class": view["entity_class"]}
+    def record(view: dict) -> dict:
+        return {"ref": view["ref"], "label": _text(view["label"]) or view["ref"], "kind": view["kind"]}
 
-    return {**full, "entity": entity(full["entity"]), "fields": fields,
-            "ancestors": [entity(parent["entity"]) for parent in reversed(full["ancestors"])]}
+    return {**full, "record": record(full["record"]), "fields": fields,
+            "ancestors": [record(parent["record"]) for parent in reversed(full["ancestors"])]}
+
+
+def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
+    """Card (amem.card/1, устаревший GET /entities/{ref}/card до 0.3.0): то же, что properties, в прежней форме —
+    запись в поле entity, вид ещё и в entity_class."""
+    out = properties(conn, ref, ancestors=ancestors)
+
+    def entity(view: dict) -> dict:
+        return {**view, "entity_class": view["kind"]}
+
+    return {**{k: v for k, v in out.items() if k != "record"}, "format": profile.FORMAT_V1,
+            "entity": entity(out["record"]), "ancestors": [entity(a) for a in out["ancestors"]]}
 
 
 def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project=None, rels=None,
