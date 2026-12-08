@@ -13,7 +13,7 @@ for (const mode of ["2D", "3D"]) {
     const search = await page.request.get("/api/v1/search", { params: { q: "Датчик влажности В-2" } });
     const { items } = await search.json();
     const hub = items.find(
-      (r: { ref: string; label: string }) => r.ref.startsWith("ent:") && r.label === "Датчик влажности В-2",
+      (r: { ref: string; label: string }) => r.ref.startsWith("atm:") && r.label === "Датчик влажности В-2",
     );
     expect(hub).toBeDefined();
     const params = { ref: hub.ref, depth: 1 };

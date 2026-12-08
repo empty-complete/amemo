@@ -34,7 +34,7 @@ export function MapCard({
   const panelId = useId();
   // временный атом (@new-…) ещё не записана — читать нечего
   const rec = useQuery({ ...q.record(node.id), retry: false, enabled: !node.id.startsWith("@") });
-  const vocab = useQuery(q.vocab(node.object ? "entity_class" : "kind"));
+  const vocab = useQuery(q.vocab("kind"));
   const p = rec.data?.payload as
     | { summary_plain?: LangString; description?: LangString; body?: LangString }
     | undefined;
@@ -43,14 +43,10 @@ export function MapCard({
   return (
     <section
       className={floating ? "mapcard home__card" : "mapcard"}
-      aria-label={t("map.selected", { context: node.object ? "entity" : "atom" })}
+      aria-label={node.object ? t("map.selected_entity") : t("map.selected_atom")}
     >
       <div className="mapcard__top">
-        <KindChip
-          kind={node.kind}
-          target={node.object ? "entity" : "atom"}
-          label={kindLabel(vocab.data, node.kind, i18n.language)}
-        />
+        <KindChip kind={node.kind} label={kindLabel(vocab.data, node.kind, i18n.language)} />
         {rec.data?.recorded_at && (
           <time
             className="muted mapcard__meta"

@@ -34,3 +34,8 @@ test("pack kinds without records are hidden; notes, own kinds and kinds in use s
   ];
   expect(personKinds(all).map((x) => x.code)).toEqual(["note", "norm", "field_reading", "fact"]);
 });
+
+test("preset object kinds (project, person, …) stay in the list even without records", () => {
+  const project = { ...kind("project", "core", 0), family: "object" as const };
+  expect(personKinds([kind("decision", "core", 0), project]).map((x) => x.code)).toEqual(["project"]);
+});

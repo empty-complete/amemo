@@ -112,7 +112,7 @@ test("папки: запись из дерева, папка списком из
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
   await nav.getByRole("button", { name: "Раскрыть «Станция 2024»" }).click();
   await nav.getByRole("link", { name: /Корпус МС-1 из алюминия/ }).click();
-  await expect(page).toHaveURL(/\/(atom|entity)\//);
+  await expect(page).toHaveURL(/\/atom\//);
   // в центре — запись, а не список папки
   await expect(page.locator(".page-head")).toHaveCount(0);
   if (isMobile) {

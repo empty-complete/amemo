@@ -5,7 +5,6 @@ import { type LangString, pickText } from "../../ui/lang";
 type Qualifier = { property: string; label?: LangString; value_text?: string | null };
 export interface AtomPayload {
   kind?: string;
-  entity_class?: string;
   label: LangString;
   summary_plain?: LangString | null;
   description?: LangString | null;
@@ -49,11 +48,10 @@ export function recordToDocument(
   sources: SourceLike[] = [],
   lang = "ru",
 ): string {
-  const head: Record<string, unknown> = { kind: p.kind ?? p.entity_class ?? "note" };
-  // у атома «о чём» и теги в шапке всегда, пустые тоже: видно, что их можно заполнить
-  const atom = !p.entity_class;
+  const head: Record<string, unknown> = { kind: p.kind ?? "note" };
+  // «о чём» и теги в шапке всегда, пустые тоже: видно, что их можно заполнить
   if (about.length) head.about = about.map((a) => `[[${a.label}]]`).join(", ");
-  else if (atom) head.about = null;
+  else head.about = null;
   const s = sources[0];
   if (s?.object_name) {
     head.source = s.object_name;
@@ -61,7 +59,7 @@ export function recordToDocument(
     if (page) head.page = page.label ?? String(page.value);
   }
   if (p.tags?.length) head.tags = p.tags;
-  else if (atom) head.tags = [];
+  else head.tags = [];
   if (p.basis) head.basis = p.basis;
   for (const q of p.qualifiers ?? []) if (q.value_text) head[q.property] = q.value_text;
   // [[…]] в YAML — строка в кавычках; в документе их не видно, как в Obsidian.

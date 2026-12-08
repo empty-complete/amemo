@@ -9,7 +9,6 @@ import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { useDebounced, useSuggest } from "../write/Suggest";
 import { kindChoice, kindCode } from "./kindChoice";
-import { kindLabel } from "./RecordList";
 import "../palette/palette.css";
 
 type Status = components["schemas"]["Status"];
@@ -86,7 +85,7 @@ function ObjectFilter({ value, onChange }: { value?: string; onChange: (v?: stri
   const { t, i18n } = useTranslation();
   const [text, setText] = useState("");
   const query = useDebounced(text);
-  const hits = useQuery({ ...q.pick("entity", query), enabled: !value });
+  const hits = useQuery({ ...q.pick("atom", query), enabled: !value });
   const chosen = useQuery({ ...q.record(value ?? ""), enabled: !!value });
   if (value) {
     const label =
@@ -144,7 +143,6 @@ export function RecordFilters({
 }) {
   const { t, i18n } = useTranslation();
   const kinds = useQuery(q.vocab("kind"));
-  const classes = useQuery(q.vocab("entity_class"));
   const set = (patch: Partial<RecordFilter>) => onChange({ ...value, ...patch });
   const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
   const status = value.status?.[0] ?? "";
@@ -166,15 +164,6 @@ export function RecordFilters({
             </option>
           ))}
         </optgroup>
-        {!value.target && (
-          <optgroup label={t("filters.classes")}>
-            {classes.data?.map((k) => (
-              <option key={k.code} value={k.code}>
-                {kindLabel(classes.data, k.code, i18n.language)}
-              </option>
-            ))}
-          </optgroup>
-        )}
       </select>
       <select
         className="fld recfilters__sel"

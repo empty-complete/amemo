@@ -18,7 +18,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
   const capture = useRef<CaptureCommands>(null);
   const navigate = useNavigate();
   const place = useWritePlace();
-  const about = place.ref?.startsWith("ent:") ? place.ref : null;
+  const about = place.ref; // «о чём» — любая запись: объект — атом предустановленного вида
   useEffect(() => {
     placeStore.bindEditors({
       capture: () => {

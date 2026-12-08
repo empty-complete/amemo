@@ -1,13 +1,13 @@
-import type { components } from "../../api/schema";
+import type { components } from "../../../api/schema";
 
-export type Card = components["schemas"]["Card"];
+export type Card = components["schemas"]["PropertyCard"];
 export type CardField = components["schemas"]["CardField"];
 export type State = CardField["state"];
 
 export const ORDER: State[] = ["known", "conflict", "asked", "missing", "na"];
 
 /**
- * Сводка карточки amem.card/1: счёт по состояниям, обязательные без значения, группы в порядке полей профиля.
+ * Сводка свойств amem.card/2: счёт по состояниям, обязательные без значения, группы в порядке полей профиля.
  * name — имя поля для списка обязательных (по умолчанию подпись службы или код).
  */
 export function summarize(card: Card, name: (f: CardField) => string = (f) => f.label ?? f.property) {

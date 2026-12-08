@@ -51,7 +51,7 @@ export function ReviewPage({
   const [already, setAlready] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
   const grouping: Grouping = group === "source" ? "source" : "time";
-  const names = useMemo(() => ({ none: t("review.no_source"), entities: t("review.entities") }), [t]);
+  const names = useMemo(() => ({ none: t("review.no_source") }), [t]);
   const firstPage = list.data?.pages[0];
   const loaded = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const items = useMemo(() => loaded.filter((i) => !pending.has(i.id)), [loaded, pending]);
@@ -194,7 +194,7 @@ export function ReviewPage({
           <option value="">{t("review.all_docs")}</option>
           {facet.docs.map((d) => (
             <option key={d.key} value={d.key}>
-              {d.key === "-" ? names.none : d.key === "ent" ? names.entities : d.name} · {d.count}
+              {d.key === "-" ? names.none : d.name} · {d.count}
             </option>
           ))}
         </PillSelect>
