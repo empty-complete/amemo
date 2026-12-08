@@ -33,35 +33,25 @@ export interface MapModel {
   truncated: boolean;
 }
 
-// Core rel codes permitting explicit atom-to-atom links, excluding containment.
-const atomFanRelations = new Set([
-  "answers",
-  "contradicts",
-  "depends_on",
-  "example_of",
-  "refines",
-  "same_as",
-  "see_also",
-  "supersedes",
-]);
+/** Radius of a record without links, graph units. */
+export const POINT_RADIUS = 2.6;
 
-export const ATOM_POINT_RADIUS = 2.6;
-
-function atomRadius(neighbours: number) {
-  // Isolates and leaves keep their point. Sublinear growth keeps large fans legible at Fit.
-  const growth = 1.2 * (Math.sqrt(Math.max(1, neighbours)) - 1);
-  return Math.min(4 * ATOM_POINT_RADIUS, ATOM_POINT_RADIUS + growth);
+/**
+ * One size rule for every record, objects included: the radius grows with the number of distinct neighbours over
+ * any displayed link, «о чём» too. No links — a dot; growth is sublinear so hubs stay legible at Fit; the cap is
+ * four dots. Kinds differ by family colour only.
+ */
+export function nodeRadius(neighbours: number) {
+  return Math.min(4 * POINT_RADIUS, POINT_RADIUS + 1.2 * (Math.sqrt(1 + neighbours) - 1));
 }
 
 export function buildMap(g: Graph): MapModel {
   const records = new Map<string, Graph["nodes"][number]>();
   const neighbours = new Map<string, Set<string>>();
-  const atomNeighbours = new Map<string, Set<string>>();
   for (const n of g.nodes) {
     if (records.has(n.ref)) continue;
     records.set(n.ref, n);
     neighbours.set(n.ref, new Set());
-    if (n.family !== "object") atomNeighbours.set(n.ref, new Set());
   }
   const links: Link[] = [];
   const seen = new Set<string>();
@@ -73,12 +63,6 @@ export function buildMap(g: Graph): MapModel {
     links.push({ source: src, target: dst, rel });
     neighbours.get(src)?.add(dst);
     neighbours.get(dst)?.add(src);
-    const a = atomNeighbours.get(src);
-    const b = atomNeighbours.get(dst);
-    if (a && b && atomFanRelations.has(rel)) {
-      a.add(dst);
-      b.add(src);
-    }
   }
   const nodes: MapNode[] = Array.from(records.values(), (n) => {
     const object = n.family === "object";
@@ -94,9 +78,7 @@ export function buildMap(g: Graph): MapModel {
       degree,
       depth: n.depth ?? 0,
       author: n.author ?? "unknown",
-      r: object
-        ? Math.min(14, 5 + 1.6 * Math.sqrt(degree))
-        : atomRadius(atomNeighbours.get(n.ref)?.size ?? 0),
+      r: nodeRadius(neighbours.get(n.ref)?.size ?? 0),
     };
   });
   return {

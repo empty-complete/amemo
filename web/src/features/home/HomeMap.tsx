@@ -394,10 +394,6 @@ export function HomeMap({
                 {t(`home.f_${f}`)}
               </li>
             ))}
-            <li data-ring="object">
-              <i aria-hidden="true" />
-              {t("home.l_object")}
-            </li>
             <li data-ring="pending">
               <i aria-hidden="true" />
               {t("home.l_pending")}

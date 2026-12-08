@@ -346,19 +346,12 @@ function drawNode(
   ctx.arc(x, y, paintRadius(r, scale), 0, Math.PI * 2);
   ctx.fill();
   const lw = 1.2 / scale;
-  if (n.object) {
-    ctx.strokeStyle = withAlpha(p.colors.ink, 0.5);
-    ctx.lineWidth = lw;
-    ctx.beginPath();
-    ctx.arc(x, y, paintRadius(r + 2.5, scale), 0, Math.PI * 2);
-    ctx.stroke();
-  }
   if (n.pending) {
     ctx.strokeStyle = p.colors.ink;
     ctx.lineWidth = lw;
     ctx.setLineDash([2 / scale, 2 / scale]);
     ctx.beginPath();
-    ctx.arc(x, y, paintRadius(r + (n.object ? 5 : 3), scale), 0, Math.PI * 2);
+    ctx.arc(x, y, paintRadius(r + 3, scale), 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }

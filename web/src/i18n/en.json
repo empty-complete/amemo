@@ -696,7 +696,6 @@
     "f_object": "Objects",
     "f_pending": "Awaiting a decision",
     "legend": "Legend",
-    "l_object": "object",
     "l_pending": "awaiting a decision",
     "keys": "Arrow keys follow links · Enter opens the record · Esc clears selection",
     "empty": "The base is empty. Agents write to it over MCP or the CLI, and you can write the first note.",

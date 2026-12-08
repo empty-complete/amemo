@@ -139,9 +139,6 @@
 .legend li[data-ring="pending"] i {
   border: 1px dashed var(--map-ink);
 }
-.legend li[data-ring="object"] i {
-  border: 1px solid var(--map-ink);
-}
 .home__card {
   position: absolute;
   top: var(--s-md);

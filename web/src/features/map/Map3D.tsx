@@ -4,7 +4,7 @@ import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef 
 import { mapMaterialColors } from "./colors";
 import { fillPositions, placeMap, restLength } from "./layout";
 import type { MapCanvasApi, MapCanvasProps } from "./MapCanvas";
-import { ATOM_POINT_RADIUS } from "./model";
+import { POINT_RADIUS } from "./model";
 import type { Camera3D } from "./view";
 
 type Graph = InstanceType<typeof ForceGraph3D>;
@@ -120,10 +120,8 @@ export default function Map3D(
       .nodeId("id")
       .nodeLabel((n: object) => (n as N).label)
       .nodeVal((node: object) => {
-        const { r, family } = node as N;
-        // The library takes the cube root of nodeVal. Scale sphere diameter
-        // in proportion to the atom radius, anchored at the original point.
-        return family === "object" ? r ** 2 : r ** 3 / ATOM_POINT_RADIUS;
+        // The library takes the cube root of nodeVal: the sphere's diameter follows the record's radius.
+        return (node as N).r ** 3 / POINT_RADIUS;
       })
       .nodeRelSize(2)
       .linkOpacity(1) // Alpha comes from the link color, including dimmed and selected states.

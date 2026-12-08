@@ -1,6 +1,15 @@
 import type { components } from "../../api/schema";
 import base from "../../mocks/fixtures/graph-base.json";
-import { arrowNeighbour, buildMap, dimmed, labelOrder, placeLabels, visibleLabels } from "./model";
+import {
+  arrowNeighbour,
+  buildMap,
+  dimmed,
+  labelOrder,
+  nodeRadius,
+  POINT_RADIUS,
+  placeLabels,
+  visibleLabels,
+} from "./model";
 
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -20,55 +29,43 @@ const atom = (ref: string): Graph["nodes"][number] => ({
 });
 const edge = (src: string, dst: string, rel: string) => ({ src, dst, rel });
 
-test("atom radius follows distinct displayed atom neighbours across current explicit relations", () => {
-  const relations = [
-    "answers",
-    "refines",
-    "depends_on",
-    "contradicts",
-    "example_of",
-    "see_also",
-    "supersedes",
-    "same_as",
-  ];
-  const fan = atom("atm:fan");
-  const leaves = relations.map((rel) => atom(`atm:${rel}`));
-  const object = { ...atom("ent:one"), family: "object" as const, degree: 0 };
-  const isolate = atom("atm:alone");
+test("one size rule for every record: distinct neighbours over any link, objects included", () => {
+  const hub = atom("atm:hub");
+  const twin = atom("atm:twin");
+  const object = { ...atom("ent:object"), family: "object" as const, degree: 0 };
+  const lonelyObject = { ...atom("ent:lonely"), family: "object" as const, degree: 12 };
+  const alone = atom("atm:alone");
+  const leaves = Array.from({ length: 8 }, (_, i) => atom(`atm:leaf-${i}`));
   const graph: Graph = {
     ref: null,
-    truncated: true,
-    total: 1300,
-    nodes: [fan, ...leaves, isolate, object],
-    edges: relations.map((rel) => edge(`atm:${rel}`, fan.ref, rel)),
+    truncated: false,
+    total: 13,
+    nodes: [hub, twin, object, lonelyObject, alone, ...leaves],
+    edges: [
+      ...leaves.map((leaf) => edge(leaf.ref, hub.ref, "about")),
+      ...leaves.map((leaf) => edge(leaf.ref, hub.ref, "refines")), // the same neighbour twice counts once
+      ...leaves.slice(0, 4).map((leaf) => edge(leaf.ref, object.ref, "about")),
+      ...leaves.slice(0, 4).map((leaf) => edge(twin.ref, leaf.ref, "see_also")),
+    ],
   };
-  const size = (g: Graph, ref: string) => {
-    const node = buildMap(g).byId.get(ref);
-    if (!node) throw new Error(`Missing node ${ref}`);
-    return node.r;
-  };
-  const baseSize = size(graph, isolate.ref);
-  expect(baseSize).toBe(2.6);
-  expect(size(graph, "atm:answers")).toBe(baseSize);
-  // Each listed code can supply the second, distinct neighbour, in either direction.
-  for (const rel of relations) {
-    const pair = [edge(fan.ref, isolate.ref, "refines"), edge(`atm:${rel}`, fan.ref, rel)];
-    expect(size({ ...graph, edges: pair }, fan.ref)).toBeGreaterThan(baseSize);
-  }
-  const fanSize = size(graph, fan.ref);
-  expect(fanSize).toBeGreaterThan(size({ ...graph, edges: graph.edges.slice(0, 2) }, fan.ref));
-  expect(fanSize).toBeLessThan(size(graph, object.ref));
-  expect(size({ ...graph, edges: [] }, fan.ref)).toBe(baseSize);
-  const many = Array.from({ length: 1024 }, (_, i) => atom(`atm:many-${i}`));
-  const large = { ...graph, nodes: [fan, ...many], edges: many.map((n) => edge(fan.ref, n.ref, "refines")) };
-  const hubSize = size({ ...large, edges: large.edges.slice(0, 51) }, fan.ref);
-  expect(hubSize).toBeGreaterThan(3.5 * baseSize);
-  expect(hubSize).toBeGreaterThan(fanSize);
-  expect(size(large, fan.ref)).toBeGreaterThanOrEqual(hubSize);
-  expect(size(large, fan.ref)).toBeLessThanOrEqual(4 * baseSize);
+  const map = buildMap(graph);
+  const r = (ref: string) => map.byId.get(ref)?.r ?? Number.NaN;
+  expect(r(alone.ref)).toBe(POINT_RADIUS);
+  expect(r(lonelyObject.ref)).toBe(POINT_RADIUS); // an object without links is a dot, whatever its stored degree
+  expect(r(hub.ref)).toBeCloseTo(nodeRadius(8));
+  expect(r(object.ref)).toBeCloseTo(nodeRadius(4));
+  expect(r(twin.ref)).toBe(r(object.ref)); // an atom and an object with as many neighbours are the same size
+  expect(r(hub.ref)).toBeGreaterThan(r(object.ref));
 });
 
-test("a bounded view ignores structural and missing endpoints, and collapses duplicate records and triples", () => {
+test("node radius grows sublinearly from a dot and stops at four dots", () => {
+  expect(nodeRadius(0)).toBe(POINT_RADIUS);
+  expect(nodeRadius(3) - nodeRadius(0)).toBeGreaterThan(nodeRadius(6) - nodeRadius(3));
+  for (let n = 0; n < 200; n++) expect(nodeRadius(n + 1)).toBeGreaterThanOrEqual(nodeRadius(n));
+  expect(nodeRadius(1000)).toBe(4 * POINT_RADIUS);
+});
+
+test("a bounded view ignores missing endpoints and collapses duplicate records and triples", () => {
   const a = atom("atm:a");
   const b = { ...atom("atm:b"), family: "source" as const };
   const c = atom("atm:c");
@@ -91,18 +88,18 @@ test("a bounded view ignores structural and missing endpoints, and collapses dup
   const s = buildMap({ ref: a.ref, total: 80, truncated: true, nodes: [a, b, c, object, { ...a }], edges });
   expect(s.nodes.map((n) => n.id)).toEqual([a.ref, b.ref, c.ref, object.ref]);
   expect(s.links).toHaveLength(edges.length - 3);
-  expect(s.byId.get(a.ref)?.r).toBe(2.6);
-  expect(s.byId.get(object.ref)?.r).toBe(8.2);
+  expect(s.byId.get(a.ref)?.r).toBeCloseTo(nodeRadius(3)); // b, c and the object, over any link
+  expect(s.byId.get(object.ref)?.r).toBeCloseTo(nodeRadius(1));
   expect(s.neighbours.get(a.ref)).toEqual(new Set([b.ref, c.ref, object.ref]));
   expect(s.total).toBe(80);
 });
 
-test("атомы: объекты крупнее и растут со степенью, атомы — точки; ждущие помечены", () => {
+test("records: objects are marked, pending records are flagged", () => {
   const s = model();
   const e3 = s.byId.get(E3);
   const a3 = s.byId.get(A3);
   expect(e3?.object).toBe(true);
-  expect(e3?.r).toBeGreaterThan(a3?.r ?? 99);
+  expect(e3?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
   expect(a3?.pending).toBe(true);
   expect(s.neighbours.get(A3)?.has(E3)).toBe(true);
   expect(s.total).toBe(31);
