@@ -29,6 +29,7 @@ import { recordToDocument } from "./doc";
 import { KindWidget } from "./Kind";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { SidePanel } from "./SidePanel";
+import { distinctSummary } from "./summary";
 import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 
@@ -197,7 +198,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     });
 
   const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
-  const summary = pickText(p.summary_plain ?? p.description, lang);
+  const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
   const body = pickText(p.body, lang);
 
   return (
