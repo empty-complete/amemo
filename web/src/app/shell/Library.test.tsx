@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { folderApi } from "../../api/folders";
-import { savedScope, saveScope } from "../../features/sky/prefs";
+import { savedScope, saveScope } from "../../features/map/prefs";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";

@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
 import roles from "../../mocks/fixtures/graph-roles.json";
-import type { Sky, Star } from "./model";
+import type { MapModel, MapNode } from "./model";
 import { authorHidden, roleOf, vaultStats } from "./roles";
 
 type Roles = components["schemas"]["GraphRoles"];
@@ -46,7 +46,7 @@ test("vault statistics name the peeled 2-core and tight-core atoms precisely", (
   });
 });
 
-const star = (id: string, author: Star["author"], object = false): Star => ({
+const node = (id: string, author: MapNode["author"], object = false): MapNode => ({
   id,
   label: id,
   kind: "fact",
@@ -62,15 +62,15 @@ const star = (id: string, author: Star["author"], object = false): Star => ({
 
 test("author scope hides records of other authors, objects included; All hides nothing", () => {
   const nodes = [
-    star("a", "owner"),
-    star("x", "agent"),
-    star("p", "person"),
-    star("u", "unknown"),
-    star("e", "agent", true),
-    star("o", "owner", true),
+    node("a", "owner"),
+    node("x", "agent"),
+    node("p", "person"),
+    node("u", "unknown"),
+    node("e", "agent", true),
+    node("o", "owner", true),
   ];
-  const sky = { nodes } as unknown as Sky;
-  expect([...authorHidden(sky, "all")]).toEqual([]);
-  expect([...authorHidden(sky, "mine")]).toEqual(["x", "p", "u", "e"]);
-  expect([...authorHidden(sky, "ai")]).toEqual(["a", "p", "u", "o"]);
+  const model = { nodes } as unknown as MapModel;
+  expect([...authorHidden(model, "all")]).toEqual([]);
+  expect([...authorHidden(model, "mine")]).toEqual(["x", "p", "u", "e"]);
+  expect([...authorHidden(model, "ai")]).toEqual(["a", "p", "u", "o"]);
 });

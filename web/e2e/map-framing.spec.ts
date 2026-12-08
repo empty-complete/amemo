@@ -74,7 +74,7 @@ async function openHome(page: Page, selectFirst = false) {
   });
   await page.goto("./?view=map");
   if (selectFirst) {
-    await expect(page.locator(".sky__canvas canvas")).toBeVisible();
+    await expect(page.locator(".memory-map__canvas canvas")).toBeVisible();
     await page.getByRole("application").press("ArrowRight");
     await expect(page.getByRole("region", { name: "Selected object" })).toBeVisible();
   }

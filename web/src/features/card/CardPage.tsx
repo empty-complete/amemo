@@ -9,10 +9,10 @@ import { formatValue, unitLabel } from "../../ui/format";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, langString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { MemoryMap } from "../map/MemoryMap";
 import { HistoryList } from "../record/Widgets";
 import { kindLabel, RecordRow, recordPath } from "../records/RecordList";
 import { useCorePlugin } from "../settings/store";
-import { Sky } from "../sky/Sky";
 import { useSubmit } from "../write/useSubmit";
 import { CardTable, ExtraValues, type Fill, usePropertyName } from "./CardTable";
 import { type Card, ORDER, summarize } from "./card";
@@ -82,7 +82,7 @@ function Atoms({ entityRef }: { entityRef: string }) {
 /** Страница объекта (разд. 5.5): путь по part_of, полнота карточки профиля, состояния полей; атомы и история. */
 export function CardPage({ entityRef }: { entityRef: string }) {
   const { t, i18n } = useTranslation();
-  const graph = useCorePlugin("sky.entity");
+  const graph = useCorePlugin("map.entity");
   const rec = useQuery(q.record(entityRef));
   const card = useQuery(q.card(entityRef));
   const classes = useQuery(q.vocab("entity_class"));
@@ -260,8 +260,8 @@ export function CardPage({ entityRef }: { entityRef: string }) {
             side="left"
             className="entitygrip"
           />
-          <aside className="entity__side" aria-label={t("sky.widget")}>
-            <Sky centerRef={entityRef} height="var(--entity-sky-h)" />
+          <aside className="entity__side" aria-label={t("map.widget")}>
+            <MemoryMap centerRef={entityRef} height="var(--entity-map-h)" />
           </aside>
         </>
       )}

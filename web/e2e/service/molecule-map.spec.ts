@@ -7,7 +7,7 @@ import {
 } from "@playwright/test";
 
 // A named group highlighted on the ordinary map (?center=…&molecule=…) against the real service. Needs the e2e
-// handle (VITE_E2E_HANDLE build): window.__amemoSky.group() reports the highlighted members and links.
+// handle (VITE_E2E_HANDLE build): window.__amemoMap.group() reports the highlighted members and links.
 test.use({ reducedMotion: "reduce" });
 test.describe.configure({ timeout: 180_000 });
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -19,17 +19,17 @@ type Handle = {
   positions: (ids: string[]) => Record<string, Point>;
   group: () => { members: string[]; links: string[] };
 };
-type W = { __amemoSky?: Handle };
+type W = { __amemoMap?: Handle };
 const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 const ready = (page: Page) =>
-  page.waitForFunction(() => ((window as unknown as W).__amemoSky?.count() ?? 0) > 0);
+  page.waitForFunction(() => ((window as unknown as W).__amemoMap?.count() ?? 0) > 0);
 const group = (page: Page) =>
-  page.evaluate(() => (window as unknown as W).__amemoSky?.group() ?? { members: [], links: [] });
+  page.evaluate(() => (window as unknown as W).__amemoMap?.group() ?? { members: [], links: [] });
 const members = async (page: Page) => (await group(page)).members.sort();
-const hidden = (page: Page) => page.evaluate(() => (window as unknown as W).__amemoSky?.hidden() ?? []);
+const hidden = (page: Page) => page.evaluate(() => (window as unknown as W).__amemoMap?.hidden() ?? []);
 const places = (page: Page, ids: string[]) =>
-  page.evaluate((a) => (window as unknown as W).__amemoSky?.positions(a) ?? {}, ids);
+  page.evaluate((a) => (window as unknown as W).__amemoMap?.positions(a) ?? {}, ids);
 
 async function seed(page: Page, tag: string) {
   await page.goto("./");
@@ -158,7 +158,7 @@ test("the group on the ordinary map: only visible members and real links, stable
   await expect.poll(async () => (await members(page)).length).toBe(3);
   await map.focus();
   await map.press("ArrowRight");
-  const starCard = page.locator(".starcard");
+  const starCard = page.locator(".mapcard");
   await expect(starCard.getByRole("heading")).toBeVisible();
   const picked = (await starCard.getByRole("heading").textContent()) ?? "";
   await map.getByRole("button", { name: "Снять подсветку" }).click();

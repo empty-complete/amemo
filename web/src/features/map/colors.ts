@@ -1,8 +1,8 @@
 import { type RefObject, useEffect, useState } from "react";
 
-export interface SkyColors {
-  sky: string;
-  sky2: string;
+export interface MapColors {
+  bg: string;
+  bg2: string;
   ink: string;
   muted: string;
   focus: string;
@@ -10,15 +10,15 @@ export interface SkyColors {
   fam: Record<"source" | "work" | "object", string>;
 }
 
-/** Цвета неба из токенов CSS — в JS ни одного литерала цвета. */
-export function skyColors(el: Element): SkyColors {
+/** Цвета карты из токенов CSS — в JS ни одного литерала цвета. */
+export function mapColors(el: Element): MapColors {
   const cs = getComputedStyle(el);
   const v = (n: string) => cs.getPropertyValue(n).trim();
   return {
-    sky: v("--sky"),
-    sky2: v("--sky-2"),
-    ink: v("--sky-ink"),
-    muted: v("--sky-muted"),
+    bg: v("--map-bg"),
+    bg2: v("--map-bg-2"),
+    ink: v("--map-ink"),
+    muted: v("--map-muted"),
     focus: v("--focus"),
     font: v("--font") || "system-ui",
     fam: { source: v("--fam-source"), work: v("--fam-work"), object: v("--fam-object") },
@@ -26,7 +26,7 @@ export function skyColors(el: Element): SkyColors {
 }
 
 /** three-forcegraph's color parser accepts sRGB but cannot read our CSS OKLCH tokens. */
-export function skyMaterialColors(colors: SkyColors) {
+export function mapMaterialColors(colors: MapColors) {
   const swatch = document.createElement("canvas");
   swatch.width = swatch.height = 1;
   const ctx = swatch.getContext("2d", { willReadFrequently: true });
@@ -53,10 +53,10 @@ export function skyMaterialColors(colors: SkyColors) {
 }
 
 /** Перечитывает цвета при смене темы: атрибут data-theme у <html> и системная схема. */
-export function useSkyColors(ref: RefObject<Element | null>) {
-  const [colors, setColors] = useState<SkyColors | null>(null);
+export function useMapColors(ref: RefObject<Element | null>) {
+  const [colors, setColors] = useState<MapColors | null>(null);
   useEffect(() => {
-    const read = () => ref.current && setColors(skyColors(ref.current));
+    const read = () => ref.current && setColors(mapColors(ref.current));
     read();
     const mo = new MutationObserver(read);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });

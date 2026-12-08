@@ -26,8 +26,8 @@ export const settingsWindow = {
 
 export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => open);
 
-/** Плагины ядра — части экрана, которые выключаются в настройках; граф («небо») — тоже плагин. */
-export const CORE_PLUGINS = ["sky.home", "sky.record", "sky.entity"] as const;
+/** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */
+export const CORE_PLUGINS = ["map.home", "map.record", "map.entity"] as const;
 export type CorePlugin = (typeof CORE_PLUGINS)[number];
 
 const KEY = "amemo.core.off";

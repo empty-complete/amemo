@@ -34,7 +34,7 @@ export function limitOverview(graph: typeof baseFx, limit?: number, candidates =
   return { ...graph, nodes, edges, truncated: nodes.length < candidates.length, total: candidates.length };
 }
 
-/** Небо (часть C): обзор базы, окрестности объекта и записи, большая и пустая база. */
+/** Карта (часть C): обзор базы, окрестности объекта и записи, большая и пустая база. */
 export const handlersC = [
   http.get("/api/v1/graph", async ({ request }) => {
     await delay(120);
@@ -95,7 +95,7 @@ export const handlersC = [
     }
     const g0 = around[ref];
     if (g0) {
-      // записанное в этой сессии рядом с окрестностью — тоже в небе
+      // записанное в этой сессии рядом с окрестностью — тоже на карте
       const inside = new Set(g0.nodes.map((n) => n.ref));
       const edges = db.graph.edges.filter((e) => inside.has(e.dst) || inside.has(e.src));
       const extra = db.graph.nodes

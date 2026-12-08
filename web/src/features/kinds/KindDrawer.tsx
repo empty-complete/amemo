@@ -541,7 +541,7 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
             <button
               type="button"
               className="iconbtn"
-              aria-label={t("sky.close")}
+              aria-label={t("map.close")}
               onClick={() => kindsStore.close()}
             >
               <Icon name="cross" />

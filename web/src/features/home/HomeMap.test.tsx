@@ -6,16 +6,20 @@ import big from "../../mocks/fixtures/graph-big.json";
 import { limitOverview } from "../../mocks/handlers-c";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import type { Sky } from "../sky/model";
-import { HomeSky } from "./HomeSky";
+import type { MapModel } from "../map/model";
+import { HomeMap } from "./HomeMap";
 
-vi.mock("../sky/SkyCanvas", async () => {
+vi.mock("../map/MapCanvas", async () => {
   const { forwardRef } = await import("react");
   return {
-    default: forwardRef(function Fake(p: { sky: Sky; dim: Set<string>; onSelect: (id: string) => void }) {
+    default: forwardRef(function Fake(p: {
+      model: MapModel;
+      dim: Set<string>;
+      onSelect: (id: string) => void;
+    }) {
       return (
         <div>
-          {p.sky.nodes.map((n) => (
+          {p.model.nodes.map((n) => (
             <button
               key={n.id}
               type="button"
@@ -31,9 +35,9 @@ vi.mock("../sky/SkyCanvas", async () => {
   };
 });
 
-test("итог словами, фильтры приглушают, карточка выбранной звезды", async () => {
+test("итог словами, фильтры приглушают, карточка выбранного атома", async () => {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<HomeSky pending={false} />, "/");
+  const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
   expect(await screen.findByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeInTheDocument();
   expect(screen.getByText("Стрелки — по связям · Enter — открыть запись · Esc — снять выбор")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Датчик влажности В-2" }));
@@ -47,7 +51,7 @@ test("итог словами, фильтры приглушают, карточ
 
 test("фильтр «Объекты» из адреса приглушает записи", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeSky families="object" pending={false} />, "/?f=object");
+  await renderWithApp(<HomeMap families="object" pending={false} />, "/?f=object");
   expect(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" })).toHaveAttribute(
     "data-dim",
     "true",
@@ -58,7 +62,7 @@ test("фильтр «Объекты» из адреса приглушает з�
 });
 
 test("пустая база — строка и «Записать заметку»", async () => {
-  await renderWithApp(<HomeSky pending={false} project="empty" />, "/");
+  await renderWithApp(<HomeMap pending={false} project="empty" />, "/");
   expect(await screen.findByText(/В базе пока ничего нет/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Записать заметку" })).toBeInTheDocument();
 });
@@ -67,7 +71,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
   await i18n.changeLanguage("en");
   try {
     server.use(http.get("/api/v1/graph", () => HttpResponse.json(limitOverview(big, 300))));
-    await renderWithApp(<HomeSky pending={false} />, "/");
+    await renderWithApp(<HomeMap pending={false} />, "/");
     expect(await screen.findByText("Showing 300 of 420 records.")).toBeVisible();
     expect(screen.getByRole("application")).toHaveAccessibleDescription("Showing 300 of 420 records.");
     expect(await screen.findByText("Memory Map · 288 atoms · 12 objects · 299 links")).toBeVisible();
@@ -82,7 +86,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
 });
 
 test("a kind-filtered map identifies its scope", async () => {
-  await renderWithApp(<HomeSky pending={false} scope={{ kind: "parameter" }} />, "/?kind=parameter");
+  await renderWithApp(<HomeMap pending={false} scope={{ kind: "parameter" }} />, "/?kind=parameter");
   expect(await screen.findByText("По фильтрам · 10 атомов · 0 объектов · 0 связей")).toBeVisible();
 });
 
@@ -135,7 +139,7 @@ test("the selected card discloses only mounted, directed links and follows a nei
     }),
   );
   const { router } = await renderWithApp(
-    <HomeSky pending={false} scope={{ folder: "sample" }} />,
+    <HomeMap pending={false} scope={{ folder: "sample" }} />,
     "/?folder=sample",
   );
   await user.click(await screen.findByRole("button", { name: "Запись А" }));

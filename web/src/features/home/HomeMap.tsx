@@ -10,11 +10,11 @@ import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
-import type { Family, Filter } from "../sky/model";
-import { hasScope, type SkyScope, savedScope, saveScope } from "../sky/prefs";
-import { AUTHOR_SCOPES, type AuthorScope, vaultStats } from "../sky/roles";
-import { Sky, type SkySummary } from "../sky/Sky";
-import type { SkyView } from "../sky/view";
+import { type MapSummary, MemoryMap } from "../map/MemoryMap";
+import type { Family, Filter } from "../map/model";
+import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
+import { AUTHOR_SCOPES, type AuthorScope, vaultStats } from "../map/roles";
+import type { MapView } from "../map/view";
 import { placeStore } from "../write/place";
 import "./home.css";
 import { useMoleculeHighlight } from "./moleculeHighlight";
@@ -25,7 +25,7 @@ type HomeVisit = {
   key: string;
   selected: string | null;
   depth: number;
-  view?: SkyView;
+  view?: MapView;
   focus: "map" | "search" | { href: string };
 };
 // One small snapshot per Home history slot in this document. A push after Back
@@ -36,8 +36,8 @@ type Folder = components["schemas"]["Folder"];
 const flatFolders = (fs: Folder[], depth = 0): { path: string; name: string; depth: number }[] =>
   fs.flatMap((f) => [{ path: f.path, name: f.name, depth }, ...flatFolders(f.children, depth + 1)]);
 
-/** Главная (разд. 5.2): всё созвездие базы — вход; список записей остаётся под «Все записи». */
-export function HomeSky({
+/** Главная (разд. 5.2): всё граф базы — вход; список записей остаётся под «Все записи». */
+export function HomeMap({
   families,
   pending,
   center,
@@ -49,7 +49,7 @@ export function HomeSky({
   center?: string;
   project?: string;
   /** Фильтры обзора из адреса: теги, вид, папка. */
-  scope?: SkyScope;
+  scope?: MapScope;
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -59,13 +59,13 @@ export function HomeSky({
     const saved = visits.get(state.__TSR_index);
     return saved && saved.key === state.__TSR_key ? saved : undefined;
   });
-  const readView = useRef<() => SkyView>(null);
+  const readView = useRef<() => MapView>(null);
   const home = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(visit?.focus);
   const base = useQuery(q.base());
   const [selected, setSelected] = useState<string | null>(visit?.selected ?? null);
   const [depth, setDepth] = useState(visit?.depth ?? 2);
-  const [summary, setSummary] = useState<SkySummary | null>(null);
+  const [summary, setSummary] = useState<MapSummary | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   // All / Mine / AI by original author: ?author=mine|ai in the address (validated by the route), absent — All
@@ -73,7 +73,7 @@ export function HomeSky({
     select: (s) => (s.location.search as { author?: AuthorScope }).author ?? "all",
   });
   const roles = useQuery({ ...q.graphRoles(authorScope), enabled: statsOpen });
-  // ?molecule=<id>: highlight a named group on the same map (Sky narrows it to visible members)
+  // ?molecule=<id>: highlight a named group on the same map (MemoryMap narrows it to visible members)
   const group = useMoleculeHighlight();
   const filtersId = useId();
   const filtersButton = useRef<HTMLButtonElement>(null);
@@ -91,10 +91,10 @@ export function HomeSky({
     if (!visit && !scoped && !center && hasScope(saved))
       navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...saved }) as never, replace: true });
   }, []);
-  const set = (patch: SkyScope & { f?: string; pending?: boolean; center?: string; author?: AuthorScope }) =>
+  const set = (patch: MapScope & { f?: string; pending?: boolean; center?: string; author?: AuthorScope }) =>
     navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...patch }) as never, replace: true });
-  const setScope = (next: SkyScope) => {
-    const clean: SkyScope = {
+  const setScope = (next: MapScope) => {
+    const clean: MapScope = {
       tag: next.tag?.length ? next.tag : undefined,
       kind: next.kind || undefined,
       folder: next.folder || undefined,
@@ -168,10 +168,10 @@ export function HomeSky({
   const folders = flatFolders(tree.data?.folders ?? []);
   const line = summary
     ? t("home.summary", {
-        scope: center ? t("sky.around") : scoped ? t("home.filtered") : t("sky.name"),
+        scope: center ? t("map.around") : scoped ? t("home.filtered") : t("map.name"),
         atoms: t("home.atoms", { count: summary.atoms }),
         objects: t("home.objects", { count: summary.objects }),
-        links: t("sky.links", { count: summary.links }),
+        links: t("map.links", { count: summary.links }),
       })
     : "";
 
@@ -214,7 +214,7 @@ export function HomeSky({
         <div className="home__actions">
           {center && (
             <button type="button" className="navlink" onClick={() => set({ center: undefined })}>
-              {t("sky.all")}
+              {t("map.all")}
             </button>
           )}
           {/* biome-ignore lint/a11y/useSemanticElements: a segmented control; native radios inside */}
@@ -330,7 +330,7 @@ export function HomeSky({
             ))}
           </ToggleButtonGroup>
           {!center && (
-            // biome-ignore lint/a11y/useSemanticElements: строка фильтров неба, не поля формы
+            // biome-ignore lint/a11y/useSemanticElements: строка фильтров карты, не поля формы
             <div className="home__scope" role="group" aria-label={t("home.scope")}>
               <PillSelect
                 label={t("filters.tag")}
@@ -406,7 +406,7 @@ export function HomeSky({
         </section>
       </header>
       <div className="home__stage">
-        <Sky
+        <MemoryMap
           viewRef={readView}
           initialView={visit?.key === router.state.location.state.__TSR_key ? visit?.view : undefined}
           height="100%"

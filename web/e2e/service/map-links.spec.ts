@@ -40,7 +40,7 @@ for (const mode of ["2D", "3D"]) {
     await depth.click();
     await expect(map).toHaveAccessibleName(new RegExp(String(graph.nodes.length)));
     await map.press("ArrowRight");
-    const card = page.locator(".starcard");
+    const card = page.locator(".mapcard");
     const toggle = card.getByRole("button", { name: ru ? /Связи · всего/ : /Links · .* total/ });
     await expect(card.getByRole("heading")).toHaveText(hub.label);
     await expect(card.locator("time")).toBeVisible();
@@ -97,7 +97,7 @@ test("a kind-filtered record can have links in the vault and none on this map", 
   const map = page.getByRole("application");
   await expect(map.locator("canvas").first()).toBeVisible();
   await map.press("ArrowRight");
-  const card = page.locator(".starcard");
+  const card = page.locator(".mapcard");
   await card.getByRole("button", { name: /Links · [1-9]\d* total/ }).press("Enter");
   await expect(card.getByText("This record has no links on this map.")).toBeVisible();
   await expect(card.getByRole("listitem")).toHaveCount(0);

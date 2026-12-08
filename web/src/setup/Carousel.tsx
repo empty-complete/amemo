@@ -6,7 +6,7 @@ import type { Lang } from "./bridge";
  * имя есть в SCENES и подпись в carousel.<имя>. В сборке приложения — их пережатые WebP (tools/carousel.py,
  * media/<язык>/demo-*.webp, `__CAROUSEL__` — web/vite.setup.config.ts): ветка с GIF отбрасывается при сборке, и в
  * установщик GIF не попадают. */
-const SCENES = ["sky", "write", "source", "review", "card"] as const;
+const SCENES = ["map", "write", "source", "review", "card"] as const;
 type Loader = () => Promise<string>;
 const FILES: Record<string, Loader> =
   __CAROUSEL__ === "webp"

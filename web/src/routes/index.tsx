@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { CaptureHome } from "../features/home/CaptureHome";
 import { showsMap } from "../features/home/entry";
-import { HomeSky } from "../features/home/HomeSky";
+import { HomeMap } from "../features/home/HomeMap";
 import { RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
 import { useCorePlugin } from "../features/settings/store";
@@ -39,11 +39,11 @@ export const Route = createFileRoute("/")({
     const entry = useLocation({ select: (location) => location.state.__TSR_index });
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
-    const sky = useCorePlugin("sky.home");
-    if (!showsMap(s)) return <CaptureHome mapEnabled={sky} />;
-    if (!sky) return <RecordList folder={null} title={t("folders.all")} />;
+    const model = useCorePlugin("map.home");
+    if (!showsMap(s)) return <CaptureHome mapEnabled={model} />;
+    if (!model) return <RecordList folder={null} title={t("folders.all")} />;
     return (
-      <HomeSky
+      <HomeMap
         key={entry}
         families={s.f}
         pending={!!s.pending}

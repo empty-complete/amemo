@@ -11,7 +11,7 @@ import { draftKey, loadDraft } from "./drafts";
 import { readQuickDrafts } from "./quickDrafts";
 import { resetQueue, UNDO_MS } from "./submitQueue";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 

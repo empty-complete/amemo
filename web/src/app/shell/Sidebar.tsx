@@ -24,7 +24,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   const { t } = useTranslation();
   const rail = useSidebarRail();
   const open = useMenuOpen();
-  const mapEnabled = useCorePlugin("sky.home");
+  const mapEnabled = useCorePlugin("map.home");
   const location = useRouterState({ select: (s) => s.location });
   // biome-ignore lint/correctness/useExhaustiveDependencies: the narrow disclosure closes on every navigation
   useEffect(() => menuStore.set(false), [location.href]);
@@ -77,10 +77,10 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
                 search={{ view: "map" }}
                 activeOptions={{ exact: true }}
                 aria-current={onMap ? "page" : undefined}
-                {...label(t("sky.name"))}
+                {...label(t("map.name"))}
               >
                 <Icon name="mapNodes" />
-                <span className="sidebar__label">{t("sky.name")}</span>
+                <span className="sidebar__label">{t("map.name")}</span>
               </Link>
             </li>
           )}

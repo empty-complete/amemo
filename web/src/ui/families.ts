@@ -13,7 +13,7 @@ const ENTITY = new Set([
   "artifact",
 ]);
 
-/** Семья знания по виду записи или классу сущности (разд. 4.2): цвет на плашках и звёздах. */
+/** Семья знания по виду записи или классу сущности (разд. 4.2): цвет на плашках и узлах карты. */
 export function familyOf(kindOrClass: string, target?: "atom" | "entity"): Family {
   if (target === "entity" || ENTITY.has(kindOrClass)) return "object";
   return SOURCE.has(kindOrClass) ? "source" : "work";

@@ -28,7 +28,7 @@ for (const desktopShell of [true, false]) {
       });
     }
     await page.goto("./?view=map");
-    const canvas = page.locator(".sky__canvas canvas").first();
+    const canvas = page.locator(".memory-map__canvas canvas").first();
     await expect(canvas).toBeVisible();
     const bar = page.getByRole("banner");
     const [canvasMenu] = await Promise.all([

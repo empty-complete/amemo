@@ -89,13 +89,13 @@ type Handle = {
   emit: (d: unknown) => void;
 };
 
-/** Ждём, пока небо уложится и вернёт экранные координаты звезды. */
-async function star(page: Page, id: string) {
+/** Ждём, пока карта уложится и вернёт экранные координаты атома. */
+async function placedNode(page: Page, id: string) {
   await expect
     .poll(
       () =>
         page.evaluate(
-          (i) => (window as unknown as { __amemoSky?: Handle }).__amemoSky?.screen(i) ?? null,
+          (i) => (window as unknown as { __amemoMap?: Handle }).__amemoMap?.screen(i) ?? null,
           id,
         ),
       {
@@ -103,11 +103,11 @@ async function star(page: Page, id: string) {
       },
     )
     .not.toBeNull();
-  // на телефоне небо ниже папок — сначала прокрутить к нему
+  // на телефоне карта ниже папок — сначала прокрутить к ней
   await page.getByRole("application").first().scrollIntoViewIfNeeded();
-  // ждём, пока укладка остынет и вписывание закончится: звезда стоит на месте
+  // ждём, пока укладка остынет и вписывание закончится: атом стоит на месте
   const at = () =>
-    page.evaluate((i) => (window as unknown as { __amemoSky: Handle }).__amemoSky.screen(i), id) as Promise<{
+    page.evaluate((i) => (window as unknown as { __amemoMap: Handle }).__amemoMap.screen(i), id) as Promise<{
       x: number;
       y: number;
     }>;
@@ -125,13 +125,13 @@ async function star(page: Page, id: string) {
   return prev;
 }
 
-test("карта памяти: звезда открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
+test("карта памяти: атом открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
   await page.goto("./?view=map");
   await expect(page.getByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeVisible();
   await expect(page.getByRole("application")).toMatchAriaSnapshot(
     '- application "Карта памяти. 31 запись, 35 связей. Стрелки — переход по связям, Enter — открыть запись, Esc — снять выбор"',
   );
-  const p = await star(page, A3);
+  const p = await placedNode(page, A3);
   await page.mouse.click(p.x, p.y);
   const card = page.getByRole("region", { name: "Выбранный атом" });
   await expect(card).toContainText("Погрешность влажности В-2: ±2 %");
@@ -143,11 +143,11 @@ test("карта памяти: звезда открывает карточку,
 
 test("фильтр «Объекты» приглушает записи и попадает в адрес", async ({ page }) => {
   await page.goto("./?view=map");
-  await star(page, E3);
+  await placedNode(page, E3);
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
   await page.getByRole("button", { name: "Объекты" }).click();
   await expect(page).toHaveURL(/f=object/);
-  const dim = await page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.dim());
+  const dim = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.dim());
   expect(dim).toContain(A3);
   expect(dim).not.toContain(E3);
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
@@ -155,10 +155,10 @@ test("фильтр «Объекты» приглушает записи и по�
   await expect(page.getByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeVisible();
 });
 
-test("клавиатура: фокус на небе, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
+test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto(`./entity/${E3}`);
-  await star(page, E3);
+  await placedNode(page, E3);
   await page.getByRole("application", { name: /^Карта памяти\./ }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("region", { name: "Выбранный объект" })).toBeVisible();
@@ -171,11 +171,11 @@ test("клавиатура: фокус на небе, стрелка выбир�
 
 test("глубина 1 уменьшает окрестность; главная загружает весь проект одним запросом", async ({ page }) => {
   await page.goto(`./entity/${E3}`);
-  await star(page, E3);
-  const before = await page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count());
+  await placedNode(page, E3);
+  const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.getByRole("radio", { name: "Глубина 1" }).click();
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count()))
+    .poll(() => page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count()))
     .toBeLessThan(before);
   const graphRequests: string[] = [];
   page.on("request", (request) => {
@@ -188,7 +188,7 @@ test("глубина 1 уменьшает окрестность; главная
   expect(new URLSearchParams(graphRequests[0]).get("limit")).toBe("all");
 });
 
-test("запись: «Окрестность» — вкладка правой панели, небо видно без прокрутки", async ({
+test("запись: «Окрестность» — вкладка правой панели, карту видно без прокрутки", async ({
   page,
   isMobile,
 }) => {
@@ -198,9 +198,9 @@ test("запись: «Окрестность» — вкладка правой �
   if (isMobile) await tab.scrollIntoViewIfNeeded();
   await tab.click();
   const w = page.getByRole("tabpanel", { name: "Окрестность" });
-  const sky = w.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
-  if (isMobile) await sky.scrollIntoViewIfNeeded();
-  const canvas = sky.locator("canvas").first();
+  const memoryMap = w.getByRole("application", { name: /^Карта памяти\. 8 записей/ });
+  if (isMobile) await memoryMap.scrollIntoViewIfNeeded();
+  const canvas = memoryMap.locator("canvas").first();
   await expect.poll(async () => (await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(200);
   await expect(canvas).toBeInViewport({ ratio: 0.9 });
   const depth = w.getByRole("radio", { name: "Глубина 1" });
@@ -219,7 +219,7 @@ test("Вписать оставляет поля для всех записей 
   await page.emulateMedia({ reducedMotion: "reduce" });
   const graph = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/graph");
   await page.goto("./?project=big");
-  const canvas = page.locator(".sky__canvas canvas").first();
+  const canvas = page.locator(".memory-map__canvas canvas").first();
   await expect(canvas).toBeVisible();
   await page.getByRole("button", { name: "Вписать" }).press("Enter");
   const data = (await (await graph).json()) as { nodes: { ref: string }[] };
@@ -228,11 +228,11 @@ test("Вписать оставляет поля для всех записей 
   await expect
     .poll(() =>
       canvas.evaluate((el, refs) => {
-        const sky = (window as unknown as { __amemoSky: Handle }).__amemoSky;
+        const memoryMap = (window as unknown as { __amemoMap: Handle }).__amemoMap;
         const box = el.getBoundingClientRect();
         const padding = Math.min(96, Math.min(box.width, box.height) * 0.15) - 1;
         return refs.filter((ref) => {
-          const point = sky.screen(ref);
+          const point = memoryMap.screen(ref);
           return (
             point &&
             point.x >= box.left + padding &&
@@ -252,7 +252,7 @@ test("клавиша Вписать восстанавливает кадр по
   await page.goto("./?view=map");
   const mode = page.getByRole("button", { name: "3D", exact: true });
   await mode.press("Enter");
-  const canvas = page.locator(".sky__canvas canvas[data-engine]").first();
+  const canvas = page.locator(".memory-map__canvas canvas[data-engine]").first();
   await expect(canvas).toBeVisible();
   const fit = page.getByRole("button", { name: "Вписать" });
   await fit.focus();
@@ -300,13 +300,13 @@ test("правая панель: ширина стрелками, свёрнут
   await expect(page.getByRole("tab", { name: "Окрестность" })).toBeVisible();
 });
 
-test("новая запись загорается звездой", async ({ page }) => {
+test("новая запись загорается атомом", async ({ page }) => {
   await page.goto(`./entity/${E3}`);
-  await star(page, E3);
-  const before = await page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count());
+  await placedNode(page, E3);
+  const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.evaluate((e3) => {
-    (window as unknown as { __amemoSky: Handle }).__amemoSky.emit({
-      star: {
+    (window as unknown as { __amemoMap: Handle }).__amemoMap.emit({
+      node: {
         id: "atm:new",
         label: "Новая заметка",
         kind: "note",
@@ -322,17 +322,17 @@ test("новая запись загорается звездой", async ({ pag
     });
   }, E3);
   await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.count()))
+    .poll(() => page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count()))
     .toBe(before + 1);
   await expect(page.getByRole("region", { name: "Выбранный атом" })).toContainText("Новая заметка");
 });
 
-test("небо светлое в светлой теме и тёмное в тёмной", async ({ page }) => {
+test("карта светлая в светлой теме и тёмная в тёмной", async ({ page }) => {
   const lightness = () =>
     page.evaluate(() => {
-      // цвет фона карты из токена --sky, приведённого браузером
+      // цвет фона карты из токена --map-bg, приведённого браузером
       const el = document.createElement("div");
-      el.style.color = "var(--sky)";
+      el.style.color = "var(--map-bg)";
       document.body.append(el);
       const c = getComputedStyle(el).color;
       el.remove();
@@ -353,7 +353,7 @@ test("небо светлое в светлой теме и тёмное в тё
 
 test("карта памяти запоминает фильтр по виду при повторном открытии", async ({ page }) => {
   const count = () =>
-    page.evaluate(() => (window as unknown as { __amemoSky?: Handle }).__amemoSky?.count() ?? 0);
+    page.evaluate(() => (window as unknown as { __amemoMap?: Handle }).__amemoMap?.count() ?? 0);
   await page.goto("./?view=map");
   await expect.poll(count).toBeGreaterThan(0);
   const all = await count();

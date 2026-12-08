@@ -36,8 +36,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/en/sky-dark.png">
-    <img alt="The sky: records and objects from the sample base, with folders and family filters" src="docs/assets/readme/en/sky-light.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/en/map-dark.png">
+    <img alt="The sky: records and objects from the sample base, with folders and family filters" src="docs/assets/readme/en/map-light.png" width="100%">
   </picture>
 </p>
 
@@ -193,7 +193,7 @@ the undo window passes, completeness goes up.
 
 **The sky.** Explore the records in the sample constellation. Arrow keys pick a star and <kbd>Enter</kbd> opens its record.
 
-<img alt="The sky lays itself out, arrow keys select stars, and Enter opens a record with its quoted source" src="docs/assets/readme/en/demo-sky.gif" width="100%">
+<img alt="The sky lays itself out, arrow keys select stars, and Enter opens a record with its quoted source" src="docs/assets/readme/en/demo-map.gif" width="100%">
 
 ## Install with your agent
 

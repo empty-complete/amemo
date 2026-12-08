@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { arrowNeighbour } from "../src/features/sky/model";
+import { arrowNeighbour } from "../src/features/map/model";
 import graph from "../src/mocks/fixtures/graph-a3.json" with { type: "json" };
 
 type Point = { x: number; y: number };
@@ -17,7 +17,7 @@ type Scene = {
 };
 type Probe = Window & {
   __THREE_DEVTOOLS__: EventTarget;
-  skyProjection?: () => [string, Point][];
+  mapProjection?: () => [string, Point][];
 };
 
 const arrows = ["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown"];
@@ -40,7 +40,7 @@ async function observeProjection(page: Page) {
       scene.onAfterRender = (_renderer, _scene, eye) => {
         camera = eye;
       };
-      probe.skyProjection = () => {
+      probe.mapProjection = () => {
         const points: [string, Point][] = [];
         if (!camera) return points;
         const canvas = document.querySelector("canvas[data-engine]") as HTMLCanvasElement;
@@ -57,11 +57,11 @@ async function observeProjection(page: Page) {
 }
 
 async function positions(page: Page) {
-  return new Map(await page.evaluate(() => (window as Probe).skyProjection?.()));
+  return new Map(await page.evaluate(() => (window as Probe).mapProjection?.()));
 }
 
 async function selected(page: Page) {
-  const href = await page.locator(".starcard__acts a").first().getAttribute("href");
+  const href = await page.locator(".mapcard__acts a").first().getAttribute("href");
   return decodeURIComponent(href ?? "")
     .split("/")
     .pop();
@@ -72,10 +72,10 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
 }, testInfo) => {
   await observeProjection(page);
   await page.goto(`./?center=${center}&f=object`);
-  const sky = page.getByRole("application");
-  await sky.getByRole("button", { name: "3D", exact: true }).press("Enter");
+  const memoryMap = page.getByRole("application");
+  await memoryMap.getByRole("button", { name: "3D", exact: true }).press("Enter");
   await expect.poll(async () => (await positions(page)).size).toBe(graph.nodes.length);
-  await sky.focus();
+  await memoryMap.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => selected(page)).toBe(center);
   const surface = page.locator("canvas[data-engine]");
@@ -106,10 +106,10 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
     .map((key) => ({ key, id: arrowNeighbour(center, neighbours, screen, key) }))
     .find(({ id }) => id?.startsWith("atm:"));
   if (!move?.id) throw new Error("No projected atom neighbour");
-  await sky.focus();
+  await memoryMap.focus();
   await page.keyboard.press(move.key);
   await expect.poll(() => selected(page)).toBe(move.id);
-  await expect(sky).toBeFocused();
+  await expect(memoryMap).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(() => decodeURIComponent(new URL(page.url()).pathname)).toBe(`/ui/atom/${move.id}`);
   await expect(
@@ -130,9 +130,9 @@ test("3D arrows follow projected neighbours after orbit and Enter opens the sele
 
 test("2D arrows still follow graph edges from the centered record", async ({ page }) => {
   await page.goto(`./?center=${center}&f=object`);
-  const sky = page.getByRole("application");
-  await expect(sky.locator("canvas").first()).toBeVisible();
-  await sky.focus();
+  const memoryMap = page.getByRole("application");
+  await expect(memoryMap.locator("canvas").first()).toBeVisible();
+  await memoryMap.focus();
   await page.keyboard.press("ArrowRight");
   await expect.poll(() => selected(page)).toBe(center);
   let destination = center;
@@ -142,7 +142,7 @@ test("2D arrows still follow graph edges from the centered record", async ({ pag
     if (destination !== center) break;
   }
   expect(neighbours.has(destination)).toBe(true);
-  await expect(sky).toBeFocused();
+  await expect(memoryMap).toBeFocused();
 });
 
 for (const mode of ["2D", "3D"]) {
@@ -152,23 +152,23 @@ for (const mode of ["2D", "3D"]) {
   }) => {
     const isolate = "atm:0193b7c2-5e1a-7d40-9f2e-000000000014";
     await page.goto("./?kind=term");
-    const sky = page.getByRole("application");
-    if (mode === "3D") await sky.getByRole("button", { name: "3D", exact: true }).press("Enter");
-    await expect(sky.locator(mode === "3D" ? "canvas[data-engine]" : "canvas").first()).toBeVisible();
-    await sky.focus();
+    const memoryMap = page.getByRole("application");
+    if (mode === "3D") await memoryMap.getByRole("button", { name: "3D", exact: true }).press("Enter");
+    await expect(memoryMap.locator(mode === "3D" ? "canvas[data-engine]" : "canvas").first()).toBeVisible();
+    await memoryMap.focus();
     for (const key of ["ArrowDown", ...arrows]) {
       await page.keyboard.press(key);
       await expect.poll(() => selected(page)).toBe(isolate);
     }
     await page.keyboard.press("Escape");
-    await expect(page.locator(".starcard")).toHaveCount(0);
-    await expect(sky).toBeFocused();
+    await expect(page.locator(".mapcard")).toHaveCount(0);
+    await expect(memoryMap).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await expect.poll(() => selected(page)).toBe(isolate);
-    const canvas = sky.locator("canvas").first();
+    const canvas = memoryMap.locator("canvas").first();
     const background = { position: { x: 16, y: 80 } };
     if (hasTouch) await canvas.tap(background);
     else await canvas.click(background);
-    await expect(page.locator(".starcard")).toHaveCount(0);
+    await expect(page.locator(".mapcard")).toHaveCount(0);
   });
 }

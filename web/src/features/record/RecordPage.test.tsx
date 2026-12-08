@@ -162,7 +162,7 @@ test("правая панель: вкладки — виджеты места si
         },
       ],
     });
-  setCorePlugin("sky.record", false);
+  setCorePlugin("map.record", false);
   try {
     const user = userEvent.setup();
     await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
@@ -171,6 +171,6 @@ test("правая панель: вкладки — виджеты места si
     await user.click(within(tabs).getByRole("tab", { name: "Пометки" }));
     expect(await screen.findByText(`пометки к ${A3}`)).toBeInTheDocument();
   } finally {
-    setCorePlugin("sky.record", true);
+    setCorePlugin("map.record", true);
   }
 });

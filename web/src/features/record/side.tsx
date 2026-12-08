@@ -3,7 +3,7 @@
 import { createContext, useContext } from "react";
 import type { components } from "../../api/schema";
 import type { WidgetProps } from "../../app/plugin";
-import { Sky } from "../sky/Sky";
+import { MemoryMap } from "../map/MemoryMap";
 import { SourcePanel } from "../source/SourcePanel";
 
 type Source = components["schemas"]["RecordView"]["sources"][number];
@@ -24,7 +24,7 @@ export function SourceWidget() {
   return <SourcePanel sources={c.sources} basis={c.basis} active={c.active} onActive={c.onActive} />;
 }
 
-/** Окрестность записи на небе — плагин ядра, выключается в настройках. */
+/** Окрестность записи на карте — плагин ядра, выключается в настройках. */
 export function NeighbourhoodWidget({ recordRef }: WidgetProps) {
-  return recordRef ? <Sky centerRef={recordRef} height="100%" /> : null;
+  return recordRef ? <MemoryMap centerRef={recordRef} height="100%" /> : null;
 }

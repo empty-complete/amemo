@@ -36,8 +36,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ru/sky-dark.png">
-    <img alt="Небо: созвездие атомов и объектов из образца базы" src="docs/assets/readme/ru/sky-light.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/ru/map-dark.png">
+    <img alt="Небо: созвездие атомов и объектов из образца базы" src="docs/assets/readme/ru/map-light.png" width="100%">
   </picture>
 </p>
 
@@ -192,7 +192,7 @@
 
 **Небо.** Записи из образца базы образуют созвездие. Стрелки выбирают звезду, <kbd>Enter</kbd> открывает её запись.
 
-<img alt="Небо укладывается, стрелки выбирают звёзды, Enter открывает запись с цитатой из источника" src="docs/assets/readme/ru/demo-sky.gif" width="100%">
+<img alt="Небо укладывается, стрелки выбирают звёзды, Enter открывает запись с цитатой из источника" src="docs/assets/readme/ru/demo-map.gif" width="100%">
 
 ## Установка через агента
 

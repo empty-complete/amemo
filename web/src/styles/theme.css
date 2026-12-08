@@ -51,11 +51,11 @@
   --fam-source-wash: oklch(95% 0.03 255);
   --fam-work-wash: oklch(95.5% 0.035 45);
   --fam-object-wash: oklch(95.5% 0.035 165);
-  /* небо в светлой теме светлое: бумага с лёгким холодом, подписи тёмные */
-  --sky: oklch(98.5% 0.004 265);
-  --sky-2: oklch(95.5% 0.01 265);
-  --sky-ink: oklch(24% 0.015 265);
-  --sky-muted: oklch(50% 0.02 265);
+  /* карта в светлой теме светлая: бумага с лёгким холодом, подписи тёмные */
+  --map-bg: oklch(98.5% 0.004 265);
+  --map-bg-2: oklch(95.5% 0.01 265);
+  --map-ink: oklch(24% 0.015 265);
+  --map-muted: oklch(50% 0.02 265);
 
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
@@ -117,8 +117,8 @@
   --fam-source-wash: oklch(27% 0.05 258);
   --fam-work-wash: oklch(28% 0.05 45);
   --fam-object-wash: oklch(27% 0.045 165);
-  --sky: oklch(11% 0.016 266);
-  --sky-2: oklch(15% 0.018 266);
-  --sky-ink: oklch(92% 0.01 265);
-  --sky-muted: oklch(70% 0.02 265);
+  --map-bg: oklch(11% 0.016 266);
+  --map-bg-2: oklch(15% 0.018 266);
+  --map-ink: oklch(92% 0.01 265);
+  --map-muted: oklch(70% 0.02 265);
 }

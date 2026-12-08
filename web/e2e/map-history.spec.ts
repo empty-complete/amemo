@@ -17,7 +17,7 @@ type Fiber = { return?: Fiber; memoizedState?: Hook };
 // Inspect the mounted library through its React ref. All camera movement,
 // selection and route changes in these tests go through the ordinary UI.
 async function camera(page: Page) {
-  return page.locator(".home .sky__canvas").evaluate((box) => {
+  return page.locator(".home .memory-map__canvas").evaluate((box) => {
     const key = Object.keys(box).find((key) => key.startsWith("__reactFiber$"));
     let fiber: Fiber | undefined = key ? (box as unknown as Record<string, Fiber>)[key] : undefined;
     for (; fiber; fiber = fiber.return) {
@@ -38,7 +38,7 @@ async function camera(page: Page) {
 }
 
 async function moveCamera(page: Page, initial?: number[]) {
-  const canvas = page.locator(".sky__canvas canvas").first();
+  const canvas = page.locator(".memory-map__canvas canvas").first();
   const box = await canvas.boundingBox();
   if (!box) throw new Error("Missing map canvas");
   // The selected card covers most of the canvas on phones. Its left
@@ -58,7 +58,7 @@ async function moveCamera(page: Page, initial?: number[]) {
 }
 
 async function sample(page: Page, step: string) {
-  const values = (await page.locator(".home .sky__canvas").count()) ? await camera(page) : [];
+  const values = (await page.locator(".home .memory-map__canvas").count()) ? await camera(page) : [];
   const evidence = {
     url: page.url(),
     camera: values,
@@ -131,12 +131,12 @@ for (const mode of ["2D", "3D"]) {
     await filters.press("Enter");
     await expect(page).toHaveURL(/kind=parameter/);
     const mapUrl = page.url();
-    const sky = page.getByRole("application");
-    const three = sky.getByRole("button", { name: "3D", exact: true });
-    await expect(sky).toHaveAccessibleName(/10 records/);
+    const memoryMap = page.getByRole("application");
+    const three = memoryMap.getByRole("button", { name: "3D", exact: true });
+    await expect(memoryMap).toHaveAccessibleName(/10 records/);
     if (mode === "3D") await three.click();
     await expect.poll(() => camera(page)).toHaveLength(mode === "3D" ? 6 : 3);
-    await sky.press("ArrowRight");
+    await memoryMap.press("ArrowRight");
     const open = page.getByRole("link", { name: "Open", exact: true });
     const href = await open.getAttribute("href");
     if (!href) throw new Error("Missing record link");
@@ -144,7 +144,7 @@ for (const mode of ["2D", "3D"]) {
     await page.waitForTimeout(250);
     const initial = await camera(page);
     await moveCamera(page, initial);
-    const opener = mode === "3D" ? open : sky;
+    const opener = mode === "3D" ? open : memoryMap;
     await opener.focus();
     const before = await sample(page, "before-record");
     if (mode === "2D") {
@@ -250,9 +250,9 @@ for (const mode of ["2D", "3D"]) {
 
 test("a vanished selected node releases keyboard navigation on the returned Home", async ({ page }) => {
   await page.goto("./?kind=parameter");
-  const sky = page.getByRole("application");
+  const memoryMap = page.getByRole("application");
   await expect(page.locator(".home canvas").first()).toBeVisible();
-  await sky.press("ArrowRight");
+  await memoryMap.press("ArrowRight");
   const open = page.getByRole("link", { name: "Open", exact: true });
 
   const href = await open.getAttribute("href");
@@ -278,9 +278,9 @@ test("a vanished selected node releases keyboard navigation on the returned Home
   );
   await page.clock.setFixedTime(new Date(Date.now() + 120_000));
   await page.goBack();
-  await expect(sky).toHaveAccessibleName(/9 records/);
+  await expect(memoryMap).toHaveAccessibleName(/9 records/);
   await expect(open).toHaveCount(0);
-  await expect(sky).toBeFocused();
+  await expect(memoryMap).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/kind=parameter/);
   await page.keyboard.press("ArrowRight");

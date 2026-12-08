@@ -2,8 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
 
 // All / Mine / AI on the real service and sample: a separate visibility filter by original author. Hidden records and
-// their links are neither drawn, picked nor reached from the keyboard; visible stars keep their exact All positions.
-// Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoSky: screen geometry of the real canvas.
+// their links are neither drawn, picked nor reached from the keyboard; visible nodes keep their exact All positions.
+// Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoMap: screen geometry of the real canvas.
 
 type Node = components["schemas"]["GraphNode"];
 type Handle = {
@@ -20,17 +20,17 @@ async function graph(page: Page): Promise<Node[]> {
 }
 
 const handle = (page: Page) =>
-  page.waitForFunction(() => !!(window as unknown as { __amemoSky?: Handle }).__amemoSky);
+  page.waitForFunction(() => !!(window as unknown as { __amemoMap?: Handle }).__amemoMap);
 
 async function screens(page: Page, ids: string[]) {
   return page.evaluate((list) => {
-    const h = (window as unknown as { __amemoSky: Handle }).__amemoSky;
+    const h = (window as unknown as { __amemoMap: Handle }).__amemoMap;
     return Object.fromEntries(list.map((id) => [id, h.screen(id)]));
   }, ids);
 }
 
 async function hidden(page: Page) {
-  return page.evaluate(() => (window as unknown as { __amemoSky: Handle }).__amemoSky.hidden().sort());
+  return page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.hidden().sort());
 }
 
 async function settle(page: Page, ids: string[]) {
@@ -78,14 +78,14 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
     await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
-    // visible stars stay exactly where they were in All
+    // visible nodes stay exactly where they were in All
     const mine = await screens(page, ownerIds);
     for (const id of ownerIds) {
       expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
       expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
     }
 
-    // pointer: a hidden star is not pickable, a visible one is. Screen points are viewport coordinates.
+    // pointer: a hidden node is not pickable, a visible one is. Screen points are viewport coordinates.
     const box = await map.locator("canvas").first().boundingBox();
     if (!box) throw new Error("no canvas box");
     const free = await page.evaluate(
@@ -111,19 +111,19 @@ for (const scheme of ["light", "dark"] as const) {
         ownerIds.every((o) => Math.hypot((all[o]?.x ?? 1e9) - p.x, (all[o]?.y ?? 1e9) - p.y) > 24)
       );
     });
-    if (!lonely) throw new Error("no AI star far from own stars on screen");
+    if (!lonely) throw new Error("no AI node far from own nodes on screen");
     const at = all[lonely.ref] as { x: number; y: number };
     await page.mouse.click(at.x, at.y);
     await page.waitForTimeout(400);
-    await expect(page.locator(".starcard")).toHaveCount(0);
+    await expect(page.locator(".mapcard")).toHaveCount(0);
     const target = owner.find((o) => {
       const p = all[o.ref];
       return !!p && onCanvas.has(o.ref);
     });
-    if (!target) throw new Error("no own star on screen");
+    if (!target) throw new Error("no own node on screen");
     const tp = all[target.ref] as { x: number; y: number };
     await page.mouse.click(tp.x, tp.y);
-    const card = page.locator(".starcard");
+    const card = page.locator(".mapcard");
     await expect(card.getByRole("heading")).toHaveText(target.label);
 
     // keyboard: arrows follow only visible links
@@ -163,7 +163,7 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
-test("3D keeps the same world positions for visible stars in Mine", async ({ page }) => {
+test("3D keeps the same world positions for visible nodes in Mine", async ({ page }) => {
   const nodes = await graph(page);
   const ownerIds = nodes.filter((n) => n.author === "owner").map((n) => n.ref);
   await page.goto("./?view=map");
@@ -173,7 +173,7 @@ test("3D keeps the same world positions for visible stars in Mine", async ({ pag
   await handle(page);
   await page.waitForTimeout(1500);
   const read = () =>
-    page.evaluate((ids) => (window as unknown as { __amemoSky: Handle }).__amemoSky.positions(ids), ownerIds);
+    page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(ids), ownerIds);
   const all = await read();
   expect(Object.keys(all).length).toBeGreaterThan(0);
   await page.getByRole("radiogroup", { name: "Автор" }).getByText("Мои").click();

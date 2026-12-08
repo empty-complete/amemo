@@ -17,13 +17,13 @@ const SAMPLES = {
     fact: "TH-20 humidity accuracy",
     review: "WS-4 anemometer starts only",
     card: "WS-100 automatic weather station",
-    sky: () => "/ui/?view=map",
+    map: () => "/ui/?view=map",
   },
   ru: {
     fact: "Погрешность влажности В-2",
     review: "",
     card: "Датчик влажности В-2",
-    sky: (card) => `/ui/?view=map&center=${encodeURIComponent(card)}`,
+    map: (card) => `/ui/?view=map&center=${encodeURIComponent(card)}`,
   },
 };
 const sample = SAMPLES[lang];
@@ -44,7 +44,7 @@ const item = items.find((x) => (x.label ?? "").startsWith(sample.review)) ?? ite
 const reviewTab = item.reason === "semantic" ? "?who=model" : "";
 
 const screens = [
-  ["sky", sample.sky(card), 4500],
+  ["map", sample.map(card), 4500],
   ["record", `/ui/atom/${fact}`, 3000],
   ["review", `/ui/review/${item.id}${reviewTab}`, 3000],
   ["card", `/ui/entity/${card}?tab=card`, 3000],

@@ -329,9 +329,9 @@
     "who": "Signed in as",
     "service": "Service",
     "version": "amemo version",
-    "sky_label": "Memory Map label length",
-    "sky_label_hint": "Choose how many characters to show on the map. Select a record to see its full title.",
-    "sky_label_n": "{{n}} characters",
+    "map_label": "Memory Map label length",
+    "map_label_hint": "Choose how many characters to show on the map. Select a record to see its full title.",
+    "map_label_n": "{{n}} characters",
     "new_in": "Where new records go",
     "new_in_root": "Empty — the root",
     "new_in_hint": "A folder path, as in Obsidian, e.g. “Inbox” or “Projects/Campus”. Empty means the root. A missing folder appears with the first note. Agents' records go to the root.",
@@ -350,14 +350,14 @@
     "key_search": "Search",
     "key_collapse": "Collapse all folders",
     "core": {
-      "sky.home": "Memory Map",
-      "sky.record": "Neighbourhood on a record",
-      "sky.entity": "Map on the object page"
+      "map.home": "Memory Map",
+      "map.record": "Neighbourhood on a record",
+      "map.entity": "Map on the object page"
     },
     "core_hint": {
-      "sky.home": "Show the graph of notes and their links.",
-      "sky.record": "The Neighbourhood tab in the record's right panel.",
-      "sky.entity": "The object’s neighbourhood in the right column."
+      "map.home": "Show the graph of notes and their links.",
+      "map.record": "The Neighbourhood tab in the record's right panel.",
+      "map.entity": "The object’s neighbourhood in the right column."
     }
   },
   "theme": {
@@ -643,7 +643,7 @@
     "none": "Nothing found",
     "mineRemove": "Mine: remove"
   },
-  "sky": {
+  "map": {
     "record_links": "Links · {{total}} total",
     "on_map": "On this map: {{count}}",
     "no_map_links": "This record has no links on this map.",
@@ -1018,7 +1018,7 @@
     "refuted": "rejected",
     "already": "Already resolved: {{who}}",
     "keys": "J K move · Y confirm · N reject · S skip",
-    "sky": "Neighbourhood",
+    "map": "Neighbourhood",
     "toast_confirmed": "Confirmed",
     "toast_refuted": "Rejected",
     "code": {

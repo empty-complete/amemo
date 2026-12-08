@@ -1,8 +1,8 @@
-// Место записи (разд. 5.9): о чём будет новая запись — выбранная звезда, объект страницы или то, о чём открытая запись.
+// Место записи (разд. 5.9): о чём будет новая запись — выбранный атом, объект страницы или то, о чём открытая запись.
 import { useRouterState } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
 
-let star: { ref: string; label: string } | null = null;
+let node: { ref: string; label: string } | null = null;
 const subs = new Set<() => void>();
 const emit = () => {
   for (const s of subs) s();
@@ -25,8 +25,8 @@ export const placeStore = {
   openCapture() {
     editors?.capture();
   },
-  setStar(s: { ref: string; label: string } | null) {
-    star = s;
+  setMapNode(s: { ref: string; label: string } | null) {
+    node = s;
     emit();
   },
   // Legacy bare-N entry point shared with the graph.
@@ -35,16 +35,16 @@ export const placeStore = {
   },
 };
 
-const useStar = () =>
+const useMapNode = () =>
   useSyncExternalStore(
     sub,
-    () => star,
-    () => star,
+    () => node,
+    () => node,
   );
 
-/** ref, о котором писать по умолчанию: звезда → объект страницы → «о чём» открытой записи (её ref; подпись — в окне). */
+/** ref, о котором писать по умолчанию: атом → объект страницы → «о чём» открытой записи (её ref; подпись — в окне). */
 export function useWritePlace(): { ref: string | null; label: string | null } {
-  const s = useStar();
+  const s = useMapNode();
   const path = useRouterState({ select: (st) => decodeURIComponent(st.location.pathname) });
   if (s) return s;
   const ent = path.match(/^\/entity\/(ent:[^/]+)/);

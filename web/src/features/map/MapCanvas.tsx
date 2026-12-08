@@ -1,38 +1,45 @@
-// Холст неба на force-graph (canvas 2D, d3-force). Модуль грузится лениво и не входит в первую загрузку.
+// Холст карты на force-graph (canvas 2D, d3-force). Модуль грузится лениво и не входит в первую загрузку.
 import ForceGraph from "force-graph";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
-import type { SkyColors } from "./colors";
-import { fillPositions, placeSky, restLength } from "./layout";
-import { ATOM_LABEL_ZOOM, labelOrder, placeLabels, type Sky, type Star, visibleLabels } from "./model";
+import type { MapColors } from "./colors";
+import { fillPositions, placeMap, restLength } from "./layout";
+import {
+  ATOM_LABEL_ZOOM,
+  labelOrder,
+  type MapModel,
+  type MapNode,
+  placeLabels,
+  visibleLabels,
+} from "./model";
 import { clip, LABEL_DEFAULT } from "./prefs";
-import type { Camera2D, SkyView } from "./view";
+import type { Camera2D, MapView } from "./view";
 
-type N = Star & { x?: number; y?: number; vx?: number; vy?: number; fx?: number; fy?: number };
+type N = MapNode & { x?: number; y?: number; vx?: number; vy?: number; fx?: number; fy?: number };
 type L = { source: string | N; target: string | N; rel: string; rest?: number };
 
-export interface SkyCanvasApi {
-  view: () => SkyView;
+export interface MapCanvasApi {
+  view: () => MapView;
   fit: () => void;
   focus: (id: string) => void;
   positions: (ids: string[]) => Map<string, { x: number; y: number }>;
   screen: (id: string) => { x: number; y: number } | null;
 }
 
-export interface SkyCanvasProps {
+export interface MapCanvasProps {
   initialCamera?: Camera2D;
-  sky: Sky;
+  model: MapModel;
   selected: string | null;
   dim: Set<string>;
-  /** Stars outside the author scope: kept in the layout, neither drawn nor picked, with their links. */
+  /** Nodes outside the author scope: kept in the layout, neither drawn nor picked, with their links. */
   hidden?: Set<string>;
   /** Highlighted named group: visible members and the keys (linkKey) of the real links among them. */
   group?: { members: ReadonlySet<string>; links: ReadonlySet<string> };
-  colors: SkyColors;
+  colors: MapColors;
   reducedMotion: boolean;
   onSelect: (id: string | null) => void;
   onOpen: (id: string) => void;
   onHover?: (id: string | null) => void;
-  /** Предел длины подписи, знаков (настройка); полное название — в карточке звезды. */
+  /** Предел длины подписи, знаков (настройка); полное название — в карточке атома. */
   labelMax?: number;
 }
 
@@ -43,7 +50,7 @@ const MIN_ZOOM = 0.3;
 // same floor to glyphs, hit areas and label clearance in graph coordinates.
 const paintRadius = (r: number, scale: number) => r * Math.max(1, 0.4 / scale);
 
-const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(props, ref) {
+const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(props, ref) {
   const box = useRef<HTMLDivElement>(null);
   const fg = useRef<ForceGraph<N, L> | null>(null);
   const live = useRef(props);
@@ -93,7 +100,7 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
       .d3VelocityDecay(0.35)
       .minZoom(MIN_ZOOM)
       .maxZoom(8)
-      .nodeCanvasObject((n, ctx, scale) => drawStar(n, ctx, scale, live.current, flashes.current))
+      .nodeCanvasObject((n, ctx, scale) => drawNode(n, ctx, scale, live.current, flashes.current))
       .nodeVisibility((n) => !live.current.hidden?.has(n.id))
       .linkVisibility((l) => {
         const hidden = live.current.hidden;
@@ -136,7 +143,7 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
         lastBg = now;
       })
       .onZoom((t) => {
-        // зум от колеса или перетаскивания фона — небо «тронуто»
+        // зум от колеса или перетаскивания фона — карта «тронуто»
         if (t && performance.now() - fit.current.at > 600) touched.current = true;
       })
       .onNodeDragEnd((n) => {
@@ -148,13 +155,13 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
       )
       .onEngineStop(() => {
         // вписываем, когда укладка остыла, — один раз на новые данные
-        // вписываем на каждой остановке, пока небо не трогали руками
+        // вписываем на каждой остановке, пока карту не трогали руками
         if (needFit.current || !touched.current) {
           needFit.current = false;
           fitCapped(g, live.current.reducedMotion, fit.current);
         }
       });
-    // Placement comes from placeSky. The simulation keeps only link springs
+    // Placement comes from placeMap. The simulation keeps only link springs
     // at the placed lengths: the map rests as placed, a dragged or new record
     // moves only its own links.
     g.d3Force("charge", null).d3Force("center", null);
@@ -169,7 +176,7 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
       const center = touched.current ? g.centerAt() : null;
       g.width(width).height(height);
       if (center) g.centerAt(center.x, center.y);
-      // пока небо не трогали руками, после смены размера вписываем заново
+      // пока карту не трогали руками, после смены размера вписываем заново
       clearTimeout(resizeT);
       if (!touched.current) resizeT = setTimeout(() => fitCapped(g, true, fit.current), 60);
     });
@@ -182,18 +189,20 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
     };
   }, []);
 
-  // данные: позиции сохраняются по id, небо не перестраивается целиком;
-  // звёзды, появившиеся в уже уложенном небе, встают рядом с соседом и вспыхивают
+  // данные: позиции сохраняются по id, карта не перестраивается целиком;
+  // атомы, появившиеся в уже уложенной карте, встают рядом с соседом и вспыхивают
   useEffect(() => {
     const g = fg.current;
     if (!g) return;
     const prev = nodes.current;
     const next = new Map<string, N>();
-    for (const s of props.sky.nodes) next.set(s.id, Object.assign(prev.get(s.id) ?? {}, s));
+    for (const s of props.model.nodes) next.set(s.id, Object.assign(prev.get(s.id) ?? {}, s));
     const added = prev.size ? [...next.keys()].filter((k) => !prev.has(k)) : [];
     const incremental = prev.size > 0 && added.length > 0 && added.length <= 3;
     for (const id of incremental ? added : []) {
-      const nb = [...(props.sky.neighbours.get(id) ?? [])].map((k) => prev.get(k)).find((m) => m?.x != null);
+      const nb = [...(props.model.neighbours.get(id) ?? [])]
+        .map((k) => prev.get(k))
+        .find((m) => m?.x != null);
       const n = next.get(id);
       if (n && nb) {
         n.x = (nb.x ?? 0) + 12;
@@ -203,17 +212,20 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
     // Records that already have a place keep it; the rest take the placement
     // computed from the displayed links. A placed map needs no simulation.
     if (!incremental && [...next.values()].some((n) => n.x == null))
-      fillPositions(next.values(), placeSky(props.sky), 2);
+      fillPositions(next.values(), placeMap(props.model), 2);
     nodes.current = next;
     if (!incremental) g.warmupTicks(0).cooldownTicks(0);
     else if (props.reducedMotion) g.warmupTicks(300).cooldownTicks(0);
     else g.warmupTicks(0).cooldownTicks(Number.POSITIVE_INFINITY);
     g.graphData({
       nodes: [...next.values()],
-      links: props.sky.links.map((l) => ({ ...l, rest: restLength(next.get(l.source), next.get(l.target)) })),
+      links: props.model.links.map((l) => ({
+        ...l,
+        rest: restLength(next.get(l.source), next.get(l.target)),
+      })),
     });
     if (incremental) {
-      // укладывается только новая звезда: остальные на миг закреплены
+      // укладывается только новый атом: остальные на миг закреплены
       const pinned = [...next.values()].filter((m) => !added.includes(m.id) && m.fx == null);
       for (const m of pinned) {
         m.fx = m.x;
@@ -243,7 +255,7 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
       );
       return () => clearTimeout(t);
     }
-  }, [props.sky, props.reducedMotion]);
+  }, [props.model, props.reducedMotion]);
 
   // выбор, приглушение, цвета — только перерисовка (холст читает их из live.current)
   // biome-ignore lint/correctness/useExhaustiveDependencies: зависимости — триггер перерисовки, внутри они не читаются
@@ -289,12 +301,12 @@ const SkyCanvas = forwardRef<SkyCanvasApi, SkyCanvasProps>(function SkyCanvas(pr
     },
   }));
 
-  return <div ref={box} className="sky__canvas" />;
+  return <div ref={box} className="memory-map__canvas" />;
 });
 
-export default SkyCanvas;
+export default MapCanvas;
 
-/** Вписать небо с полями под заголовок и легенду; маленькую базу не раздувать сильнее 1.6×. */
+/** Вписать карту с полями под заголовок и легенду; маленькую базу не раздувать сильнее 1.6×. */
 function fitCapped(g: ForceGraph<N, L>, reduced: boolean, fit: { at: number; zoom: number }) {
   const bounds = g.getGraphBbox((n) => Number.isFinite(n.x) && Number.isFinite(n.y));
   const width = g.width();
@@ -315,17 +327,17 @@ function withAlpha(color: string, a: number) {
   return `color-mix(in oklab, ${color} ${Math.round(a * 100)}%, transparent)`;
 }
 
-function drawStar(
+function drawNode(
   n: N,
   ctx: CanvasRenderingContext2D,
   scale: number,
-  p: SkyCanvasProps,
+  p: MapCanvasProps,
   flashes: Map<string, number>,
 ) {
   const x = n.x ?? 0;
   const y = n.y ?? 0;
   const sel = p.selected === n.id;
-  const near = p.selected ? p.sky.neighbours.get(p.selected)?.has(n.id) : false;
+  const near = p.selected ? p.model.neighbours.get(p.selected)?.has(n.id) : false;
   const faded = p.dim.has(n.id) || (p.selected && !sel && !near);
   const r = sel ? n.r * 1.35 : n.r;
   ctx.globalAlpha = p.dim.has(n.id) ? 0.18 : faded ? 0.45 : 1;
@@ -382,11 +394,11 @@ function drawStar(
 function drawLabels(
   ctx: CanvasRenderingContext2D,
   scale: number,
-  p: SkyCanvasProps,
+  p: MapCanvasProps,
   nodes: Map<string, N>,
   fitZoom: number,
 ) {
-  const visible = visibleLabels(p.sky, p.selected, scale, fitZoom);
+  const visible = visibleLabels(p.model, p.selected, scale, fitZoom);
   if (!visible.size) return;
   const m = ctx.getTransform().inverse();
   const a = m.transformPoint({ x: 0, y: 0 });
@@ -410,7 +422,7 @@ function drawLabels(
   const size = 12 / scale;
   ctx.font = `500 ${size}px ${p.colors.font}`;
   ctx.textBaseline = "middle";
-  const order = labelOrder(p.sky, p.selected, visible);
+  const order = labelOrder(p.model, p.selected, visible);
   const pad = 3 / scale;
   const h = size + 2 * pad;
   const items = order.flatMap((s) => {
@@ -430,7 +442,7 @@ function drawLabels(
     ];
   });
   const closeZoom = scale >= ATOM_LABEL_ZOOM;
-  const stars = [...nodes.values()]
+  const obstacles = [...nodes.values()]
     .filter(
       (n) =>
         (n.object || closeZoom) &&
@@ -446,15 +458,15 @@ function drawLabels(
   const placed = placeLabels(
     items,
     3 / scale,
-    stars,
+    obstacles,
     bounds,
     closeZoom ? 32 / scale : 0,
-    p.selected ?? p.sky.center,
+    p.selected ?? p.model.center,
   );
   for (const it of items) {
     const b = placed.get(it.id);
     if (!b) continue;
-    ctx.fillStyle = withAlpha(p.colors.sky, 0.72);
+    ctx.fillStyle = withAlpha(p.colors.bg, 0.72);
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.w, b.h, 3 / scale);
     ctx.fill();

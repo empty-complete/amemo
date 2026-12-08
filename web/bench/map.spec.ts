@@ -4,8 +4,8 @@ import { expect, test } from "@playwright/test";
 
 const nodes = Number(process.env.BENCH_NODES);
 const first = "atm:01990000-0000-7000-8001-000000000000";
-type Sky = { screen(id: string): { x: number; y: number } | null; count(): number };
-type WindowWithSky = Window & { __amemoSky?: Sky };
+type MapHandle = { screen(id: string): { x: number; y: number } | null; count(): number };
+type WindowWithMap = Window & { __amemoMap?: MapHandle };
 test.afterEach(async ({ page }, info) => {
   if (info.status === info.expectedStatus) return;
   mkdirSync("benchmark-results", { recursive: true });
@@ -27,13 +27,13 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   expect(graph.truncated).toBe(false);
   await page.waitForFunction(
     ({ nodes, first }) => {
-      const sky = (window as WindowWithSky).__amemoSky;
-      return sky?.count() === nodes && sky.screen(first);
+      const memoryMap = (window as WindowWithMap).__amemoMap;
+      return memoryMap?.count() === nodes && memoryMap.screen(first);
     },
     { nodes, first },
     { timeout: 100_000 },
   );
-  const canvas = page.locator(".sky__canvas canvas").first();
+  const canvas = page.locator(".memory-map__canvas canvas").first();
   await expect(canvas).toBeVisible();
   const loadMs = Date.now() - started;
   const box = await canvas.boundingBox();
@@ -44,9 +44,9 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   await page.mouse.down();
   const pan = await page.evaluate(
     async ({ first, x, y }) => {
-      const sky = (window as WindowWithSky).__amemoSky;
+      const memoryMap = (window as WindowWithMap).__amemoMap;
       let shown = 0;
-      let previous = sky?.screen(first)?.x;
+      let previous = memoryMap?.screen(first)?.x;
       const intervals: number[] = [];
       let last = await new Promise<number>((r) => requestAnimationFrame(r));
       const start = last;
@@ -64,7 +64,7 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
           }),
         );
         const next = await new Promise<number>((r) => requestAnimationFrame(r));
-        const position = sky?.screen(first)?.x;
+        const position = memoryMap?.screen(first)?.x;
         if (position != null && previous != null && Math.abs(position - previous) > 0.01) shown++;
         previous = position;
         intervals.push(next - last);

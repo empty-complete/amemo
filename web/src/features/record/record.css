@@ -490,10 +490,10 @@ a.pill:hover {
   border-left: 0;
   background: transparent;
 }
-.side__panel--sky {
+.side__panel--map {
   padding: var(--s-sm) var(--s-md) var(--s-md);
 }
-.side__panel--sky > .skywin {
+.side__panel--map > .memory-map-window {
   height: 100%;
   grid-template-rows: minmax(min(12rem, 100%), 1fr);
   grid-template-columns: minmax(0, 1fr);
@@ -517,7 +517,7 @@ a.pill:hover {
   .side__grip {
     display: none;
   }
-  .side__panel--sky {
+  .side__panel--map {
     height: 360px;
   }
   .side--collapsed {

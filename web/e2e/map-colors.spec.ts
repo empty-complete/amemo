@@ -9,7 +9,7 @@ type Scene = { uuid: string; isScene: boolean; traverse(visitor: (mesh: GraphMes
 declare global {
   interface Window {
     __THREE_DEVTOOLS__: EventTarget;
-    skyScene?: Scene;
+    mapScene?: Scene;
   }
 }
 
@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
     window.__THREE_DEVTOOLS__ = new EventTarget();
     window.__THREE_DEVTOOLS__.addEventListener("observe", (event) => {
       const scene = (event as CustomEvent<Scene>).detail;
-      if (scene.isScene) window.skyScene = scene;
+      if (scene.isScene) window.mapScene = scene;
     });
   });
 });
@@ -38,7 +38,7 @@ function materials(page: Page) {
   return page.evaluate(() => {
     const nodes: { id: string; family: string; color: string }[] = [];
     const links: { ends: string[]; color: string; opacity: number }[] = [];
-    window.skyScene?.traverse((mesh) => {
+    window.mapScene?.traverse((mesh) => {
       if (mesh.__graphObjType === "node") {
         nodes.push({
           id: mesh.__data.id,
@@ -54,7 +54,7 @@ function materials(page: Page) {
         });
       }
     });
-    const css = getComputedStyle(document.querySelector(".sky") as Element);
+    const css = getComputedStyle(document.querySelector(".memory-map") as Element);
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("Missing CSS color probe");
     const hex = (name: string) => {
@@ -65,18 +65,18 @@ function materials(page: Page) {
         .join("");
     };
     return {
-      scene: window.skyScene?.uuid,
+      scene: window.mapScene?.uuid,
       links,
       nodes,
-      sky: [hex("--sky"), hex("--sky-2")],
-      muted: hex("--sky-muted"),
-      ink: hex("--sky-ink"),
+      memoryMap: [hex("--map-bg"), hex("--map-bg-2")],
+      muted: hex("--map-muted"),
+      ink: hex("--map-ink"),
       family: Object.fromEntries(["source", "work", "object"].map((f) => [f, hex(`--fam-${f}`)])),
     };
   });
 }
 
-// Single fully covered pixel, source-over compositing against each end of the sky gradient.
+// Single fully covered pixel, source-over compositing against each end of the map gradient.
 function contrast(color: string, opacity: number, background: string) {
   const channels = (hex: string) => [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255);
   const luminance = (rgb: number[]) =>
@@ -102,11 +102,11 @@ test("3D links and nodes follow the live theme", async ({ page, isMobile }) => {
     }
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await expect(async () => {
-      const { links, nodes, muted, family, sky } = await materials(page);
+      const { links, nodes, muted, family, memoryMap } = await materials(page);
       expect(links.length).toBeGreaterThan(0);
       expect(new Set(links.map((link) => link.color))).toEqual(new Set([muted]));
       for (const { color, opacity } of links) {
-        for (const bg of sky) {
+        for (const bg of memoryMap) {
           const ratio = contrast(color, opacity, bg);
           expect(ratio).toBeGreaterThan(1.8);
           expect(ratio).toBeLessThan(4);

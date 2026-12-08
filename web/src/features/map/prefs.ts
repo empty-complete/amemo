@@ -1,14 +1,14 @@
-// Настройки неба на этом устройстве: предел длины подписи и последний выбор фильтров главной.
+// Настройки карты на этом устройстве: предел длины подписи и последний выбор фильтров главной.
 import { useSyncExternalStore } from "react";
 
-const LABEL = "amemo.sky.label";
-const SCOPE = "amemo.sky.scope";
-/** Подпись звезды на небе — не длиннее стольких знаков; полное название — в карточке звезды. */
+const LABEL = "amemo.map.label";
+const SCOPE = "amemo.map.scope";
+/** Подпись атома на карте — не длиннее стольких знаков; полное название — в карточке атома. */
 export const LABEL_DEFAULT = 32;
 export const LABEL_CHOICES = [24, 32, 48] as const;
 
-/** Фильтры неба на главной: теги (все сразу), вид или класс, папка. */
-export type SkyScope = { tag?: string[]; kind?: string; folder?: string };
+/** Фильтры карты на главной: теги (все сразу), вид или класс, папка. */
+export type MapScope = { tag?: string[]; kind?: string; folder?: string };
 
 const read = <T>(key: string, fallback: T): T => {
   try {
@@ -53,6 +53,6 @@ export function clip(text: string, max: number) {
   return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-export const savedScope = () => read<SkyScope>(SCOPE, {});
-export const saveScope = (s: SkyScope) => write(SCOPE, s);
-export const hasScope = (s: SkyScope) => !!(s.tag?.length || s.kind || s.folder);
+export const savedScope = () => read<MapScope>(SCOPE, {});
+export const saveScope = (s: MapScope) => write(SCOPE, s);
+export const hasScope = (s: MapScope) => !!(s.tag?.length || s.kind || s.folder);

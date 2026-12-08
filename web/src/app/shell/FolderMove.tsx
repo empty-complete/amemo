@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
 import type { components } from "../../api/schema";
-import { savedScope, saveScope } from "../../features/sky/prefs";
+import { savedScope, saveScope } from "../../features/map/prefs";
 import { inFolder, moveFolderPreferences, remapFolderPath } from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];

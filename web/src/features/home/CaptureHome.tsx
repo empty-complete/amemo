@@ -63,7 +63,7 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
       {mapEnabled && (
         <Link to="/" search={{ view: "map" }} className="map-entry">
           <Icon name="mapNodes" />
-          {t("sky.name")}
+          {t("map.name")}
         </Link>
       )}
       <section className="capture-center" aria-labelledby="capture-greeting">

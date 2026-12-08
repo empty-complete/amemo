@@ -32,7 +32,7 @@ async function axe(page: Page) {
   expect(r.violations.map((v) => `${v.id}: ${v.nodes.length}`)).toEqual([]);
 }
 
-test("главная: небо и поиск по базе", async ({ page }) => {
+test("главная: карта и поиск по базе", async ({ page }) => {
   const problems = watch(page);
   await page.goto("./");
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();

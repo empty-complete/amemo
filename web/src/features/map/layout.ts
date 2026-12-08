@@ -449,7 +449,7 @@ function sunflower(count: number, step: number) {
 const flatCache = new Map<string, V[]>();
 
 /** Initial coordinates for every displayed record, keyed by id. In 2D, z is 0. */
-export function placeSky(input: PlaceInput, dims: 2 | 3 = 2): Map<string, Point3> {
+export function placeMap(input: PlaceInput, dims: 2 | 3 = 2): Map<string, Point3> {
   const { ids, adj, deg, edges } = canonical(input);
   const out = new Map<string, Point3>();
   if (!ids.length) return out;

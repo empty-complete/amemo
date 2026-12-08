@@ -8,21 +8,21 @@ import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { kindLabel, recordPath } from "../records/RecordList";
-import type { Sky, Star } from "./model";
+import type { MapModel, MapNode } from "./model";
 import { RoleBlock } from "./RoleBlock";
 import type { AuthorScope } from "./roles";
 
 /** Selection preview shared by the map and the record neighbourhood. */
-export function StarCard({
-  star,
-  sky,
+export function MapCard({
+  node,
+  model,
   onFollow,
   onAround,
   floating = false,
   authorScope = "all",
 }: {
-  star: Star;
-  sky: Sky;
+  node: MapNode;
+  model: MapModel;
   onFollow: (id: string) => void;
   onAround?: (id: string) => void;
   floating?: boolean;
@@ -32,89 +32,97 @@ export function StarCard({
   const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
-  // временная звезда (@new-…) ещё не записана — читать нечего
-  const rec = useQuery({ ...q.record(star.id), retry: false, enabled: !star.id.startsWith("@") });
-  const vocab = useQuery(q.vocab(star.object ? "entity_class" : "kind"));
+  // временный атом (@new-…) ещё не записана — читать нечего
+  const rec = useQuery({ ...q.record(node.id), retry: false, enabled: !node.id.startsWith("@") });
+  const vocab = useQuery(q.vocab(node.object ? "entity_class" : "kind"));
   const p = rec.data?.payload as
     | { summary_plain?: LangString; description?: LangString; body?: LangString }
     | undefined;
-  const body = star.kind === "note" && !star.object ? pickText(p?.body, i18n.language) : "";
+  const body = node.kind === "note" && !node.object ? pickText(p?.body, i18n.language) : "";
   const line = body || pickText(p?.summary_plain, i18n.language) || pickText(p?.description, i18n.language);
   return (
     <section
-      className={floating ? "starcard home__card" : "starcard"}
-      aria-label={t("sky.selected", { context: star.object ? "entity" : "atom" })}
+      className={floating ? "mapcard home__card" : "mapcard"}
+      aria-label={t("map.selected", { context: node.object ? "entity" : "atom" })}
     >
-      <div className="starcard__top">
+      <div className="mapcard__top">
         <KindChip
-          kind={star.kind}
-          target={star.object ? "entity" : "atom"}
-          label={kindLabel(vocab.data, star.kind, i18n.language)}
+          kind={node.kind}
+          target={node.object ? "entity" : "atom"}
+          label={kindLabel(vocab.data, node.kind, i18n.language)}
         />
         {rec.data?.recorded_at && (
           <time
-            className="muted starcard__meta"
+            className="muted mapcard__meta"
             dateTime={rec.data.recorded_at}
-            title={t("sky.revision_date")}
+            title={t("map.revision_date")}
           >
             {formatDate(rec.data.recorded_at, i18n.language)}
           </time>
         )}
       </div>
-      <h3>{star.label}</h3>
-      {line && line.trim() !== star.label.trim() && <p className="starcard__preview">{line}</p>}
-      {star.author && (
-        <p className="muted starcard__meta" data-author={star.author}>
-          {t(`roles.author_${star.author}`)}
+      <h3>{node.label}</h3>
+      {line && line.trim() !== node.label.trim() && <p className="mapcard__preview">{line}</p>}
+      {node.author && (
+        <p className="muted mapcard__meta" data-author={node.author}>
+          {t(`roles.author_${node.author}`)}
         </p>
       )}
-      {!star.object && !star.id.startsWith("@") && <RoleBlock atom={star.id} scope={authorScope} />}
-      <div className="starcard__acts">
-        <Link className="pillbtn" {...recordPath(star.id)}>
-          {t("sky.open")}
+      {!node.object && !node.id.startsWith("@") && <RoleBlock atom={node.id} scope={authorScope} />}
+      <div className="mapcard__acts">
+        <Link className="pillbtn" {...recordPath(node.id)}>
+          {t("map.open")}
         </Link>
         {onAround && (
-          <button type="button" className="navlink" onClick={() => onAround(star.id)}>
+          <button type="button" className="navlink" onClick={() => onAround(node.id)}>
             <Icon name="stack" />
-            {t("sky.around")}
+            {t("map.around")}
           </button>
         )}
         <Link
           className="navlink"
           to="/new"
-          search={star.object ? { about: star.id } : { related: star.id }}
+          search={node.object ? { about: node.id } : { related: node.id }}
           state={{ fromMapCard: true }}
         >
           <Icon name="plus" />
-          {t(star.object ? "sky.note_about" : "sky.note_linked")}
+          {t(node.object ? "map.note_about" : "map.note_linked")}
         </Link>
       </div>
       <button
         type="button"
-        className="starcard__toggle"
+        className="mapcard__toggle"
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={() => setExpanded(!expanded)}
       >
-        {t("sky.record_links", { total: star.degree })}
+        {t("map.record_links", { total: node.degree })}
         <Icon name="down" size={14} />
       </button>
       <div id={panelId} hidden={!expanded}>
-        {expanded && <MapLinks sky={sky} star={star} onFollow={onFollow} />}
+        {expanded && <MapLinks model={model} node={node} onFollow={onFollow} />}
       </div>
     </section>
   );
 }
 
-function MapLinks({ sky, star, onFollow }: { sky: Sky; star: Star; onFollow: (id: string) => void }) {
+function MapLinks({
+  model,
+  node,
+  onFollow,
+}: {
+  model: MapModel;
+  node: MapNode;
+  onFollow: (id: string) => void;
+}) {
   const { t, i18n } = useTranslation();
   const notePrefix = useId();
   const rows = useMemo(
     () =>
-      sky.links.flatMap(({ source, target, rel }) => {
-        if (source !== star.id && target !== star.id) return [];
-        const direction = source === star.id ? "out" : "in";
-        const other = sky.byId.get(direction === "out" ? target : source);
+      model.links.flatMap(({ source, target, rel }) => {
+        if (source !== node.id && target !== node.id) return [];
+        const direction = source === node.id ? "out" : "in";
+        const other = model.byId.get(direction === "out" ? target : source);
         if (!other) return [];
         return [
           {
@@ -126,12 +134,12 @@ function MapLinks({ sky, star, onFollow }: { sky: Sky; star: Star; onFollow: (id
           },
         ];
       }),
-    [sky, star.id],
+    [model, node.id],
   );
   const vocab = useQuery({ ...q.vocab("rel"), enabled: rows.length > 0 });
   const links = useQuery({
-    ...q.links(star.id),
-    enabled: !star.id.startsWith("@") && rows.some((r) => !r.structural),
+    ...q.links(node.id),
+    enabled: !node.id.startsWith("@") && rows.some((r) => !r.structural),
   });
   const notes = useMemo(
     () =>
@@ -141,11 +149,11 @@ function MapLinks({ sky, star, onFollow }: { sky: Sky; star: Star; onFollow: (id
     [links.data],
   );
 
-  if (!rows.length) return <p className="muted starcard__meta">{t("sky.no_map_links")}</p>;
+  if (!rows.length) return <p className="muted mapcard__meta">{t("map.no_map_links")}</p>;
   return (
     <>
-      <p className="muted starcard__meta">{t("sky.on_map", { count: rows.length })}</p>
-      <ul className="starcard__links">
+      <p className="muted mapcard__meta">{t("map.on_map", { count: rows.length })}</p>
+      <ul className="mapcard__links">
         {rows.map(({ key, other, rel, direction, structural }, index) => {
           const label =
             pickText(vocab.data?.find((v) => v.code === rel)?.label, i18n.language) ||
@@ -156,15 +164,15 @@ function MapLinks({ sky, star, onFollow }: { sky: Sky; star: Star; onFollow: (id
           return (
             <li key={key}>
               <button type="button" onClick={() => onFollow(other.id)} aria-describedby={noteId}>
-                <span className="muted starcard__meta">
-                  {t(structural ? "sky.record_field" : "sky.explicit_link")} · {t(`record.${direction}`)} ·{" "}
+                <span className="muted mapcard__meta">
+                  {t(structural ? "map.record_field" : "map.explicit_link")} · {t(`record.${direction}`)} ·{" "}
                   {label}
                 </span>
                 <span>{other.label}</span>
               </button>
               {note && (
-                <p id={noteId} className="starcard__meta">
-                  {t("sky.recorded_note", { note })}
+                <p id={noteId} className="mapcard__meta">
+                  {t("map.recorded_note", { note })}
                 </p>
               )}
             </li>

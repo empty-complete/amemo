@@ -1,10 +1,10 @@
-// Модель неба: чистые функции без DOM — звёзды, соседи, приглушение, подписи без наложений, переход стрелками.
+// Модель карты: чистые функции без DOM — атомы, соседи, приглушение, подписи без наложений, переход стрелками.
 import type { components } from "../../api/schema";
 
 type Graph = components["schemas"]["GraphResult"];
 export type Family = "source" | "work" | "object";
 
-export interface Star {
+export interface MapNode {
   id: string;
   label: string;
   kind: string;
@@ -23,11 +23,11 @@ export interface Link {
   target: string;
   rel: string;
 }
-export interface Sky {
+export interface MapModel {
   center: string | null;
-  nodes: Star[];
+  nodes: MapNode[];
   links: Link[];
-  byId: Map<string, Star>;
+  byId: Map<string, MapNode>;
   neighbours: Map<string, Set<string>>;
   total: number;
   truncated: boolean;
@@ -53,7 +53,7 @@ function atomRadius(neighbours: number) {
   return Math.min(4 * ATOM_POINT_RADIUS, ATOM_POINT_RADIUS + growth);
 }
 
-export function buildSky(g: Graph): Sky {
+export function buildMap(g: Graph): MapModel {
   const records = new Map<string, Graph["nodes"][number]>();
   const neighbours = new Map<string, Set<string>>();
   const atomNeighbours = new Map<string, Set<string>>();
@@ -80,7 +80,7 @@ export function buildSky(g: Graph): Sky {
       b.add(src);
     }
   }
-  const nodes: Star[] = Array.from(records.values(), (n) => {
+  const nodes: MapNode[] = Array.from(records.values(), (n) => {
     const object = n.family === "object";
     const degree = n.degree ?? neighbours.get(n.ref)?.size ?? 0;
     return {
@@ -115,10 +115,10 @@ export interface Filter {
   pendingOnly: boolean;
 }
 
-/** Какие звёзды приглушить: фильтр не убирает, а гасит (разд. 5.2). Пустой набор семей — все. */
-export function dimmed(sky: Sky, f: Filter): Set<string> {
+/** Какие атомы приглушить: фильтр не убирает, а гасит (разд. 5.2). Пустой набор семей — все. */
+export function dimmed(model: MapModel, f: Filter): Set<string> {
   const out = new Set<string>();
-  for (const s of sky.nodes) {
+  for (const s of model.nodes) {
     const famOk = f.families.size === 0 || f.families.has(s.family);
     if (!famOk || (f.pendingOnly && !s.pending)) out.add(s.id);
   }
@@ -128,16 +128,16 @@ export function dimmed(sky: Sky, f: Filter): Set<string> {
 /** At overview scale only the focus is labelled. Close zoom also reveals ordinary notes. */
 export const ATOM_LABEL_ZOOM = 2.5;
 
-export function visibleLabels(sky: Sky, selected: string | null, zoom = 1, fitZoom = 0): Set<string> {
+export function visibleLabels(model: MapModel, selected: string | null, zoom = 1, fitZoom = 0): Set<string> {
   const out = new Set<string>();
-  if (sky.center) out.add(sky.center);
-  const focus = selected ?? sky.center;
+  if (model.center) out.add(model.center);
+  const focus = selected ?? model.center;
   if (focus) out.add(focus);
   // Wide screens and compact layouts can fit hundreds of records at reading zoom.
-  const fullOverview = sky.nodes.length >= 100 && zoom <= fitZoom * 1.05;
+  const fullOverview = model.nodes.length >= 100 && zoom <= fitZoom * 1.05;
   if (zoom < 0.6 || fullOverview) return out;
-  for (const s of sky.nodes) if (s.object || zoom >= ATOM_LABEL_ZOOM) out.add(s.id);
-  if (focus) for (const n of sky.neighbours.get(focus) ?? []) out.add(n);
+  for (const s of model.nodes) if (s.object || zoom >= ATOM_LABEL_ZOOM) out.add(s.id);
+  if (focus) for (const n of model.neighbours.get(focus) ?? []) out.add(n);
   return out;
 }
 
@@ -162,12 +162,12 @@ const hits = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
 
 /**
  * Жадная раскладка подписей в порядке важности (порядок входа): справа → слева → под → над → по диагоналям.
- * Подпись не пересекает поставленные подписи и чужие звёзды; места нет — null (подсказка при наведении остаётся).
+ * Подпись не пересекает поставленные подписи и чужие атомы; места нет — null (подсказка при наведении остаётся).
  */
 export function placeLabels(
   items: LabelItem[],
   gap = 3,
-  stars: LabelItem[] = items,
+  obstacles: LabelItem[] = items,
   bounds?: { x: number; y: number; w: number; h: number },
   separation = 0,
   focus?: string | null,
@@ -180,7 +180,7 @@ export function placeLabels(
       b.y + b.h <= bounds.y + bounds.h);
   const out = new Map<string, Placed | null>();
   const boxes: Placed[] = [];
-  const discs = stars.map((s) => ({
+  const discs = obstacles.map((s) => ({
     id: s.id,
     x: s.x - s.r - 1,
     y: s.y - s.r - 1,
@@ -265,15 +265,15 @@ export function arrowNeighbour(
 }
 
 /** The current selection and its immediate context take the first free label positions. */
-export function labelOrder(sky: Sky, selected: string | null, visible: Set<string>): Star[] {
-  const neighbours = sky.neighbours.get(selected ?? sky.center ?? "");
-  const rank = (s: Star) => {
+export function labelOrder(model: MapModel, selected: string | null, visible: Set<string>): MapNode[] {
+  const neighbours = model.neighbours.get(selected ?? model.center ?? "");
+  const rank = (s: MapNode) => {
     if (s.id === selected) return 0;
-    if (s.id === sky.center) return 1;
+    if (s.id === model.center) return 1;
     if (neighbours?.has(s.id)) return 2;
     return s.object ? 3 + 1 / (1 + s.degree) : 5;
   };
-  return Array.from(visible, (id) => sky.byId.get(id))
-    .filter((s): s is Star => !!s)
+  return Array.from(visible, (id) => model.byId.get(id))
+    .filter((s): s is MapNode => !!s)
     .sort((a, b) => rank(a) - rank(b));
 }

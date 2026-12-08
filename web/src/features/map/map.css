@@ -1,46 +1,46 @@
-.skywin {
+.memory-map-window {
   display: grid;
   gap: var(--s-sm);
   min-height: 0;
 }
-.sky {
+.memory-map {
   position: relative;
   overflow: hidden;
   border-radius: var(--r-panel);
-  background: radial-gradient(120% 90% at 30% 20%, var(--sky-2), var(--sky));
-  color: var(--sky-ink);
+  background: radial-gradient(120% 90% at 30% 20%, var(--map-bg-2), var(--map-bg));
+  color: var(--map-ink);
   outline: 2px solid transparent;
   outline-offset: 2px;
 }
-.sky:focus-visible {
+.memory-map:focus-visible {
   outline-color: var(--focus);
 }
-.skywin[data-full] .sky {
+.memory-map-window[data-full] .memory-map {
   position: fixed;
   z-index: 300;
   inset: var(--bar-h) 0 0 0;
   border-radius: 0;
 }
-.sky__canvas {
+.memory-map__canvas {
   position: absolute;
   inset: 0;
 }
-.sky__skeleton {
+.memory-map__skeleton {
   position: absolute;
   inset: 0;
 }
-.sky__msg {
+.memory-map__msg {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
   margin: 0;
   padding: var(--s-lg);
-  color: var(--sky-muted);
+  color: var(--map-muted);
   font-size: var(--t-label);
   text-align: center;
 }
-.sky__bar {
+.memory-map__bar {
   position: absolute;
   top: var(--s-xs);
   right: var(--s-xs);
@@ -49,28 +49,28 @@
   gap: var(--s-3xs);
   padding: var(--s-3xs);
   border-radius: 999px;
-  background: color-mix(in oklab, var(--sky) 70%, transparent);
+  background: color-mix(in oklab, var(--map-bg) 70%, transparent);
 }
-.sky__bar button,
-.sky__depth {
-  color: var(--sky-ink);
+.memory-map__bar button,
+.memory-map__depth {
+  color: var(--map-ink);
   background: transparent;
 }
-.sky__bar [aria-pressed="true"],
-.sky__bar [data-selected] {
-  background: color-mix(in oklab, var(--sky-ink) 22%, transparent);
+.memory-map__bar [aria-pressed="true"],
+.memory-map__bar [data-selected] {
+  background: color-mix(in oklab, var(--map-ink) 22%, transparent);
 }
-.sky__note {
+.memory-map__note {
   position: absolute;
   left: var(--s-sm);
   right: var(--s-sm);
   bottom: var(--s-xs);
   margin: 0;
-  color: var(--sky-muted);
+  color: var(--map-muted);
   font-size: var(--t-meta);
 }
 
-.starcard {
+.mapcard {
   display: grid;
   gap: var(--s-2xs);
   padding: var(--s-sm) var(--s-md);
@@ -78,23 +78,23 @@
   background: var(--surface);
   box-shadow: var(--surface-shadow);
 }
-.starcard__top {
+.mapcard__top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-sm);
 }
-.starcard h3 {
+.mapcard h3 {
   margin: 0;
   font-size: var(--t-section);
   line-height: 1.3;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.starcard p {
+.mapcard p {
   margin: 0;
 }
-.starcard__preview {
+.mapcard__preview {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -103,10 +103,10 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.starcard__meta {
+.mapcard__meta {
   font-size: var(--t-meta);
 }
-.starcard__acts {
+.mapcard__acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -128,21 +128,21 @@
 .pillbtn:hover {
   opacity: 0.9;
 }
-.starcard .navlink {
+.mapcard .navlink {
   border: 0;
   background: none;
   cursor: pointer;
   font: inherit;
   font-size: var(--t-label);
 }
-.starcard__toggle,
-.starcard__links button {
+.mapcard__toggle,
+.mapcard__links button {
   width: 100%;
   color: var(--foreground);
   text-align: start;
   cursor: pointer;
 }
-.starcard__toggle {
+.mapcard__toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -150,10 +150,10 @@
   border-top: 1px solid var(--separator);
   font-size: var(--t-label);
 }
-.starcard__toggle[aria-expanded="true"] svg {
+.mapcard__toggle[aria-expanded="true"] svg {
   rotate: 180deg;
 }
-.starcard__links {
+.mapcard__links {
   max-height: min(14rem, 26dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -162,44 +162,44 @@
   padding: 2px;
   list-style: none;
 }
-.starcard__links li + li {
+.mapcard__links li + li {
   border-top: 1px solid var(--separator);
 }
-.starcard__links button {
+.mapcard__links button {
   display: grid;
   padding: var(--s-2xs);
   font-size: var(--t-label);
 }
-.starcard__links button:hover,
-.starcard__links button:focus-visible {
+.mapcard__links button:hover,
+.mapcard__links button:focus-visible {
   background: var(--surface-secondary);
 }
-.starcard__links p {
+.mapcard__links p {
   padding: 0 var(--s-2xs) var(--s-2xs);
 }
 
 /* role of the selected thought (graph-roles/1) */
-.starcard__role {
+.mapcard__role {
   display: grid;
   gap: 2px;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
 }
-.starcard__role p {
+.mapcard__role p {
   margin: 0;
 }
-.starcard__stage strong {
+.mapcard__stage strong {
   font-weight: 650;
 }
-.starcard__paths {
+.mapcard__paths {
   list-style: none;
   margin: 4px 0 0;
   padding: 0;
   display: grid;
   gap: 8px;
 }
-.starcard__path {
+.mapcard__path {
   display: grid;
   gap: 2px;
   overflow-wrap: anywhere;

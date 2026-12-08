@@ -6,14 +6,14 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, небо, 3D, конструктор видов, настройки, Markdown, редактор записи)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи)",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
       "!python/amemo_web/dist/assets/SourceView-*.js",
       "!python/amemo_web/dist/assets/katex-*.js",
-      "!python/amemo_web/dist/assets/SkyCanvas-*.js",
-      "!python/amemo_web/dist/assets/Sky3D-*.js",
+      "!python/amemo_web/dist/assets/MapCanvas-*.js",
+      "!python/amemo_web/dist/assets/Map3D-*.js",
       "!python/amemo_web/dist/assets/float-tooltip-*.js",
       "!python/amemo_web/dist/assets/codemirror-*.js",
       "!python/amemo_web/dist/assets/BodyEditor-*.js",
@@ -87,17 +87,17 @@
     "gzip": true
   },
   {
-    "name": "Лениво: небо 2D (force-graph, d3)",
+    "name": "Лениво: карта 2D (force-graph, d3)",
     "path": [
-      "python/amemo_web/dist/assets/SkyCanvas-*.js",
+      "python/amemo_web/dist/assets/MapCanvas-*.js",
       "python/amemo_web/dist/assets/float-tooltip-*.js"
     ],
     "limit": "70 kB",
     "gzip": true
   },
   {
-    "name": "Лениво: небо 3D (three.js; грузится только по переключателю «3D»)",
-    "path": "python/amemo_web/dist/assets/Sky3D-*.js",
+    "name": "Лениво: карта 3D (three.js; грузится только по переключателю «3D»)",
+    "path": "python/amemo_web/dist/assets/Map3D-*.js",
     "limit": "360 kB",
     "gzip": true
   },

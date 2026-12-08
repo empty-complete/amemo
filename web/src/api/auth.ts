@@ -173,7 +173,7 @@ export async function saveFile(url: string, name?: string): Promise<void> {
 /** Имя файла из Content-Disposition: filename* (UTF-8) важнее простого filename. */
 export function nameFrom(cd: string | null): string | undefined {
   if (!cd) return undefined;
-  const star = cd.match(/filename\*=UTF-8''([^;]+)/i);
-  if (star?.[1]) return decodeURIComponent(star[1]);
+  const node = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  if (node?.[1]) return decodeURIComponent(node[1]);
   return cd.match(/filename="?([^";]+)"?/i)?.[1];
 }

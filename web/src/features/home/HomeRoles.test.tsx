@@ -2,22 +2,22 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
-import type { Sky } from "../sky/model";
-import { HomeSky } from "./HomeSky";
+import type { MapModel } from "../map/model";
+import { HomeMap } from "./HomeMap";
 
-vi.mock("../sky/SkyCanvas", async () => {
+vi.mock("../map/MapCanvas", async () => {
   const { forwardRef } = await import("react");
   return {
     default: forwardRef(function Fake(p: {
-      sky: Sky;
+      model: MapModel;
       dim: Set<string>;
       hidden: Set<string>;
       onSelect: (id: string) => void;
     }) {
-      // the real renderers keep hidden stars in the layout but neither draw nor pick them
+      // the real renderers keep hidden nodes in the layout but neither draw nor pick them
       return (
         <div>
-          {p.sky.nodes
+          {p.model.nodes
             .filter((n) => !p.hidden.has(n.id))
             .map((n) => (
               <button
@@ -51,7 +51,7 @@ const X = "Вывод агента: влажность и температура
 
 test("a selected bridge shows its stage, verified neighbours, scope and rule, and the real path on demand", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeSky pending={false} project="roles" />, "/?project=roles");
+  await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: X }));
   const card = screen.getByRole("region", { name: "Selected atom" });
   const role = await within(card).findByRole("group", { name: "Role in the graph" });
@@ -70,7 +70,7 @@ test("a selected bridge shows its stage, verified neighbours, scope and rule, an
 
 test("a member of a cyclic group and an isolated seed", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeSky pending={false} project="roles" />, "/?project=roles");
+  await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: "Почему датчик врёт ночью" }));
   let role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Tree");
@@ -85,7 +85,7 @@ test("a member of a cyclic group and an isolated seed", async () => {
 
 test("All / Mine / AI hides other authors' records on the same layout and scopes the role", async () => {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<HomeSky pending={false} project="roles" />, "/?project=roles");
+  const { router } = await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   const author = await screen.findByRole("radiogroup", { name: "Author" });
   expect(within(author).getByRole("radio", { name: "All" })).toBeChecked();
   expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
@@ -116,7 +116,7 @@ test("All / Mine / AI hides other authors' records on the same layout and scopes
 
 test("plain vault statistics with precise 2-core and tight-core names", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeSky pending={false} project="roles" />, "/?project=roles");
+  await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: "Graph statistics" }));
   const stats = await screen.findByRole("region", { name: "Graph statistics" });
   const value = (term: string) => within(stats).getByText(term).nextElementSibling?.textContent;

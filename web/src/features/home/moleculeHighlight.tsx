@@ -7,7 +7,7 @@ import "./molecule.css";
 /** Named group to highlight on the map: ?molecule=<uuid> next to the usual ?center (agreed with the map side).
  * Only members already on the map are highlighted, with the real links listed by GET /molecules/{id}: no new
  * nodes, no invented edges, no re-layout, no camera or selection change. A dissolved or missing group highlights
- * nothing. Mount: const group = useMoleculeHighlight(); <Sky group={group} …/> — Sky narrows it to the visible
+ * nothing. Mount: const group = useMoleculeHighlight(); <MemoryMap group={group} …/> — MemoryMap narrows it to the visible
  * members and draws the badge. */
 export type MoleculeHighlight = {
   id: string | null;

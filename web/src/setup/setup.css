@@ -432,7 +432,7 @@ li[data-state="done"] .wz__num-dot {
   overflow-wrap: anywhere;
 }
 
-/* карусель «что умеет amemo»: анимации README на тёмном небе — единственная выразительная поверхность */
+/* карусель «что умеет amemo»: анимации README на тёмной карте — единственная выразительная поверхность */
 .car {
   display: flex;
   flex-direction: column;
@@ -443,7 +443,7 @@ li[data-state="done"] .wz__num-dot {
   overflow: hidden;
   aspect-ratio: 16 / 10;
   border-radius: var(--r-panel);
-  background: var(--sky);
+  background: var(--map-bg);
   box-shadow: var(--surface-shadow);
 }
 .car__img {

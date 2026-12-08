@@ -1,18 +1,18 @@
-import type { Star } from "./model";
+import type { MapNode } from "./model";
 
-/** Событие «запись создана»: часть D пишет, окна неба слушают и зажигают звезду. */
+/** Событие «запись создана»: часть D пишет, окна карты слушают и зажигают атом. */
 export interface RecordCreated {
-  star: Star;
+  node: MapNode;
   links: { source: string; target: string; rel: string }[];
 }
 
 const target = new EventTarget();
 
-export const skyBus = {
+export const mapBus = {
   emit(detail: RecordCreated) {
     target.dispatchEvent(new CustomEvent("record-created", { detail }));
   },
-  /** Снять временную звезду: запись отменена, отклонена или пришла настоящая. */
+  /** Снять временный атом: запись отменена, отклонена или пришла настоящая. */
   retract(id: string) {
     target.dispatchEvent(new CustomEvent("record-retracted", { detail: id }));
   },

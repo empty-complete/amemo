@@ -481,7 +481,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** recipes.around_entity; без ref — recipes.overview (обзор базы для неба на главной) */
+        /** recipes.around_entity; без ref — recipes.overview (обзор базы для карты памяти на главной) */
         get: operations["getGraph"];
         put?: never;
         post?: never;

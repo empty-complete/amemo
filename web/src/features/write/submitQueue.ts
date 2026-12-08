@@ -6,8 +6,8 @@ import { apiFetch } from "../../api/auth";
 import { langHeaders } from "../../api/client";
 import { ApiError, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { skyBus } from "../sky/bus";
-import type { Star } from "../sky/model";
+import { mapBus } from "../map/bus";
+import type { MapNode } from "../map/model";
 import { type LinkProposal, type Proposal, withSummary } from "./proposal";
 
 type Submitted = components["schemas"]["Submitted"];
@@ -70,13 +70,13 @@ async function send(p: Pending, keepalive = false) {
     p.onDone?.(r);
   } catch (e) {
     const err = e instanceof ApiError ? e : null;
-    skyBus.retract(p.id);
+    mapBus.retract(p.id);
     p.onIssues?.(err?.issues ?? [], err ? problemText(err) : "Нет связи со службой amemo");
   }
 }
 
-/** Поставить пакет: тост «Записано · Отменить», вспышка звезды, отправка по истечении окна. */
-export function enqueue(p: Omit<Pending, "id" | "timer">, star?: Omit<Star, "id">) {
+/** Поставить пакет: тост «Записано · Отменить», вспышка атома, отправка по истечении окна. */
+export function enqueue(p: Omit<Pending, "id" | "timer">, node?: Omit<MapNode, "id">) {
   const id = `@new-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const item: Pending = { ...p, id, timer: null };
   if (item.apply) {
@@ -88,9 +88,9 @@ export function enqueue(p: Omit<Pending, "id" | "timer">, star?: Omit<Star, "id"
   }
   item.timer = setTimeout(() => send(item), UNDO_MS);
   items.push(item);
-  if (star) {
-    skyBus.emit({
-      star: { ...star, id },
+  if (node) {
+    mapBus.emit({
+      node: { ...node, id },
       links: p.about.map((a) => ({ source: id, target: a, rel: "about" })),
     });
   }
@@ -129,7 +129,7 @@ export function undo(id: string) {
     if (revert) void p.applying?.then((ok) => ok && act(p, revert));
     return;
   }
-  skyBus.retract(id);
+  mapBus.retract(id);
 }
 
 /** Всё, что ждёт окна, — сейчас и с keepalive: уход со страницы не теряет записанное. */

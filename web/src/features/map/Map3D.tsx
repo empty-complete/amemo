@@ -1,10 +1,10 @@
-// Небо в 3D: 3d-force-graph (WebGL) — отдельный ленивый кусок, только по переключателю «3D».
+// Карта в 3D: 3d-force-graph (WebGL) — отдельный ленивый кусок, только по переключателю «3D».
 import ForceGraph3D, { type LinkObject } from "3d-force-graph";
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
-import { skyMaterialColors } from "./colors";
-import { fillPositions, placeSky, restLength } from "./layout";
+import { mapMaterialColors } from "./colors";
+import { fillPositions, placeMap, restLength } from "./layout";
+import type { MapCanvasApi, MapCanvasProps } from "./MapCanvas";
 import { ATOM_POINT_RADIUS } from "./model";
-import type { SkyCanvasApi, SkyCanvasProps } from "./SkyCanvas";
 import type { Camera3D } from "./view";
 
 type Graph = InstanceType<typeof ForceGraph3D>;
@@ -42,9 +42,9 @@ function focusNode(fg: Graph, node: N, duration: number) {
   return true;
 }
 
-export default function Sky3D(
-  p: Omit<SkyCanvasProps, "onHover" | "initialCamera"> & {
-    ref?: Ref<Pick<SkyCanvasApi, "fit" | "positions" | "view">>;
+export default function Map3D(
+  p: Omit<MapCanvasProps, "onHover" | "initialCamera"> & {
+    ref?: Ref<Pick<MapCanvasApi, "fit" | "positions" | "view">>;
     initialCamera?: Camera3D;
   },
 ) {
@@ -57,7 +57,7 @@ export default function Sky3D(
   const frameIndex = useRef<number | null>(0);
   const pendingFocus = useRef<string | null>(null);
   const pendingCamera = useRef(p.initialCamera);
-  const colors = useMemo(() => skyMaterialColors(p.colors), [p.colors]);
+  const colors = useMemo(() => mapMaterialColors(p.colors), [p.colors]);
   const fitGraph = useCallback((mode: "manual" | "growing" | "settled" = "manual") => {
     if (mode === "manual") {
       userCamera.current = true;
@@ -67,7 +67,7 @@ export default function Sky3D(
     if (!fg?.width() || !fg.height()) return;
     const count = fg.graphData().nodes.length;
     if (!count) return;
-    // У одиночной звезды ограничиваем диаметр в кадре примерно до 24 px.
+    // У одиночного атома ограничиваем диаметр в кадре примерно до 24 px.
     const fitPadding =
       count === 1
         ? Math.max(0, (fg.height() - 24) / 2)
@@ -201,31 +201,31 @@ export default function Sky3D(
     const fg = g.current;
     if (!fg) return;
     frameIndex.current = 0;
-    // The map is placed from its links (placeSky) and rests as placed;
+    // The map is placed from its links (placeMap) and rests as placed;
     // records already shown keep their place.
     fg.warmupTicks(0).cooldownTicks(0);
     const prev = nodes.current;
-    const graphNodes: N[] = p.sky.nodes.map((n) => {
+    const graphNodes: N[] = p.model.nodes.map((n) => {
       const old = prev.get(n.id);
       return { ...n, x: old?.x, y: old?.y, z: old?.z };
     });
     if (graphNodes.some((n) => n.x == null || n.z == null)) {
       // WebGL's y points up, the 2D canvas's down: mirror y so both views read alike.
-      const placed = new Map([...placeSky(p.sky, 3)].map(([id, q]) => [id, { ...q, y: -q.y }]));
+      const placed = new Map([...placeMap(p.model, 3)].map(([id, q]) => [id, { ...q, y: -q.y }]));
       fillPositions(graphNodes, placed, 3);
     }
     nodes.current = new Map(graphNodes.map((n) => [n.id, n]));
     fg.graphData({
       nodes: graphNodes,
-      links: p.sky.links.map((l) => ({
+      links: p.model.links.map((l) => ({
         ...l,
         rest: restLength(nodes.current.get(l.source), nodes.current.get(l.target)),
       })),
     });
-  }, [p.sky]);
+  }, [p.model]);
 
   const { dim, selected, hidden, group } = p;
-  // author scope: hidden stars stay in the layout (same coordinates as All) but are neither drawn nor picked
+  // author scope: hidden nodes stay in the layout (same coordinates as All) but are neither drawn nor picked
   useEffect(() => {
     g.current
       ?.nodeVisibility((node) => !hidden?.has((node as N).id))
@@ -266,5 +266,5 @@ export default function Sky3D(
     if (p.selected) userCamera.current = true;
   }, [p.selected]);
 
-  return <div ref={box} className="sky__canvas" />;
+  return <div ref={box} className="memory-map__canvas" />;
 }

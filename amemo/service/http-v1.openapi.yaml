@@ -596,7 +596,7 @@ paths:
     get:
       tags: [read]
       operationId: getGraph
-      summary: "recipes.around_entity; без ref — recipes.overview (обзор базы для неба на главной)"
+      summary: "recipes.around_entity; без ref — recipes.overview (обзор базы для карты памяти на главной)"
       parameters:
         - { name: ref, in: query, schema: { type: string }, description: "Центр окрестности. В одном снимке выбираются ближайшие узлы до limit и все текущие направленные рёбра между ними с учётом rels. Без ref — обзор: узлы по degree по убыванию (при равенстве — новые первыми) до limit, рёбра только между вернувшимися" }
         - { name: depth, in: query, schema: { type: integer, minimum: 1, maximum: 3, default: 1 } }

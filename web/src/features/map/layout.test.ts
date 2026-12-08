@@ -3,7 +3,7 @@ import {
   PLACE_SPACING as L,
   type PlaceInput,
   type Point3,
-  placeSky,
+  placeMap,
   restLength,
 } from "./layout";
 
@@ -63,8 +63,8 @@ let big: Map<string, Point3>;
 let big3: Map<string, Point3>;
 const fixture = reference();
 beforeAll(() => {
-  big = placeSky(fixture);
-  big3 = placeSky(fixture, 3);
+  big = placeMap(fixture);
+  big3 = placeMap(fixture, 3);
 });
 
 test("the reference topology has 1138 records, 2488 links and 20 isolates", () => {
@@ -75,14 +75,14 @@ test("the reference topology has 1138 records, 2488 links and 20 isolates", () =
 });
 
 test("empty and single-record maps", () => {
-  expect(placeSky({ nodes: [], links: [] }).size).toBe(0);
-  const one = placeSky({ nodes: [{ id: "atm:a" }], links: [] });
+  expect(placeMap({ nodes: [], links: [] }).size).toBe(0);
+  const one = placeMap({ nodes: [{ id: "atm:a" }], links: [] });
   expect(one.get("atm:a")).toEqual({ x: 0, y: 0, z: 0 });
-  expect(placeSky({ nodes: [{ id: "atm:a" }], links: [] }, 3).get("atm:a")).toEqual({ x: 0, y: 0, z: 0 });
+  expect(placeMap({ nodes: [{ id: "atm:a" }], links: [] }, 3).get("atm:a")).toEqual({ x: 0, y: 0, z: 0 });
 });
 
 test("every record gets finite coordinates; links that point outside the map are ignored", () => {
-  const p = placeSky({
+  const p = placeMap({
     nodes: [{ id: "a" }, { id: "b" }, { id: "a" }],
     links: [
       { source: "a", target: "b", rel: "refines" },
@@ -101,18 +101,18 @@ test("coordinates do not depend on record order, link order or link direction", 
     nodes: shuffled(fixture.nodes, 7),
     links: shuffled(fixture.links, 11).map((l) => ({ source: l.target, target: l.source, rel: l.rel })),
   };
-  const again = placeSky(mirrored);
+  const again = placeMap(mirrored);
   expect(again.size).toBe(big.size);
   for (const [id, p] of big) expect(again.get(id)).toEqual(p);
-  const again3 = placeSky(mirrored, 3);
+  const again3 = placeMap(mirrored, 3);
   for (const [id, p] of big3) expect(again3.get(id)).toEqual(p);
 });
 
 test("authors, kinds and labels are not inputs: only ids and links place records", () => {
   const chain = ["atm:h1", "atm:a1", "atm:h2", "atm:a2"];
   const links = chain.slice(1).map((id, i) => ({ source: chain[i] as string, target: id, rel: "refines" }));
-  const plain = placeSky({ nodes: chain.map((id) => ({ id })), links });
-  const decorated = placeSky({
+  const plain = placeMap({ nodes: chain.map((id) => ({ id })), links });
+  const decorated = placeMap({
     nodes: chain.map((id, i) => ({ id, origin: i % 2 ? "model:x" : "person:y", kind: "note", label: id })),
     links,
   } as PlaceInput);
@@ -196,7 +196,7 @@ test("isolates sit around the fabric at a readable, bounded distance", () => {
 
 test("a base with no links lays its records in an even disc", () => {
   const nodes = Array.from({ length: 40 }, (_, i) => ({ id: `atm:${i}` }));
-  const p = [...placeSky({ nodes, links: [] }).values()];
+  const p = [...placeMap({ nodes, links: [] }).values()];
   const min = Math.min(...p.flatMap((a, i) => p.slice(i + 1).map((b) => dist(a, b))));
   expect(min).toBeGreaterThan(L);
   expect(Math.max(...p.map((a) => Math.hypot(a.x, a.y)))).toBeLessThan(L * 15);
@@ -216,7 +216,7 @@ test("a cross-author chain through two themes stays one connected neighbourhood"
   nodes.push({ id: "atm:person-note" }, { id: "atm:model-note" });
   for (let i = 1; i < chain.length; i++)
     links.push({ source: chain[i - 1] as string, target: chain[i] as string, rel: "example_of" });
-  const p = placeSky({ nodes, links });
+  const p = placeMap({ nodes, links });
   const human = p.get("atm:person-note") as Point3;
   const agent = p.get("atm:model-note") as Point3;
   expect(dist(human, agent)).toBeLessThan(L * 2.5);
@@ -243,7 +243,7 @@ test("a structural object hub does not swallow the notes that mention it", () =>
     links.push({ source: `atm:${i}`, target: "ent:obj", rel: "about" });
     links.push({ source: `atm:${i}`, target: `atm:${(i + 1) % 30}`, rel: "refines" });
   }
-  const p = placeSky({ nodes, links });
+  const p = placeMap({ nodes, links });
   const obj = p.get("ent:obj") as Point3;
   const radii = nodes.slice(1).map((n) => dist(p.get(n.id) as Point3, obj));
   // Semantic neighbours stay closer to each other than to the shared object.
@@ -271,7 +271,7 @@ test("3D keeps the 2D neighbourhoods and adds depth", () => {
 
 test("the reference layout is fast enough for the main thread", () => {
   const t = performance.now();
-  placeSky(fixture);
+  placeMap(fixture);
   expect(performance.now() - t).toBeLessThan(1500);
 });
 

@@ -34,7 +34,7 @@
   right: calc(var(--entity-side-w, 420px) - 4px);
 }
 .entity__side {
-  --entity-sky-h: 440px;
+  --entity-map-h: 440px;
   overflow: auto;
   padding: var(--s-md);
   border-left: 1px solid var(--separator);
@@ -60,7 +60,7 @@
     border-top: 1px solid var(--separator);
   }
   .entity__side {
-    --entity-sky-h: 340px;
+    --entity-map-h: 340px;
   }
 }
 .entity .note__bar {

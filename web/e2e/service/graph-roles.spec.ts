@@ -104,7 +104,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(map.locator("canvas").first()).toBeVisible();
     await map.focus();
     await map.press("ArrowRight");
-    const card = page.locator(".starcard");
+    const card = page.locator(".mapcard");
     await expect(card.getByRole("heading")).toHaveText(LABEL.X);
     const role = card.getByRole("group", { name: "Роль в графе" });
     await expect(role).toContainText("Росток");
@@ -120,7 +120,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(groups.nth(0)).toContainText("Цикл: ");
     const colors = await role.evaluate((el) => {
       const s = getComputedStyle(el);
-      const card = getComputedStyle(el.closest(".starcard") as Element);
+      const card = getComputedStyle(el.closest(".mapcard") as Element);
       return { text: s.color, bg: card.backgroundColor };
     });
     expect(colors.text).not.toBe(colors.bg);

@@ -9,7 +9,7 @@ import { renderWithApp } from "../../test/render";
 import { readQuickDrafts } from "./quickDrafts";
 import { titleOf } from "./title";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
 const accepted = {
   changeset_id: "fixture",

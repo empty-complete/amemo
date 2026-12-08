@@ -304,7 +304,7 @@ export const q = {
     }),
   backups: () =>
     queryOptions({ queryKey: ["backups"], queryFn: async () => data(await api.GET("/backups")) }),
-  /** Небо: окрестность записи (ref) или обзор базы; tag, kind, folder сужают только обзор. */
+  /** Карта: окрестность записи (ref) или обзор базы; tag, kind, folder сужают только обзор. */
   graph: (p: {
     ref?: string;
     depth?: number;

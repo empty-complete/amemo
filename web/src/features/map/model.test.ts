@@ -1,10 +1,10 @@
 import type { components } from "../../api/schema";
 import base from "../../mocks/fixtures/graph-base.json";
-import { arrowNeighbour, buildSky, dimmed, labelOrder, placeLabels, visibleLabels } from "./model";
+import { arrowNeighbour, buildMap, dimmed, labelOrder, placeLabels, visibleLabels } from "./model";
 
 const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
-const sky = () => buildSky(base as never);
+const model = () => buildMap(base as never);
 const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -43,9 +43,9 @@ test("atom radius follows distinct displayed atom neighbours across current expl
     edges: relations.map((rel) => edge(`atm:${rel}`, fan.ref, rel)),
   };
   const size = (g: Graph, ref: string) => {
-    const star = buildSky(g).byId.get(ref);
-    if (!star) throw new Error(`Missing star ${ref}`);
-    return star.r;
+    const node = buildMap(g).byId.get(ref);
+    if (!node) throw new Error(`Missing node ${ref}`);
+    return node.r;
   };
   const baseSize = size(graph, isolate.ref);
   expect(baseSize).toBe(2.6);
@@ -88,7 +88,7 @@ test("a bounded view ignores structural and missing endpoints, and collapses dup
     edge(a.ref, a.ref, "answers"),
     edge(a.ref, "atm:offscreen", "refines"),
   ];
-  const s = buildSky({ ref: a.ref, total: 80, truncated: true, nodes: [a, b, c, object, { ...a }], edges });
+  const s = buildMap({ ref: a.ref, total: 80, truncated: true, nodes: [a, b, c, object, { ...a }], edges });
   expect(s.nodes.map((n) => n.id)).toEqual([a.ref, b.ref, c.ref, object.ref]);
   expect(s.links).toHaveLength(edges.length - 3);
   expect(s.byId.get(a.ref)?.r).toBe(2.6);
@@ -97,8 +97,8 @@ test("a bounded view ignores structural and missing endpoints, and collapses dup
   expect(s.total).toBe(80);
 });
 
-test("звёзды: объекты крупнее и растут со степенью, атомы — точки; ждущие помечены", () => {
-  const s = sky();
+test("атомы: объекты крупнее и растут со степенью, атомы — точки; ждущие помечены", () => {
+  const s = model();
   const e3 = s.byId.get(E3);
   const a3 = s.byId.get(A3);
   expect(e3?.object).toBe(true);
@@ -109,7 +109,7 @@ test("звёзды: объекты крупнее и растут со степ�
 });
 
 test("фильтр приглушает, а не убирает", () => {
-  const s = sky();
+  const s = model();
   const d = dimmed(s, { families: new Set(["object"]), pendingOnly: false });
   expect(d.has(A3)).toBe(true);
   expect(d.has(E3)).toBe(false);
@@ -120,7 +120,7 @@ test("фильтр приглушает, а не убирает", () => {
 });
 
 test("the full overview leaves lines clear, selection and zoom reveal record titles", () => {
-  const graph = { ...sky(), center: null };
+  const graph = { ...model(), center: null };
   expect([...visibleLabels(graph, null, 0.1)]).toEqual([]);
   expect([...visibleLabels(graph, A3, 0.1)]).toEqual([A3]);
   expect([...visibleLabels({ ...graph, center: E3 }, null, 0.1)]).toEqual([E3]);
@@ -129,8 +129,8 @@ test("the full overview leaves lines clear, selection and zoom reveal record tit
 
 test("a dense fitted map stays quiet at a high-resolution viewport's actual fit scale", () => {
   const sample = base as Graph;
-  const graph = buildSky(sample);
-  const full = buildSky({
+  const graph = buildMap(sample);
+  const full = buildMap({
     ...sample,
     nodes: [...sample.nodes, ...Array.from({ length: 150 }, (_, i) => atom(`atm:extra${i}`))],
   });
@@ -141,7 +141,7 @@ test("a dense fitted map stays quiet at a high-resolution viewport's actual fit 
 });
 
 test("at reading scale the map labels objects, the selection and its neighbours", () => {
-  const s = sky();
+  const s = model();
   expect(visibleLabels(s, null).has(A3)).toBe(false);
   expect(visibleLabels(s, null).has(E3)).toBe(true);
   expect(visibleLabels(s, A3).has(A3)).toBe(true);
@@ -149,13 +149,13 @@ test("at reading scale the map labels objects, the selection and its neighbours"
 });
 
 test("раскладка подписей: справа, слева, под, над — без наложений, иначе прячет", () => {
-  const stars = [
+  const nodes = [
     { id: "a", x: 0, y: 0, r: 4, w: 60, h: 14 },
     { id: "b", x: 20, y: 0, r: 4, w: 60, h: 14 },
     { id: "c", x: 10, y: 2, r: 4, w: 60, h: 14 },
     { id: "d", x: 500, y: 500, r: 4, w: 60, h: 14 },
   ];
-  const placed = placeLabels(stars, 2);
+  const placed = placeLabels(nodes, 2);
   const boxes = [...placed.values()].filter((b) => b !== null);
   for (const p of boxes) for (const q of boxes) if (p !== q) expect(overlap(p, q)).toBe(false);
   expect(placed.get("a")).not.toBeNull();

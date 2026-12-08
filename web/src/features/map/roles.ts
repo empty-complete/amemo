@@ -1,6 +1,6 @@
 // Role of a thought in the semantic graph (rules graph-roles/1): pure helpers over /graph/roles, no DOM.
 import type { components } from "../../api/schema";
-import type { Sky, Star } from "./model";
+import type { MapModel, MapNode } from "./model";
 
 type Roles = components["schemas"]["GraphRoles"];
 export type AuthorScope = "all" | "mine" | "ai";
@@ -48,14 +48,14 @@ export function vaultStats(roles: Roles) {
   };
 }
 
-const KEEP: Record<AuthorScope, Star["author"][] | null> = { all: null, mine: ["owner"], ai: ["agent"] };
+const KEEP: Record<AuthorScope, MapNode["author"][] | null> = { all: null, mine: ["owner"], ai: ["agent"] };
 
 /** Records outside the author scope (objects too), hidden on the same full map with their links. The renderers keep
- * them in the layout, so visible stars stay exactly where they are in All. */
-export function authorHidden(sky: Sky, scope: AuthorScope): Set<string> {
+ * them in the layout, so visible nodes stay exactly where they are in All. */
+export function authorHidden(model: MapModel, scope: AuthorScope): Set<string> {
   const keep = KEEP[scope];
   const out = new Set<string>();
   if (!keep) return out;
-  for (const s of sky.nodes) if (!keep.includes(s.author)) out.add(s.id);
+  for (const s of model.nodes) if (!keep.includes(s.author)) out.add(s.id);
   return out;
 }

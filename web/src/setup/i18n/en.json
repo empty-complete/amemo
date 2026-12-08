@@ -103,7 +103,7 @@
     "pause": "Pause",
     "play": "Play",
     "go": "Example {{n}}",
-    "sky": "The memory map shows atoms, objects and the links between them.",
+    "map": "The memory map shows atoms, objects and the links between them.",
     "write": "Write in one line: claim, source, page — amemo checks the rest.",
     "source": "The claim beside its source: the quote is highlighted on the real PDF page.",
     "review": "Review: a person confirms or fixes what an agent proposed.",
