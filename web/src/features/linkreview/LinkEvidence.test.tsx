@@ -70,8 +70,12 @@ const proposal = {
 };
 
 /** Служба в памяти: связи записи, история, убранные; withdraw и restore меняют их, как настоящая. */
-function serve(opts: { owner?: boolean; staleWithdraw?: boolean } = {}) {
-  let current = [...links];
+function serve(
+  opts: { owner?: boolean; staleWithdraw?: boolean; reviewClass?: "accepted" | "reviewed" } = {},
+) {
+  let current = links.map((l, i) =>
+    i === 0 && opts.reviewClass ? { ...l, review_class: opts.reviewClass } : l,
+  );
   const vetoes: object[] = [];
   const calls: string[] = [];
   server.use(
@@ -132,7 +136,7 @@ test("история связи раскрывается по желанию: с
   await user.click(why);
   expect(why).toHaveAttribute("aria-expanded", "true");
   const panel = screen.getByRole("region", { name: "История связи с «Два слова на закладке»" });
-  expect(within(panel).getByText(/Установлена: принята после независимой проверки/)).toBeInTheDocument();
+  expect(within(panel).getByText(/Установлена: проверена другой моделью/)).toBeInTheDocument();
   expect(await within(panel).findByText("Как найти вечером место")).toBeInTheDocument();
   expect(within(panel).getByText("по ним нашёл нужный абзац")).toBeInTheDocument();
   expect(within(panel).getByText("Эта запись · версия 1")).toBeInTheDocument();
@@ -203,7 +207,21 @@ test("по-английски", async () => {
   serve({ owner: false });
   await renderWithApp(<LinksWidget recordRef={A} />);
   await user.click(await screen.findByRole("button", { name: "Why this link to “Два слова на закладке”" }));
-  expect(await screen.findByText(/Established: accepted after an independent check/)).toBeInTheDocument();
+  expect(await screen.findByText(/Established: checked by another model/)).toBeInTheDocument();
   expect(screen.getByText("This note · version 1")).toBeInTheDocument();
   expect(screen.getByText("accepted")).toBeInTheDocument();
+});
+
+test("связь, которую Хранитель проверил той же моделью, так и названа", async () => {
+  const user = userEvent.setup();
+  serve({ owner: false, reviewClass: "reviewed" });
+  await renderWithApp(<LinksWidget recordRef={A} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }),
+  );
+  expect(
+    await screen.findByText(
+      "Установлена: Хранитель проверил оба текста отдельным запуском. Другой моделью не проверялась.",
+    ),
+  ).toBeInTheDocument();
 });
