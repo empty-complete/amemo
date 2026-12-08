@@ -18,8 +18,8 @@ def atom(key, about=()):
 @pytest.fixture
 def nine(pg):
     db.prepare(pg)
-    topic = records.commit(pg, [Item("entity", {"entity_class": "project", "key": "topic",
-                                                "label": {"ru": "Тема"}})], agent=OWNER).revisions[0].record_id
+    topic = records.commit(pg, [Item("atom", {"kind": "project", "key": "topic",
+                                              "label": {"ru": "Тема"}})], agent=OWNER).revisions[0].record_id
 
     def write(key, agent):
         return f"atm:{records.commit(pg, [atom(key, [f'ent:{topic}'])], agent=agent).revisions[0].record_id}"
@@ -86,5 +86,7 @@ def test_full_map_keeps_every_node_and_edge_kind(serve, nine):
     """Roles do not narrow the map: the full overview still holds the isolate O, the object and about/see_also."""
     graph = contract.check(serve().get(f"{V1}/graph", params={"limit": "all"}), "/graph")
     refs = {n["ref"] for n in graph["nodes"]}
-    assert set(nine.values()) <= refs and any(r.startswith("ent:") for r in refs)
+    topic = next(n["ref"] for n in graph["nodes"] if n["kind_or_class"] == "project")
+    assert set(nine.values()) <= refs and topic not in nine.values()
+    assert next(n for n in graph["nodes"] if n["ref"] == topic)["family"] == "object"
     assert {"about", "see_also", "refines"} <= {e["rel"] for e in graph["edges"]}

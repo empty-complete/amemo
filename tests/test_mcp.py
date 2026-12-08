@@ -101,7 +101,7 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
             assert not err
             first, node = full["records"]
             assert first["ref"] == ref and first["payload"]["kind"] == "fact" and first["sources"]
-            assert node["target"] == "entity"
+            assert node["target"] == "atom" and node["ref"].startswith("atm:")
 
             err, card = await call(client, "amemo_card", ref="Узел крепления")    # текст с явным лидером
             assert not err and card["entity"]["ref"] == base["@node"]

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import bundle, lang, lookup
+from . import bundle, lang, lookup, vocab
 from .bundle import BundleError, Selection
 
 ANTHOLOGY_STATUSES = ("verified",)
@@ -41,7 +41,9 @@ def select(conn: psycopg.Connection, selection: Selection = Selection()) -> list
     s = replace(selection, statuses=ANTHOLOGY_STATUSES)
     atom_ids, _ = bundle._select(conn, s)  # noqa: SLF001 — тот же отбор, что у подборки
     rows = bundle._current(conn, "atom", atom_ids)  # noqa: SLF001
-    kept = {aid: r for aid, r in rows.items() if (r["payload"].get("rank") or "normal") != "deprecated"}
+    objects = set(vocab.object_kinds(conn))         # объекты (виды семьи object) — группы отчёта, а не его записи
+    kept = {aid: r for aid, r in rows.items() if (r["payload"].get("rank") or "normal") != "deprecated"
+            and (r["payload"].get("kind") or r["payload"].get("entity_class")) not in objects}
     groups: dict[tuple, list[uuid.UUID]] = defaultdict(list)
     for aid, r in kept.items():
         key = _value_key(r["payload"])
@@ -113,7 +115,7 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = Non
     ids = {uuid.UUID(r.split(":", 1)[1]) for r in refs}
     atoms = bundle._current(conn, "atom", ids)  # noqa: SLF001
     about_ids = {uuid.UUID(a.split(":", 1)[1]) for r in atoms.values() for a in r["payload"].get("about") or ()}
-    entities = bundle._current(conn, "entity", about_ids)  # noqa: SLF001
+    entities = bundle._current(conn, "atom", about_ids)  # noqa: SLF001 — объекты «о чём» — тоже атомы
     found = lookup.revisions_sources(conn, "atom", [r["id"] for r in atoms.values()])
     names: dict[str, str] = {}
 
@@ -126,7 +128,7 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = Non
     groups: dict[str, list[dict]] = defaultdict(list)
     for r in atoms.values():
         about = r["payload"].get("about") or []
-        key = about[0] if about else ""
+        key = f"atm:{about[0].split(':', 1)[1]}" if about else ""          # ent: — тот же адрес, что atm:
         groups[key].append(r)
 
     def group_title(ref: str) -> str:
@@ -182,7 +184,7 @@ def report(conn: psycopg.Connection, refs: list[str], *, title: str | None = Non
 def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selection: Selection = Selection(),
            with_files: bool = False, title: str | None = None) -> dict:
     """Записать антологию подборкой в folder (zip, если имя кончается на .zip) и вернуть
-    {"manifest": манифест amem.bundle/1, "refs": атомы, "report": HTML-отчёт}. Пустой отбор — BundleError."""
+    {"manifest": манифест amem.bundle/2, "refs": атомы, "report": HTML-отчёт}. Пустой отбор — BundleError."""
     refs = select(conn, selection)
     if not refs:
         raise BundleError("the anthology is empty: the selection has no verified records")

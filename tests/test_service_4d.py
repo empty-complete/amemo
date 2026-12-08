@@ -27,14 +27,15 @@ def test_templates(serve, pg, monkeypatch):
     db.prepare(pg)
     client = serve()
     every = contract.check(client.get(f"{V1}/templates"), "/templates")
-    assert {v["target"] for v in every} == {"atom", "entity"}
+    assert {v["target"] for v in every} == {"atom"}                   # объект — тоже атом
     atoms = contract.check(client.get(f"{V1}/templates", params={"target": "atom"}), "/templates")
     assert {v["target"] for v in atoms} == {"atom"} and "reading" in {v["code"] for v in atoms}
     reading = next(v for v in atoms if v["code"] == "reading")
     assert {f["type"] for f in reading["form"]} == {"object", "quantity", "period", "choice", "record", "tags"}
     entities = contract.check(client.get(f"{V1}/templates", params={"target": "entity"}), "/templates")
+    # устаревший target=entity (до 0.3.0) — виды семьи object
     assert entities and all(v["family"] == "object" for v in entities)
-    assert len(every) == len(atoms) + len(entities)
+    assert len(every) == len(atoms) and {v["code"] for v in entities} < {v["code"] for v in atoms}
     problem(client.get(f"{V1}/templates", params={"target": "link"}), 400, "bad_request", "/templates")
 
 

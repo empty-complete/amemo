@@ -287,7 +287,7 @@ def build(runtime: Runtime) -> MCPServer:
 
     def short(result: dict) -> dict:
         """Шаг 1: {ref, label, kind, status, snippet} и retrieval_id — без ранжирования и каналов."""
-        items = [{"ref": item["ref"], "label": item["label"], "kind": item.get("kind") or item.get("entity_class"),
+        items = [{"ref": item["ref"], "label": item["label"], "kind": item.get("kind"),
                   "status": item["status"], "snippet": item["snippet"], "author": item.get("author", "unknown")}
                  for item in result["items"]]
         return {"items": items, "retrieval_id": result["retrieval_id"], "semantic": result["semantic"]}
@@ -298,11 +298,11 @@ def build(runtime: Runtime) -> MCPServer:
     async def amemo_search(
             query: Annotated[str, Field(description="текст или марка / text or code")],
             ctx: Context,
-            kind: Annotated[list[str] | None, Field(description="виды атомов или классы сущностей")] = None,
+            kind: Annotated[list[str] | None, Field(description="виды записей / record kinds")] = None,
             limit: Annotated[int | None, Field(description="1–100, по умолчанию 10")] = None,
             about: Annotated[str | None, Field(description=(
-                "искать в пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of) / "
-                "search within an object and its parts"))] = None,
+                "искать в пределах записи: atm:<UUID или ключ> — записи о ней и о её частях (part_of) / "
+                "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
                 "whose records: all (default), mine (written by the person of the base) or ai (written by a "
                 "model); old records of unknown origin are only in all"))] = None,

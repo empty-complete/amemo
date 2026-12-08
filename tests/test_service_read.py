@@ -53,11 +53,11 @@ def world(pg, docs, tmp_path):
         "sources": [{"path": PDF, "selectors": [{"type": "page", "value": "2"}], "quote": QUOTE, "role": "primary"}],
     }, agent=PERSON)
     committed = records.commit(pg, [
-        Item("entity", {"ref": "@area", "entity_class": "project", "key": "area", "label": {"ru": "Площадка"}}),
-        Item("entity", {"ref": "@station", "entity_class": "artifact", "key": "station",
-                        "label": {"ru": "Метеостанция"}}),
-        Item("entity", {"ref": "@sensor", "entity_class": "artifact", "key": "sensor",
-                        "label": {"ru": "Датчик ветра"}}),
+        Item("atom", {"ref": "@area", "kind": "project", "key": "area", "label": {"ru": "Площадка"}}),
+        Item("atom", {"ref": "@station", "kind": "artifact", "key": "station",
+                      "label": {"ru": "Метеостанция"}}),
+        Item("atom", {"ref": "@sensor", "kind": "artifact", "key": "sensor",
+                      "label": {"ru": "Датчик ветра"}}),
         Item("atom", fact),
         Item("atom", {"ref": "@gusts", "kind": "lesson", "key": "gusts", "label": {"ru": "Порывы сильнее среднего"},
                       "summary_plain": {"ru": "Порывы ветра бывают сильнее среднего давления."}, "about": ["@sensor"]}),
@@ -138,7 +138,7 @@ def test_search(serve, world):
     body = contract.check(client.get(f"{V1}/search", params={"q": "w0"}), "/search")
     hit = next(h for h in body["items"] if h["ref"] == world.w0)
     assert (hit["label"], hit["kind"], hit["status"]) == ("Давление ветра для района II", "fact", "verified")
-    assert hit["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "entity_class": "artifact"}]
+    assert hit["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}]
     code = next(m for m in hit["matches"] if m["channel"] == "code_exact")
     assert code["source_rank"] is None                        # у каналов кода своего ранга нет
     assert body["retrieval_id"]                               # явный поиск пишется в журнал выдачи
@@ -294,7 +294,7 @@ def test_records_list_filters_and_about(serve, world):
     w0 = next(i for i in every["items"] if i["ref"] == world.w0)
     assert (w0["folder"], w0["status"], w0["kind_or_class"], w0["tags"]) == ("Проекты/Ветер", "verified", "fact",
                                                                              ["ветер"])
-    assert w0["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "entity_class": "artifact"}]
+    assert w0["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}]
     assert [i["ref"] for i in listed(folder="Проекты")["items"]] == [world.w0]
     assert listed(folder="Проекты", nested="false")["total"] == 0          # w0 — во вложенной «Проекты/Ветер»
     assert [i["ref"] for i in listed(folder="Проекты/Ветер", nested="false")["items"]] == [world.w0]
@@ -313,20 +313,22 @@ def test_records_list_filters_and_about(serve, world):
     assert listed(about="ent:no_such")["items"] == []
 
 
-def test_atom_type_list_excludes_same_named_entity_class(serve, world):
+def test_deprecated_entity_target_lists_object_kinds(serve, world):
+    """target=entity (до 0.3.0) — атомы видов семьи object; target=atom — все записи: объект — тоже атом."""
     client = serve()
-    # A vault can define an atom kind with the same code as an existing entity class.
-    world.conn.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) "
-                       "VALUES ('kind', 'artifact', '{\"label\":{\"en\":\"Artifact note\"}}', 'agent', now())")
-    templates = client.get(f"{V1}/templates", params={"target": "atom"}).json()
-    tile = next(t for t in templates if t["code"] == "artifact")
+
+    def every(**params):
+        return contract.check(client.get(f"{V1}/records", params=params), "/records")
+
+    assert {i["ref"] for i in every(target="entity")["items"]} == {world.area, world.station, world.sensor}
+    assert {i["target"] for i in every(target="entity")["items"]} == {"atom"}
+    assert every(target="atom")["total"] == 5
+    assert every(target="entity", kind="fact")["total"] == 0
 
     def listed(**params):
         return contract.check(client.get(f"{V1}/records", params={"kind": "artifact", **params}), "/records")
 
-    assert listed()["total"] == 2
-    assert listed(target="atom")["total"] == tile["records"] == 0
-    assert listed(target="atom")["items"] == []
+    assert listed()["total"] == listed(target="atom")["total"] == 2
 
     # More matching atoms than fit in the largest page, including a non-active status.
     result = records.commit(world.conn, [
@@ -339,9 +341,10 @@ def test_atom_type_list_excludes_same_named_entity_class(serve, world):
     tile = next(t for t in templates if t["code"] == "artifact")
     first = listed(target="atom", limit=200)
     second = listed(target="atom", limit=200, cursor=first["next_cursor"])
-    assert tile["records"] == first["total"] == second["total"] == 203
-    assert len(first["items"]) == 200 and len(second["items"]) == 3 and second["next_cursor"] is None
-    assert {item["ref"] for item in first["items"] + second["items"]} == set(result.refs.values())
+    assert tile["records"] == first["total"] == second["total"] == 205
+    assert len(first["items"]) == 200 and len(second["items"]) == 5 and second["next_cursor"] is None
+    assert {item["ref"] for item in first["items"] + second["items"]} == {*result.refs.values(), world.station,
+                                                                          world.sensor}
     assert listed()["total"] == 205
     assert listed(target="entity", tag="ветер")["total"] == 0
 
@@ -388,7 +391,7 @@ def test_record_view(serve, world):
     assert (body["ref"], body["target"], body["revision"], body["status"]) == (world.w0, "atom", 1, "verified")
     assert body["payload"]["label"] == {"ru": "Давление ветра для района II"} and "id" not in body["payload"]
     assert (body["folder"], body["agent"]) == ("Проекты/Ветер", PERSON)
-    assert body["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "entity_class": "artifact"}]
+    assert body["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}]
     # цепочка part_of первой сущности about — от корня, без неё самой
     assert [a["ref"] for a in body["ancestors"]] == [world.area, world.station]
     [source] = body["sources"]
@@ -405,8 +408,10 @@ def test_record_view(serve, world):
     assert by_key["ref"] == world.w0
 
     entity = contract.check(client.get(f"{V1}/records/{world.sensor}"), "/records/{ref}")
-    assert (entity["target"], entity["about"], entity["usefulness"]) == ("entity", [], None)
+    assert (entity["target"], entity["about"], entity["usefulness"]) == ("atom", [], 0.0)
     assert [a["ref"] for a in entity["ancestors"]] == [world.area, world.station]
+    old = contract.check(client.get(f"{V1}/records/ent:sensor"), "/records/{ref}")      # ent: — тот же адрес
+    assert old["ref"] == world.sensor
 
 
 def test_record_with_every_revision_declined_is_still_shown(serve, world, pg):
@@ -488,7 +493,9 @@ def test_card(serve, world):
     flat = contract.check(client.get(f"{V1}/entities/ent:sensor/card", params={"ancestors": "false"}),
                           "/entities/{ref}/card")
     assert flat["ancestors"] == []
-    problem(client.get(f"{V1}/entities/{world.w0}/card"), 400, "bad_request", "/entities/{ref}/card")
+    # свойства есть у любой записи: у вида без профиля поля пусты
+    atom = contract.check(client.get(f"{V1}/entities/{world.w0}/card"), "/entities/{ref}/card")
+    assert atom["entity"]["ref"] == world.w0 and atom["fields"] == []
     problem(client.get(f"{V1}/entities/ent:no_such/card"), 404, "not_found", "/entities/{ref}/card")
     problem(client.get(f"{V1}/entities/{world.sensor}/card", params={"ancestors": "может"}), 400, "bad_request",
             "/entities/{ref}/card")
@@ -498,8 +505,8 @@ def test_card_fields_have_property_labels_and_text_prompts(serve, pg, monkeypatc
     """Поле карточки — с подписью величины из словаря; ask, hint, when (LangString библиотеки) — строкой ru."""
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
     db.prepare(pg)
-    done = records.commit(pg, [Item("entity", {"entity_class": "device", "label": {"ru": "Насос"}})], agent=PERSON)
-    ref = f"ent:{done.revisions[0].record_id}"
+    done = records.commit(pg, [Item("atom", {"kind": "device", "label": {"ru": "Насос"}})], agent=PERSON)
+    ref = f"atm:{done.revisions[0].record_id}"
     body = contract.check(serve().get(f"{V1}/entities/{ref}/card"), "/entities/{ref}/card")
     fields = {f["property"]: f for f in body["fields"]}
     mass, temperature = fields["mass"], fields["temperature"]
@@ -531,7 +538,7 @@ def test_graph(serve, world):
         client.get(f"{V1}/graph", params={"ref": world.sensor}), "/graph")["nodes"]}       # пустой — без фильтра
     for params in ({"ref": world.sensor, "depth": "4"}, {"ref": world.sensor, "rels": "no_such"},
                    {"limit": "0"}, {"limit": "1001"}, {"limit": "много"}, {"ref": world.sensor, "limit": "-1"},
-                   {"project": "проект"}, {"project": "ent:\x00"}, {"limit": "\x00"}, {"project": world.w0},
+                   {"project": "проект"}, {"project": "ent:\x00"}, {"limit": "\x00"},
                    {"depth": "0"}, {"ref": world.sensor, "limit": "all"}):
         problem(client.get(f"{V1}/graph", params=params), 400, "bad_request", "/graph")
     problem(client.get(f"{V1}/graph", params={"ref": "ent:no_such"}), 404, "not_found", "/graph")
@@ -878,7 +885,7 @@ def test_base(serve, world, pg):
     body = contract.check(client.get(f"{V1}/base"), "/base")
     assert body["base_id"] == pg.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
     assert body["name"] is None and "core" in [p["name"] for p in body["packs"]]
-    assert body["counts"] == {"atoms": 2, "entities": 3, "objects": 5, "links": 3} and body["review_open"] == 1
+    assert body["counts"] == {"atoms": 5, "entities": 0, "objects": 5, "links": 3} and body["review_open"] == 1
     db.set_base_name(pg, "Метеоплощадка")
     assert contract.check(client.get(f"{V1}/base"), "/base")["name"] == "Метеоплощадка"
 
@@ -896,10 +903,9 @@ def test_vault_composition_against_mixed_fixture(serve, world):
         return contract.check(client.get(f"{V1}{path}", params=params), path)
 
     counts = read("/base")["counts"]
-    for target in ("atom", "entity"):
-        page = read("/records", target=target)
-        assert page["next_cursor"] is None
-        assert counts[{"atom": "atoms", "entity": "entities"}[target]] == len({r["ref"] for r in page["items"]})
+    page = read("/records")
+    assert page["next_cursor"] is None
+    assert counts["atoms"] == len({r["ref"] for r in page["items"]}) and counts["entities"] == 0
     objects_page = read("/objects")
     assert objects_page["next_cursor"] is None
     assert counts["objects"] == len({r["id"] for r in objects_page["items"]}) == 5
@@ -932,7 +938,8 @@ def test_suggest_by_part_of_the_label(serve, world):
     hits = contract.check(client.get(f"{V1}/suggest", params={"q": "ВЕТР"}), "/suggest")
     assert world.sensor in [h["ref"] for h in hits] and all("ветр" in h["label"].lower() for h in hits)
     only = contract.check(client.get(f"{V1}/suggest", params={"q": "ветр", "target": "entity"}), "/suggest")
-    assert {h["target"] for h in only} == {"entity"}
+    assert {h["target"] for h in only} == {"atom"}                       # target=entity — виды семьи object
+    assert {h["ref"] for h in only} <= {world.area, world.station, world.sensor}
     by_name = contract.check(client.get(f"{V1}/suggest", params={"q": "@ДАТЧ", "target": "entity"}), "/suggest")
     assert [h["ref"] for h in by_name] == [world.sensor]
     assert len(contract.check(client.get(f"{V1}/suggest"), "/suggest")) == 5          # все пять записей мира
