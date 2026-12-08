@@ -214,18 +214,16 @@ def parse_ref(ref) -> tuple[Target, uuid.UUID | None, str | None]:
 
 
 def resolve(conn: psycopg.Connection, ref: str) -> tuple[Target, uuid.UUID]:
-    """atm:/ent: с UUID или ключом → (вид, UUID записи). Записи нет — RecordNotFound, не та ссылка — RecordError.
-
-    Ключ ищется в проекции текущей ревизии (atom.key, entity.key): старый ключ записи не находится."""
+    """atm:/ent: с UUID или ключом → (вид, UUID записи). Приставка решает только, какая таблица проверяется
+    первой: ent: — постоянный псевдоним atm: (спецификация objects-as-atoms, разд. 2.4). Записи нет —
+    RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции текущей ревизии: старый ключ не находится."""
     target, record_id, key = parse_ref(ref)
-    if record_id is not None:
-        if conn.execute(f"SELECT 1 FROM {target} WHERE id = %s", (record_id,)).fetchone() is None:
-            raise RecordNotFound(f"{ref}: no such record")
-        return target, record_id
-    row = conn.execute(f"SELECT id FROM {target} WHERE key = %s", (key,)).fetchone()
-    if row is None:
-        raise RecordNotFound(f"{ref}: no record with the key {key}")
-    return target, row[0]
+    column, value = ("id", record_id) if record_id is not None else ("key", key)
+    for table in (target, "entity" if target == "atom" else "atom"):
+        row = conn.execute(f"SELECT id FROM {table} WHERE {column} = %s", (value,)).fetchone()
+        if row is not None:
+            return table, row[0]
+    raise RecordNotFound(f"{ref}: no such record" if record_id is not None else f"{ref}: no record with the key {key}")
 
 
 def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str:
