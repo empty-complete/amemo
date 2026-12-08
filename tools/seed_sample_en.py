@@ -156,7 +156,7 @@ def write_docs(docs: Path) -> None:
 
 def entities() -> list[dict]:
     def ent(ref, cls, label, **kw):
-        return {"target": "entity", "payload": {"ref": ref, "entity_class": cls, "label": text(label), **kw}}
+        return {"target": "atom", "payload": {"ref": ref, "kind": cls, "label": text(label), **kw}}
 
     return [
         ent("@net", "project", "North Ridge weather network",
@@ -455,7 +455,7 @@ def main(argv=None) -> int:
     with db.connect(s.dsn) as conn:
         db.prepare(conn)
         counts = api.base(conn)["counts"]
-        if counts["atoms"] + counts["entities"] and not args.force:
+        if counts["atoms"] + counts.get("entities", 0) and not args.force:
             print("amemo: the base already has records — the sample goes into an empty base (or --force)",
                   file=sys.stderr)
             return 2

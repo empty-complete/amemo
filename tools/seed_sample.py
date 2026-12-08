@@ -73,7 +73,7 @@ def write_docs(docs: Path) -> None:
 
 def entities() -> list[dict]:
     def ent(ref, cls, label, **kw):
-        return {"target": "entity", "payload": {"ref": ref, "entity_class": cls, "label": ru(label), **kw}}
+        return {"target": "atom", "payload": {"ref": ref, "kind": cls, "label": ru(label), **kw}}
 
     return [
         ent("@site", "project", "Метеоплощадка", description=ru("Площадка с метеостанцией МС-1 у корпуса.")),
@@ -232,7 +232,7 @@ def main(argv=None) -> int:
     with db.connect(s.dsn) as conn:
         db.prepare(conn)
         counts = api.base(conn)["counts"]
-        if counts["atoms"] + counts["entities"] and not args.force:
+        if counts["atoms"] + counts.get("entities", 0) and not args.force:
             print("amemo: в базе уже есть записи — образец пишется в пустую базу (или --force)", file=sys.stderr)
             return 2
         try:

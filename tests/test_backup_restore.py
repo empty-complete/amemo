@@ -461,3 +461,24 @@ def test_snapshot_releases_the_objects_lock_only_after_the_copy(pgdb, tmp_path, 
     assert report["objects"]["file_versions"] == 1
     restored = ObjectStore(tmp_path / "restored")
     assert restored.head(snap["objects"]["file_versions"][0]["object"]) == 1
+
+
+def test_dump_taken_before_0029_restores_and_migrates(pgdb, tmp_path, migrations_before):
+    """Копия базы на 0028 с объектами восстанавливается новой версией: счётчики манифеста сходятся по базе на
+    старых миграциях (entity ещё считается), а следующий prepare переносит объекты в атомы (objects-as-atoms, разд. 6)."""
+    import legacy_vault as v
+    src, dst = pgdb(), pgdb()
+    with migrations_before("0029_objects_as_atoms.sql"):
+        with psycopg.connect(src, autocommit=True) as conn:
+            db.migrate(conn)
+            v.base(conn)
+            rid, _ = v.record(conn, "entity", "project", {"label": {"ru": "Альфа"}})
+        made = backup.create(src, tmp_path / "bk", keep=None, now=NOW)
+    assert made["counts"]["entity"] == 1 and made["counts"]["entity_revision"] == 1
+    report = backup.restore(made["manifest"], dst)
+    assert report["counts"] == made["counts"]
+    with psycopg.connect(dst, autocommit=True) as conn:
+        db.prepare(conn)
+        assert conn.execute("SELECT kind FROM atom WHERE id = %s", (rid,)).fetchone() == ("project",)
+        assert conn.execute("SELECT schema_version FROM atom_current WHERE atom_id = %s",
+                            (rid,)).fetchone() == ("amem.atom/1",)

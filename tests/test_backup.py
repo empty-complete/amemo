@@ -24,14 +24,14 @@ NOW = datetime(2026, 11, 5, 8, 0, 0, tzinfo=timezone.utc)
 
 
 def fill(dsn: str, store_root, docs) -> dict:
-    """Маленькая база: сущность, атомы с источником-файлом, связь, отметка полезности."""
+    """Маленькая база: атом-документ, атомы с источником-файлом, связь, отметка полезности."""
     with db.connect(dsn) as conn:
         db.prepare(conn)
         store = ObjectStore(store_root)
         resolved = objects.resolve_sources(conn, store, docs, {"sources": [{"path": PDF, "quote": "Таблица 1.1"}]},
                                            agent=AGENT)
         written = records.commit(conn, [
-            Item("entity", {"ref": "@doc", "entity_class": "document", "key": "sp99", "label": {"ru": "СП 99"}}),
+            Item("atom", {"ref": "@doc", "kind": "document", "key": "sp99", "label": {"ru": "СП 99"}}),
             Item("atom", {"ref": "@wind", "kind": "fact", "key": "wind", "label": {"ru": "Ветровое давление района"},
                           "summary_plain": {"ru": "Давление ветра"}, "about": ["@doc"],
                           "sources": resolved["sources"]}),
@@ -68,9 +68,9 @@ def test_dump_and_manifest_describe_one_snapshot(pgdb, tmp_path, docs):
                                       conn.execute("SELECT name, sha256 FROM schema_migrations ORDER BY name")]
         for table in backup.COUNTED:
             assert data["counts"][table] == conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0], table
-    assert data["counts"]["atom"] == 2 and data["counts"]["atom_use"] == 1 and data["counts"]["object_version"] == 1
+    assert data["counts"]["atom"] == 3 and data["counts"]["atom_use"] == 1 and data["counts"]["object_version"] == 1
     assert data["search_text_version"] == backup.SEARCH_TEXT_VERSION
-    assert data["probe"]["ref"] in {filled["refs"]["@wind"], filled["refs"]["@note"]}
+    assert data["probe"]["ref"] in {filled["refs"]["@wind"], filled["refs"]["@note"], filled["refs"]["@doc"]}
     listed = subprocess.run([backup._tool("pg_restore"), "--list", str(dump)], capture_output=True, text=True)
     assert listed.returncode == 0 and "TABLE public atom_revision" in listed.stdout
     assert backup.check(manifest)["sha256"] == data["sha256"]
@@ -297,7 +297,7 @@ def test_dump_survives_idle_in_transaction_timeout(pgdb, tmp_path, docs, monkeyp
         conn.execute(f'ALTER DATABASE "{dbname}" SET idle_in_transaction_session_timeout = \'1s\'')
     monkeypatch.setenv("AMEMO_PG_BIN", str(tools(tmp_path, pg_dump='sleep 3; exec "$REAL" "$@"')))
     made = backup.create(src, tmp_path / "bk", now=NOW)
-    assert backup.check(made["manifest"])["counts"]["atom"] == 2
+    assert backup.check(made["manifest"])["counts"]["atom"] == 3
 
 
 def test_dump_and_counts_come_from_one_snapshot(pgdb, tmp_path, docs, monkeypatch):
@@ -315,8 +315,8 @@ def test_dump_and_counts_come_from_one_snapshot(pgdb, tmp_path, docs, monkeypatc
     monkeypatch.setattr(backup, "_facts", facts_then_write)
     made = backup.create(src, tmp_path / "bk", now=NOW)
     monkeypatch.undo()
-    assert made["counts"]["atom"] == 2
-    assert backup.restore(made["manifest"], dst)["counts"]["atom"] == 2
+    assert made["counts"]["atom"] == 3
+    assert backup.restore(made["manifest"], dst)["counts"]["atom"] == 3
 
 
 def test_snapshot_refuses_a_folder_that_is_not_an_ocfl_root(pgdb, tmp_path, docs):
