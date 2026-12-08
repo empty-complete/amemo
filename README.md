@@ -286,7 +286,8 @@ folders and backups.
 The web UI runs on the service, or on mock data of the same HTTP contract. What is there:
 
 - **Memory map.** The records and their links, colored by family (source, work, object); a new
-  record flashes as it lands. A 3D view loads on request.
+  record flashes as it lands. A 3D view loads on request. Drag a record and its neighbours follow; the map settles
+  within two seconds.
 - **Reading.** A record shows its properties and body next to the source: the quote highlighted on the real
   PDF page, a spreadsheet range or a text fragment, with the file version. Entity cards, objects and a
   feed of changes.

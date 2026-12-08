@@ -89,6 +89,21 @@ type Handle = {
   emit: (d: unknown) => void;
 };
 
+type Point3 = { x: number; y: number; z: number };
+type LiveHandle = Handle & {
+  positions: (ids: string[]) => Record<string, { x: number; y: number }>;
+  world: (ids: string[]) => Record<string, Point3>;
+  live: () => { running: boolean; scope: number };
+};
+const mapHandle = (page: Page) => ({
+  world: (ids: string[]) =>
+    page.evaluate((i) => (window as unknown as { __amemoMap: LiveHandle }).__amemoMap.world(i), ids),
+  live: () => page.evaluate(() => (window as unknown as { __amemoMap: LiveHandle }).__amemoMap.live()),
+});
+const pointOf = (w: Record<string, Point3>, id: string) =>
+  w[id] ?? { x: Number.NaN, y: Number.NaN, z: Number.NaN };
+const shift = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
 /** Ждём, пока карта уложится и вернёт экранные координаты атома. */
 async function placedNode(page: Page, id: string) {
   await expect
@@ -139,6 +154,57 @@ test("карта памяти: атом открывает карточку, «�
   await expect(
     page.getByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" }),
   ).toBeVisible();
+});
+
+test("перетаскивание: соседи идут следом, карта успокаивается и помнит место до конца сеанса", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "перетаскивание записи — жест указателем");
+  await page.goto("./?view=map");
+  const from = await placedNode(page, A3);
+  const map = mapHandle(page);
+  const before = await map.world([A3, E3]);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 90, from.y + 40, { steps: 12 });
+  expect((await map.live()).running).toBe(true);
+  await page.mouse.up();
+  const released = Date.now();
+  await expect.poll(async () => (await map.live()).running, { timeout: 5000, intervals: [50] }).toBe(false);
+  expect(Date.now() - released).toBeLessThan(2500);
+  const after = await map.world([A3, E3]);
+  expect(shift(pointOf(after, A3), pointOf(before, A3))).toBeGreaterThan(10);
+  expect(shift(pointOf(after, E3), pointOf(before, E3))).toBeGreaterThan(1);
+  await page.waitForTimeout(500);
+  expect(await map.world([A3, E3])).toEqual(after); // at rest nothing drifts
+  // inside the app the moved place survives leaving the map and coming back
+  const p = await placedNode(page, A3);
+  await page.mouse.click(p.x, p.y);
+  await page.getByRole("region", { name: "Выбранный атом" }).getByRole("link", { name: "Открыть" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect.poll(async () => pointOf(await map.world([A3]), A3).x).toBe(pointOf(after, A3).x);
+  // a reload starts a new session: the computed placement again
+  await page.reload();
+  await placedNode(page, A3);
+  expect(pointOf(await map.world([A3]), A3)).toEqual(pointOf(before, A3));
+});
+
+test("при уменьшении движения карта перестраивается без анимации", async ({ page, isMobile }) => {
+  test.skip(isMobile, "перетаскивание записи — жест указателем");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./?view=map");
+  const from = await placedNode(page, A3);
+  const map = mapHandle(page);
+  const before = await map.world([E3]);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 90, from.y + 40, { steps: 12 });
+  expect(await map.world([E3])).toEqual(before); // no frames of motion while held
+  await page.mouse.up();
+  expect((await map.live()).running).toBe(false);
+  expect(shift(pointOf(await map.world([E3]), E3), pointOf(before, E3))).toBeGreaterThan(1);
 });
 
 test("фильтр «Объекты» приглушает записи и попадает в адрес", async ({ page }) => {

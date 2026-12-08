@@ -12,6 +12,7 @@ import {
   visibleLabels,
 } from "./model";
 import { paintNodes, paintRadius, type ViewBox } from "./paint";
+import { LivePhysics, recallPositions, rememberPositions } from "./physics";
 import { clip, LABEL_DEFAULT } from "./prefs";
 import type { Camera2D, MapView } from "./view";
 
@@ -24,6 +25,8 @@ export interface MapCanvasApi {
   focus: (id: string) => void;
   positions: (ids: string[]) => Map<string, { x: number; y: number }>;
   screen: (id: string) => { x: number; y: number } | null;
+  world: (ids: string[]) => Map<string, { x: number; y: number; z: number }>;
+  live: () => { running: boolean; scope: number };
 }
 
 export interface MapCanvasProps {
@@ -42,6 +45,8 @@ export interface MapCanvasProps {
   onHover?: (id: string | null) => void;
   /** Предел длины подписи, знаков (настройка); полное название — в карточке атома. */
   labelMax?: number;
+  /** Names this map for positions kept until reload (physics.ts). */
+  sessionKey: string;
 }
 
 const idOf = (x: string | N) => (typeof x === "string" ? x : x.id);
@@ -60,6 +65,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   const touched = useRef(false);
   const pendingCamera = useRef(props.initialCamera);
   const linkStyle = useRef(linkStyles(props.colors));
+  const physics = useRef<LivePhysics | null>(null);
 
   // один экземпляр force-graph на окно
   useEffect(() => {
@@ -67,6 +73,25 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     if (!el) return;
     const g = new ForceGraph<N, L>(el);
     fg.current = g;
+    // Live physics (physics.ts) runs from the first drag event until the map settles. force-graph's own engine stays
+    // idle on full loads (warmupTicks 0, cooldownTicks 0): the map opens at rest where placeMap put it.
+    const engine = new LivePhysics({
+      dims: 2,
+      reducedMotion: () => live.current.reducedMotion,
+      onStart: () => {
+        // a new record's flash may still run the library's link-only engine: stop it, one engine moves records
+        g.cooldownTicks(0).autoPauseRedraw(false);
+      },
+      onFrame: () => {},
+      onSettle: (all) => {
+        rememberPositions(`2d|${live.current.sessionKey}`, all);
+        g.autoPauseRedraw(false);
+        setTimeout(() => {
+          if (fg.current === g) g.autoPauseRedraw(true);
+        }, 50);
+      },
+    });
+    physics.current = engine;
     const saved = live.current.initialCamera;
     pendingCamera.current = saved;
     if (saved) {
@@ -149,9 +174,14 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         // зум от колеса или перетаскивания фона — карта «тронуто»
         if (t && performance.now() - fit.current.at > 600) touched.current = true;
       })
+      .onNodeDrag((n) => {
+        touched.current = true; // a moved map is not refitted when it settles
+        engine.grab(n.id);
+      })
       .onNodeDragEnd((n) => {
         n.fx = undefined;
         n.fy = undefined;
+        engine.release();
       })
       .onRenderFramePost((ctx, scale) => {
         paintNodes(
@@ -196,6 +226,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     return () => {
       clearTimeout(resizeT);
       ro.disconnect();
+      engine.stop();
+      physics.current = null;
       g._destructor();
       fg.current = null;
     };
@@ -223,19 +255,20 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     }
     // Records that already have a place keep it; the rest take the placement
     // computed from the displayed links. A placed map needs no simulation.
+    // records of a map that already settled in this session come back where they were left
+    if (!incremental) recallPositions(`2d|${props.sessionKey}`, next.values());
     if (!incremental && [...next.values()].some((n) => n.x == null))
       fillPositions(next.values(), placeMap(props.model), 2);
     nodes.current = next;
     if (!incremental) g.warmupTicks(0).cooldownTicks(0);
     else if (props.reducedMotion) g.warmupTicks(300).cooldownTicks(0);
     else g.warmupTicks(0).cooldownTicks(Number.POSITIVE_INFINITY);
-    g.graphData({
-      nodes: [...next.values()],
-      links: props.model.links.map((l) => ({
-        ...l,
-        rest: restLength(next.get(l.source), next.get(l.target)),
-      })),
-    });
+    const links = props.model.links.map((l) => ({
+      ...l,
+      rest: restLength(next.get(l.source), next.get(l.target)),
+    }));
+    g.graphData({ nodes: [...next.values()], links });
+    physics.current?.setGraph(next, links, props.model.neighbours);
     if (incremental) {
       // укладывается только новый атом: остальные на миг закреплены
       const pinned = [...next.values()].filter((m) => !added.includes(m.id) && m.fx == null);
@@ -267,7 +300,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       );
       return () => clearTimeout(t);
     }
-  }, [props.model, props.reducedMotion]);
+  }, [props.model, props.reducedMotion, props.sessionKey]);
 
   useEffect(() => {
     linkStyle.current = linkStyles(props.colors);
@@ -314,6 +347,17 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       const p = g.graph2ScreenCoords(n.x, n.y);
       const r = box.current?.getBoundingClientRect();
       return r ? { x: r.left + p.x, y: r.top + p.y } : null;
+    },
+    world(ids) {
+      const points = new Map<string, { x: number; y: number; z: number }>();
+      for (const id of ids) {
+        const n = nodes.current.get(id);
+        if (n?.x != null && n.y != null) points.set(id, { x: n.x, y: n.y, z: 0 });
+      }
+      return points;
+    },
+    live() {
+      return { running: physics.current?.running ?? false, scope: physics.current?.scope ?? 0 };
     },
   }));
 

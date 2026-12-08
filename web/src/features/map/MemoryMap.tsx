@@ -108,7 +108,7 @@ export function MemoryMap(props: MemoryMapProps) {
   const three = view.mode === "3d";
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<MapCanvasApi>(null);
-  const canvas3D = useRef<Pick<MapCanvasApi, "fit" | "positions" | "view">>(null);
+  const canvas3D = useRef<Pick<MapCanvasApi, "fit" | "positions" | "view" | "world" | "live">>(null);
   const renderer = three ? canvas3D : canvas;
   useImperativeHandle(props.viewRef, () => () => renderer.current?.view?.() ?? view, [renderer, view]);
   const colors = useMapColors(host);
@@ -232,6 +232,8 @@ export function MemoryMap(props: MemoryMapProps) {
       hidden: () => [...hidden],
       group: () => ({ members: [...(group?.members ?? [])], links: [...(group?.links ?? [])] }),
       emit: mapBus.emit,
+      world: (ids: string[]) => Object.fromEntries(renderer.current?.world(ids) ?? []),
+      live: () => renderer.current?.live() ?? { running: false, scope: 0 },
     };
   }, [model, dim, hidden, group, renderer]);
 
@@ -285,6 +287,14 @@ export function MemoryMap(props: MemoryMapProps) {
       })
     : "";
 
+  // Names the map for positions kept until reload: overview with its filters, or a neighbourhood with its depth.
+  const sessionKey = JSON.stringify([
+    props.centerRef ?? null,
+    props.centerRef ? depth : null,
+    props.project ?? null,
+    props.centerRef ? null : (props.scope ?? null),
+  ]);
+
   const body = graph.isPending ? (
     <div className="memory-map__skeleton" role="status" aria-label={t("region.loading")} />
   ) : graph.isError ? (
@@ -312,6 +322,7 @@ export function MemoryMap(props: MemoryMapProps) {
           reducedMotion={reduced}
           onSelect={select}
           onOpen={open}
+          sessionKey={sessionKey}
         />
       ) : (
         <MapCanvas
@@ -327,6 +338,7 @@ export function MemoryMap(props: MemoryMapProps) {
           onSelect={select}
           onOpen={open}
           labelMax={labelMax}
+          sessionKey={sessionKey}
         />
       )}
     </Suspense>

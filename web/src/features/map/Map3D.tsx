@@ -44,7 +44,7 @@ function focusNode(fg: Graph, node: N, duration: number) {
 
 export default function Map3D(
   p: Omit<MapCanvasProps, "onHover" | "initialCamera"> & {
-    ref?: Ref<Pick<MapCanvasApi, "fit" | "positions" | "view">>;
+    ref?: Ref<Pick<MapCanvasApi, "fit" | "positions" | "view" | "world" | "live">>;
     initialCamera?: Camera3D;
   },
 ) {
@@ -103,6 +103,17 @@ export default function Map3D(
           if (Number.isFinite(screen.x) && Number.isFinite(screen.y)) points.set(id, screen);
         }
         return points;
+      },
+      world(ids) {
+        const points = new Map<string, { x: number; y: number; z: number }>();
+        for (const id of ids) {
+          const n = nodes.current.get(id);
+          if (n?.x != null && n.y != null) points.set(id, { x: n.x, y: n.y, z: n.z ?? 0 });
+        }
+        return points;
+      },
+      live() {
+        return { running: false, scope: 0 }; // Task 8 gives 3D its live physics
       },
     }),
     [fitGraph],
