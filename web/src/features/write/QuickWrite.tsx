@@ -1,10 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -16,6 +17,8 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { familyFrom } from "../../ui/families";
+import { Icon } from "../../ui/icons";
 import { langOf, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
@@ -41,7 +44,9 @@ import {
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
+import { type Option, tokenBefore, useDebounced, useSuggest } from "./Suggest";
 import { titleOf } from "./title";
+import "./write.css";
 
 const DEVICE_DELAY_MS = 250;
 const sessionScope = (session: { base: unknown; agent: unknown }) =>
@@ -268,11 +273,12 @@ export function QuickWrite({
     setDraft(null);
     return true;
   }
-  function edit(text: string) {
+  function edit(text: string, objects = draft?.objects) {
     if (!draft) return;
     const next = {
       ...draft,
       text,
+      objects: objects?.length ? objects : undefined,
       delivery: undefined,
       privateRemoved: text ? draft.privateRemoved : undefined,
     };
@@ -355,6 +361,64 @@ export function QuickWrite({
   const files = draft?.files ?? [];
   const fileOnly = Boolean(draft && !draft.text.trim() && !privateDraft && files.length);
   const ready = Boolean((visible.trim() || fileOnly) && (privateDraft || files.every(completeSource)));
+
+  // Suggestions while typing: @ an object (an atom of the object family) becomes an «О чём» pill, # a tag, [[ a
+  // link. Only public text is ever searched: a word inside a private span sends no query.
+  const [caret, setCaret] = useState(0);
+  const typed = draft?.text ?? "";
+  const token = draft ? tokenBefore(typed, caret) : null;
+  const publicToken =
+    token &&
+    !draft?.privateRemoved &&
+    publicText(typed.slice(0, caret)).endsWith(typed.slice(token.from, caret))
+      ? token
+      : null;
+  const query = useDebounced(publicToken ? `${publicToken.kind}${publicToken.query}` : "");
+  const words = query.replace(/^(@|#|\[\[)/, "");
+  const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
+  const isObject = (kind?: string) => !!kinds.data && familyFrom(kinds.data, kind ?? "") === "object";
+  const recordHits = useQuery({
+    ...q.pick("atom", words),
+    enabled: query.startsWith("@") || (query.startsWith("[[") && words.length > 0),
+  });
+  const tagHits = useQuery({ ...q.tags(words), enabled: query.startsWith("#") });
+  const picked = draft?.objects ?? [];
+  const options: Option[] =
+    !publicToken || query !== `${publicToken.kind}${publicToken.query}`
+      ? []
+      : publicToken.kind === "@"
+        ? (recordHits.data?.items ?? [])
+            .filter((h) => isObject(h.kind) && !picked.some((p) => p.ref === h.ref))
+            .map((h) => ({ id: h.ref, label: h.label ?? h.ref }))
+        : publicToken.kind === "#"
+          ? (tagHits.data ?? []).map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
+          : (recordHits.data?.items ?? []).map((h) => ({ id: h.ref, label: h.label ?? h.ref }));
+  const suggest = useSuggest(options, (o) => {
+    const current = latestDraft.current;
+    if (!publicToken || !current) return;
+    const insert = publicToken.kind === "@" ? "" : publicToken.kind === "#" ? `#${o.id} ` : `[[${o.label}]] `;
+    const objects =
+      publicToken.kind === "@"
+        ? [...(current.objects ?? []), { ref: o.id, label: o.label }]
+        : current.objects;
+    edit(current.text.slice(0, publicToken.from) + insert + current.text.slice(caret), objects);
+    const at = publicToken.from + insert.length;
+    setCaret(at);
+    requestAnimationFrame(() => field.current?.setSelectionRange(at, at));
+  });
+  // A plain @word left in the text still names an object when the search's first object for it is one.
+  const settled = useDebounced(visible, 400);
+  const mentionWords = useMemo(
+    () => [...new Set([...settled.matchAll(/(?:^|\s)@([\p{L}\p{N}._-]+)/gu)].map((m) => m[1] ?? ""))],
+    [settled],
+  );
+  const mentionHits = useQueries({
+    queries: mentionWords.map((w) => ({ ...q.pick("atom", w), enabled: !!kinds.data })),
+  });
+  const mentioned = mentionHits.flatMap((hit) => {
+    const first = hit.data?.items.find((h) => isObject(h.kind));
+    return first ? [first.ref] : [];
+  });
   async function submit(copy: "ordinary" | "public") {
     if (
       !draft ||
@@ -392,6 +456,14 @@ export function QuickWrite({
     const body = fileOnly ? (files[0]?.name ?? "") : visible;
     const slot = slotOfDraft(current, body);
     const label = { [slot]: titleOf(body.trim()) };
+    // the page's context first, then the objects picked with @, then plain @words the search resolved to objects
+    const about = [
+      ...new Set(
+        [current.about, ...(current.objects ?? []).map((o) => o.ref), ...mentioned].filter(
+          (ref): ref is string => !!ref,
+        ),
+      ),
+    ];
     const payload = {
       ref: "@n0",
       kind: "note",
@@ -399,7 +471,7 @@ export function QuickWrite({
       label,
       summary_plain: label,
       body: { [slot]: body },
-      ...(current.about ? { about: [current.about] } : {}),
+      ...(about.length ? { about } : {}),
     };
     let confirmed = false;
     let submitted = false;
@@ -502,6 +574,11 @@ export function QuickWrite({
     // The full editor also listens on window. Keep sheet keystrokes inside its dialog.
     if (!home) e.stopPropagation();
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    // An open suggestion list owns Enter, Tab, the arrows and Escape: Enter picks, it never submits.
+    if (!locked && e.target === field.current && suggest.onKey(e)) {
+      e.stopPropagation();
+      return;
+    }
     if (e.key === "Escape" && !home) {
       e.preventDefault();
       if (!e.repeat) close();
@@ -524,17 +601,48 @@ export function QuickWrite({
       onKeyDown={onKey}
       onSubmit={(e) => e.preventDefault()}
     >
-      <textarea
-        ref={field}
-        className="quick__text"
-        data-home-input={home ? "" : undefined}
-        aria-label={t("quick.text")}
-        placeholder={t(home ? "capture.placeholder" : "quick.text")}
-        rows={home ? 3 : 4}
-        value={draft.text}
-        readOnly={busy || addingFiles}
-        onChange={(e) => edit(e.target.value)}
-      />
+      {picked.length > 0 && (
+        <div className="quick__objects">
+          {picked.map((o) => (
+            <span key={o.ref} className="pill obj quick__about" title={o.label}>
+              <span className="pill__t">{t("quick.about", { what: o.label })}</span>
+              <button
+                type="button"
+                aria-label={t("edit.remove", { what: o.label })}
+                disabled={locked}
+                onClick={() =>
+                  edit(
+                    draft.text,
+                    picked.filter((x) => x.ref !== o.ref),
+                  )
+                }
+              >
+                <Icon name="cross" size={12} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="suggest__wrap quick__textwrap">
+        <textarea
+          ref={field}
+          className="quick__text"
+          data-home-input={home ? "" : undefined}
+          aria-label={t("quick.text")}
+          placeholder={t(home ? "capture.placeholder" : "quick.text")}
+          rows={home ? 3 : 4}
+          value={draft.text}
+          readOnly={busy || addingFiles}
+          onChange={(e) => {
+            edit(e.target.value);
+            setCaret(e.target.selectionStart ?? e.target.value.length);
+            suggest.reopen();
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          {...suggest.fieldProps}
+        />
+        {!locked && suggest.list}
+      </div>
       <CaptureFiles
         files={files}
         privateDraft={privateDraft}

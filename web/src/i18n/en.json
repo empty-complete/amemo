@@ -780,6 +780,7 @@
   "quick": {
     "title": "New thought",
     "text": "Write a thought",
+    "about": "About: {{what}}",
     "done": "Done",
     "drafts": "Drafts",
     "retry": "Retry",

@@ -431,6 +431,12 @@ textarea.fld {
 .quick__about {
   justify-self: start;
 }
+/* objects picked with @ in the capture composer */
+.quick__objects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
 .quick__text {
   width: 100%;
   min-height: 5.5rem;

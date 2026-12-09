@@ -60,7 +60,7 @@
 .thought-composer:focus-within {
   border-color: color-mix(in srgb, var(--border) 84%, var(--foreground));
 }
-.thought-composer > .quick__text {
+.thought-composer .quick__text {
   width: 100%;
   margin: 0;
   padding: 0 2px;
@@ -74,7 +74,7 @@
   box-shadow: none;
   outline: none;
 }
-.thought-composer > .quick__text::placeholder {
+.thought-composer .quick__text::placeholder {
   color: var(--muted);
 }
 .thought-composer .quick__foot {

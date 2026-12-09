@@ -6,6 +6,9 @@ export interface QuickDraft {
   id: string;
   text: string;
   about: string | null;
+  /** Objects picked with @ (shown as «О чём» pills, sent in `about` with the context above). The device copy
+   * holds a single reference (amemo/drafts.py), so the rest stay in this browser only. */
+  objects?: { ref: string; label: string }[];
   /** Home drafts can be reopened only in the same vault and login. */
   homeScope?: string;
   files?: CaptureFile[];
@@ -107,7 +110,7 @@ export async function saveOnDevice(d: QuickDraft, slot: "ru" | "en"): Promise<st
   const res = await apiFetch(deviceUrl(d.id), {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: d.text, slot, about: d.about }),
+    body: JSON.stringify({ text: d.text, slot, about: d.about ?? d.objects?.[0]?.ref ?? null }),
   });
   if (!res.ok) throw new Error(`device draft: HTTP ${res.status}`);
   const body = (await res.json()) as { saved?: string; updated?: string };
