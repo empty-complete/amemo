@@ -24,7 +24,10 @@ afterEach(() => {
 
 /** Bodies of the /submit requests, to see the links the capture sends. */
 function watchSubmits() {
-  const bodies: { links?: { rel: string; src: string; dst: string }[] }[] = [];
+  const bodies: {
+    links?: { rel: string; src: string; dst: string }[];
+    proposals?: { payload?: Record<string, unknown> }[];
+  }[] = [];
   server.events.on("request:start", async ({ request }) => {
     if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/submit")
       bodies.push(await request.clone().json());
@@ -127,6 +130,7 @@ test("with another kind chosen, @ suggests that kind and sends the pick in about
 });
 
 test("# suggests tags with counts; the tag stays highlighted in the text and is saved as a tag", async () => {
+  const sent = watchSubmits();
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   await userEvent.type(field, "Иней #мет");
@@ -137,8 +141,11 @@ test("# suggests tags with counts; the tag stays highlighted in the text and is 
   expect(within(found()).getByText("#метео")).toBeVisible();
   await userEvent.type(field, "#зима");
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(noteWith("Иней #метео #зима")).toBeDefined(), { timeout: SAVED });
-  expect(noteWith("Иней #метео #зима")?.tags).toEqual(["метео", "зима"]);
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: SAVED });
+  expect(sent[0]?.proposals?.[0]?.payload).toMatchObject({
+    body: { ru: "Иней #метео #зима" },
+    tags: ["метео", "зима"],
+  });
 });
 
 test("+ suggests records, inserts +[[Label]] and sends a see_also link from the new note", async () => {
