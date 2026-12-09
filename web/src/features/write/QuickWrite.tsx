@@ -450,10 +450,14 @@ export function QuickWrite({
             ...(current.picked ?? []).filter((p) => !(p.trigger === trigger && sameLabel(p.label, o.label))),
             { ref: o.id, label: o.label, trigger },
           ];
-    edit(current.text.slice(0, typing.from) + insert + rest, picked);
+    const text = current.text.slice(0, typing.from) + insert + rest;
+    edit(text, picked);
     const at = typing.from + insert.length;
     setCaret(at);
-    requestAnimationFrame(() => field.current?.setSelectionRange(at, at));
+    // a key typed before the next frame already moved the caret: leave it there
+    requestAnimationFrame(() => {
+      if (field.current?.value === text) field.current.setSelectionRange(at, at);
+    });
   });
   // A typed link label not picked from the list resolves to the record with exactly that label.
   const settled = useDebounced(tokens, 400);
