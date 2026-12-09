@@ -232,7 +232,7 @@ const scenes = {
   },
   // карточка: «Нужно» у обязательного поля, ввод значения, полоса полноты растёт
   async card(page) {
-    await page.goto(`${base}/ui/entity/${card}?tab=card`);
+    await page.goto(`${base}/ui/atom/${card}`);
     await page.waitForLoadState("networkidle");
     await pause(page, 2000);
     const start = mark(page);
@@ -257,7 +257,7 @@ const scenes = {
       await pause(page, 1100);
     }
     await key(page, "Enter", "Enter ↵");
-    await page.waitForURL(/\/(atom|entity)\//);
+    await page.waitForURL(/\/atom\//);
     await page.waitForLoadState("networkidle");
     await pause(page, 2600);
     return start;

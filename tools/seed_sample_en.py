@@ -323,12 +323,17 @@ def facts() -> list[dict]:
 def links() -> list[dict]:
     part = [("@ws1", "@net"), ("@ws2", "@net"), ("@ws3", "@net"), ("@ws4", "@net"), ("@th20", "@ws100"),
             ("@pb10", "@ws100"), ("@an5", "@ws100"), ("@rg2", "@ws100"), ("@dl4", "@ws100"), ("@mast", "@ws100")]
-    return ([{"rel": "part_of", "src": s, "dst": d} for s, d in part]
-            + [{"rel": "example_of", "src": s, "dst": "@ws100"} for s in ("@ws1", "@ws2", "@ws3", "@ws4")]
-            # documents next to what they describe, so the memory map has no loose records
-            + [{"rel": "see_also", "src": d, "dst": e} for d, ents in (
-                ("@manual", ("@ws100", "@dl4", "@mast")), ("@sheets", ("@th20", "@pb10", "@an5", "@rg2")),
-                ("@calib", ("@ws1", "@ws2", "@ws3", "@ws4"))) for e in ents])
+    return [{"rel": "part_of", "src": s, "dst": d} for s, d in part]
+
+
+def owner_links(refs: dict[str, str]) -> list[dict]:
+    """Semantic links between objects, which are atoms: the person states them, a model would need a review."""
+    pairs = ([("example_of", s, "@ws100") for s in ("@ws1", "@ws2", "@ws3", "@ws4")]
+             # documents next to what they describe, so the memory map has no loose records
+             + [("see_also", d, e) for d, ents in (
+                 ("@manual", ("@ws100", "@dl4", "@mast")), ("@sheets", ("@th20", "@pb10", "@an5", "@rg2")),
+                 ("@calib", ("@ws1", "@ws2", "@ws3", "@ws4"))) for e in ents])
+    return [{"rel": rel, "src": refs[src], "dst": refs[dst]} for rel, src, dst in pairs]
 
 
 def person_notes(refs: dict[str, str]) -> list[dict]:
@@ -417,7 +422,7 @@ def seed(conn, store, docs: Path, person: str) -> dict:
                    agent=MODEL, reason="sample history before independent link review")
     notes = person_notes(refs)
     second = api.submit(conn, store, docs, agent=person, proposals=notes, reason="notes from site visits",
-                        links=[{"rel": "answers", "src": "@d_heat", "dst": "@q_heat"}])
+                        links=[{"rel": "answers", "src": "@d_heat", "dst": "@q_heat"}, *owner_links(refs)])
     refs |= {p["payload"]["ref"]: r["ref"] for p, r in zip(notes, second["records"], strict=True)}
 
     for old, new in RENAME.items():

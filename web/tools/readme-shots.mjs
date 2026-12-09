@@ -47,7 +47,7 @@ const screens = [
   ["map", sample.map(card), 4500],
   ["record", `/ui/atom/${fact}`, 3000],
   ["review", `/ui/review/${item.id}${reviewTab}`, 3000],
-  ["card", `/ui/entity/${card}?tab=card`, 3000],
+  ["card", `/ui/atom/${card}`, 3000],
 ];
 
 // сессия агента (tools/readme_agent_session.py): настоящие вызовы MCP, нарисованные как окно терминала
