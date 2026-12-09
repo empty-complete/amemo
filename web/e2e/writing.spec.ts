@@ -311,8 +311,10 @@ test("подсказки в тексте: @ — объект в «О чём», [
     proposals: { payload: { about?: string[] } }[];
     links: { dst: string; rel: string }[];
   };
-  // the object is an atom: it is named in the note's «about» field; [[…]] references go as see_also links
+  // the object is an atom: it is named in the note's «about» field; other [[…]] references go as see_also links
   expect(sentBody.proposals[0]?.payload.about).toEqual([E3]);
   expect(sentBody.links).toContainEqual(expect.objectContaining({ rel: "see_also", dst: A3 }));
   expect(sentBody.links.every((l) => l.rel === "see_also")).toBe(true);
+  // the object picked with @ is already in «about»: no second, see_also link to the same record
+  expect(sentBody.links.some((l) => l.dst === E3)).toBe(false);
 });

@@ -34,6 +34,14 @@ import "./write.css";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
+/** References in an «About» value: plain refs or {ref} objects. */
+const refsOf = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value
+        .map((v) => (typeof v === "string" ? v : (v as { ref?: unknown } | null)?.ref))
+        .filter((r): r is string => typeof r === "string")
+    : [];
+
 export interface RecordEditorProps {
   initial: Draft;
   labels?: Record<string, string>;
@@ -329,8 +337,13 @@ export function RecordEditor(p: RecordEditorProps) {
       Object.entries(known).find(([, l]) => l.trim().toLowerCase() === label.trim().toLowerCase())?.[0];
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
     const about = (draft.values.about as string[]) ?? [];
+    // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
+    const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
+    const sent = [...links, ...(p.extraLinks ?? [])].filter(
+      (l) => !(l.rel === "see_also" && named.has(l.dst)),
+    );
     submit(
-      { proposals: [proposal], links: [...links, ...(p.extraLinks ?? [])] },
+      { proposals: [proposal], links: sent },
       {
         label: draft.label,
         what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
