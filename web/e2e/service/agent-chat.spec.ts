@@ -11,6 +11,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await page.reload();
   const field = page.locator("textarea[data-home-input]");
   const text = "Камертон лежит в зелёной коробке.";
+  // the capture title is the first sentence without its period (write/title.ts)
+  const title = "Камертон лежит в зелёной коробке";
   await field.fill(text);
   const added = page.waitForResponse(
     (r) => r.url().endsWith("/api/v1/submit") && r.request().method() === "POST",
@@ -47,7 +49,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await page.setViewportSize({ width: 390, height: 844 });
   await source.click();
   await expect(page).toHaveURL(new RegExp(ref.split(":")[1]));
-  await expect(page.getByRole("main").getByRole("heading", { name: text, exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { name: title, exact: true })).toBeVisible();
   await page.goBack();
   await expect(panel).toBeVisible();
   await input.fill("Обсудим дальше?");

@@ -683,11 +683,10 @@ def build(runtime: Runtime) -> MCPServer:
     # --- autonomous enrichment: the same one-run credential; a batch is applied only after both runs are sealed ---
 
     @server.tool(annotations=WRITE, description=(
-        "Propose a revision-pinned batch for independent review (linker only). classify {items: [{atom,revision,"
-        "kind,reason}]}; split {parent,revision,parts,reason}; group {name,rationale,members}; define {code,draft or "
-        "alias_of and label,reason}; clarify {atom,revision,lang,before,after,reason} corrects one short passage "
-        "when the owner permits wording edits; clarify {atom,revision,field:\"label\",lang,before,variants,reason} "
-        "proposes 1-3 better titles for an owner's thought, which only the owner accepts. See the amemo-link skill."))
+        "Propose a revision-pinned batch for review (linker only): classify {items: [{atom,revision,kind,reason}]}; "
+        "split {parent,revision,parts,reason}; group {name,rationale,members}; define {code,draft or alias_of and "
+        "label,reason}; clarify {atom,revision,lang,before,after,reason} fixes a passage if the owner permits; "
+        "with field label and 1-3 variants it offers titles the owner picks. See amemo-link."))
     async def amemo_enrich_propose(
             op: Annotated[Literal["classify", "split", "group", "define", "clarify"], Field(description="what the batch does")],
             body: Annotated[dict[str, Any], Field(description="the batch, as described for op")],

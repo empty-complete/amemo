@@ -55,6 +55,9 @@ const noteWith = (text: string) =>
       (db.views[r.ref]?.payload as { body?: { ru?: string } })?.body?.ru === text,
   );
 
+/** How long a save may take on a busy runner: the device copy, the session and the submit come first. */
+const SAVED = 3000;
+
 const found = () => screen.getByRole("list", { name: "Распознано" });
 
 test("@ suggests atoms of the person kind; the pick stays in the text and goes to about", async () => {
@@ -75,7 +78,7 @@ test("@ suggests atoms of the person kind; the pick stays in the text and goes t
 
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   const text = "Созвон с @Глеб и @[[Анна Петрова]] ";
-  await waitFor(() => expect(noteWith(text)).toBeDefined());
+  await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
   expect(noteWith(text)?.about.map((a) => a.ref)).toEqual([GLEB, ANNA]);
 });
 
@@ -91,7 +94,7 @@ test("an @name with no atom of that kind is shown as not found and is neither cr
 
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   const text = "Спросить @Глеб и @Незнакомец";
-  await waitFor(() => expect(noteWith(text)).toBeDefined());
+  await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
   expect(noteWith(text)?.about.map((a) => a.ref)).toEqual([GLEB]);
   expect(db.records).toHaveLength(before + 1); // only the note
   expect(db.records.some((r) => r.label === "Незнакомец")).toBe(false);
@@ -119,7 +122,7 @@ test("with another kind chosen, @ suggests that kind and sends the pick in about
   await userEvent.click(await screen.findByRole("option", { name: "Мачта М-2" }));
   expect(field).toHaveValue("Про @[[Мачта М-2]] ");
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(noteWith("Про @[[Мачта М-2]] ")).toBeDefined());
+  await waitFor(() => expect(noteWith("Про @[[Мачта М-2]] ")).toBeDefined(), { timeout: SAVED });
   expect(noteWith("Про @[[Мачта М-2]] ")?.about.map((a) => a.ref)).toEqual([MAST]);
 });
 
@@ -134,7 +137,7 @@ test("# suggests tags with counts; the tag stays highlighted in the text and is 
   expect(within(found()).getByText("#метео")).toBeVisible();
   await userEvent.type(field, "#зима");
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(noteWith("Иней #метео #зима")).toBeDefined());
+  await waitFor(() => expect(noteWith("Иней #метео #зима")).toBeDefined(), { timeout: SAVED });
   expect(noteWith("Иней #метео #зима")?.tags).toEqual(["метео", "зима"]);
 });
 
@@ -148,7 +151,7 @@ test("+ suggests records, inserts +[[Label]] and sends a see_also link from the 
   expect(within(found()).getByText(`Связь: ${DEW}`)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   const text = `См. +[[${DEW}]] `;
-  await waitFor(() => expect(noteWith(text)).toBeDefined());
+  await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
   const dew = db.records.find((r) => r.label === DEW)?.ref;
   expect(bodies.at(-1)?.links).toEqual([{ rel: "see_also", src: "@n0", dst: dew }]);
 });
@@ -168,7 +171,7 @@ test("[[ stays an alias of +; [[Label|text]] shows its display text and links to
   expect(await within(chips).findByText("Связь: росу")).toBeVisible();
   expect(document.querySelector('.quick__mark[data-state="link"]')).toHaveTextContent(`[[${DEW}|росу]]`);
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(noteWith(`Про [[${DEW}|росу]]`)).toBeDefined());
+  await waitFor(() => expect(noteWith(`Про [[${DEW}|росу]]`)).toBeDefined(), { timeout: SAVED });
   const dew = db.records.find((r) => r.label === DEW)?.ref;
   expect(bodies.at(-1)?.links?.map((l) => [l.rel, l.dst])).toEqual([["see_also", dew]]);
 });

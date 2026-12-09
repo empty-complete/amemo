@@ -217,7 +217,10 @@ def test_isolated_children_receive_their_packaged_skill(kb):
 
 def test_clarity_guidance_reaches_both_children_only_when_owner_opts_in(kb):
     _, spawn, _ = go(kb, SAME_CLI)
-    assert all("clarify" not in child["argv"][2] for child in spawn.seen)
+    # the skill itself names clarify for proposed titles (the owner decides those); the wording-edit guidance is
+    # what the owner's permission adds
+    assert all("op clarify" not in child["argv"][2] and "compare the pinned original" not in child["argv"][2]
+               for child in spawn.seen)
     runs.set_flags(kb, allow_clarity=True)
     _, spawn, _ = go(kb, SAME_CLI)
     prompts = {child["role"]: child["argv"][2] for child in spawn.seen}
