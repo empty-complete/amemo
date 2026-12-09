@@ -20,9 +20,13 @@ technique that proved itself; an open question that cannot be closed now.
    Keep an agent's new interpretation of a person's words in a separately attributed record.
 2. Atom: `kind` (vocabulary — `amemo_vocab kind`), short `key`, `label` and `summary_plain` (ru and en when you
    can), `codes`, `tags`, `about`. Fields:
-   - `label` — aim for at most 80 characters. Name the subject and keep identifying codes such as GOST R 54858
-     or M10 when they distinguish it. Put measured values, ranges and formulas in the body. Longer labels get
-     the `label_long` notice.
+   - `label` — aim for at most 80 characters; it becomes a file name on export, so avoid `: / \ # ^ [ ] |`. The
+     form follows the kind: a fact, parameter, term or requirement names the subject; a person's thought (`note`,
+     `lesson`, `decision`) is a claim one could agree or argue with ("Regularity beats volume", not "Habits"); a
+     `method` or `question` is transitive ("How to …?"); an object or topic (person, project, topic, product) is a
+     plain name. Keep identifying codes such as GOST R 54858 or M10 when they distinguish it. Put measured values,
+     ranges and formulas in the body. Longer labels get the `label_long` notice. The rule covers labels you
+     write; another author's title changes only by the owner's choice (see amemo-link).
    - `summary_plain` — one plain sentence;
    - `body` — starts with the exact claim with its numbers, then explanations; formulas in LaTeX: `$…$` inline,
      `$$…$$` on their own line;
@@ -31,7 +35,9 @@ technique that proved itself; an open question that cannot be closed now.
    - `tags` — only a sphere of knowledge from those a person set up (`amemo_vocab tag`); the kind says the topic,
      objects go to `about`;
    - dates, iterations, editions — in `valid_from`, `valid_to` and properties, not in the label.
-   One claim — one atom; several — several linked atoms or a list in the body.
+   One claim — one atom; several — several linked atoms or a list in the body. If the user's text joins two
+   claims, say so and offer to record them separately; record one at a time. Keep the user's words: tidy them,
+   do not replace them, and add no links, tags or next steps the user did not state.
 3. A source is required: `sources` with the document `path`, the place (`selectors`: page, sheet, section) and a
    verbatim `quote` from one page. No document — `basis`: `default` (method default) or `assumed` (assumption),
    both with `derived_from` pointing to the rule; `author` is for humans only.
