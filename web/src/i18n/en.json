@@ -1078,7 +1078,7 @@
     "build": "Build bundle",
     "building": "Building",
     "done": "Bundle built",
-    "counts": "{{atoms}} records · {{entities}} objects · {{links}} links · {{objects}} files",
+    "counts": "{{atoms}} records · {{links}} links · {{objects}} files",
     "download": "Download zip",
     "report": "Open report",
     "again": "Build another",

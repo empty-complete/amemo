@@ -80,7 +80,7 @@ test("the read-only vault summary matches the base response and loads diagnostic
   const { counts } = await (await loaded).json();
   const region = page.getByRole("region", { name: "О хранилище" });
   await expect(region.getByRole("definition")).toHaveText(
-    ["atoms", "entities", "objects", "links"].map((key) => counts[key].toLocaleString("ru")),
+    ["atoms", "objects", "links"].map((key) => counts[key].toLocaleString("ru")),
   );
   expect(apiRequests).not.toContain("GET /api/v1/review/stats");
   expect(apiRequests).not.toContain("GET /api/v1/backups");

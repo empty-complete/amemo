@@ -168,7 +168,6 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
             ? t("bundles.md_counts", { notes: c.notes ?? 0, objects: c.objects ?? 0, files: c.files ?? 0 })
             : t("bundles.counts", {
                 atoms: c.atoms ?? 0,
-                entities: c.entities ?? 0,
                 links: c.links ?? 0,
                 objects: c.objects ?? 0,
               })}

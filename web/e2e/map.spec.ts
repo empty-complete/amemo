@@ -157,6 +157,14 @@ const pointOf = (w: Record<string, Point3>, id: string) =>
   w[id] ?? { x: Number.NaN, y: Number.NaN, z: Number.NaN };
 const shift = (a: Point3, b: Point3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
+/** The record page shows its neighbourhood map in the «Окрестность» tab of the side panel. */
+async function openNeighbourhood(page: Page) {
+  const tab = page.getByRole("tab", { name: "Окрестность" });
+  // on a narrow screen the panel stands below the record
+  await tab.scrollIntoViewIfNeeded();
+  await tab.click();
+}
+
 /** Ждём, пока карта уложится и вернёт экранные координаты атома. */
 async function placedNode(page: Page, id: string) {
   await expect
@@ -313,6 +321,7 @@ test("фильтр «Объекты» приглушает записи и по�
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto(`./atom/${E3}`);
+  await openNeighbourhood(page);
   await placedNode(page, E3);
   await page.getByRole("application", { name: /^Карта памяти\./ }).focus();
   await page.keyboard.press("ArrowRight");
@@ -326,6 +335,7 @@ test("клавиатура: фокус на карте, стрелка выби�
 
 test("глубина 1 уменьшает окрестность; главная загружает весь проект одним запросом", async ({ page }) => {
   await page.goto(`./atom/${E3}`);
+  await openNeighbourhood(page);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.getByRole("radio", { name: "Глубина 1" }).click();
@@ -457,6 +467,7 @@ test("правая панель: ширина стрелками, свёрнут
 
 test("новая запись загорается атомом", async ({ page }) => {
   await page.goto(`./atom/${E3}`);
+  await openNeighbourhood(page);
   await placedNode(page, E3);
   const before = await page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.count());
   await page.evaluate((e3) => {

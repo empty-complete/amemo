@@ -147,7 +147,6 @@ export function ImportFlow() {
               <p>
                 {t("bundles.counts", {
                   atoms: rep.counts?.atoms ?? 0,
-                  entities: rep.counts?.entities ?? 0,
                   links: rep.counts?.links ?? 0,
                   objects: rep.counts?.objects ?? 0,
                 })}

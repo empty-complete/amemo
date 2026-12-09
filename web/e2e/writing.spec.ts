@@ -54,7 +54,7 @@ test("«Добавить заметку» у объекта: редактор с
 
 test("old /entity/ent: address opens the same record on the atom page", async ({ page }) => {
   await page.goto(`./entity/${E3.replace("atm:", "ent:")}`);
-  await expect(page).toHaveURL(new RegExp(`/atom/${E3}`));
+  await expect.poll(() => decodeURIComponent(page.url())).toContain(`/atom/${E3}`);
   await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
 });
 
@@ -307,6 +307,12 @@ test("подсказки в тексте: @ — объект в «О чём», [
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/submit") && r.method() === "POST");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   const req = await sent;
-  const links = (req.postDataJSON() as { links: { dst: string; rel: string }[] }).links;
-  expect(links.map((l) => l.rel).sort()).toEqual(["about", "see_also"]);
+  const sentBody = req.postDataJSON() as {
+    proposals: { payload: { about?: string[] } }[];
+    links: { dst: string; rel: string }[];
+  };
+  // the object is an atom: it is named in the note's «about» field; [[…]] references go as see_also links
+  expect(sentBody.proposals[0]?.payload.about).toEqual([E3]);
+  expect(sentBody.links).toContainEqual(expect.objectContaining({ rel: "see_also", dst: A3 }));
+  expect(sentBody.links.every((l) => l.rel === "see_also")).toBe(true);
 });
