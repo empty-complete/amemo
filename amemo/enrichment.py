@@ -18,6 +18,11 @@ owner_undone / owner_dissolved (the owner decided otherwise), template_unmet (th
 never decomposes its own children again, and no part may repeat an ancestor's text. Published batches are written
 by PUBLISHER, a model agent: machine parts and groups are in the AI scope, never attributed to a person.
 
+A proposed title (op clarify with field label; spec 2026-12-08-amemo-ux-overhaul-design, part 1, «Заголовок записи»,
+step 2) is the one batch no reviewer run judges: the keeper offers 1–3 titles for an owner's thought by its kind, and
+only the owner applies one (title_accept, a revision written as the owner's edit) or declines them (title_reject);
+a declined title is not proposed again for the same wording.
+
 Principals are structural (link_review._principal): only a server-issued run credential builds them; client labels
 and agent strings are refused. Owner operations take a person:* agent the caller authenticated as the owner."""
 from __future__ import annotations
@@ -523,7 +528,66 @@ def _clarity_allowed(conn) -> bool:
     return conn.execute("SELECT allow_clarity FROM maintenance_state WHERE id = 1 FOR SHARE").fetchone()[0]
 
 
+TITLE_VARIANTS = 3
+TITLE_FORBIDDEN = re.compile(r"[:/\\#^\[\]|\n]")     # titles become Markdown file names on export (amemo.titles)
+
+
+def _is_title(body) -> bool:
+    """A title proposal: op clarify with field label. The keeper proposes, the owner picks a variant or declines."""
+    return isinstance(body, dict) and body.get("field") == "label"
+
+
+def _human_head(conn, atom_id) -> None:
+    author = conn.execute("SELECT cs.agent FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
+                          "WHERE c.atom_id = %s", (atom_id,)).fetchone()[0]
+    if not author.startswith("person:"):
+        raise Conflict("not_human_revision", "only a human revision is eligible for a wording edit")
+
+
+def _title_body(conn, body) -> tuple[dict, list]:
+    """A better title for one of the owner's thoughts, by its kind (spec 2026-12-08-amemo-ux-overhaul-design, part 1
+    «Заголовок записи», step 2): 1–3 variants for the current title in one language. Nothing changes until the owner
+    accepts one (title_accept); a declined title is not proposed again."""
+    atom_id = _atom(body.get("atom"))
+    n, payload, _kind, _status = _current(conn, atom_id, _revision(body.get("revision"), "revision"), "atom")
+    if (payload.get("scope") or {}).get("visibility") == "private":
+        raise Denied("private_atom", "private thoughts are excluded from automatic wording edits")
+    _human_head(conn, atom_id)
+    slot = body.get("lang")
+    if slot not in ("en", "ru"):
+        raise Invalid("bad_title", "lang must name the existing English or Russian title")
+    before = (payload.get("label") or {}).get(slot)
+    if not isinstance(before, str) or body.get("before") != before:
+        raise Invalid("bad_title", "before must repeat the current title in that language exactly")
+    variants = body.get("variants")
+    if not isinstance(variants, list) or not 1 <= len(variants) <= TITLE_VARIANTS:
+        raise Invalid("bad_title", f"variants: 1–{TITLE_VARIANTS} titles are required")
+    clean = []
+    for v in variants:
+        v = v.strip() if isinstance(v, str) else ""
+        if (not v or len(v) > 80 or TITLE_FORBIDDEN.search(v) or private.marked(v) or "\x00" in v
+                or v == before.strip() or v in clean):
+            raise Invalid("bad_title", "each variant is a distinct new title of up to 80 characters without "
+                                       ": / \\ # ^ [ ] | or line breaks")
+        clean.append(v)
+    reason = private.strip(_text(body.get("reason"), "reason")).strip()
+    if not reason:
+        raise Invalid("bad_title", "explain the change briefly")
+    open_or_declined = conn.execute(
+        "SELECT state FROM enrich_proposal WHERE op = 'clarify' AND body->>'field' = 'label' AND atoms @> %s::uuid[] "
+        "AND body->>'lang' = %s AND (state = 'pending' OR (state IN ('rejected', 'withdrawn') "
+        "AND body->>'before' = %s)) LIMIT 1", ([atom_id], slot, before)).fetchone()
+    if open_or_declined:
+        raise Conflict("title_pending" if open_or_declined[0] == "pending" else "owner_declined",
+                       "a title proposal for this record waits for the owner" if open_or_declined[0] == "pending"
+                       else "the owner has declined a new title for this wording")
+    return {"atom": _ref(atom_id), "revision": n, "field": "label", "lang": slot, "before": before,
+            "variants": clean, "reason": reason}, [(_ref(atom_id), n)]
+
+
 def _clarify_body(conn, body) -> tuple[dict, list]:
+    if _is_title(body):
+        return _title_body(conn, body)
     if not _clarity_allowed(conn):
         raise Denied("clarity_disabled", "automatic wording edits are disabled in this vault")
     if not isinstance(body, dict):
@@ -532,10 +596,7 @@ def _clarify_body(conn, body) -> tuple[dict, list]:
     n, payload, _kind, _status = _current(conn, atom_id, _revision(body.get("revision"), "revision"), "atom")
     if (payload.get("scope") or {}).get("visibility") == "private":
         raise Denied("private_atom", "private thoughts are excluded from automatic wording edits")
-    author = conn.execute("SELECT cs.agent FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
-                          "WHERE c.atom_id = %s", (atom_id,)).fetchone()[0]
-    if not author.startswith("person:"):
-        raise Conflict("not_human_revision", "only a human revision is eligible for a wording edit")
+    _human_head(conn, atom_id)
     slot = body.get("lang")
     if slot not in ("en", "ru"):
         raise Invalid("bad_edit", "lang must name the existing English or Russian body")
@@ -617,10 +678,12 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
     records._require_autocommit(conn)
     with conn.transaction():
         _open_run(conn, run)
-        row = conn.execute("SELECT state, proposer_run_id FROM enrich_proposal WHERE id = %s FOR UPDATE",
+        row = conn.execute("SELECT state, proposer_run_id, op, body FROM enrich_proposal WHERE id = %s FOR UPDATE",
                            (proposal_id,)).fetchone()
         if row is None:
             raise NotFound("no_proposal", f"no proposal {proposal_id}")
+        if row[2] == "clarify" and _is_title(row[3]):
+            raise Denied("owner_decides", "the owner accepts or declines a proposed title")
         if row[1] == run.run_id:
             raise Denied("self_review", "a run does not review its own proposal")
         staged = conn.execute("SELECT id, reviewer_run_id, verdict FROM enrich_review WHERE proposal_id = %s AND "
@@ -645,7 +708,8 @@ def queue(conn: psycopg.Connection, *, principal, limit=None) -> list[dict]:
     run = _principal(principal, "reviewer")
     limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 100 else 20
     ids = [r[0] for r in conn.execute(
-        "SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s AND NOT EXISTS "
+        "SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
+        "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
         "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
         "ORDER BY p.created_at, p.id LIMIT %s", (run.run_id, limit))]
     out = []
@@ -681,6 +745,78 @@ def withdraw(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) 
         conn.execute("UPDATE enrich_proposal SET state = 'withdrawn', pending_reason = 'owner_withdrawn', "
                      "decided_at = now(), result = %s WHERE id = %s",
                      (Jsonb({"by": agent, "reason": reason}), proposal_id))
+        return {**proposal(conn, proposal_id), "replayed": False}
+
+
+def _open_title(conn, proposal_id) -> dict:
+    with conn.cursor(row_factory=dict_row) as cur:
+        p = cur.execute("SELECT * FROM enrich_proposal WHERE id = %s FOR UPDATE", (proposal_id,)).fetchone()
+    if p is None:
+        raise NotFound("no_proposal", f"no proposal {proposal_id}")
+    if p["op"] != "clarify" or not _is_title(p["body"]):
+        raise Invalid("not_title", "only a proposed title is accepted or declined by the owner here")
+    return p
+
+
+def _close(conn, proposal_id, state, reason, result) -> None:
+    conn.execute("UPDATE enrich_proposal SET state = %s, pending_reason = %s, decided_at = now(), result = %s "
+                 "WHERE id = %s", (state, reason, Jsonb(result), proposal_id))
+
+
+def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, reason=None) -> dict:
+    """The owner accepts one variant of a proposed title: a new revision of the record with only the title changed
+    (and the summary when it repeated the old title), written as the owner's edit. A record changed since the
+    proposal closes it as stale."""
+    agent = _person(agent)
+    proposal_id = _uuid(proposal_id)
+    reason = _text(reason, "reason", required=False)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        p = _open_title(conn, proposal_id)
+        body = p["body"]
+        if p["state"] == "applied" and (p["result"] or {}).get("choice") == choice:
+            return {**proposal(conn, proposal_id), "replayed": True}
+        if p["state"] != "pending":
+            raise Conflict("proposal_closed", f"the proposal is {p['state']}")
+        if not isinstance(choice, int) or isinstance(choice, bool) or not 0 <= choice < len(body["variants"]):
+            raise Invalid("bad_choice", f"choice: the index of one of {len(body['variants'])} variants")
+        atom_id = uuid.UUID(body["atom"][4:])
+        n, payload, _kind, status = _head(conn, atom_id, lock=True)
+        slot, title = body["lang"], body["variants"][choice]
+        if n != body["revision"] or status in INACTIVE or (payload.get("label") or {}).get(slot) != body["before"]:
+            _close(conn, proposal_id, "stale", "stale_revision", {"by": agent})
+            out = proposal(conn, proposal_id)
+        else:
+            summary = payload.get("summary_plain") or {}
+            new = {**payload, "label": {**payload["label"], slot: title}}
+            if summary.get(slot) == body["before"]:
+                new["summary_plain"] = {**summary, slot: title}
+            written = records.commit(conn, [records.Item("atom", new, record_id=atom_id)], agent=agent,
+                                     reason=reason or "title proposed by the keeper",
+                                     check_report={"clarify": {"proposal": str(proposal_id), "field": "label"}})
+            _close(conn, proposal_id, "applied", None,
+                   {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id":
+                    str(written.changeset_id), "choice": choice, "label": title, "by": agent})
+            out = proposal(conn, proposal_id)
+    if out["state"] == "stale":
+        raise Conflict("stale_revision", f"{body['atom']} changed after the title was proposed")
+    return {**out, "replayed": False}
+
+
+def title_reject(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) -> dict:
+    """The owner declines a proposed title: the record keeps its title and the same title is not proposed again."""
+    agent = _person(agent)
+    proposal_id = _uuid(proposal_id)
+    reason = _text(reason, "reason", required=False)
+    records._require_autocommit(conn)
+    with conn.transaction():
+        p = _open_title(conn, proposal_id)
+        if p["state"] == "rejected" and p["pending_reason"] == "owner_rejected":
+            return {**proposal(conn, proposal_id), "replayed": True}
+        if p["state"] != "pending":
+            raise Conflict("proposal_closed", f"the proposal is {p['state']}")
+        records._ensure_agent(conn, agent)
+        _close(conn, proposal_id, "rejected", "owner_rejected", {"by": agent, "reason": reason})
         return {**proposal(conn, proposal_id), "replayed": False}
 
 
@@ -865,6 +1001,8 @@ def _lock_inputs(conn, p) -> dict[uuid.UUID, tuple]:
 
 
 def _apply_clarify(conn, p, context) -> dict:
+    if _is_title(p["body"]):
+        raise _Closed("pending", "owner_decides")       # never staged (review refuses it); the owner decides
     if not _clarity_allowed(conn):
         raise _Closed("withdrawn", "clarity_disabled")
     body = p["body"]

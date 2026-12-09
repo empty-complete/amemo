@@ -1466,6 +1466,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/enrichment/proposals/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only */
+        post: operations["acceptEnrichmentTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/enrichment/proposals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.title_reject: the owner declines a proposed title; the record keeps its title and the same title is not proposed again. 409 proposal_closed once decided; 400 not_title for other proposals. Owner only */
+        post: operations["rejectEnrichmentTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/enrichment/proposals/{id}/rollback": {
         parameters: {
             query?: never;
@@ -2816,7 +2850,7 @@ export interface components {
             op: "classify" | "split" | "group" | "define" | "clarify";
             /** @enum {string} */
             state: "pending" | "applied" | "rejected" | "stale" | "withdrawn";
-            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, template_unmet, reviewer_rejected, … */
+            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, owner_rejected, template_unmet, reviewer_rejected, … */
             pending_reason?: string | null;
             /** @description the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias */
             inputs: {
@@ -2827,7 +2861,7 @@ export interface components {
                 alias?: string;
                 generation?: number;
             }[];
-            /** @description classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason} */
+            /** @description classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}, or a proposed title clarify {atom, revision, field: label, lang, before, variants (1–3), reason} that the owner accepts (one variant) or rejects */
             body: {
                 [key: string]: unknown;
             };
@@ -5828,6 +5862,60 @@ export interface operations {
         };
     };
     withdrawEnrichmentProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: components["requestBodies"]["KindPinChange"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptEnrichmentTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description index of the accepted variant */
+                    choice: number;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rejectEnrichmentTitle: {
         parameters: {
             query?: never;
             header?: never;

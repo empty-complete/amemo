@@ -1569,7 +1569,9 @@
     "op": {
       "classify": "Kind: {{kinds}}",
       "split": "Split into {{count}} parts",
-      "group": "Group «{{name}}»"
+      "group": "Group «{{name}}»",
+      "title": "Title: {{title}}",
+      "clarify": "Wording edit"
     },
     "state": {
       "pending": "waiting",
@@ -1590,7 +1592,8 @@
       "template_unmet": "the record lacks fields this kind needs",
       "reviewer_rejected": "the reviewer rejected it",
       "already_split": "already split",
-      "already_grouped": "already grouped"
+      "already_grouped": "already grouped",
+      "owner_rejected": "you kept it as is"
     },
     "checked_by": "proposed by {{proposer}}, checked by {{reviewer}}",
     "change_title": "Change kind",
@@ -1713,5 +1716,12 @@
     },
     "read_only": "Only the owner can change the keeper settings.",
     "settings_link": "Keeper settings"
+  },
+  "titleProposal": {
+    "title": "The keeper suggests a title",
+    "use": "Use",
+    "accept": "Use the title “{{title}}”",
+    "reject": "Keep as is",
+    "stale": "The note changed after the suggestion; the title stays as it was."
   }
 }

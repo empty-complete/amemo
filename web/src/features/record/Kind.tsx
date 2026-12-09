@@ -25,12 +25,16 @@ const KNOWN = new Set([
   "proposal_closed",
 ]);
 
-const kindQuery = (ref: string) => ({
+/** A title the keeper proposed (enrichment op clarify with field label): only the owner accepts or declines it. */
+export const isTitleProposal = (p: Proposal) =>
+  p.op === "clarify" && (p.body as { field?: unknown }).field === "label";
+
+export const kindQuery = (ref: string) => ({
   queryKey: ["kind", ref],
   queryFn: async () => data(await api.GET("/records/{ref}/kind", { params: { path: { ref } } })),
 });
 
-const proposalsQuery = (ref: string, enabled: boolean) => ({
+export const proposalsQuery = (ref: string, enabled: boolean) => ({
   queryKey: ["enrichment", ref],
   queryFn: async () =>
     data(await api.GET("/enrichment/proposals", { params: { query: { atom: ref } } })).items,
@@ -85,7 +89,8 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
         await api.POST("/enrichment/proposals/{id}/withdraw", { params: { path: { id: p.id } }, body: {} }),
       ),
     );
-  const items = suggestions.data ?? [];
+  // a pending proposed title waits under the record's title (TitleProposal); decided ones stay in this history
+  const items = (suggestions.data ?? []).filter((p) => !(p.state === "pending" && isTitleProposal(p)));
   return (
     <section className="widget kind" aria-labelledby="w-kind">
       <h2 id="w-kind">{t("kind.title")}</h2>
@@ -172,15 +177,20 @@ function Suggestion({
     items?: { atom: string; kind: string; before: string }[];
     parts?: { quote: string }[];
     name?: string;
+    variants?: string[];
   };
-  const what =
-    p.op === "classify"
-      ? t("kind.op.classify", {
-          kinds: (body.items ?? []).map((i) => `${label(i.before)} → ${label(i.kind)}`).join(", "),
-        })
-      : p.op === "split"
-        ? t("kind.op.split", { count: body.parts?.length ?? 0 })
-        : t("kind.op.group", { name: body.name ?? "" });
+  const chosen = (p.result as { label?: string } | null)?.label;
+  const what = isTitleProposal(p)
+    ? t("kind.op.title", { title: chosen ?? (body.variants ?? []).join(" / ") })
+    : p.op === "clarify"
+      ? t("kind.op.clarify")
+      : p.op === "classify"
+        ? t("kind.op.classify", {
+            kinds: (body.items ?? []).map((i) => `${label(i.before)} → ${label(i.kind)}`).join(", "),
+          })
+        : p.op === "split"
+          ? t("kind.op.split", { count: body.parts?.length ?? 0 })
+          : t("kind.op.group", { name: body.name ?? "" });
   const reason = p.pending_reason
     ? t(`kind.why.${p.pending_reason}`, { defaultValue: p.pending_reason })
     : "";

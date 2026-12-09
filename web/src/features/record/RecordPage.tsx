@@ -31,6 +31,7 @@ import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
 import { distinctSummary } from "./summary";
+import { TitleProposal } from "./TitleProposal";
 import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 
@@ -342,6 +343,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             <h1 id="rec-title" className="title">
               {label}
             </h1>
+            <TitleProposal recordRef={view.ref} />
             {pending && (
               <p className="pending">
                 <Icon name="clock" />

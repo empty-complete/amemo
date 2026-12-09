@@ -719,3 +719,78 @@ def test_clarify_rejects_ambiguous_spans_numbers_private_and_stale(kb):
     seal(kb, lnk, rev)
     assert enrichment.proposal(kb, p["id"])["state"] == "stale"
     assert head(kb, ref)[1]["body"]["ru"] == "изменено человеком"
+
+
+def retitle(kb, ref, *variants, lnk=None, before=None):
+    n, payload, _kind, _status = head(kb, ref)
+    return enrichment.propose(kb, principal=lnk or linker(), op="clarify", body={
+        "atom": ref, "revision": n, "field": "label", "lang": "ru", "before": before or payload["label"]["ru"],
+        "variants": list(variants), "reason": "A thought reads best as a claim one can argue with."})
+
+
+def test_a_proposed_title_waits_for_the_owner_and_applies_as_the_owners_edit(kb):
+    """Title rules, step 2: the keeper proposes up to three titles; no reviewer run judges them, nothing changes
+    until the owner takes one; the revision is the owner's and keeps the text."""
+    ref = note(kb, "habits", "Лучше читать по десять страниц каждый день, чем сто раз в месяц.",
+               label={"ru": "Привычки"}, summary_plain={"ru": "Привычки"})
+    p = retitle(kb, ref, "Регулярность важнее объёма", "Малый шаг каждый день")
+    assert p["state"] == "pending" and p["body"]["variants"] == ["Регулярность важнее объёма", "Малый шаг каждый день"]
+    assert enrichment.queue(kb, principal=reviewer()) == []
+    with pytest.raises(enrichment.Denied) as refused:
+        accept(kb, p, reviewer())
+    assert refused.value.code == "owner_decides"
+    with pytest.raises(enrichment.Conflict) as twice:
+        retitle(kb, ref, "Другой заголовок")
+    assert twice.value.code == "title_pending"
+    with pytest.raises(enrichment.Invalid):
+        enrichment.title_accept(kb, p["id"], agent=OWNER, choice=2)
+    with pytest.raises(enrichment.Denied):
+        enrichment.title_accept(kb, p["id"], agent="model:writer", choice=0)
+    done = enrichment.title_accept(kb, p["id"], agent=OWNER, choice=1)
+    assert done["state"] == "applied" and done["result"]["label"] == "Малый шаг каждый день"
+    n, payload, _kind, _status = head(kb, ref)
+    assert n == 2 and payload["label"] == {"ru": "Малый шаг каждый день"}
+    assert payload["summary_plain"] == {"ru": "Малый шаг каждый день"}
+    assert payload["body"]["ru"].startswith("Лучше читать")
+    agent = kb.execute("SELECT cs.agent FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
+                       "WHERE c.atom_id = %s", (uid(ref),)).fetchone()[0]
+    assert agent == OWNER
+    assert enrichment.title_accept(kb, p["id"], agent=OWNER, choice=1)["replayed"] is True
+
+
+def test_a_declined_title_is_not_proposed_again_and_bad_titles_are_refused(kb):
+    ref = note(kb, "habits", "Лучше читать понемногу каждый день.", label={"ru": "Привычки"})
+    for bad in (["Итог: всё"], ["a/b"], ["x" * 81], ["Привычки"], [], ["Один", "Один"], ["1", "2", "3", "4"]):
+        with pytest.raises(enrichment.Invalid):
+            retitle(kb, ref, *bad)
+    with pytest.raises(enrichment.Invalid):
+        retitle(kb, ref, "Регулярность важнее объёма", before="Не тот заголовок")
+    p = retitle(kb, ref, "Регулярность важнее объёма")
+    done = enrichment.title_reject(kb, p["id"], agent=OWNER, reason="keep mine")
+    assert done["state"] == "rejected" and done["pending_reason"] == "owner_rejected"
+    assert head(kb, ref)[1]["label"] == {"ru": "Привычки"}
+    with pytest.raises(enrichment.Conflict) as again:
+        retitle(kb, ref, "Регулярность важнее объёма")
+    assert again.value.code == "owner_declined"
+    with pytest.raises(enrichment.Conflict):
+        enrichment.title_accept(kb, p["id"], agent=OWNER, choice=0)
+
+
+def test_a_title_proposal_goes_stale_when_the_owner_edits_the_record(kb):
+    ref = note(kb, "habits", "Лучше читать понемногу каждый день.", label={"ru": "Привычки"})
+    p = retitle(kb, ref, "Регулярность важнее объёма")
+    edit(kb, ref, "Изменено человеком")
+    with pytest.raises(enrichment.Conflict) as stale:
+        enrichment.title_accept(kb, p["id"], agent=OWNER, choice=0)
+    assert stale.value.code == "stale_revision"
+    assert enrichment.proposal(kb, p["id"])["state"] == "stale"
+    assert head(kb, ref)[1]["label"] == {"ru": "Привычки"}
+
+
+def test_machine_titles_and_wording_edits_stay_separate(kb):
+    """A title proposal needs no wording-edit permission (the owner decides each one); a body edit still does."""
+    ref = note(kb, "habits", "Я бы бы читал каждый день.", label={"ru": "Привычки"})
+    assert retitle(kb, ref, "Регулярность важнее объёма")["state"] == "pending"
+    with pytest.raises(enrichment.Denied, match="disabled"):
+        enrichment.propose(kb, principal=linker(), op="clarify", body={
+            "atom": ref, "revision": 1, "lang": "ru", "before": "бы бы", "after": "бы", "reason": "repeat"})

@@ -172,3 +172,76 @@ test("a reviewed alias is offered under the kind it names; the kind code is what
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(puts).toEqual([{ kind: "note", revision: 1 }]));
 });
+
+const title = (over: Partial<Proposal> = {}) =>
+  suggestion({
+    id: "01a24210-5f2e-7146-ae48-cb0f85e85ccc",
+    op: "clarify",
+    body: {
+      atom: A3,
+      revision: 1,
+      field: "label",
+      lang: "ru",
+      before: "Привычки",
+      variants: ["Регулярность важнее объёма", "Привычка держится на малом шаге"],
+      reason: "A thought reads best as a claim.",
+    },
+    ...over,
+  });
+
+test("a proposed title waits under the record's title; the owner takes one variant", async () => {
+  proposals = [title()];
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/enrichment/proposals/:id/accept", async ({ request }) => {
+      sent.push(await request.json());
+      proposals = [
+        title({
+          state: "applied",
+          decided_at: AT,
+          result: {
+            atom: A3,
+            revision: 2,
+            choice: 1,
+            label: "Привычка держится на малом шаге",
+          } as unknown as Proposal["result"],
+        }),
+      ];
+      return HttpResponse.json(proposals[0]);
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  const box = await screen.findByRole("region", { name: "Хранитель предлагает заголовок" });
+  expect(within(box).getByText("Регулярность важнее объёма")).toBeInTheDocument();
+  // the pending title is not repeated among the kind suggestions
+  const kind = await section();
+  expect(within(kind).queryByText(/Заголовок:/)).toBeNull();
+  await userEvent.click(
+    within(box).getByRole("button", { name: "Взять заголовок «Привычка держится на малом шаге»" }),
+  );
+  expect(sent).toEqual([{ choice: 1 }]);
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Хранитель предлагает заголовок" })).toBeNull(),
+  );
+  expect(await within(kind).findByText("Заголовок: Привычка держится на малом шаге")).toBeInTheDocument();
+});
+
+test("the owner keeps the title as it is", async () => {
+  proposals = [title()];
+  let rejected = 0;
+  server.use(
+    http.post("/api/v1/enrichment/proposals/:id/reject", () => {
+      rejected += 1;
+      proposals = [title({ state: "rejected", pending_reason: "owner_rejected", decided_at: AT })];
+      return HttpResponse.json(proposals[0]);
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  const box = await screen.findByRole("region", { name: "Хранитель предлагает заголовок" });
+  await userEvent.click(within(box).getByRole("button", { name: "Оставить как есть" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Хранитель предлагает заголовок" })).toBeNull(),
+  );
+  expect(rejected).toBe(1);
+  expect(await within(await section()).findByText(/вы оставили как есть/)).toBeInTheDocument();
+});

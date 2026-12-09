@@ -1674,6 +1674,32 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /enrichment/proposals/{id}/accept:
+    post:
+      tags: [enrichment]
+      operationId: acceptEnrichmentTitle
+      summary: "enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [choice], properties: { choice: { type: integer, minimum: 0, maximum: 2, description: "index of the accepted variant" }, reason: { type: string } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /enrichment/proposals/{id}/reject:
+    post:
+      tags: [enrichment]
+      operationId: rejectEnrichmentTitle
+      summary: "enrichment.title_reject: the owner declines a proposed title; the record keeps its title and the same title is not proposed again. 409 proposal_closed once decided; 400 not_title for other proposals. Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /enrichment/proposals/{id}/rollback:
     post:
       tags: [enrichment]
@@ -3062,9 +3088,9 @@ components:
         id: { type: string }
         op: { type: string, enum: [classify, split, group, define, clarify] }
         state: { type: string, enum: [pending, applied, rejected, stale, withdrawn] }
-        pending_reason: { type: [string, "null"], description: "same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, template_unmet, reviewer_rejected, …" }
+        pending_reason: { type: [string, "null"], description: "same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, owner_rejected, template_unmet, reviewer_rejected, …" }
         inputs: { type: array, description: "the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias", items: { type: object, properties: { atom: { type: string }, revision: { type: integer }, kind: { type: string }, version: { type: [string, "null"] }, alias: { type: string }, generation: { type: integer } } } }
-        body: { type: object, additionalProperties: true, description: "classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}" }
+        body: { type: object, additionalProperties: true, description: "classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}, or a proposed title clarify {atom, revision, field: label, lang, before, variants (1–3), reason} that the owner accepts (one variant) or rejects" }
         result: { type: [object, "null"] }
         proposer_run_id: { type: string }
         proposer_model: { type: [string, "null"] }
