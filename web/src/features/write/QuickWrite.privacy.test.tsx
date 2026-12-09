@@ -70,8 +70,8 @@ test.each(["confirmed", "offline"])("only explicit public copy reaches transport
           target: "atom",
           // English words under the Russian interface keep their own slot (requirement L1).
           payload: {
-            label: { en: "Garden  " },
-            summary_plain: { en: "Garden  " },
+            label: { en: "Garden" },
+            summary_plain: { en: "Garden" },
             body: { en: visible },
           },
         },

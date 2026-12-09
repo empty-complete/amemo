@@ -550,10 +550,11 @@ export function QuickWrite({
     const device = performance.now() - deviceStart;
     setServiceError(null);
     const folder = newNoteFolder();
-    // One text in one slot: the title is the first line of the same thought, in the thought's language.
+    // One text in one slot: the title is made from the same thought by the mechanical rules (title.ts), in the
+    // thought's language; a text with no words left falls back to the first file's name or the link's domain.
     const body = fileOnly ? (files[0]?.name ?? "") : visible;
     const slot = slotOfDraft(current, body);
-    const label = { [slot]: titleOf(body.trim()) };
+    const label = { [slot]: titleOf(body.trim(), files[0]?.name) };
     // the page's context first, then the records named with @; #tags; +[[links]] as see_also from the new note
     const found = fileOnly ? { tags: [], about: [], links: [] } : await structured(current);
     const about = [...new Set([current.about, ...found.about].filter((ref): ref is string => !!ref))];

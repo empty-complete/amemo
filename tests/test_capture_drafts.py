@@ -7,7 +7,7 @@ import unicodedata
 import psycopg
 import pytest
 
-from amemo import api, db, drafts
+from amemo import api, db, drafts, titles
 
 OWNER, MODEL = "person:ann", "model:writer"
 TEXT = "Первая строка мысли\n\n  второй абзац с отступом, #тег, @кто и https://example.org/a?b=1  \n"
@@ -15,7 +15,7 @@ ID1, ID2 = "0" * 31 + "1", "0" * 31 + "2"
 
 
 def note(text, slot="ru"):
-    label = text.strip().split("\n")[0]
+    label = titles.title_of(text)
     return [{"target": "atom", "payload": {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
                                            "summary_plain": {slot: label}, "body": {slot: text}}}]
 
