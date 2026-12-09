@@ -66,14 +66,9 @@ test("a failed base read offers a retry without displaying zero counts", async (
   expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("31");
 });
 
-test("the ordinary sample overview reports all four stored categories", async () => {
+test("the ordinary sample overview reports all three stored categories", async () => {
   await renderWithApp(<BasePage />, "/base");
-  expect((await screen.findAllByRole("definition")).map((e) => e.textContent)).toEqual([
-    "23",
-    "8",
-    "2",
-    "10",
-  ]);
+  expect((await screen.findAllByRole("definition")).map((e) => e.textContent)).toEqual(["31", "2", "10"]);
 });
 
 test("slow diagnostics leave primary counts and independent technical details readable", async () => {

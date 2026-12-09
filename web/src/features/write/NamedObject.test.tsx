@@ -171,8 +171,11 @@ test("«Создать» posts an atom of the chosen object kind", async () => {
     http.post("/api/v1/submit", async ({ request }) => {
       sent = await request.json();
       return HttpResponse.json({
+        changeset_id: "0193b7c2-5e1a-7d40-9f2e-0000000000ab",
+        complete: true,
         records: [{ ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000aa" }],
         queued: [],
+        report: {},
       });
     }),
   );

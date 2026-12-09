@@ -53,8 +53,9 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   await page.goto(`./atom/${note}`);
   await page.getByRole("link", { name: "InchTools", exact: true }).first().click();
   await expect(page.getByRole("heading", { name: "InchTools" })).toBeVisible();
-  await page.getByRole("tab", { name: "Упоминания" }).click();
-  await expect(page.getByRole("tabpanel").getByRole("link", { name: new RegExp(title) })).toBeVisible();
+  // an object is an atom: its page lists the records about it in the «Упоминания» section
+  const mentions = page.getByRole("region", { name: "Упоминания" });
+  await expect(mentions.getByRole("link", { name: new RegExp(title) })).toBeVisible();
   await page.goto("./new");
   await picker.fill("InchTools");
   await page.getByRole("option", { name: "InchTools", exact: true }).click();

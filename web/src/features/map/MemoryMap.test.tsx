@@ -49,12 +49,12 @@ vi.mock("./MapCanvas", () => ({
   }),
 }));
 
-const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
 test("выбор атома показывает панель; «Открыть» ведёт на запись", async () => {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/entity/${E3}`);
+  const { router } = await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   await user.click(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" }));
   const card = screen.getByRole("region", { name: "Выбранный атом" });
   const writeAction = within(card).getByRole<HTMLAnchorElement>("link", { name: /заметк/i });
@@ -72,7 +72,7 @@ test("выбор атома показывает панель; «Открыть�
 });
 
 test("подпись карты говорит, сколько атомов и как ходить", async () => {
-  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/entity/${E3}`);
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   expect(
     await screen.findByRole("application", {
       name: /Карта памяти. 19 записей, 21 связь. Стрелки.*Enter.*Esc/,
@@ -82,7 +82,7 @@ test("подпись карты говорит, сколько атомов и �
 
 test("глубина 1 уменьшает окрестность", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/entity/${E3}`);
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   await screen.findByRole("application", { name: /19 записей/ });
   await user.click(screen.getByRole("radio", { name: "Глубина 1" }));
   expect(await screen.findByRole("application", { name: /Карта памяти. \d запис/ })).toBeInTheDocument();
@@ -90,7 +90,7 @@ test("глубина 1 уменьшает окрестность", async () => {
 
 test("предел — честная строка", async () => {
   server.use(http.get("/api/v1/graph", () => HttpResponse.json(limitOverview(big, 300))));
-  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/entity/${E3}`);
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   expect(await screen.findByText("Показано записей: 300 из 420.")).toBeInTheDocument();
 });
 
@@ -123,7 +123,7 @@ test("фильтр приглушает, а не убирает", async () => {
 });
 
 test("событие «запись создана» добавляет атом и выбирает его", async () => {
-  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/entity/${E3}`);
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   await screen.findByRole("application", { name: /19 записей/ });
   mapBus.emit({
     node: {

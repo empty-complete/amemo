@@ -53,7 +53,7 @@ test("vocab-kind.json — VocabEntry[]", () => {
 test("records-b.json — RecordView", () => {
   for (const v of Object.values(recordsB)) check("RecordView", v);
 });
-test("card-e3.json — Card", () => check("Card", card));
+test("card-e3.json — PropertyCard", () => check("PropertyCard", card));
 test("objects-b.json — ObjectView", () => {
   for (const o of Object.values(objects)) check("ObjectView", o);
 });

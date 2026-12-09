@@ -45,7 +45,7 @@ test("итог словами, фильтры приглушают, карточ
   expect(card).toHaveTextContent("Датчик влажности В-2");
   await user.click(within(card).getByRole("button", { name: "Окрестность" }));
   expect((router.state.location.search as { center?: string }).center).toBe(
-    "ent:0193b7c2-5e1a-7d40-9f2e-000000000003",
+    "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
   );
 });
 
