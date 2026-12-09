@@ -23,6 +23,7 @@ import { personKinds, sentence } from "../kinds/shown";
 import { kindsStore } from "../kinds/store";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
+import { useMentionKind } from "../write/mentionKind";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import { CORE_PLUGINS, type CorePlugin, setCorePlugin, settingsWindow, useCorePlugin } from "./store";
@@ -127,6 +128,33 @@ function NewInField() {
         ))}
       </datalist>
     </>
+  );
+}
+
+/** Which kind of atom `@` marks in the quick capture (write/mentionKind.ts): the kinds a person sees. */
+function MentionKind() {
+  const { t } = useTranslation();
+  const { lang, text } = useText();
+  const [kind, setKind] = useMentionKind();
+  const types = useQuery(q.templates("atom"));
+  const byName = new Intl.Collator(lang);
+  const rows = personKinds(types.data ?? [])
+    .map((type) => ({ code: type.code, label: sentence(text(type.label) || type.code, lang) }))
+    .sort((a, b) => byName.compare(a.label, b.label));
+  if (!rows.some((r) => r.code === kind)) rows.unshift({ code: kind, label: kind });
+  return (
+    <select
+      className="fld"
+      aria-label={t("settings.mention_kind")}
+      value={kind}
+      onChange={(e) => setKind(e.target.value)}
+    >
+      {rows.map((r) => (
+        <option key={r.code} value={r.code}>
+          {r.label}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -303,6 +331,7 @@ function useSections(): Section[] {
           label: t("settings.new_in"),
           render: () => <NewInField />,
         },
+        { id: "mention_kind", label: t("settings.mention_kind"), render: () => <MentionKind /> },
       ],
     },
     {

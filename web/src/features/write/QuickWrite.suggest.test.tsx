@@ -1,21 +1,46 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { SettingsView } from "../settings/SettingsView";
+import { mentionKind, setMentionKind } from "./mentionKind";
 import { resetQueue } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
-const HUMIDITY = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const GLEB = "atm:0193b7c2-5e1a-7d40-9f2e-000000000a01";
+const ANNA = "atm:0193b7c2-5e1a-7d40-9f2e-000000000a02";
 const MAST = "atm:0193b7c2-5e1a-7d40-9f2e-000000000005";
+const DEW = "Точка росы";
 
 afterEach(() => {
   window.localStorage.clear();
   resetQueue();
+  server.events.removeAllListeners("request:start");
 });
+
+/** Bodies of the /submit requests, to see the links the capture sends. */
+function watchSubmits() {
+  const bodies: { links?: { rel: string; src: string; dst: string }[] }[] = [];
+  server.events.on("request:start", async ({ request }) => {
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/submit")
+      bodies.push(await request.clone().json());
+  });
+  return bodies;
+}
+
+/** Two atoms of the preset kind person, which `@` marks by default. */
+function addPeople() {
+  const first = db.records[0];
+  if (!first) throw new Error("no sample records");
+  db.records.push(
+    { ...first, ref: GLEB, label: "Глеб", kind_or_class: "person", about: [], tags: [] },
+    { ...first, ref: ANNA, label: "Анна Петрова", kind_or_class: "person", about: [], tags: [] },
+  );
+}
 
 async function startCapture() {
   await userEvent.click(screen.getByRole("button", { name: "Запомнить" }));
@@ -30,106 +55,189 @@ const noteWith = (text: string) =>
       (db.views[r.ref]?.payload as { body?: { ru?: string } })?.body?.ru === text,
   );
 
-test("@ suggests objects only; the pick becomes a removable «О чём» pill sent in about", async () => {
-  const puts: { about: string | null }[] = [];
-  server.use(
-    http.put("/api/v1/drafts/:id", async ({ request }) => {
-      puts.push((await request.json()) as { about: string | null });
-      return HttpResponse.json({ id: "x", saved: "device", updated: "2026-12-09T00:00:00.000Z" });
-    }),
-  );
+const found = () => screen.getByRole("list", { name: "Распознано" });
+
+test("@ suggests atoms of the person kind; the pick stays in the text and goes to about", async () => {
+  addPeople();
   await renderWithApp(<TopBar />);
   const field = await startCapture();
-  await userEvent.type(field, "Проверить @влажн");
-  const humidity = await screen.findByRole("option", { name: "Датчик влажности В-2" });
-  // parameters, lessons and other non-object atoms that mention the word are not objects
-  expect(screen.queryByRole("option", { name: /Погрешность влажности/ })).toBeNull();
-  await userEvent.click(humidity);
-  expect(field).toHaveValue("Проверить ");
-  expect(screen.getByText("О чём: Датчик влажности В-2")).toBeVisible();
+  await userEvent.type(field, "Созвон с @гле");
+  await userEvent.click(await screen.findByRole("option", { name: "Глеб" }));
+  expect(field).toHaveValue("Созвон с @Глеб ");
   expect(screen.queryByRole("listbox")).toBeNull();
-
-  await userEvent.type(field, "@мачт");
-  await userEvent.click(await screen.findByRole("option", { name: "Мачта М-2" }));
-  await userEvent.type(field, "и крепление");
-  expect(screen.getByText("О чём: Мачта М-2")).toBeVisible();
-  // the device copy holds one reference: the first picked object
-  await waitFor(() => expect(puts.at(-1)?.about).toBe(HUMIDITY));
-
-  await userEvent.type(field, " @станц");
-  await userEvent.click(await screen.findByRole("option", { name: "Метеостанция МС-1" }));
-  await userEvent.click(screen.getByRole("button", { name: "Убрать Метеостанция МС-1" }));
-  expect(screen.queryByText("О чём: Метеостанция МС-1")).toBeNull();
+  await userEvent.type(field, "и @анн");
+  await userEvent.click(await screen.findByRole("option", { name: "Анна Петрова" }));
+  // a name of several words is written in brackets
+  expect(field).toHaveValue("Созвон с @Глеб и @[[Анна Петрова]] ");
+  expect(within(found()).getByText("О чём: Глеб")).toBeVisible();
+  expect(within(found()).getByText("О чём: Анна Петрова")).toBeVisible();
+  expect(document.querySelectorAll('.quick__mark[data-state="mention"]')).toHaveLength(2);
 
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(noteWith("Проверить и крепление ")).toBeDefined());
-  expect(noteWith("Проверить и крепление ")?.about.map((a) => a.ref)).toEqual([HUMIDITY, MAST]);
+  const text = "Созвон с @Глеб и @[[Анна Петрова]] ";
+  await waitFor(() => expect(noteWith(text)).toBeDefined());
+  expect(noteWith(text)?.about.map((a) => a.ref)).toEqual([GLEB, ANNA]);
 });
 
-test("# suggests tags with their counts and inserts the tag", async () => {
+test("an @name with no atom of that kind is shown as not found and is neither created nor sent", async () => {
+  addPeople();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  const before = db.records.length;
+  await userEvent.type(field, "Спросить @Глеб и @Незнакомец");
+  expect(await within(found()).findByText("Не найдено: Незнакомец")).toBeVisible();
+  expect(within(found()).getByText("О чём: Глеб")).toBeVisible();
+  expect(document.querySelector('.quick__mark[data-state="missing"]')).toHaveTextContent("@Незнакомец");
+
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  const text = "Спросить @Глеб и @Незнакомец";
+  await waitFor(() => expect(noteWith(text)).toBeDefined());
+  expect(noteWith(text)?.about.map((a) => a.ref)).toEqual([GLEB]);
+  expect(db.records).toHaveLength(before + 1); // only the note
+  expect(db.records.some((r) => r.label === "Незнакомец")).toBe(false);
+});
+
+test("the kind @ marks is chosen in Settings: person by default", async () => {
+  expect(mentionKind()).toBe("person");
+  await renderWithApp(<SettingsView initial="files" />);
+  const select = await screen.findByRole("combobox", { name: "@ отмечает" });
+  await waitFor(() => expect(within(select).getByRole("option", { name: "Изделие" })).toBeInTheDocument());
+  expect(select).toHaveValue("person");
+  await userEvent.selectOptions(select, "artifact");
+  expect(mentionKind()).toBe("artifact");
+});
+
+test("with another kind chosen, @ suggests that kind and sends the pick in about", async () => {
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  await userEvent.type(field, "Про @мачт");
+  // person is the default: the sample mast is an artifact, so nothing is offered
+  await new Promise((done) => setTimeout(done, 400));
+  expect(screen.queryByRole("option", { name: "Мачта М-2" })).toBeNull();
+  act(() => setMentionKind("artifact"));
+  await userEvent.type(field, "а");
+  await userEvent.click(await screen.findByRole("option", { name: "Мачта М-2" }));
+  expect(field).toHaveValue("Про @[[Мачта М-2]] ");
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(noteWith("Про @[[Мачта М-2]] ")).toBeDefined());
+  expect(noteWith("Про @[[Мачта М-2]] ")?.about.map((a) => a.ref)).toEqual([MAST]);
+});
+
+test("# suggests tags with counts; the tag stays highlighted in the text and is saved as a tag", async () => {
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   await userEvent.type(field, "Иней #мет");
   await userEvent.click(await screen.findByRole("option", { name: /#метео/ }));
   expect(field).toHaveValue("Иней #метео ");
   expect(screen.queryByRole("listbox")).toBeNull();
+  expect(document.querySelector('.quick__mark[data-state="tag"]')).toHaveTextContent("#метео");
+  expect(within(found()).getByText("#метео")).toBeVisible();
+  await userEvent.type(field, "#зима");
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(noteWith("Иней #метео #зима")).toBeDefined());
+  expect(noteWith("Иней #метео #зима")?.tags).toEqual(["метео", "зима"]);
 });
 
-test("[[ suggests records and inserts a link", async () => {
+test("+ suggests records, inserts +[[Label]] and sends a see_also link from the new note", async () => {
+  const bodies = watchSubmits();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  await userEvent.type(field, "См. +Точка");
+  await userEvent.click(await screen.findByRole("option", { name: DEW }));
+  expect(field).toHaveValue(`См. +[[${DEW}]] `);
+  expect(within(found()).getByText(`Связь: ${DEW}`)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  const text = `См. +[[${DEW}]] `;
+  await waitFor(() => expect(noteWith(text)).toBeDefined());
+  const dew = db.records.find((r) => r.label === DEW)?.ref;
+  expect(bodies.at(-1)?.links).toEqual([{ rel: "see_also", src: "@n0", dst: dew }]);
+});
+
+test("[[ stays an alias of +; [[Label|text]] shows its display text and links to the label", async () => {
+  const bodies = watchSubmits();
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   // [ opens a key descriptor in user-event: [[ types one bracket
   await userEvent.type(field, "См. [[[[Точка");
-  await userEvent.click(await screen.findByRole("option", { name: "Точка росы" }));
-  expect(field).toHaveValue("См. [[Точка росы]] ");
+  await userEvent.click(await screen.findByRole("option", { name: DEW }));
+  expect(field).toHaveValue(`См. [[${DEW}]] `);
+  await userEvent.clear(field);
+  await userEvent.type(field, `Про [[[[${DEW}|росу]]`);
+  expect(await within(found()).findByText("Связь: росу")).toBeVisible();
+  expect(document.querySelector('.quick__mark[data-state="link"]')).toHaveTextContent(`[[${DEW}|росу]]`);
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(noteWith(`Про [[${DEW}|росу]]`)).toBeDefined());
+  const dew = db.records.find((r) => r.label === DEW)?.ref;
+  expect(bodies.at(-1)?.links?.map((l) => [l.rel, l.dst])).toEqual([["see_also", dew]]);
+});
+
+test("removing a chip removes its token from the text", async () => {
+  addPeople();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  await userEvent.type(field, "Обсудить @Глеб #смм итоги");
+  expect(await within(found()).findByText("О чём: Глеб")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Убрать #смм" }));
+  expect(field).toHaveValue("Обсудить @Глеб итоги");
+  await userEvent.click(screen.getByRole("button", { name: "Убрать О чём: Глеб" }));
+  expect(field).toHaveValue("Обсудить итоги");
+  expect(screen.queryByRole("list", { name: "Распознано" })).toBeNull();
 });
 
 test("Escape closes the list and keeps the text and the sheet", async () => {
   await renderWithApp(<TopBar />);
   const field = await startCapture();
-  await userEvent.type(field, "Про @мачт");
-  await screen.findByRole("option", { name: "Мачта М-2" });
+  await userEvent.type(field, "Про #мет");
+  await screen.findByRole("option", { name: /#метео/ });
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.getByRole("dialog")).toBeVisible();
-  expect(field).toHaveValue("Про @мачт");
+  expect(field).toHaveValue("Про #мет");
   // typing again reopens the list
-  await userEvent.type(field, "а");
-  expect(await screen.findByRole("option", { name: "Мачта М-2" })).toBeVisible();
+  await userEvent.type(field, "е");
+  expect(await screen.findByRole("option", { name: /#метео/ })).toBeVisible();
 });
 
 test("arrows and Enter pick a suggestion; Enter never submits while the list is open", async () => {
+  addPeople();
   await renderWithApp(<TopBar />);
   const field = await startCapture();
-  await userEvent.type(field, "Про @датчик");
-  const first = await screen.findByRole("option", { name: "Датчик температуры Т-1" });
+  await userEvent.type(field, "Про @");
+  const first = await screen.findByRole("option", { name: "Анна Петрова" });
   expect(first).toHaveAttribute("aria-selected", "true");
   await userEvent.keyboard("{ArrowDown}");
-  const second = screen.getByRole("option", { name: "Датчик влажности В-2" });
+  const second = screen.getByRole("option", { name: "Глеб" });
   expect(second).toHaveAttribute("aria-selected", "true");
   expect(field).toHaveAttribute("aria-activedescendant", second.id);
   await userEvent.keyboard("{Control>}{Enter}{/Control}");
-  expect(screen.getByText("О чём: Датчик влажности В-2")).toBeVisible();
-  expect(field).toHaveValue("Про ");
+  expect(field).toHaveValue("Про @Глеб ");
   expect(screen.getByRole("dialog")).toBeVisible();
+  expect(db.submits).toBe(0);
+  await userEvent.type(field, "#мет");
+  await screen.findByRole("option", { name: /#метео/ });
+  await userEvent.keyboard("{Enter}");
+  expect(field).toHaveValue("Про @Глеб #метео ");
   expect(db.submits).toBe(0);
 });
 
-test("a private span sends no search with its text", async () => {
+test("a private span sends no search with its text and its tokens are not recognised", async () => {
   const asked: string[] = [];
   const record = ({ request }: { request: Request }) => {
     asked.push(new URL(request.url).searchParams.get("q") ?? "");
     return HttpResponse.json([]);
   };
   server.use(http.get("/api/v1/suggest", record), http.get("/api/v1/tags", record));
+  addPeople();
   await renderWithApp(<TopBar />);
   const field = await startCapture();
-  await userEvent.type(field, "Открыто <private>тайна @секрет #скрыт");
+  await userEvent.type(field, "Открыто <private>тайна @Глеб +секрет #скрыт");
   await new Promise((done) => setTimeout(done, 600));
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(asked.join(" ")).not.toMatch(/секрет|скрыт/);
+  expect(screen.queryByRole("list", { name: "Распознано" })).toBeNull();
+  expect(document.querySelector(".quick__mark")).toBeNull();
   // after the span closes, the public word is searched again
-  await userEvent.type(field, "</private> @мачт");
+  await userEvent.type(field, "</private> +мачт");
   await waitFor(() => expect(asked).toContain("мачт"));
   expect(asked.join(" ")).not.toMatch(/секрет|скрыт/);
 });

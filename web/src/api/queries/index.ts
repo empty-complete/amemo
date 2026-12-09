@@ -233,6 +233,16 @@ export const q = {
       },
       staleTime: 15_000,
     }),
+  /** Atoms of one kind (the kind `@` marks in the quick capture): ref and label, up to the contract's page limit. */
+  ofKind: (kind: string) =>
+    queryOptions({
+      queryKey: ["records", "of-kind", kind],
+      queryFn: async () =>
+        data(await api.GET("/records", { params: { query: { kind: [kind], limit: 200 } } })).items.map(
+          (r) => ({ ref: r.ref, label: r.label }),
+        ),
+      staleTime: 30_000,
+    }),
   /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега. */
   tags: (text: string) =>
     queryOptions({

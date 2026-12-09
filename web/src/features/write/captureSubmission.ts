@@ -34,20 +34,22 @@ export async function uploadCaptureFile(file: File, entry: CaptureFile, checkSes
 export type CapturePhases = { device: number; session: number };
 const PHASES_HEADER = "x-amemo-client-phases";
 
+/** A link of the capture batch: from the new note (@n0) to a record named in the text. */
+export type CaptureLink = { rel: string; src: string; dst: string };
+
 function submitAtom(
   payload: Record<string, unknown>,
   key: string,
   recordId?: string,
   headers?: Record<string, string>,
+  links: CaptureLink[] = [],
 ) {
   const proposal = {
     target: "atom" as const,
     payload: payload as never,
     ...(recordId ? { record_id: recordId, base_revision: 1 } : {}),
   };
-  return api
-    .POST("/submit", { body: { proposals: [proposal], links: [], client_key: key }, headers })
-    .then(data);
+  return api.POST("/submit", { body: { proposals: [proposal], links, client_key: key }, headers }).then(data);
 }
 
 export async function submitCapture(
@@ -57,6 +59,7 @@ export async function submitCapture(
   files: CaptureFile[],
   checkSession: () => void,
   phases?: CapturePhases,
+  links: CaptureLink[] = [],
 ) {
   const sources = files
     .filter((file) => file.role === "source")
@@ -82,17 +85,17 @@ export async function submitCapture(
   };
   checkSession();
   try {
-    return await submitAtom(payload, key, undefined, headers);
+    return await submitAtom(payload, key, undefined, headers, links);
   } catch (error) {
     if (!(files.length && text.trim() && error instanceof ApiError && error.code === "client_key_reused"))
       throw error;
     // Startup delivery may already have published the text while the browser was closed. Only
     // attach to the same owner's exact creation receipt, and only over that creation's revision.
     checkSession();
-    const previous = await submitAtom(plain, key);
+    const previous = await submitAtom(plain, key, undefined, undefined, links);
     const record = previous.records[0] as { created?: boolean; record_id?: string } | undefined;
     if (!previous.replayed || !record?.created || !record.record_id) throw error;
-    delete payload.ref;
+    delete payload.ref; // the links came with the creation; the update only adds the files
     const updateKey = await deliveryKey(id, text, files);
     checkSession();
     return submitAtom(payload, updateKey, record.record_id);

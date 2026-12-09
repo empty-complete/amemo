@@ -431,12 +431,6 @@ textarea.fld {
 .quick__about {
   justify-self: start;
 }
-/* objects picked with @ in the capture composer */
-.quick__objects {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
 .quick__text {
   width: 100%;
   min-height: 5.5rem;
@@ -454,6 +448,83 @@ textarea.fld {
 }
 .quick__text::placeholder {
   color: var(--field-placeholder);
+}
+/* Capture tokens (tokens.ts): a mirror behind the transparent textarea draws the marks with the field's own
+   font, padding and wrapping (CaptureHighlight.tsx copies them); its text is transparent, the field shows the text. */
+.quick__field {
+  position: relative;
+}
+.quick__field > .quick__text {
+  position: relative;
+  z-index: 1;
+  display: block;
+  margin: 0;
+  background: transparent;
+  scrollbar-gutter: stable;
+}
+.quick__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  margin: 0;
+  border-style: solid;
+  border-color: transparent;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  scrollbar-gutter: stable;
+}
+.quick__mark {
+  border-radius: 4px;
+  color: transparent;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.quick__mark[data-state="tag"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.quick__mark[data-state="mention"] {
+  background: var(--fam-object-wash, color-mix(in srgb, var(--fam-object) 18%, transparent));
+  box-shadow: 0 0 0 1px var(--fam-object-wash, color-mix(in srgb, var(--fam-object) 18%, transparent));
+}
+.quick__mark[data-state="link"] {
+  text-decoration: underline 1.5px;
+  text-decoration-color: var(--link, var(--accent));
+  text-underline-offset: 3px;
+  background: color-mix(in srgb, var(--link, var(--accent)) 8%, transparent);
+}
+.quick__mark[data-state="missing"] {
+  text-decoration: underline wavy 1px;
+  text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent);
+  text-underline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick__mark {
+    transition: none;
+  }
+}
+/* «Распознано»: what the tokens become on save; removing a chip removes its token from the text */
+.quick__found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.quick__found-head {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.quick__chip[data-state="mention"] {
+  background: var(--fam-object-wash, var(--surface-secondary));
+}
+.quick__chip[data-state="missing"] {
+  border-style: dashed;
+  color: var(--muted);
 }
 .quick__foot {
   display: flex;

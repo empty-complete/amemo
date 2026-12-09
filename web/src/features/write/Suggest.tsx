@@ -95,17 +95,3 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void) {
     ) : null,
   };
 }
-
-/** Слово-заготовка перед курсором: @объект, #тег, [[запись. */
-export function tokenBefore(
-  text: string,
-  caret: number,
-): { kind: "@" | "#" | "[["; query: string; from: number } | null {
-  const head = text.slice(0, caret);
-  const wiki = head.match(/\[\[([^\]\n]*)$/);
-  if (wiki) return { kind: "[[", query: wiki[1] ?? "", from: caret - (wiki[0]?.length ?? 0) };
-  const m = head.match(/(^|\s)([@#])([\p{L}\p{N}._-]*)$/u);
-  if (!m) return null;
-  const word = `${m[2]}${m[3]}`;
-  return { kind: m[2] as "@" | "#", query: m[3] ?? "", from: caret - word.length };
-}
