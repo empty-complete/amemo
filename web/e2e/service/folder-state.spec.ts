@@ -62,7 +62,7 @@ test("a previously saved missing folder can be cleared on Home", async ({ page, 
   });
   expect(renamed.ok()).toBe(true);
   await page.goto("./?view=map");
-  await expect(page.getByText("Nothing around here yet.")).toBeVisible();
+  await expect(page.getByText("No links yet. They appear when there is a reason.")).toBeVisible();
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText(`Folder · ${branch.folder}`)).toBeVisible();
   await filters(page).press("Enter");

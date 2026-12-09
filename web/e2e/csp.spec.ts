@@ -34,7 +34,7 @@ test("CSP службы: тема и zod из boot.js до модулей", async
 test("CSP службы: карта, PDF с цитатой, формулы, редактор, таблица, проверка", async ({ page }) => {
   const problems = await watch(page);
   await page.goto("./");
-  await expect(page.getByPlaceholder("What would you like to remember?")).toBeVisible();
+  await expect(page.getByPlaceholder("One thought, in your own words")).toBeVisible();
   await page.getByRole("link", { name: "Memory Map", exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
   // 3D (three.js) — если в этом браузере есть WebGL

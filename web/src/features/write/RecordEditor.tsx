@@ -34,6 +34,9 @@ import "./write.css";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
+/** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
+const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
+
 /** References in an «About» value: plain refs or {ref} objects. */
 const refsOf = (value: unknown): string[] =>
   Array.isArray(value)
@@ -402,6 +405,7 @@ export function RecordEditor(p: RecordEditorProps) {
         rows={1}
         aria-label={t("edit.title")}
         placeholder={t("edit.title_ph")}
+        title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
         value={d.label}
         aria-invalid={issues?.label ? true : undefined}
         onKeyDown={(e) => {

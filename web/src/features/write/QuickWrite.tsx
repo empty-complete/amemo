@@ -4,6 +4,7 @@ import {
   type ReactNode,
   type Ref,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -18,7 +19,7 @@ import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { Icon } from "../../ui/icons";
-import { langOf, textLang } from "../../ui/lang";
+import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
 import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
@@ -395,6 +396,10 @@ export function QuickWrite({
   // references and see_also links on save. Only public text is parsed or searched.
   const [markKind] = useMentionKind();
   const ofKind = useQuery({ ...q.ofKind(markKind), enabled: showing });
+  // the line under the field names what @ marks by the kind chosen in Settings (person by default)
+  const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
+  const hintId = useId();
+  const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
   const [caret, setCaret] = useState(0);
   const typed = draft?.text ?? "";
   const parsable = !!draft && !draft.privateRemoved;
@@ -707,6 +712,7 @@ export function QuickWrite({
             data-home-input={home ? "" : undefined}
             aria-label={t("quick.text")}
             placeholder={t(home ? "capture.placeholder" : "quick.text")}
+            aria-describedby={chips.length || locked ? undefined : hintId}
             rows={home ? 3 : 4}
             value={draft.text}
             readOnly={busy || addingFiles}
@@ -721,6 +727,11 @@ export function QuickWrite({
         </div>
         {!locked && suggest.list}
       </div>
+      {chips.length === 0 && !locked && (
+        <p id={hintId} className="quick__hint">
+          {t("quick.hint", { kind: markName.charAt(0).toLocaleLowerCase(i18n.language) + markName.slice(1) })}
+        </p>
+      )}
       {chips.length > 0 && (
         <ul className="quick__found" aria-label={t("quick.found")}>
           <li className="quick__found-head" aria-hidden="true">

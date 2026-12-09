@@ -323,6 +323,6 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
   await page.getByRole("link", { name: "amemo, на главную" }).click();
-  await expect(page.getByPlaceholder("Какую мысль хотите сохранить?")).toBeVisible();
+  await expect(page.getByPlaceholder("Одна мысль — своими словами")).toBeVisible();
   await expect(mapEntry).toHaveCount(0);
 });

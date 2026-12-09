@@ -27,7 +27,12 @@ export function RoleBlock({ atom, scope }: { atom: string; scope: AuthorScope })
       ) : (
         <>
           <p className="mapcard__stage">
-            <strong data-stage={role.stage}>{t(`roles.stage_${role.stage}`)}</strong>
+            <strong
+              data-stage={role.stage}
+              title={role.stage === "seed" ? t("roles.stage_seed_hint") : undefined}
+            >
+              {t(`roles.stage_${role.stage}`)}
+            </strong>
             {" · "}
             {role.neighbours ? t("roles.neighbours", { count: role.neighbours }) : t("roles.no_neighbours")}
           </p>

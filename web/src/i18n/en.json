@@ -13,7 +13,7 @@
     "clear": "Clear conversation",
     "confirmClear": "Delete the messages in this chat?",
     "cancel": "Cancel",
-    "empty": "Connect an agent to find thoughts, see statistics and tidy up notes.",
+    "empty": "Connect an agent to find thoughts, see statistics and tidy up notes. The keeper suggests links with a reason — you decide.",
     "close": "Close vault keeper",
     "sources": "Notes consulted",
     "errors": {
@@ -126,7 +126,7 @@
     "afternoon": "Good afternoon",
     "evening": "Good evening",
     "night": "Good evening",
-    "placeholder": "What would you like to remember?",
+    "placeholder": "One thought, in your own words",
     "save": "Remember",
     "saved": "Thought saved",
     "open": "Open note",
@@ -432,7 +432,8 @@
       "tags": "Labels for filters and bundles. Click a tag for all records with it.",
       "basis": "What the claim rests on when it is not a quote from a source: the author's word, a method default or an assumption.",
       "by": "Who recorded the current revision: a person or a model. For a model, its confidence.",
-      "qualifier": "A property of this record's own, added while editing or in the kind settings."
+      "qualifier": "A property of this record's own, added while editing or in the kind settings.",
+      "label": "Name the thought as a claim someone could argue with"
     },
     "properties": "Properties",
     "mentions": "Mentions"
@@ -626,7 +627,7 @@
     "close": "Close",
     "three": "3D",
     "three_off": "3D is not available in this browser",
-    "empty": "Nothing around here yet.",
+    "empty": "No links yet. They appear when there is a reason.",
     "announce": "Selected: {{kind}} “{{label}}”, {{status}}, links: {{degree}}",
     "open": "Open",
     "around": "Neighbourhood",
@@ -807,7 +808,8 @@
     "retry_device": "Retry saving on this device",
     "held": "Needs your decision",
     "held_hint": "These thoughts stayed on this device because their key is used by another record. Open one to save it as new, or discard it.",
-    "discard": "Discard"
+    "discard": "Discard",
+    "hint": "@ {{kind}}, # tag, [[ link to a note"
   },
   "pick": {
     "title": "Source",
@@ -1350,7 +1352,8 @@
     "bridge_few": "Connects {{count}} loops",
     "bridge_many": "Connects {{count}} loops",
     "group_size_few": "{{count}} thoughts",
-    "group_size_many": "{{count}} thoughts"
+    "group_size_many": "{{count}} thoughts",
+    "stage_seed_hint": "Seed — no links yet. What you return to grows."
   },
   "derived": {
     "title": "Parts and groups",

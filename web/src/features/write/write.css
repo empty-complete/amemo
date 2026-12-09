@@ -752,3 +752,8 @@ textarea.fld {
   border-color: var(--separator);
   background: var(--field-background);
 }
+.quick__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}

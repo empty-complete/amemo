@@ -145,5 +145,5 @@ test("событие «запись создана» добавляет атом
 
 test("пусто — словами", async () => {
   await renderWithApp(<MemoryMap project="empty" height={440} />, "/");
-  expect(await screen.findByText("В окрестности пока ничего нет.")).toBeInTheDocument();
+  expect(await screen.findByText("Связей пока нет. Появятся, когда найдётся причина.")).toBeInTheDocument();
 });
