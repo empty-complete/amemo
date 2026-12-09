@@ -163,7 +163,9 @@ test("[[ stays an alias of +; [[Label|text]] shows its display text and links to
   expect(field).toHaveValue(`См. [[${DEW}]] `);
   await userEvent.clear(field);
   await userEvent.type(field, `Про [[[[${DEW}|росу]]`);
-  expect(await within(found()).findByText("Связь: росу")).toBeVisible();
+  // a typed label not picked from the list is looked up after a pause, so the chips appear a moment later
+  const chips = await screen.findByRole("list", { name: "Распознано" }, { timeout: 3000 });
+  expect(await within(chips).findByText("Связь: росу")).toBeVisible();
   expect(document.querySelector('.quick__mark[data-state="link"]')).toHaveTextContent(`[[${DEW}|росу]]`);
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(noteWith(`Про [[${DEW}|росу]]`)).toBeDefined());
