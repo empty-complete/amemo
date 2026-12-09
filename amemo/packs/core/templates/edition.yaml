@@ -1,0 +1,9 @@
+code: edition
+version: 1.0.0
+target: atom
+applies_to: edition
+extends: [object]
+description: {ru: "Редакция норматива или документа со сроком действия."}
+fields:
+  - {path: edition_of, required: true, severity: warning, kinds: [document], message: {ru: "Не указан документ, редакцией которого это является."}}
+  - {path: valid_from, required: true, severity: warning, message: {ru: "Не указано, с какой даты действует редакция."}}

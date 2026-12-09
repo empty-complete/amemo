@@ -232,7 +232,7 @@ const scenes = {
   },
   // карточка: «Нужно» у обязательного поля, ввод значения, полоса полноты растёт
   async card(page) {
-    await page.goto(`${base}/ui/entity/${card}?tab=card`);
+    await page.goto(`${base}/ui/atom/${card}`);
     await page.waitForLoadState("networkidle");
     await pause(page, 2000);
     const start = mark(page);
@@ -245,8 +245,8 @@ const scenes = {
     await pause(page, 8000);
     return start;
   },
-  // небо: укладка созвездия, стрелки выбирают звезду, Enter открывает её запись
-  async sky(page) {
+  // карта: укладка графа, стрелки выбирают атом, Enter открывает его запись
+  async map(page) {
     await page.goto(`${base}/ui/?view=map`);
     await page.waitForLoadState("domcontentloaded");
     const start = mark(page) + 0.4;
@@ -257,14 +257,14 @@ const scenes = {
       await pause(page, 1100);
     }
     await key(page, "Enter", "Enter ↵");
-    await page.waitForURL(/\/(atom|entity)\//);
+    await page.waitForURL(/\/atom\//);
     await page.waitForLoadState("networkidle");
     await pause(page, 2600);
     return start;
   },
 };
-// небо — тёмный холст с движущимися точками: GIF сжимает его хуже всего, поэтому реже и уже
-const GIF_OF = { sky: { fps: 10, width: 1000, colors: 128 } };
+// карта — тёмный холст с движущимися точками: GIF сжимает его хуже всего, поэтому реже и уже
+const GIF_OF = { map: { fps: 10, width: 1000, colors: 128 } };
 
 mkdirSync(out, { recursive: true });
 const videos = mkdtempSync(join(tmpdir(), "amemo-gifs-"));

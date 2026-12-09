@@ -1,4 +1,4 @@
-// Фоновое связывание (обслуживание): GET/PUT /maintenance и POST /maintenance/run службы
+// Фоновая работа Хранителя: GET/PUT /maintenance и POST /maintenance/run службы
 // (amemo/service/maintenance_http.py, схема MaintenanceStatus в контракте v1). Своей политики здесь нет: кто может
 // менять и что значит каждое состояние, решает служба.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +14,7 @@ export type MaintenanceChange = {
   enabled?: boolean;
   paused?: boolean;
   allow_clarity?: boolean;
+  independent_review?: boolean;
   linker?: string | null;
   reviewer?: string | null;
 };

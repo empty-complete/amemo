@@ -18,8 +18,8 @@ def atom(key, about=()):
 @pytest.fixture
 def nine(pg):
     db.prepare(pg)
-    topic = records.commit(pg, [Item("entity", {"entity_class": "project", "key": "topic",
-                                                "label": {"ru": "Тема"}})], agent=OWNER).revisions[0].record_id
+    topic = records.commit(pg, [Item("atom", {"kind": "project", "key": "topic",
+                                              "label": {"ru": "Тема"}})], agent=OWNER).revisions[0].record_id
 
     def write(key, agent):
         return f"atm:{records.commit(pg, [atom(key, [f'ent:{topic}'])], agent=agent).revisions[0].record_id}"
@@ -34,7 +34,8 @@ def nine(pg):
 def test_roles_over_http(serve, nine):
     client = serve()
     body = contract.check(client.get(f"{V1}/graph/roles"), "/graph/roles")
-    assert body["scope"] == "all" and body["totals"]["atoms"] == 9 and body["totals"]["pairs"] == 9
+    # the project topic is an atom too (a node without semantic pairs: about is a mention)
+    assert body["scope"] == "all" and body["totals"]["atoms"] == 10 and body["totals"]["pairs"] == 9
     assert body["totals"]["two_core_atoms"] == 7 and body["totals"]["tight_core_atoms"] == 0
     nodes = {n["ref"]: n for n in body["nodes"]}
     assert nodes[nine["X"]]["label"] == "Мысль X" and nodes[nine["O"]]["stage"] == "seed"
@@ -70,7 +71,7 @@ def test_mine_scope_over_http_hides_x(serve, nine):
     client = serve()
     response = client.get(f"{V1}/graph/roles", params={"scope": "mine"})
     body = contract.check(response, "/graph/roles")
-    assert body["totals"]["atoms"] == 8 and body["totals"]["pairs"] == 7 and body["bridges"] == []
+    assert body["totals"]["atoms"] == 9 and body["totals"]["pairs"] == 7 and body["bridges"] == []   # with topic
     assert nine["X"] not in response.text
 
 
@@ -86,5 +87,7 @@ def test_full_map_keeps_every_node_and_edge_kind(serve, nine):
     """Roles do not narrow the map: the full overview still holds the isolate O, the object and about/see_also."""
     graph = contract.check(serve().get(f"{V1}/graph", params={"limit": "all"}), "/graph")
     refs = {n["ref"] for n in graph["nodes"]}
-    assert set(nine.values()) <= refs and any(r.startswith("ent:") for r in refs)
+    topic = next(n["ref"] for n in graph["nodes"] if n["kind_or_class"] == "project")
+    assert set(nine.values()) <= refs and topic not in nine.values()
+    assert next(n for n in graph["nodes"] if n["ref"] == topic)["family"] == "object"
     assert {"about", "see_also", "refines"} <= {e["rel"] for e in graph["edges"]}

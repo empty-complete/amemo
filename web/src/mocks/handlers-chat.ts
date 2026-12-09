@@ -6,14 +6,56 @@ type Slot = components["schemas"]["ChatSlot"];
 type Turn = components["schemas"]["ChatTurn"];
 
 export function chatHandlers() {
-  const clients = [
-    { client: "codex", model: "gpt-5.5-codex", available: true },
-    { client: "claude-code", model: "claude-opus-5-5", available: true },
-  ];
+  const providers = [
+    {
+      id: "claude",
+      name: "Claude",
+      client: "claude-code",
+      installed: true,
+      account: { state: "signed_in", label: "owner@example.com" },
+    },
+    {
+      id: "chatgpt",
+      name: "ChatGPT",
+      client: "codex",
+      installed: true,
+      account: { state: "signed_in", label: null },
+    },
+    {
+      id: "openai",
+      name: "OpenAI API",
+      client: "codex-api",
+      installed: true,
+      account: { state: "signed_out", label: null },
+    },
+    {
+      id: "opencode",
+      name: "OpenCode",
+      client: "opencode",
+      installed: false,
+      account: { state: "missing", label: null },
+    },
+  ] satisfies components["schemas"]["AgentProvider"][];
+  const models: Record<string, components["schemas"]["ProviderModels"]> = {
+    claude: {
+      provider: "claude",
+      source: "aliases",
+      models: [
+        { id: "opus", label: "Opus", exact: false },
+        { id: "sonnet", label: "Sonnet", exact: false },
+        { id: "haiku", label: "Haiku", exact: false },
+      ],
+    },
+    chatgpt: {
+      provider: "chatgpt",
+      source: "cli",
+      models: [{ id: "gpt-5.5-codex", label: "GPT-5.5 Codex", exact: true }],
+    },
+  };
   const state: Agents = {
     enabled: false,
     paused: false,
-    clients,
+    independent_review: false,
     activity: { state: "disconnected", reason: null },
     agents: (["linker", "reviewer"] as const).map((slot) => ({
       slot,
@@ -29,14 +71,31 @@ export function chatHandlers() {
   const path = "/api/v1/chat/conversations/:slot";
   return [
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
+    http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
+    http.get("/api/v1/chat/providers/:provider/models", ({ params }) => {
+      const found = models[String(params.provider)];
+      return found
+        ? HttpResponse.json(found)
+        : HttpResponse.json(
+            {
+              type: "about:blank",
+              title: "Not found",
+              status: 404,
+              code: "not_found",
+              detail: "unknown provider",
+            },
+            { status: 404, headers: { "Content-Type": "application/problem+json" } },
+          );
+    }),
     http.put("/api/v1/chat/agents", async ({ request }) => {
       const body = (await request.json()) as { slot: Slot; profile: string | null; process_new?: boolean };
       const [client, model] = (body.profile ?? "").split(":");
       const agent = state.agents.find((a) => a.slot === body.slot);
+      const exact = client === "claude-code" && model && !model.includes("-") ? `claude-${model}-5-5` : model;
       if (agent)
         Object.assign(agent, {
           client,
-          model: model ?? "",
+          model: exact ?? "",
           available: !!client,
           connected: !!client,
           reason: client ? null : "agent_not_connected",

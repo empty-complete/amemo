@@ -25,8 +25,8 @@ function load(): Saved {
     const v = JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Partial<Saved>;
     return {
       width: typeof v.width === "number" ? Math.min(SIDE_MAX, Math.max(SIDE_MIN, v.width)) : base.width,
-      // прежнее имя вкладки графа — sky
-      tab: v.tab === "sky" ? "sky.record" : typeof v.tab === "string" ? v.tab : "source",
+      // tabs saved under the map's former name are moved once by app/migrate-storage.ts
+      tab: typeof v.tab === "string" ? v.tab : "source",
       collapsed: v.collapsed === true,
     };
   } catch {

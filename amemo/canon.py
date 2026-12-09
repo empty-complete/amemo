@@ -33,24 +33,28 @@ UUID7 = "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
 CANON_REF = re.compile(rf"(atm|ent|obj):({UUID7})")
 MAX_SAFE_INT = 2 ** 53 - 1           # больше — RFC 8785 пишет только числом с плавающей точкой
 
-# Поля-ссылки тела: путь → допустимая приставка. [] — каждый элемент списка.
+# Поля-ссылки тела: путь → допустимые приставки. [] — каждый элемент списка. Запись одна — атом; ent: — постоянный
+# псевдоним atm: (спецификация objects-as-atoms, разд. 2.4): в полях, где раньше стояла ссылка на сущность, старые
+# тела хранят ent:, новые ревизии пишут atm: (records.resolve_ref). Тело сущности (amem.entity/1) читается по тем же
+# полям: у него есть только edition_of и sources.
 # Совпадение с полями-ссылками схемы проверяет tests/test_canon.py.
 REF_FIELDS = {
     "atom": {
-        "about[]": "ent",
-        "derived_from[]": "atm",
-        "scope.project": "ent",
-        "attachments[].object": "obj",
-        "sources[].object": "obj",
-        "sources[].edition": "ent",
-        "content.formula.symbols[].term": "atm",
-    },
-    "entity": {
-        "edition_of": "ent",
-        "sources[].object": "obj",
-        "sources[].edition": "ent",
+        "about[]": ("atm", "ent"),
+        "derived_from[]": ("atm",),
+        "scope.project": ("atm", "ent"),
+        "edition_of": ("atm", "ent"),
+        "attachments[].object": ("obj",),
+        "sources[].object": ("obj",),
+        "sources[].edition": ("atm", "ent"),
+        "content.formula.symbols[].term": ("atm",),
     },
 }
+
+
+def ref_fields(target: str = "atom") -> dict[str, tuple[str, ...]]:
+    """Поля-ссылки тела записи; устаревший target entity читается как atom."""
+    return REF_FIELDS["atom" if target == "entity" else target]
 
 
 class CanonError(ValueError):
@@ -129,9 +133,10 @@ def values_at(body: dict, path: str) -> Iterator[tuple[str, Any]]:
 
 
 def canonical(payload: dict, target: str) -> dict:
-    """Каноническое тело ревизии атома или сущности; CanonError — если ссылки или источники не разрешены."""
-    if target not in REF_FIELDS:
-        raise CanonError(f"unknown record target {target!r}: atom or entity is required")
+    """Каноническое тело ревизии записи; CanonError — если ссылки или источники не разрешены. target entity
+    (устаревший) читается как atom."""
+    if target not in ("atom", "entity"):
+        raise CanonError(f"unknown record target {target!r}: atom is required")
     problems: list[str] = []
     body = _clean(_normalize({k: v for k, v in payload.items() if k != "ref"}, problems))
     for i, source in enumerate(body.get("sources", [])):
@@ -140,11 +145,11 @@ def canonical(payload: dict, target: str) -> dict:
         elif "object_version" not in source:
             problems.append(f"sources[{i}]: no object_version")
         source.pop("path", None)
-    for path, prefix in REF_FIELDS[target].items():
+    for path, prefixes in ref_fields(target).items():
         for where, ref in values_at(body, path):
             m = CANON_REF.fullmatch(ref) if isinstance(ref, str) else None
-            if not m or m.group(1) != prefix:
-                problems.append(f"{where}: reference {ref!r} — {prefix}:<UUIDv7> is required")
+            if not m or m.group(1) not in prefixes:
+                problems.append(f"{where}: reference {ref!r} — {'/'.join(prefixes)}:<UUIDv7> is required")
     if problems:
         raise CanonError("; ".join(problems))
     return body

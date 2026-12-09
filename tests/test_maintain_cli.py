@@ -63,6 +63,7 @@ def test_text_status_is_english(kb, menv, capsys):
 
 
 def test_configure_executors(kb, menv, capsys):
+    runs.set_flags(kb, independent_review=True)        # otherwise the keeper reviews and the saved reviewer waits
     code, s, _ = m(menv, capsys, "configure", "--reviewer", "claude-code:claude-sonnet-5-5")
     assert code == 0 and s["executors"]["reviewer"]["model"] == "claude-sonnet-5-5"
     assert s["executors"]["reviewer"]["source"] == "settings"

@@ -1,0 +1,448 @@
+import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import {
+  type KeyboardEvent,
+  lazy,
+  type Ref,
+  Suspense,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
+import { Icon } from "../../ui/icons";
+import { RegionState } from "../../ui/RegionState";
+import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
+import { kindLabel, recordPath } from "../records/RecordList";
+import { placeStore } from "../write/place";
+import { mapBus } from "./bus";
+import { useMapColors, useReducedMotion } from "./colors";
+import type { MapCanvasApi } from "./MapCanvas";
+import { MapCard } from "./MapCard";
+import { arrowNeighbour, buildMap, dimmed, type Filter } from "./model";
+import { type MapScope, useLabelMax } from "./prefs";
+import { type AuthorScope, authorHidden } from "./roles";
+import type { MapView } from "./view";
+import "./map.css";
+
+const MapCanvas = lazy(() => import("./MapCanvas"));
+const Map3D = lazy(() => import("./Map3D"));
+
+const NO_FILTER: Filter = { families: new Set(), pendingOnly: false };
+
+let gl: boolean | undefined;
+/** Есть ли WebGL 2 — проверяется один раз: каждый контекст держит ресурсы видеокарты. */
+const webgl = () => {
+  if (gl === undefined) {
+    try {
+      const c = document.createElement("canvas");
+      const ctx = c.getContext("webgl2");
+      gl = !!ctx;
+      ctx?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      gl = false;
+    }
+  }
+  return gl;
+};
+
+export interface MapSummary {
+  atoms: number;
+  objects: number;
+  links: number;
+}
+
+export interface MemoryMapProps {
+  initialView?: MapView;
+  viewRef?: Ref<() => MapView>;
+  centerRef?: string;
+  project?: string;
+  depth?: number;
+  onDepthChange?: (depth: number) => void;
+  height: number | string;
+  filter?: Filter;
+  card?: "below" | "floating" | "none";
+  selected?: string | null;
+  onSelect?: (id: string | null) => void;
+  onAround?: (id: string) => void;
+  onSummary?: (s: MapSummary | null) => void;
+  label?: string;
+  showDepth?: boolean;
+  /** Фильтры обзора (главная): теги, вид, папка; к окрестности записи не применяются. */
+  scope?: MapScope;
+  /** All / Mine / AI by original author: dims other atoms on the same map, positions stay shared. */
+  author?: AuthorScope;
+  /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
+   * and only the real links among them; positions, selection and the camera stay as they are. */
+  group?: MoleculeHighlight;
+}
+
+/** Окно карты (разд. 4.4): одно на главной, объекте, записи и в проверке — отличается только центром. */
+export function MemoryMap(props: MemoryMapProps) {
+  const { t, i18n } = useTranslation();
+  const partialNoteId = useId();
+  const navigate = useNavigate();
+  const [ownDepth, setOwnDepth] = useState(props.depth ?? 2);
+  const depth = props.onDepthChange ? props.depth : ownDepth;
+  const setDepth = props.onDepthChange ?? setOwnDepth;
+  const [own, setOwn] = useState<string | null>(null);
+  const selected = props.selected !== undefined ? props.selected : own;
+  const select = useCallback(
+    (id: string | null) => {
+      setOwn(id);
+      props.onSelect?.(id);
+    },
+    [props.onSelect],
+  );
+  const [full, setFull] = useState(false);
+  const [view, setView] = useState<MapView>(() =>
+    props.initialView?.mode === "3d" && !webgl() ? { mode: "2d" } : (props.initialView ?? { mode: "2d" }),
+  );
+  const three = view.mode === "3d";
+  const host = useRef<HTMLDivElement>(null);
+  const canvas = useRef<MapCanvasApi>(null);
+  const canvas3D = useRef<Pick<MapCanvasApi, "fit" | "positions" | "view" | "world" | "live">>(null);
+  const renderer = three ? canvas3D : canvas;
+  useImperativeHandle(props.viewRef, () => () => renderer.current?.view?.() ?? view, [renderer, view]);
+  const colors = useMapColors(host);
+  const reduced = useReducedMotion();
+  const [labelMax] = useLabelMax();
+  const graph = useQuery(
+    props.centerRef
+      ? q.graph({ ref: props.centerRef, depth, project: props.project })
+      : q.overview({ project: props.project, ...props.scope }),
+  );
+  const [extra, setExtra] = useState<
+    { node: import("./model").MapNode; links: { source: string; target: string; rel: string }[] }[]
+  >([]);
+  // другой центр — новые атомы прошлой карты не тянем
+  // biome-ignore lint/correctness/useExhaustiveDependencies: сброс именно при смене центра или проекта
+  useEffect(() => setExtra([]), [props.centerRef, props.project]);
+  const model = useMemo(() => {
+    if (!graph.data) return null;
+    const g = graph.data;
+    // новые атомы из события «запись создана» вливаются в те же данные
+    const nodes = [
+      ...g.nodes,
+      ...extra.map((x) => ({
+        ref: x.node.id,
+        label: x.node.label,
+        kind_or_class: x.node.kind,
+        family: x.node.family,
+        status: x.node.status as never,
+        pending: x.node.pending,
+        degree: x.node.degree,
+        depth: 1,
+      })),
+    ];
+    const edges = [
+      ...g.edges,
+      ...extra.flatMap((x) => x.links.map((l) => ({ src: l.source, dst: l.target, rel: l.rel }))),
+    ];
+    return buildMap({ ...g, nodes, edges, total: g.total + extra.length });
+  }, [graph.data, extra]);
+  const dim = useMemo(
+    () => (model ? dimmed(model, props.filter ?? NO_FILTER) : new Set<string>()),
+    [model, props.filter],
+  );
+  // All / Mine / AI: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
+  const hidden = useMemo(
+    () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
+    [model, props.author],
+  );
+  // the visible induced graph: what the owner sees and counts in this scope
+  // (the card and its follow action read it; the renderers keep the full map for coordinates)
+  const shown = useMemo(() => {
+    if (!model) return null;
+    if (!hidden.size) return model;
+    const nodes = model.nodes.filter((n) => !hidden.has(n.id));
+    const links = model.links.filter((l) => !hidden.has(l.source) && !hidden.has(l.target));
+    const neighbours = new Map(
+      [...model.neighbours].flatMap(([id, set]) =>
+        hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
+      ),
+    );
+    return { ...model, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
+  }, [model, hidden]);
+  // the group's visible part: members on this map and not hidden by the author scope, real links between them
+  const group = useMemo(() => {
+    const g = props.group;
+    if (!model || !g || g.state !== "active") return undefined;
+    const members = new Set([...g.members].filter((id) => model.byId.has(id) && !hidden.has(id)));
+    const links = new Set(
+      model.links
+        .filter(
+          (l) => members.has(l.source) && members.has(l.target) && g.links.has(linkKey(l.source, l.target)),
+        )
+        .map((l) => linkKey(l.source, l.target)),
+    );
+    return { members, links };
+  }, [model, hidden, props.group]);
+  // a selected record that the scope hides is no longer selected
+  useEffect(() => {
+    if (selected && hidden.has(selected)) select(null);
+  }, [selected, hidden, select]);
+  const node = selected && !hidden.has(selected) ? model?.byId.get(selected) : undefined;
+  // выбранный атом — место для «N»: запись о ней
+  useEffect(() => {
+    placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
+  }, [node]);
+  useEffect(() => () => placeStore.setMapNode(null), []);
+  const vocab = useQuery(q.vocab("kind"));
+
+  useEffect(() => {
+    if (!props.onSummary) return;
+    if (!shown) {
+      props.onSummary(null);
+      return;
+    }
+    const objects = shown.nodes.filter((n) => n.object).length;
+    props.onSummary({ atoms: shown.nodes.length - objects, objects, links: shown.links.length });
+  }, [shown, props.onSummary]);
+
+  // вспышка нового атома по событию части D
+  useEffect(
+    () =>
+      mapBus.on((d) => {
+        if (!model) return;
+        if (!d.links.some((l) => model.byId.has(l.source) || model.byId.has(l.target))) return;
+        setExtra((x) => [...x, d]);
+        select(d.node.id);
+      }),
+    [model, select],
+  );
+
+  useEffect(() => mapBus.onRetract((id) => setExtra((x) => x.filter((e) => e.node.id !== id))), []);
+
+  // ручка для e2e — только в сборке с моками или в сборке e2e службы (VITE_E2E_HANDLE)
+  useEffect(() => {
+    if (!(import.meta.env.VITE_MOCK || import.meta.env.VITE_E2E_HANDLE) || !model) return;
+    (window as unknown as { __amemoMap?: object }).__amemoMap = {
+      screen: (id: string) => canvas.current?.screen(id) ?? null,
+      positions: (ids: string[]) => Object.fromEntries(renderer.current?.positions(ids) ?? []),
+      count: () => model.nodes.length,
+      dim: () => [...dim],
+      hidden: () => [...hidden],
+      group: () => ({ members: [...(group?.members ?? [])], links: [...(group?.links ?? [])] }),
+      emit: mapBus.emit,
+      world: (ids: string[]) => Object.fromEntries(renderer.current?.world(ids) ?? []),
+      live: () => renderer.current?.live() ?? { running: false, scope: 0 },
+    };
+  }, [model, dim, hidden, group, renderer]);
+
+  const open = useCallback((id: string) => navigate(recordPath(id)), [navigate]);
+
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!model || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key.startsWith("Arrow")) {
+      e.preventDefault();
+      const visible = (id: string | null | undefined) => (id && !hidden.has(id) ? id : null);
+      const from =
+        visible(selected) ??
+        visible(model.center) ??
+        shown?.nodes.find((n) => n.object)?.id ??
+        shown?.nodes[0]?.id ??
+        null;
+      if (!from) return;
+      if (!visible(selected)) return select(from);
+      // arrows follow only visible links: a hidden record is never reached from the keyboard
+      const neighbours = new Set([...(model.neighbours.get(from) ?? [])].filter((id) => !hidden.has(id)));
+      if (!neighbours.size || !renderer.current) return;
+      const pos = renderer.current.positions([from, ...neighbours]);
+      const next = arrowNeighbour(from, neighbours, pos, e.key);
+      if (next) {
+        select(next);
+        canvas.current?.focus(next);
+      }
+    } else if (e.key === "Enter" && selected) {
+      e.preventDefault();
+      open(selected);
+    } else if (e.key === "Escape") {
+      if (full) setFull(false);
+      else select(null);
+    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
+      setDepth(Number(e.code.slice(-1)));
+    } else if (e.code === "KeyN" && selected) {
+      e.preventDefault();
+      e.stopPropagation();
+      placeStore.openQuick(true);
+    } else if (e.code === "KeyF") {
+      setFull((f) => !f);
+    }
+  };
+
+  const announce = node
+    ? t("map.announce", {
+        kind: kindLabel(vocab.data, node.kind, i18n.language),
+        label: node.label,
+        status: node.pending ? t("map.pending") : t(`status.${node.status}`),
+        degree: node.degree,
+      })
+    : "";
+
+  // Names the map for positions kept until reload: overview with its filters, or a neighbourhood with its depth.
+  const sessionKey = JSON.stringify([
+    props.centerRef ?? null,
+    props.centerRef ? depth : null,
+    props.project ?? null,
+    props.centerRef ? null : (props.scope ?? null),
+  ]);
+
+  const body = graph.isPending ? (
+    <div className="memory-map__skeleton" role="status" aria-label={t("region.loading")} />
+  ) : graph.isError ? (
+    <div className="memory-map__msg">
+      <RegionState
+        state="error"
+        message={errorText(graph.error, t("region.offline"))}
+        retry={() => graph.refetch()}
+      />
+    </div>
+  ) : !model?.nodes.length ? (
+    <p className="memory-map__msg memory-map__empty">{t("map.empty")}</p>
+  ) : !colors ? null : (
+    <Suspense fallback={<div className="memory-map__skeleton" />}>
+      {three ? (
+        <Map3D
+          ref={canvas3D}
+          initialCamera={view === props.initialView && view.mode === "3d" ? view.camera : undefined}
+          model={model}
+          selected={selected}
+          dim={dim}
+          hidden={hidden}
+          group={group}
+          colors={colors}
+          reducedMotion={reduced}
+          onSelect={select}
+          onOpen={open}
+          sessionKey={sessionKey}
+        />
+      ) : (
+        <MapCanvas
+          ref={canvas}
+          initialCamera={view === props.initialView && view.mode === "2d" ? view.camera : undefined}
+          model={model}
+          selected={selected}
+          dim={dim}
+          hidden={hidden}
+          group={group}
+          colors={colors}
+          reducedMotion={reduced}
+          onSelect={select}
+          onOpen={open}
+          labelMax={labelMax}
+          sessionKey={sessionKey}
+        />
+      )}
+    </Suspense>
+  );
+
+  return (
+    <div className="memory-map-window" data-full={full || undefined}>
+      <div
+        ref={host}
+        className="memory-map"
+        style={{ height: full ? undefined : props.height }}
+        role="application"
+        aria-roledescription={t("map.role")}
+        aria-describedby={model?.truncated ? partialNoteId : undefined}
+        aria-label={
+          props.label ??
+          (model
+            ? t("map.label", {
+                records: t("home.records", { count: shown?.nodes.length ?? 0 }),
+                links: t("map.links", { count: shown?.links.length ?? 0 }),
+              })
+            : t("map.name"))
+        }
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: карта — приложение внутри страницы, управляется с клавиатуры
+        tabIndex={0}
+        onKeyDown={onKey}
+      >
+        {body}
+        <div className="memory-map__bar">
+          {(props.centerRef || props.showDepth) && (
+            <ToggleButtonGroup
+              size="sm"
+              selectionMode="single"
+              disallowEmptySelection
+              selectedKeys={new Set([String(depth)])}
+              onSelectionChange={(k) => setDepth(Number([...k][0] ?? 2))}
+              aria-label={t("map.depth")}
+              className="memory-map__depth"
+            >
+              {["1", "2", "3"].map((d, i) => (
+                <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
+                  {i > 0 && <ToggleButtonGroup.Separator />}
+                  {d}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="memory-map__btn"
+            aria-pressed={three}
+            isDisabled={!three && !webgl()}
+            aria-label={webgl() ? t("map.three") : t("map.three_off")}
+            onPress={() => setView({ mode: three ? "2d" : "3d" })}
+          >
+            3D
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="memory-map__btn"
+            isDisabled={!model?.nodes.length}
+            onPress={() => renderer.current?.fit()}
+            aria-label={t("map.fit")}
+          >
+            <Icon name="search" />
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="memory-map__btn"
+            aria-pressed={full}
+            onPress={() => setFull((f) => !f)}
+            aria-label={full ? t("map.close") : t("map.full")}
+          >
+            <Icon name={full ? "cross" : "external"} />
+          </Button>
+        </div>
+        {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
+        {model?.truncated && (
+          <p id={partialNoteId} className="memory-map__note">
+            {t("map.truncated", { shown: model.nodes.length, count: model.total })}
+          </p>
+        )}
+      </div>
+      <span className="sr-only" aria-live="polite">
+        {announce}
+      </span>
+      {props.card !== "none" && shown && node && (
+        <MapCard
+          key={node.id}
+          node={node}
+          model={shown}
+          floating={props.card === "floating"}
+          authorScope={props.author}
+          onAround={props.onAround}
+          onFollow={(id) => {
+            select(id);
+            canvas.current?.focus(id);
+            host.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </div>
+  );
+}

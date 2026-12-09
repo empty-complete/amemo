@@ -105,7 +105,7 @@ function ProposalCard({ p, self }: { p: Proposal; self: string }) {
   );
 }
 
-/** Строка состояния связи: установлена человеком, принята после проверки или статус неизвестен. */
+/** Строка состояния связи: сделана человеком, проверена другой моделью, проверена Хранителем той же моделью или статус неизвестен. */
 export function EstablishedLine({ link }: { link: LinkView }) {
   const { t, i18n } = useTranslation();
   const cls = link.review_class ?? "unknown";

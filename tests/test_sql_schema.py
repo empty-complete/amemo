@@ -12,9 +12,7 @@ from v1_support import schema_attrs, schema_yaml
 
 ENUM_COLUMNS = [
     ("atom", "status", "Status"),
-    ("entity", "status", "Status"),
     ("atom_revision", "review_state", "ReviewState"),
-    ("entity_revision", "review_state", "ReviewState"),
     ("changeset", "state", "ChangesetState"),
     ("activity", "kind", "ActivityKind"),
     ("status_log", "status", "Status"),
@@ -71,20 +69,15 @@ NOT_ENUM = {
     ("enrich_review", "outcome"),
 }
 
-# поля записей схемы, которых нет в теле ревизии, → где они хранятся (у концов связи — пара столбцов)
+# поля записей схемы, которых нет в теле ревизии, → где они хранятся
 RECORD_COLUMNS = {
     "Atom": {"id": "atom.id", "schema_version": "atom_revision.schema_version", "revision": "atom_revision.n",
              "content_hash": "atom_revision.content_hash", "status": "atom.status", "folder": "atom.folder",
              "review_state": "atom_revision.review_state", "created_at": "atom.created_at",
              "recorded_at": "atom_revision.recorded_at", "changeset": "atom_revision.changeset_id",
              "agent": "changeset.agent", "activity": "changeset.activity"},
-    "Entity": {"id": "entity.id", "schema_version": "entity_revision.schema_version", "revision": "entity_revision.n",
-               "content_hash": "entity_revision.content_hash", "status": "entity.status", "folder": "entity.folder",
-               "review_state": "entity_revision.review_state", "created_at": "entity.created_at",
-               "recorded_at": "entity_revision.recorded_at", "changeset": "entity_revision.changeset_id",
-               "agent": "changeset.agent", "activity": "changeset.activity"},
-    "Link": {"id": "link.id", "rel": "link.rel", "src": ("link.src_atom", "link.src_entity"),
-             "dst": ("link.dst_atom", "link.dst_entity"), "note": "link.note", "qualifiers": "link.qualifiers",
+    "Link": {"id": "link.id", "rel": "link.rel", "src": "link.src_atom",
+             "dst": "link.dst_atom", "note": "link.note", "qualifiers": "link.qualifiers",
              "confidence": "link.confidence", "created_at": "link.created_at", "changeset": "link.changeset_id",
              "agent": "link.agent", "retired_at": "link.retired_at"},
     "Changeset": {"id": "changeset.id", "agent": "changeset.agent", "activity": "changeset.activity",
@@ -100,7 +93,7 @@ RECORD_COLUMNS = {
     "ObjectVersion": {"n": "object_version.n", "digest": "object_version.digest", "size": "object_version.size",
                       "recorded_at": "object_version.recorded_at"},
 }
-PAYLOAD = {"Atom": "AtomPayload", "Entity": "EntityPayload", "Link": None, "Changeset": None, "Activity": None,
+PAYLOAD = {"Atom": "AtomPayload", "Link": None, "Changeset": None, "Activity": None,
            "Agent": None, "ObjectRecord": None, "ObjectVersion": None}
 # поля источника в теле ревизии → где они хранятся; path бывает только во входных данных
 SOURCE_COLUMNS = {"object": "source.object_id", "object_version": "source.object_version",
@@ -166,7 +159,7 @@ def test_source_fields_have_columns(pg):
     assert set(SOURCE_COLUMNS.values()) <= columns
 
 
-@pytest.mark.parametrize("table, class_name", [("atom_revision", "Atom"), ("entity_revision", "Entity")])
+@pytest.mark.parametrize("table, class_name", [("atom_revision", "Atom")])
 def test_content_hash_check_matches_schema(pg, table, class_name):
     """Формат хэша ревизии в базе — тот же шаблон, что в схеме: хэши хранятся навсегда."""
     db.migrate(pg)

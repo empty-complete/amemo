@@ -1,7 +1,8 @@
 """Link review lifecycle (spec 2026-12-04-amemo-agent-linking-policy, «Контракт обхода и проверки»).
 
 A machine edge between two atoms exists only as a typed proposal pinned to two exact revisions, with quotes. It
-becomes one active link only after an independent run on another exact model accepts it on current revisions."""
+becomes one active link only after a review in a separate run accepts it on current revisions; with the owner's
+independent_review on, the two runs need different exact models."""
 import threading
 import uuid
 from dataclasses import dataclass
@@ -88,6 +89,12 @@ def propose(kb, pair, principal=None, rel="answers", reason="the observation clo
 def active_links(kb, rel=None):
     sql = "SELECT id, rel, src_atom, dst_atom, agent FROM link WHERE retired_at IS NULL"
     return kb.execute(sql + (" AND rel = %s" if rel else ""), (rel,) if rel else ()).fetchall()
+
+
+@pytest.fixture
+def strict(kb):
+    """«Проверять другой моделью» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
+    kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
 
 
 # --- migration ------------------------------------------------------------------------------------------------
@@ -305,7 +312,7 @@ def seal_both(kb, lnk, rev, lm="claude-opus-5-5", rm="gpt-5.5-codex", ls="observ
     ("claude-opus-5-5", "claude-opus-5-5", "same_model"),
     ("claude-opus-5-5", "claude-opus-5-5-20261101", "same_model"),
     ("claude-opus-5-5", None, "model_unattested")])
-def test_same_or_unknown_model_defers_and_publishes_nothing(kb, staged_pair, lm, rm, reason):
+def test_same_or_unknown_model_defers_and_publishes_nothing(kb, staged_pair, lm, rm, reason, strict):
     pid, lnk, rev = staged_pair
     out = seal_both(kb, lnk, rev, lm=lm, rm=rm, rs="observed" if rm else "unknown")
     assert out["published"] == 0 and active_links(kb) == []
@@ -313,7 +320,7 @@ def test_same_or_unknown_model_defers_and_publishes_nothing(kb, staged_pair, lm,
     assert review_rows(kb, pid)[0][:2] == ("void", reason)
 
 
-def test_claimed_model_never_publishes(kb, staged_pair):
+def test_claimed_model_never_publishes(kb, staged_pair, strict):
     pid, lnk, rev = staged_pair
     seal_both(kb, lnk, rev, rs="claimed")
     assert active_links(kb) == [] and proposal_state(kb, pid)[1] == "model_unattested"
@@ -452,13 +459,13 @@ def pg_dsn_two(kb):
 
 # --- independence through the runner's finished records (0014 + 0015) ------------------------------------------
 
-def test_identical_evidence_digest_is_one_run_and_publishes_nothing(kb, staged_pair):
+def test_identical_evidence_digest_is_one_run_and_publishes_nothing(kb, staged_pair, strict):
     pid, lnk, rev = staged_pair
     seal_both(kb, lnk, rev, sha="a" * 64)
     assert active_links(kb) == [] and proposal_state(kb, pid)[1] == "model_unattested"
 
 
-def test_default_publication_reads_runner_records_not_the_caller(kb, staged_pair):
+def test_default_publication_reads_runner_records_not_the_caller(kb, staged_pair, strict):
     """A direct caller that seals observed evidence without finished maintenance runs publishes nothing."""
     pid, lnk, rev = staged_pair
     link_review.complete_run(kb, finished(lnk, "claude-opus-5-5"))
@@ -479,7 +486,7 @@ def runner_run(kb, role, model, *, source="observed", state="done"):
     ("gpt-5.5-codex", "done", True),
     ("claude-opus-5-5-20261101", "done", False),          # same family behind a dated snapshot
     ("gpt-5.5-codex", "failed", False)])                  # a reviewer that did not finish as done
-def test_publication_with_real_maintenance_runs(kb, pair, reviewer_model, reviewer_state, published):
+def test_publication_with_real_maintenance_runs(kb, pair, reviewer_model, reviewer_state, published, strict):
     lnk_id, finish_lnk = runner_run(kb, "linker", "claude-opus-5-5")
     rev_id, finish_rev = runner_run(kb, "reviewer", reviewer_model, state=reviewer_state)
     lnk, rev = Run(lnk_id, "linker", None, "unknown"), Run(rev_id, "reviewer", None, "unknown")

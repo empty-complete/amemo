@@ -4,6 +4,7 @@ import graphA3 from "./fixtures/graph-a3.json";
 import baseFx from "./fixtures/graph-base.json";
 import big from "./fixtures/graph-big.json";
 import graphE3 from "./fixtures/graph-e3.json";
+import { isObjectKind } from "./objects";
 
 const around: Record<string, typeof graphE3> = { [graphE3.ref]: graphE3, [graphA3.ref]: graphA3 };
 
@@ -34,7 +35,7 @@ export function limitOverview(graph: typeof baseFx, limit?: number, candidates =
   return { ...graph, nodes, edges, truncated: nodes.length < candidates.length, total: candidates.length };
 }
 
-/** Небо (часть C): обзор базы, окрестности объекта и записи, большая и пустая база. */
+/** Карта (часть C): обзор базы, окрестности объекта и записи, большая и пустая база. */
 export const handlersC = [
   http.get("/api/v1/graph", async ({ request }) => {
     await delay(120);
@@ -74,7 +75,7 @@ export const handlersC = [
       const atoms = g.nodes.filter((n) => {
         const r = rec.get(n.ref);
         return (
-          n.ref.startsWith("atm:") &&
+          !isObjectKind(n.kind_or_class) &&
           (!kinds.length || kinds.includes(n.kind_or_class)) &&
           inFolder(r?.folder) &&
           (!tags.length || tags.every((t) => r?.tags?.includes(t)))
@@ -86,7 +87,7 @@ export const handlersC = [
       );
       const ents = g.nodes.filter(
         (n) =>
-          n.ref.startsWith("ent:") &&
+          isObjectKind(n.kind_or_class) &&
           (!kinds.length || kinds.includes(n.kind_or_class)) &&
           inFolder(rec.get(n.ref)?.folder) &&
           (!tags.length || near.has(n.ref)),
@@ -95,7 +96,7 @@ export const handlersC = [
     }
     const g0 = around[ref];
     if (g0) {
-      // записанное в этой сессии рядом с окрестностью — тоже в небе
+      // записанное в этой сессии рядом с окрестностью — тоже на карте
       const inside = new Set(g0.nodes.map((n) => n.ref));
       const edges = db.graph.edges.filter((e) => inside.has(e.dst) || inside.has(e.src));
       const extra = db.graph.nodes

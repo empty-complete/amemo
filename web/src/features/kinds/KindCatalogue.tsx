@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { sentence } from "./shown";
 import "./catalogue.css";
 
 export function KindCatalogue() {
@@ -17,8 +18,7 @@ export function KindCatalogue() {
   const byName = new Intl.Collator(lang);
   const entries = (types.data ?? [])
     .map((type) => {
-      const name = text(type.label) || type.code;
-      const label = type.pack === "core" ? name.charAt(0).toLocaleUpperCase(lang) + name.slice(1) : name;
+      const label = sentence(text(type.label) || type.code, lang);
       const definition = text(definitions.get(type.code));
       const meaning =
         type.pack === "core"

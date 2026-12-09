@@ -8,10 +8,19 @@ export function testAgentPath(state: string) {
   const driver = resolve(process.cwd(), "..", "tests", "fake_agents", "_drive.py");
   const script = `const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args[0] === "login" && args[1] === "status") { console.log("Logged in using ChatGPT"); process.exit(0); }
+if (args[0] === "debug" && args[1] === "models") {
+  console.log(JSON.stringify({ models: [{ slug: "gpt-5.5-codex", display_name: "GPT-5.5 Codex", visibility: "list" }] }));
+  process.exit(0);
+}
+if (args[0] === "auth" && args[1] === "status") {
+  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai", email: "e2e@example.com" }));
+  process.exit(0);
+}
 if (process.env.AMEMO_RUN_CREDENTIAL) {
   const client = args.includes("--mcp-config") ? "claude" : "codex";
   const run = require("node:child_process").spawnSync(process.env.AMEMO_PYTHON || "python", [${JSON.stringify(driver)}, client, ...args], {
-    stdio: "inherit", env: { ...process.env, AMEMO_FAKE_SCRIPT: '["changes"]' }
+    stdio: "inherit", env: { ...process.env, AMEMO_FAKE_SCRIPT: args.some((a) => a.includes("amemo-link-review")) ? '["accept_all"]' : '["changes"]' }
   });
   process.exit(run.status ?? 1);
 }

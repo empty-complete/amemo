@@ -1,0 +1,228 @@
+/* One left column on the capture home, the map, the records list and every other screen
+   (docs/superpowers/specs/2026-12-08-amemo-ux-overhaul-design.md, part 2). */
+.shell {
+  --sidebar-w: var(--folders-w, 248px);
+}
+.sidebar {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-md);
+  padding: var(--s-sm);
+  border-right: 1px solid var(--separator);
+  background: var(--sidebar);
+}
+.sidebar:focus {
+  outline: none;
+}
+.sidebar__top {
+  display: flex;
+  justify-content: flex-end;
+}
+.sidebar__main {
+  display: grid;
+  gap: 2px;
+}
+.sidebar__keeper[aria-expanded="true"] {
+  background: var(--select);
+  color: var(--foreground);
+}
+.sidebar__library-rail {
+  display: none;
+}
+.library {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3xs);
+}
+.library__title {
+  margin: 0 var(--s-sm) var(--s-2xs);
+  font-size: var(--t-meta);
+  font-weight: 550;
+  color: var(--muted);
+}
+.sidebar__foot {
+  flex: none;
+  padding-top: var(--s-xs);
+  border-top: 1px solid var(--separator);
+}
+.profile-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 38px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 550;
+  text-align: start;
+  cursor: pointer;
+}
+.profile-link:hover {
+  background: var(--surface-secondary);
+}
+.profile-link > .sidebar__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.profile-link > svg {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.profile-initial[data-initial]::before {
+  content: attr(data-initial);
+}
+.profile-initial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface-tertiary);
+  font-family: Georgia, serif;
+}
+.sidebar :is(a, button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+@media (min-width: 60.001rem) {
+  .shell[data-sidebar="rail"] {
+    --sidebar-w: 3.5rem;
+  }
+  .body,
+  .body:has(.main :is(.home, .capture-home)) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+  .body[data-chat] {
+    grid-template-columns: var(--sidebar-w) minmax(280px, min(32vw, 405px)) minmax(0, 1fr);
+  }
+  .bar__menu {
+    display: none;
+  }
+  /* the column continues into the top bar, as on the capture home before */
+  .shell > .bar {
+    position: relative;
+    padding-left: calc(var(--sidebar-w) + 10px);
+    background: linear-gradient(
+      to right,
+      var(--sidebar) calc(var(--sidebar-w) - 1px),
+      var(--separator) 0 var(--sidebar-w),
+      var(--background) 0
+    );
+  }
+  .shell > .bar .wordmark {
+    position: absolute;
+    left: 24px;
+    font:
+      600 26px / 1 Georgia,
+      "Times New Roman",
+      serif;
+    letter-spacing: -0.06em;
+  }
+  .shell[data-sidebar="rail"] > .bar .wordmark {
+    left: 0;
+    width: var(--sidebar-w);
+    text-align: center;
+    font-size: 0;
+  }
+  .shell[data-sidebar="rail"] > .bar .wordmark::before {
+    content: "a";
+    font-size: 26px;
+  }
+  .sidebar > .colgrip.sidebargrip {
+    right: auto;
+    left: calc(var(--sidebar-w) - 4px);
+  }
+  /* the main items stay in view while a long library scrolls under them */
+  .sidebar__main {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--sidebar);
+  }
+  /* the map links in its footer repeat the column on desktop */
+  .home__foot .navlink {
+    display: none;
+  }
+
+  /* icon rail: the same items, labels become tooltips on hover and keyboard focus */
+  .sidebar[data-rail] {
+    overflow: visible;
+    align-items: stretch;
+    padding-inline: var(--s-2xs);
+  }
+  .sidebar[data-rail] :is(.library, .sidebar__sections) {
+    display: none;
+  }
+  .sidebar[data-rail] .sidebar__content {
+    overflow: visible;
+  }
+  .sidebar[data-rail] .sidebar__library-rail {
+    display: block;
+  }
+  .sidebar[data-rail] .sidebar__top {
+    justify-content: center;
+  }
+  .sidebar[data-rail] .sidebar__foot {
+    margin-top: auto;
+  }
+  .sidebar[data-rail] :is(.sidebar__main a, .sidebar__main .frow-btn, .profile-link) {
+    position: relative;
+    grid-template-columns: 16px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .sidebar[data-rail] .profile-link > svg:last-child {
+    display: none;
+  }
+  .sidebar[data-rail] .sidebar__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .sidebar[data-rail] [data-tip]:is(:hover, :focus-visible)::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    translate: 0 -50%;
+    z-index: 5;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: var(--foreground);
+    color: var(--background);
+    font-size: var(--t-meta);
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}
+
+/* narrow windows: unchanged behaviour, the full column opens above the content from «Меню»; no rail */
+@media (max-width: 60rem) {
+  .sidebar {
+    max-height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
+    border-right: 0;
+    border-bottom: 1px solid var(--separator);
+  }
+  .sidebar:not([data-open]) {
+    display: none;
+  }
+  .sidebar__top,
+  .sidebargrip {
+    display: none;
+  }
+}

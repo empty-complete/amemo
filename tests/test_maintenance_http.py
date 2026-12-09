@@ -47,12 +47,24 @@ def test_person_enables_and_pauses(client, pg):
 
 def test_person_configures_reviewer(client):
     person(client)
-    r = client.put(f"{V1}/maintenance", json={"reviewer": "claude-code:claude-sonnet-5-5"}, headers=SAME)
+    r = client.put(f"{V1}/maintenance", json={"independent_review": True,
+                                              "reviewer": "claude-code:claude-sonnet-5-5"}, headers=SAME)
     assert r.status_code == 200 and r.json()["executors"]["reviewer"]["source"] == "settings"
     r = client.put(f"{V1}/maintenance", json={"reviewer": "claude-code:sonnet"}, headers=SAME)
     assert r.status_code == 400 and r.json()["code"] == "model_unpinned"
     r = client.put(f"{V1}/maintenance", json={"reviewer": None}, headers=SAME)
     assert r.json()["executors"]["reviewer"]["source"] == "default"
+
+
+def test_owner_turns_on_checking_with_another_model(client):
+    s = client.get(f"{V1}/maintenance").json()
+    assert s["independent_review"] is False and s["executors"]["reviewer"]["source"] == "keeper"
+    assert client.put(f"{V1}/maintenance", json={"independent_review": True}).status_code == 403
+    person(client)
+    s = client.put(f"{V1}/maintenance", headers=SAME, json={"independent_review": True}).json()
+    assert s["independent_review"] is True and s["executors"]["reviewer"]["source"] == "default"
+    bad = client.put(f"{V1}/maintenance", headers=SAME, json={"independent_review": "yes"})
+    assert bad.status_code == 400
 
 
 @pytest.mark.parametrize("body", [{}, {"enabled": "yes"}, {"checkpoint": None}, {"enabled": True, "x": 1}])
@@ -120,7 +132,8 @@ def test_every_reason_code_has_an_english_label():
     codes = ["executor_missing", "spawn_failed", "timeout", "cancelled", "killed", "output_undecodable",
              "auth_required", "usage_limit", "model_unavailable", "client_error", "scan_incomplete",
              "linker_incomplete", "runner_error", "interrupted", "same_model", "model_unattested", "model_unpinned",
-             "executor_unsupported", "reviewer_unavailable", "disabled", "paused", "text_only", "lease_held"]
+             "executor_unsupported", "reviewer_unavailable", "disabled", "paused", "text_only", "lease_held",
+             "run_incomplete", "same_run", "agent_not_connected"]
     for code in codes:
         assert runner.reason_label(code) != code and runner.reason_label(code).isascii(), code
     assert runner.reason_label("exit_3") == "The agent client exited with code 3."

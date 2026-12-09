@@ -101,10 +101,10 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
             assert not err
             first, node = full["records"]
             assert first["ref"] == ref and first["payload"]["kind"] == "fact" and first["sources"]
-            assert node["target"] == "entity"
+            assert node["target"] == "atom" and node["ref"].startswith("atm:")
 
             err, card = await call(client, "amemo_card", ref="Узел крепления")    # текст с явным лидером
-            assert not err and card["entity"]["ref"] == base["@node"]
+            assert not err and card["format"] == "amem.card/2" and card["record"]["ref"] == base["@node"]
 
             err, similar = await call(client, "amemo_similar", ref=ref)
             assert not err and "retrieval_id" in similar
@@ -113,6 +113,9 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
 
             err, vocab = await call(client, "amemo_vocab", scheme="kind")
             assert not err and "fact" in {e["code"] for e in vocab["entries"]}
+            err, objects = await call(client, "amemo_vocab", scheme="entity_class")      # устарело до 0.3.0
+            assert not err and objects["deprecated"] is True
+            assert "artifact" in {e["code"] for e in objects["entries"]}
             err, body = await call(client, "amemo_vocab", scheme="нет_такой")
             assert err and body["code"] == "bad_request" and "kind" in body["detail"]
     sync(main)
@@ -670,7 +673,8 @@ def test_atom_explorer_receipts_and_widget_over_read_only_http(http, base, tmp_p
     assert read["note"]["ref"] == first and read["note"]["body"]
     assert [(n["ref"], n["rel"]) for n in read["neighbors"]] == [(second, "depends_on")]
     trail = use("amemo_explore", read_ids=[read["read_id"], get["read_id"], read["read_id"]])
-    assert [v["ref"] for v in trail["visits"]] == [first, second, first]
+    # объект @node — тоже атом (спецификация objects-as-atoms): его чтение — такое же посещение
+    assert [v["ref"] for v in trail["visits"]] == [first, base["@node"], second, first]
     assert trail["note"] == read["note"]
     other = _open(client, **auth)
     denied = _tool(client, other, "amemo_explore", {"read_ids": [get["read_id"]]}, **auth)

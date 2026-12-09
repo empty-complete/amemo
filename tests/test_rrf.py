@@ -7,9 +7,9 @@ from amemo import search
 
 
 def candidate(ref, rank, source_rank=None):
-    target, record_id = ref.split(":", 1)
+    _, record_id = ref.split(":", 1)
     return {
-        "target": "atom" if target == "atm" else "entity",
+        "target": "atom",
         "record_id": record_id,
         "revision_id": record_id,
         "ref": ref,
@@ -50,7 +50,7 @@ def test_rrf_numeric_reference_sums_channels_and_deduplicates_exact_prefix():
 
 def test_rrf_breaks_score_ties_by_canonical_ref_and_applies_limit_last():
     first = "atm:00000000-0000-0000-0000-000000000001"
-    second = "ent:00000000-0000-0000-0000-000000000002"
+    second = "atm:00000000-0000-0000-0000-000000000002"
     channels = {
         "fts": [candidate(second, 1, 0.4)],
         "code_prefix": [candidate(first, 1)],

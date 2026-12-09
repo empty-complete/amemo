@@ -53,15 +53,17 @@ def test_keep_ids_existing_record_gets_new_revision(pg):
     assert done.revisions[0].n == 2
 
 
-def test_keep_ids_checks_id_format_and_other_target(pg):
+def test_keep_ids_checks_id_format(pg):
     db.prepare(pg)
     with pytest.raises(records.RecordError, match="UUIDv7"):
         records.commit(pg, [Item("atom", note(), record_id=uuid.uuid4())], agent=AGENT, keep_ids=True)
-    entity = records.commit(pg, [Item("entity", {"entity_class": "document", "label": {"ru": "Документ"}})],
-                            agent=AGENT).revisions[0].record_id
-    with pytest.raises(records.RecordError, match="already taken"):
-        records.commit(pg, [Item("atom", note(), record_id=entity)], agent=AGENT, keep_ids=True)
     assert pg.execute("SELECT count(*) FROM atom").fetchone()[0] == 0
+    # объект — тот же атом (objects-as-atoms): id бывшей сущности в подборке — правка этой записи, а не другой вид
+    obj = records.commit(pg, [Item("atom", {"kind": "document", "label": {"ru": "Документ"}})],
+                         agent=AGENT).revisions[0].record_id
+    again = records.commit(pg, [Item("atom", {"kind": "document", "label": {"ru": "Документ 2"}}, record_id=obj)],
+                           agent=AGENT, keep_ids=True)
+    assert again.revisions[0].record_id == obj and again.revisions[0].n == 2
 
 
 def _file(tmp_path, name: str, raw: bytes):

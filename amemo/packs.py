@@ -17,16 +17,21 @@ skills/*.md (тексты для агентов — раздаёт устано�
 
 Шаблоны любого пакета проверяются там же (спецификация подпроекта 3, разд. 3.6), ошибка называет файл шаблона:
 - один code шаблона — не больше чем в одном пакете, одна пара (target, applies_to) — не больше чем у одного шаблона;
-- код applies_to есть в словаре загружаемых пакетов (kind, entity_class или rel — по target);
+- код applies_to есть в словаре загружаемых пакетов (kind или rel — по target);
 - extends ведёт на шаблон того же target, наследование без циклов;
-- пути правил ведут на настоящие поля схемы (check_path), коды selector_types, entity_classes, links — из словарей;
+- пути правил ведут на настоящие поля схемы (check_path), коды selector_types, kinds, links — из словарей;
 - ключи блока ui.fields — пути правил шаблона, его предков по extends и интерфейсов его target, поля, которые
   форма показывает всегда (UI_BASE), или величина content.values[property=X] / qualifiers[property=X] из словаря
-  property (_check_ui); required в ui.fields — только у величины; блок ui бывает только у atom и entity.
+  property (_check_ui); required в ui.fields — только у величины; блок ui бывает только у atom.
+
+Старый формат пакета читается как новый (спецификация objects-as-atoms, разд. 4.1): vocab/entity_class.yaml — виды
+kind семьи object, пары видов связей — atom>atom; шаблон target entity проверяется как шаблон атома, расширяющий
+object (check.templates.normalize), entity_classes — как kinds, to_classes — как to_kinds. Дайджест пакета считается
+по файлам, а шаблон хранится в базе как в файле: body_hash загруженных версий не меняется.
 
 Служебные перечни (Status, Rank, ValueState, SourceRole, Visibility) остаются закрытыми
 перечислениями amemo/schema/amemo_v1.yaml и грузятся в concept с origin='schema' — как раньше.
-Семья family (source или work) задаётся только у видов атома (scheme kind); вид без неё — work (amemo/vocab.py).
+Семья family (source, work или object) задаётся только у видов атома (scheme kind); вид без неё — work (amemo/vocab.py).
 Опечатка в аннотации или в файле словаря — ошибка с указанием места.
 """
 from __future__ import annotations
@@ -59,10 +64,10 @@ SERVICE = {
 # допустимые аннотации значений служебных перечислений; любая другая — опечатка
 ANNOTATIONS = {"label_ru", "label_en", "definition_ru", "definition_en", "inverse_label_ru", "inverse_label_en"}
 # тело записи, от которого идут пути правил шаблона, и схема понятий, из которой берётся applies_to
-ROOTS = {"atom": "AtomPayload", "entity": "EntityPayload", "link": "LinkPayload"}
-APPLIES_TO = {"atom": "kind", "entity": "entity_class", "link": "rel"}
+ROOTS = {"atom": "AtomPayload", "entity": "AtomPayload", "link": "LinkPayload"}
+APPLIES_TO = {"atom": "kind", "entity": "kind", "link": "rel"}
 # поля, которые форма вида показывает всегда (amemo/forms.py): их подписи ui.fields может задать без правила
-UI_BASE = {"atom": ("about", "tags"), "entity": ("codes",)}
+UI_BASE = {"atom": ("about", "tags", "codes")}
 # путь величины в ui.fields: список тела записи и код property
 UI_PROPERTY = re.compile(r"(content\.values|qualifiers)\[property=([a-z][a-z0-9_]*)\]")
 
@@ -171,6 +176,8 @@ def _check_template(t: Template, file: Path, by_code: dict[str, Template], codes
     properties — код величины → её единица: умолчание профиля должно переводиться в единицу величины,
     иначе карточка покажет число, которое не с чем сравнить."""
     target = t.target
+    if t.abstract and t.applies_to:
+        raise PackError(f"{file}: abstract — a template without applies_to")
     if t.applies_to and t.applies_to not in codes.get(APPLIES_TO[target], set()):
         raise PackError(f"{file}: applies_to {t.applies_to} — not in the {APPLIES_TO[target]} vocabulary of the loaded packs")
     for parent in t.extends or []:
@@ -187,7 +194,7 @@ def _check_template(t: Template, file: Path, by_code: dict[str, Template], codes
             check_path(rule.path, target)
         except PackError as e:
             raise PackError(f"{file}: {e}") from e
-        for attr, scheme in (("selector_types", "selector_type"), ("entity_classes", "entity_class")):
+        for attr, scheme in (("selector_types", "selector_type"), ("kinds", "kind")):
             if bad := unknown(scheme, getattr(rule, attr)):
                 raise PackError(f"{file}: {rule.path}: {attr} {bad} — not in the {scheme} vocabulary of the loaded packs")
     links = t.links
@@ -196,8 +203,8 @@ def _check_template(t: Template, file: Path, by_code: dict[str, Template], codes
         if bad := unknown("rel", rels):
             raise PackError(f"{file}: links: link types {bad} — not in the rel vocabulary of the loaded packs")
         for req in links.required or []:
-            if bad := unknown("entity_class", req.to_classes):
-                raise PackError(f"{file}: links: {req.rel}: to_classes {bad} — not in the entity_class vocabulary")
+            if bad := unknown("kind", req.to_kinds):
+                raise PackError(f"{file}: links: {req.rel}: to_kinds {bad} — not in the kind vocabulary")
     _check_parameters(t, file, codes, properties)
     _check_ui(t, file, by_code, codes)
 
@@ -217,17 +224,17 @@ def _rule_paths(t: Template, by_code: dict[str, Template]) -> set[str]:
 
     collect(t.code)
     for code, other in by_code.items():
-        if other.target == t.target and not other.applies_to:
+        if other.target == t.target and not other.applies_to and not other.abstract:
             collect(code)
     return paths
 
 
 def _check_ui(t: Template, file: Path, by_code: dict[str, Template], codes: dict[str, set[str]]) -> None:
-    """Блок ui: только у atom и entity; путь поля — правило, поле формы или величина словаря; без повторов."""
+    """Блок ui: только у atom; путь поля — правило, поле формы или величина словаря; без повторов."""
     if t.ui is None:
         return
     if t.target not in UI_BASE:
-        raise PackError(f"{file}: ui — only for templates of atom and entity, not {t.target}")
+        raise PackError(f"{file}: ui — only for templates of atom, not {t.target}")
     allowed = _rule_paths(t, by_code) | set(UI_BASE[t.target])
     seen: set[str] = set()
     for field in t.ui.fields or []:
@@ -248,10 +255,11 @@ def _check_ui(t: Template, file: Path, by_code: dict[str, Template], codes: dict
 
 
 def _check_parameters(t: Template, file: Path, codes: dict[str, set[str]], properties: dict[str, str | None]) -> None:
-    """Раздел parameters: профиль бывает только у сущностей, величина и origin — из словарей, умолчание — в UCUM."""
+    """Раздел parameters: профиль величин бывает у шаблонов записей (не связей), величина и origin — из словарей,
+    умолчание — в UCUM."""
     params = t.parameters or []
-    if params and t.target != "entity":
-        raise PackError(f"{file}: parameters — only for templates with target entity")
+    if params and t.target == "link":
+        raise PackError(f"{file}: parameters — only for atom templates")
     seen: set[str] = set()
     for rule in params:
         where = f"{file}: parameters: {rule.property}"
@@ -272,6 +280,23 @@ def _check_parameters(t: Template, file: Path, codes: dict[str, set[str]], prope
                 raise PackError(f"{where}: default.unit {default.unit} does not convert to {prop_unit}")
 
 
+def as_atom_templates(parsed: list[Template]) -> list[Template]:
+    """Шаблоны пакета в новом формате (check.templates.normalize): target entity — шаблон атома, расширяющий object."""
+    from .check import templates as rules          # check импортирует packs: локальный импорт
+    bodies = rules.normalize({t.code: t.model_dump(mode="json", exclude_none=True) for t in parsed})
+    return [Template.model_validate({k: v for k, v in bodies[t.code].items() if k != rules.OBJECT_INTERFACE})
+            for t in parsed]
+
+
+def _as_kind(scheme: str, raw: dict) -> tuple[str, dict]:
+    """Понятие старого пакета в новом формате: класс сущности — вид семьи object; пары видов связей — atom>atom."""
+    if scheme == "entity_class":
+        scheme, raw = "kind", {**raw, "family": raw.get("family") or "object"}
+    if isinstance(raw.get("pairs"), list) and raw["pairs"]:
+        raw = {**raw, "pairs": ["atom>atom"]}
+    return scheme, raw
+
+
 def _check_templates(packs: list[Pack]) -> None:
     """Шаблоны всех загружаемых пакетов вместе: коды и пары не повторяются, ссылки ведут на настоящее."""
     codes: dict[str, set[str]] = {}
@@ -284,7 +309,7 @@ def _check_templates(packs: list[Pack]) -> None:
     owner: dict[str, str] = {}
     pairs: dict[tuple[str, str], str] = {}
     for p in packs:
-        for t in p.templates:
+        for t in as_atom_templates(p.templates):
             file = p.template_files[t.code]
             if t.code in by_code:
                 raise PackError(f"{file}: the template {t.code} is already defined by the pack {owner[t.code]} ({files[t.code]})")
@@ -353,10 +378,11 @@ def load_pack(path: Path) -> Pack:
             raise PackError(f"{file}: scheme and a non-empty list of concepts are required")
         for c in data["concepts"]:
             code = c.get("code", "?") if isinstance(c, dict) else "?"
+            scheme, c = _as_kind(data["scheme"], c) if isinstance(c, dict) else (data["scheme"], c)
             try:
                 # строгая проверка JSON, как у шаблонов: перечисления (family, status) принимаются строками
                 concept = Concept.model_validate_json(
-                    json.dumps({"scheme": data["scheme"], **c}, ensure_ascii=False), strict=True)
+                    json.dumps({"scheme": scheme, **c}, ensure_ascii=False), strict=True)
             except (TypeError, ValueError) as e:
                 raise PackError(f"{file}: {code}: {e}") from e
             if concept.family is not None and concept.scheme != "kind":

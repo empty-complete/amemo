@@ -27,14 +27,15 @@ def test_templates(serve, pg, monkeypatch):
     db.prepare(pg)
     client = serve()
     every = contract.check(client.get(f"{V1}/templates"), "/templates")
-    assert {v["target"] for v in every} == {"atom", "entity"}
+    assert {v["target"] for v in every} == {"atom"}                   # объект — тоже атом
     atoms = contract.check(client.get(f"{V1}/templates", params={"target": "atom"}), "/templates")
     assert {v["target"] for v in atoms} == {"atom"} and "reading" in {v["code"] for v in atoms}
     reading = next(v for v in atoms if v["code"] == "reading")
     assert {f["type"] for f in reading["form"]} == {"object", "quantity", "period", "choice", "record", "tags"}
     entities = contract.check(client.get(f"{V1}/templates", params={"target": "entity"}), "/templates")
+    # устаревший target=entity (до 0.3.0) — виды семьи object
     assert entities and all(v["family"] == "object" for v in entities)
-    assert len(every) == len(atoms) + len(entities)
+    assert len(every) == len(atoms) and {v["code"] for v in entities} < {v["code"] for v in atoms}
     problem(client.get(f"{V1}/templates", params={"target": "link"}), 400, "bad_request", "/templates")
 
 
@@ -140,13 +141,13 @@ def test_core_parameter_and_decision_forms(serve, pg):
     atoms = contract.check(serve().get(f"{V1}/templates", params={"target": "atom"}), "/templates")
     by = {v["code"]: v for v in atoms}
     parameter = {f["key"]: f for f in by["parameter"]["form"]}
-    assert list(parameter) == ["about", "value", "valid", "tags"]
+    assert list(parameter) == ["about", "value", "valid", "tags", "codes"]
     assert (parameter["value"]["path"], parameter["value"]["type"]) == ("content.values", "quantity")
     assert (parameter["valid"]["path"], parameter["valid"]["type"]) == ("valid_from", "period")
     assert not any(f["required"] for f in parameter.values())
     assert "values_table" in by["parameter"]["widgets"] and by["parameter"]["pack"] == "core"
     decision = {f["key"]: f for f in by["decision"]["form"]}
-    assert list(decision) == ["about", "valid_from", "tags"]
+    assert list(decision) == ["about", "valid_from", "tags", "codes"]
     assert (decision["valid_from"]["type"], decision["valid_from"]["required"]) == ("date", False)
     assert by["decision"]["widgets"] == ["sources", "links", "around", "similar"]
 

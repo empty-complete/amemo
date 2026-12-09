@@ -180,10 +180,11 @@ export const q = {
       queryKey: ["records-about", about],
       queryFn: async () => data(await api.GET("/records", { params: { query: { about } } })),
     }),
+  /** Свойства записи по профилю её вида (amem.card/2). */
   card: (ref: string) =>
     queryOptions({
       queryKey: ["card", ref],
-      queryFn: async () => data(await api.GET("/entities/{ref}/card", { params: { path: { ref } } })),
+      queryFn: async () => data(await api.GET("/records/{ref}/properties", { params: { path: { ref } } })),
     }),
   object: (id: string) =>
     queryOptions({
@@ -231,6 +232,16 @@ export const q = {
         };
       },
       staleTime: 15_000,
+    }),
+  /** Atoms of one kind (the kind `@` marks in the quick capture): ref and label, up to the contract's page limit. */
+  ofKind: (kind: string) =>
+    queryOptions({
+      queryKey: ["records", "of-kind", kind],
+      queryFn: async () =>
+        data(await api.GET("/records", { params: { query: { kind: [kind], limit: 200 } } })).items.map(
+          (r) => ({ ref: r.ref, label: r.label }),
+        ),
+      staleTime: 30_000,
     }),
   /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега. */
   tags: (text: string) =>
@@ -304,7 +315,7 @@ export const q = {
     }),
   backups: () =>
     queryOptions({ queryKey: ["backups"], queryFn: async () => data(await api.GET("/backups")) }),
-  /** Небо: окрестность записи (ref) или обзор базы; tag, kind, folder сужают только обзор. */
+  /** Карта: окрестность записи (ref) или обзор базы; tag, kind, folder сужают только обзор. */
   graph: (p: {
     ref?: string;
     depth?: number;

@@ -1,4 +1,4 @@
-"""Экспорт подборки amem.bundle/1: отбор, замыкание, части, файлы, пакеты, zip, inspect (спецификация 3c, разд. 4.1–4.2)."""
+"""Экспорт подборки amem.bundle/2: отбор, замыкание, части, файлы, пакеты, zip, inspect (спецификация 3c, разд. 4.1–4.2)."""
 import hashlib
 import json
 import os
@@ -15,7 +15,7 @@ from check_support import atom, entity, source_md, value
 
 PACKS = Path(__file__).with_name("packs")
 PERSON = "person:alice"
-PARTS = {"atoms.jsonl", "entities.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl",
+PARTS = {"atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl",
          "splits.jsonl", "molecules.jsonl"}
 
 
@@ -25,9 +25,9 @@ def world(pg, monkeypatch, store, docs):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
     db.prepare(pg)
     r = check.submit(pg, store, docs, [
-        Proposal("entity", entity("@p", cls="project")),
-        Proposal("entity", entity("@rack", cls="device")),
-        Proposal("entity", entity("@s", cls="sensor")),
+        Proposal("atom", entity("@p", cls="project")),
+        Proposal("atom", entity("@rack", cls="device")),
+        Proposal("atom", entity("@s", cls="sensor")),
         Proposal("atom", atom("@m", kind="parameter", about=["@s"], tags=["shared"], scope={"project": "@p"},
                               sources=[source_md("заметка.md", "Масса 3 кг")],
                               content={"values": [value("mass", 3, "kg")]})),
@@ -39,7 +39,7 @@ def world(pg, monkeypatch, store, docs):
     ], links=[{"rel": "part_of", "src": "@s", "dst": "@rack"},
               {"rel": "see_also", "src": "@n", "dst": "@m", "note": {"ru": "связаны"}}], agent=PERSON)
     assert r.state == "approved", r.report
-    refs = {rec["label"]: f"{'atm' if rec['target'] == 'atom' else 'ent'}:{rec['record_id']}" for rec in r.records}
+    refs = {rec["label"]: f"atm:{rec['record_id']}" for rec in r.records}
     return pg, refs
 
 
@@ -59,13 +59,14 @@ def test_export_by_tag_closes_over_about_and_links(world, tmp_path):
     pg, refs = world
     out = tmp_path / "b"
     m = bundle.export(pg, store=None, folder=out, selection=bundle.Selection(tags=("shared",)), agent=PERSON)
-    assert _ids(out / "atoms.jsonl") == {_id(refs["@m"]), _id(refs["@n"])}       # private исключён, @other не в теге
-    assert _ids(out / "entities.jsonl") == {_id(refs["@s"]), _id(refs["@p"])}    # about и scope.project; @rack — нет
+    # private исключён, @other не в теге; объекты @s и @p — по about и scope.project, @rack — нет
+    assert _ids(out / "atoms.jsonl") == {_id(refs[r]) for r in ("@m", "@n", "@s", "@p")}
+    assert not (out / "entities.jsonl").exists()
     links = _rows(out / "links.jsonl")
     assert [(l["rel"], l["src"], l["dst"]) for l in links] == [("see_also", refs["@n"], refs["@m"])]
     assert links[0]["note"] == {"ru": "связаны"} and links[0]["agent"] == PERSON and links[0]["retired_at"] is None
-    assert m["format"] == "amem.bundle/1" and {p["name"] for p in m["packs"]} == {"core", "quantities", "ontology"}
-    assert m["counts"] == {"atoms": 2, "entities": 2, "links": 1, "objects": 1, "sources": 1,
+    assert m["format"] == "amem.bundle/2" and {p["name"] for p in m["packs"]} == {"core", "quantities", "ontology"}
+    assert m["counts"] == {"atoms": 4, "links": 1, "objects": 1, "sources": 1,
                            "concepts": 0, "splits": 0, "molecules": 0}
     for name in ("splits.jsonl", "molecules.jsonl"):
         assert (out / name).read_bytes() == b"" and m["parts"][name] == hashlib.sha256(b"").hexdigest()
@@ -80,7 +81,7 @@ def test_record_rows_carry_current_revision_as_is(world, tmp_path):
     pg, refs = world
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(refs=(refs["@m"],)), agent=PERSON)
-    [row] = _rows(out / "atoms.jsonl")
+    [row] = [r for r in _rows(out / "atoms.jsonl") if r["id"] == _id(refs["@m"])]   # и объекты @s, @p замыканием
     current = pg.execute("SELECT id, n, content_hash, payload FROM atom_current WHERE atom_id = %s",
                          (_id(refs["@m"]),)).fetchone()
     rev = row["revision"]
@@ -99,21 +100,19 @@ def test_export_by_project_includes_part_of_chain(world, tmp_path):
     pg, refs = world
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(project=refs["@p"]), agent=PERSON)
-    assert _ids(out / "atoms.jsonl") == {_id(refs["@m"])}
-    assert _ids(out / "entities.jsonl") == {_id(refs["@s"]), _id(refs["@p"]), _id(refs["@rack"])}
+    assert _ids(out / "atoms.jsonl") == {_id(refs[r]) for r in ("@m", "@s", "@p", "@rack")}
     assert {l["rel"] for l in _rows(out / "links.jsonl")} == {"part_of"}
 
 
 def test_export_by_project_takes_parts_of_project_and_their_atoms(world, tmp_path, store, docs):
     pg, refs = world
-    done = records.commit(pg, [Item("entity", entity("@unit", cls="device")),
+    done = records.commit(pg, [Item("atom", entity("@unit", cls="device")),
                                Item("atom", atom("@u", kind="note", about=["@unit"], basis="author", sources=None))],
                           [{"rel": "part_of", "src": "@unit", "dst": refs["@p"]}], agent=PERSON)
-    unit, u = (f"{p}:{rev.record_id}" for p, rev in zip(("ent", "atm"), done.revisions))
+    unit, u = (f"atm:{rev.record_id}" for rev in done.revisions)
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(project=refs["@p"]), agent=PERSON)
-    assert _ids(out / "atoms.jsonl") == {_id(refs["@m"]), _id(u)}           # атом о части проекта — тоже его
-    assert _id(unit) in _ids(out / "entities.jsonl")
+    assert {_id(refs["@m"]), _id(u), _id(unit)} <= _ids(out / "atoms.jsonl")   # атом о части проекта — тоже его
 
 
 def test_export_private_explicit(world, tmp_path):
@@ -128,17 +127,17 @@ def test_selection_by_kind_class_status_since_and_everything(world, tmp_path):
     pg, refs = world
     def atoms(sel, name):
         bundle.export(pg, store=None, folder=tmp_path / name, selection=sel, agent=PERSON)
-        return _ids(tmp_path / name / "atoms.jsonl"), _ids(tmp_path / name / "entities.jsonl")
-    got, ents = atoms(bundle.Selection(kinds=("note",)), "kinds")
-    assert got == {_id(refs["@n"]), _id(refs["@other"])} and ents == set()
-    got, ents = atoms(bundle.Selection(entity_classes=("device",)), "classes")
-    assert got == set() and ents == {_id(refs["@rack"])}                      # класс не наследуется: sensor — нет
-    got, _ = atoms(bundle.Selection(tags=("shared",), statuses=("draft",)), "status")
+        return _ids(tmp_path / name / "atoms.jsonl")
+    got = atoms(bundle.Selection(kinds=("note",)), "kinds")
+    assert got == {_id(refs["@n"]), _id(refs["@other"])}
+    got = atoms(bundle.Selection(entity_classes=("device",)), "classes")    # устаревшее имя kinds
+    assert got == {_id(refs["@rack"])}                                       # вид не наследуется: sensor — нет
+    got = atoms(bundle.Selection(tags=("shared",), statuses=("draft",)), "status")
     assert got == set()                                                        # у человека всё verified
-    got, _ = atoms(bundle.Selection(tags=("shared",), since=datetime.now(timezone.utc) + timedelta(hours=1)), "since")
+    got = atoms(bundle.Selection(tags=("shared",), since=datetime.now(timezone.utc) + timedelta(hours=1)), "since")
     assert got == set()
-    got, ents = atoms(bundle.Selection(), "all")                                # без условий — вся база без private
-    assert got == {_id(refs[r]) for r in ("@m", "@n", "@other")} and len(ents) == 3
+    got = atoms(bundle.Selection(), "all")                                      # без условий — вся база без private
+    assert got == {_id(refs[r]) for r in ("@m", "@n", "@other", "@p", "@rack", "@s")}
 
 
 def test_selection_refs_by_key_and_unknown(world, tmp_path):
@@ -147,8 +146,7 @@ def test_selection_refs_by_key_and_unknown(world, tmp_path):
                           agent=PERSON)
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(refs=("atm:note.k", refs["@s"])), agent=PERSON)
-    assert _ids(out / "atoms.jsonl") == {str(done.revisions[0].record_id)}
-    assert _ids(out / "entities.jsonl") == {_id(refs["@s"])}
+    assert _ids(out / "atoms.jsonl") == {str(done.revisions[0].record_id), _id(refs["@s"])}
     with pytest.raises(bundle.BundleError, match="atm:nope: no such record"):
         bundle.export(pg, store=None, folder=tmp_path / "c", selection=bundle.Selection(refs=("atm:nope",)),
                       agent=PERSON)
@@ -188,7 +186,7 @@ def test_export_with_files_and_inspect(world, tmp_path, store):
     [obj] = _rows(out / "objects.jsonl")
     assert obj["versions"][0]["digest"] == f"sha256:{file.name}"
     info = bundle.inspect(out)
-    assert info["ok"] is True and info["damaged"] == [] and info["counts"]["atoms"] == 1
+    assert info["ok"] is True and info["damaged"] == [] and info["counts"]["atoms"] == 3      # @m, @s, @p
     assert f"objects/sha256/{file.name}" in info["parts"]
     (out / "atoms.jsonl").write_text("{}\n", encoding="utf-8")
     file.write_bytes(b"other")
@@ -250,7 +248,7 @@ def test_export_zip(world, tmp_path, store):
     assert "manifest.json" in names and set(m["parts"]) <= set(names)
     assert all(i.compress_type == zipfile.ZIP_STORED for n, i in names.items() if n.startswith("objects/"))
     info = bundle.inspect(out)
-    assert info["ok"] is True and info["counts"]["atoms"] == 2
+    assert info["ok"] is True and info["counts"]["atoms"] == 4          # @m, @n и объекты @s, @p
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith((".b", "b"))] == ["b.zip"]   # без временных
 
 
@@ -279,8 +277,8 @@ def test_closure_takes_atom_refs_and_their_refs(world, tmp_path):
     base, term, derived, formula = (str(r.record_id) for r in done.revisions)
     out = tmp_path / "b"
     bundle.export(pg, store=None, folder=out, selection=bundle.Selection(tags=("dx",)), agent=PERSON)
-    assert _ids(out / "atoms.jsonl") == {base, term, derived, formula}    # derived_from и term вне отбора
-    assert _ids(out / "entities.jsonl") == {_id(refs["@rack"])}            # about атома из замыкания
+    # derived_from и term вне отбора, @rack — about атома из замыкания
+    assert _ids(out / "atoms.jsonl") == {base, term, derived, formula, _id(refs["@rack"])}
 
 
 def test_closure_refuses_rejected_and_private_targets(world, tmp_path):
@@ -415,3 +413,15 @@ def test_export_with_packs_writes_own_kinds(world, tmp_path, store, docs):
     m2 = bundle.export(pg, store=None, folder=tmp_path / "c", selection=bundle.Selection(tags=("weighed",)),
                        agent=PERSON)
     assert {p["name"] for p in m2["packs"]} >= {"mine", "ontology"} and not (tmp_path / "c" / "packs").exists()
+
+
+def test_export_is_bundle_v2_without_entities(pg, tmp_path):
+    db.prepare(pg)
+    rid = records.commit(pg, [Item("atom", {"kind": "project", "label": {"ru": "Альфа"}})],
+                         agent=PERSON).revisions[0].record_id
+    manifest = bundle.export(pg, store=None, folder=tmp_path / "b",
+                             selection=bundle.Selection(refs=(f"ent:{rid}",)), agent=PERSON)
+    assert manifest["format"] == "amem.bundle/2"
+    assert "entities.jsonl" not in manifest["parts"] and "entities" not in manifest["counts"]
+    [row] = _rows(tmp_path / "b" / "atoms.jsonl")
+    assert row["id"] == str(rid) and row["kind"] == "project"

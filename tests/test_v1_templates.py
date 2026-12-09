@@ -10,7 +10,7 @@ import yaml
 from amemo import packs
 
 SCHEMA = yaml.safe_load(packs.SCHEMA_FILE.read_text(encoding="utf-8"))
-REF_ENT = "^(ent:"          # так начинается шаблон поля-ссылки на сущность
+REF_ATOM = "^((atm|ent):"   # так начинается шаблон поля-ссылки на атом-объект (ent: — постоянный псевдоним atm:)
 EXAMPLE = Path(__file__).with_name("packs") / "example"
 
 
@@ -31,10 +31,9 @@ def _unit_paths(class_name: str, prefix: str = "", seen: tuple = ()) -> set[str]
 PACKS = packs.load_packs([packs.CORE_PACK, EXAMPLE])
 TEMPLATES = [t for p in PACKS for t in p.templates]
 BY_CODE = {t.code: t for t in TEMPLATES}
-# коды, которыми может быть applies_to: вид атома, класс сущности, вид связи — из понятий пакетов
+# коды, которыми может быть applies_to: вид атома (и бывший класс сущности — тоже вид), вид связи — из понятий пакетов
 APPLIES_TO = {
     "atom": {c.code for p in PACKS for c in p.concepts if c.scheme == "kind"},
-    "entity": {c.code for p in PACKS for c in p.concepts if c.scheme == "entity_class"},
     "link": {c.code for p in PACKS for c in p.concepts if c.scheme == "rel"},
 }
 
@@ -44,17 +43,19 @@ def test_template_rules_point_to_real_fields(t):
     for rule in t.fields or []:
         slot = packs.check_path(rule.path, t.target)
         last = rule.path.split(".")[-1]
-        # правило без проверок — поле формы (спецификация разд. 6a.2): бывает только у шаблона с блоком ui
-        assert rule.required or rule.min_count or rule.ucum or rule.selector_types or rule.entity_classes \
-            or t.ui is not None, f"{t.code}: правило {rule.path} ничего не проверяет и не поле формы (нет ui)"
+        # правило без проверок — поле формы (спецификация разд. 6a.2): бывает только у шаблона с блоком ui;
+        # required: false — тоже правило: оно снимает обязательность поля (абстрактный шаблон object)
+        assert rule.required is not None or rule.min_count or rule.ucum or rule.selector_types or rule.kinds \
+            or rule.entity_classes or t.ui is not None, \
+            f"{t.code}: правило {rule.path} ничего не проверяет и не поле формы (нет ui)"
         if rule.ucum:
             assert last == "unit", f"{t.code}: ucum у поля {rule.path}"
         if rule.selector_types:
             assert last == "selectors", f"{t.code}: selector_types у поля {rule.path}"
         if rule.min_count is not None:
             assert slot.get("multivalued"), f"{t.code}: min_count у поля, которое не список: {rule.path}"
-        if rule.entity_classes:
-            assert str(slot.get("pattern", "")).startswith(REF_ENT), f"{t.code}: entity_classes у поля не-ссылки: {rule.path}"
+        if rule.kinds or rule.entity_classes:
+            assert str(slot.get("pattern", "")).startswith(REF_ATOM), f"{t.code}: kinds у поля не-ссылки: {rule.path}"
     paths = [rule.path for rule in t.fields or []]
     assert len(paths) == len(set(paths)), f"{t.code}: путь повторяется — правила одного поля пишутся одним правилом"
 
@@ -62,15 +63,17 @@ def test_template_rules_point_to_real_fields(t):
 def test_template_codes_targets_and_inheritance():
     assert len(BY_CODE) == len(TEMPLATES)
     applied = [(t.target, t.applies_to) for t in TEMPLATES if t.applies_to]
-    assert len(applied) == len(set(applied)), "у вида или класса может быть только один шаблон"
+    assert len(applied) == len(set(applied)), "у вида может быть только один шаблон"
+    assert "entity" not in {t.target for t in TEMPLATES}, "ядро и пример — шаблоны атомов и связей"
     for t in TEMPLATES:
         if t.applies_to:
             assert t.applies_to in APPLIES_TO[t.target], t.code
         for parent in t.extends or []:
             assert parent in BY_CODE, f"{t.code}: нет шаблона {parent}"
             assert BY_CODE[parent].target == t.target, f"{t.code}: {parent} — для другого target"
-    # ядро — интерфейсы для всех записей; свой шаблон вида — у пакета-примера
-    assert {"has_label", "has_source", "has_value"} <= {t.code for t in TEMPLATES if not t.applies_to}
+    # ядро — интерфейсы для всех записей и абстрактный object; свой шаблон вида — у пакета-примера
+    assert {"has_label", "has_source", "has_value"} <= {t.code for t in TEMPLATES if not t.applies_to and not t.abstract}
+    assert {t.code for t in TEMPLATES if t.abstract} == {"object"}
     assert BY_CODE["idea"].applies_to == "idea" and BY_CODE["idea"].extends == ["has_label"]
 
 
@@ -92,9 +95,9 @@ def test_link_rules_are_consistent():
             continue
         for req in t.links.required or []:
             assert req.rel in set(t.links.allowed or []) | via_field, f"{t.code}: обязательная связь {req.rel} не разрешена"
-            if req.to_classes:
-                assert any(p.endswith(">entity") for p in rels[req.rel].pairs or []), \
-                    f"{t.code}: to_classes у связи {req.rel}, которая не ведёт к сущности"
+            if req.to_kinds or req.to_classes:
+                assert rels[req.rel].via_field or any(p.endswith(">atom") for p in rels[req.rel].pairs or []), \
+                    f"{t.code}: to_kinds у связи {req.rel}, которая не ведёт к атому"
 
 
 def test_has_value_checks_every_unit():

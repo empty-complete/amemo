@@ -25,7 +25,7 @@ function withContext(i: (typeof db.reviewItems)[number]) {
   return {
     ...i,
     source: src?.object ? { object: src.object, object_name: src.object_name ?? src.object } : null,
-    about: i.ref.startsWith("ent:") ? [] : (v?.about ?? []),
+    about: v?.about ?? [],
   };
 }
 
@@ -158,7 +158,7 @@ export const handlersE = [
     }
     const records: Record<"atoms" | "entities", Record<string, number>> = { atoms: {}, entities: {} };
     for (const r of db.records) {
-      const group = records[r.target === "atom" ? "atoms" : "entities"];
+      const group = records.atoms;
       group[r.status] = (group[r.status] ?? 0) + 1;
     }
     const verdicts: Record<string, number> = {};
@@ -184,8 +184,8 @@ export const handlersE = [
     HttpResponse.json({
       ...baseFx,
       counts: {
-        atoms: db.records.filter((r) => r.target === "atom").length,
-        entities: db.records.filter((r) => r.target === "entity").length,
+        atoms: db.records.length,
+        entities: 0,
         objects: Object.keys(db.objects).length,
         links:
           baseFx.counts.links +

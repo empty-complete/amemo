@@ -9,6 +9,7 @@ requested --model; empty: none). AMEMO_FAKE_EXIT â€” exit code. AMEMO_STUB_LOG â
 import json
 import os
 import sys
+import uuid
 
 import anyio
 from mcp import ClientSession, StdioServerParameters
@@ -88,17 +89,18 @@ async def main(client: str, argv: list[str]) -> int:
                                      headers={"Authorization": "Bearer " + os.environ["AMEMO_CODEX_RELAY_TOKEN"]})
         with urllib.request.urlopen(req) as response:
             response.read()
-        print(json.dumps({"type": "thread.started", "thread_id": "fixture"}))
+        print(json.dumps({"type": "thread.started", "thread_id": str(uuid.uuid4())}))
         print(json.dumps({"type": "turn.started"}))
         print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}))
     elif client == "opencode":
         print(json.dumps({"type": "text", "part": {"text": "ready"}}))
     elif client == "claude":
+        # like the real client: every run has its own session, so two runs never print the same bytes
         print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "terminal_reason": "completed",
-                          "result": "ok",
+                          "result": "ok", "session_id": str(uuid.uuid4()),
                           "modelUsage": {model: {"inputTokens": 1, "canonicalModel": model}} if model else {}}))
     else:
-        print(json.dumps({"type": "thread.started"}))
+        print(json.dumps({"type": "thread.started", "thread_id": str(uuid.uuid4())}))
         print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1}}))
     return int(os.environ.get("AMEMO_FAKE_EXIT", "0"))
 

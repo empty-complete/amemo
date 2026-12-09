@@ -8,7 +8,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { resetQueue } from "./submitQueue";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
 type Put = { id: string; text: string; slot: string; about: string | null };
 

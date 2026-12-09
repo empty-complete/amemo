@@ -4,8 +4,16 @@ import { expect, test } from "@playwright/test";
 
 const nodes = Number(process.env.BENCH_NODES);
 const first = "atm:01990000-0000-7000-8001-000000000000";
-type Sky = { screen(id: string): { x: number; y: number } | null; count(): number };
-type WindowWithSky = Window & { __amemoSky?: Sky };
+const atom = (i: number) => `atm:01990000-0000-7000-8001-${i.toString(16).padStart(12, "0")}`;
+const neighbour = atom(1);
+const far = atom(500);
+type MapHandle = {
+  screen(id: string): { x: number; y: number } | null;
+  count(): number;
+  world(ids: string[]): Record<string, { x: number; y: number; z: number }>;
+  live(): { running: boolean; scope: number };
+};
+type WindowWithMap = Window & { __amemoMap?: MapHandle };
 test.afterEach(async ({ page }, info) => {
   if (info.status === info.expectedStatus) return;
   mkdirSync("benchmark-results", { recursive: true });
@@ -27,13 +35,13 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   expect(graph.truncated).toBe(false);
   await page.waitForFunction(
     ({ nodes, first }) => {
-      const sky = (window as WindowWithSky).__amemoSky;
-      return sky?.count() === nodes && sky.screen(first);
+      const memoryMap = (window as WindowWithMap).__amemoMap;
+      return memoryMap?.count() === nodes && memoryMap.screen(first);
     },
     { nodes, first },
     { timeout: 100_000 },
   );
-  const canvas = page.locator(".sky__canvas canvas").first();
+  const canvas = page.locator(".memory-map__canvas canvas").first();
   await expect(canvas).toBeVisible();
   const loadMs = Date.now() - started;
   const box = await canvas.boundingBox();
@@ -44,9 +52,9 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   await page.mouse.down();
   const pan = await page.evaluate(
     async ({ first, x, y }) => {
-      const sky = (window as WindowWithSky).__amemoSky;
+      const memoryMap = (window as WindowWithMap).__amemoMap;
       let shown = 0;
-      let previous = sky?.screen(first)?.x;
+      let previous = memoryMap?.screen(first)?.x;
       const intervals: number[] = [];
       let last = await new Promise<number>((r) => requestAnimationFrame(r));
       const start = last;
@@ -64,7 +72,7 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
           }),
         );
         const next = await new Promise<number>((r) => requestAnimationFrame(r));
-        const position = sky?.screen(first)?.x;
+        const position = memoryMap?.screen(first)?.x;
         if (position != null && previous != null && Math.abs(position - previous) > 0.01) shown++;
         previous = position;
         intervals.push(next - last);
@@ -170,6 +178,84 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
     expect(metrics.searchP95).toBeLessThanOrEqual(500);
     expect(pan.fps).toBeGreaterThanOrEqual(30);
   }
+});
+
+test("dragging a record moves its neighbours at 30 frames per second", async ({ page }) => {
+  await page.goto("./?view=map");
+  await page.waitForFunction(
+    ({ nodes, first }) => {
+      const map = (window as WindowWithMap).__amemoMap;
+      return map?.count() === nodes && map.screen(first);
+    },
+    { nodes, first },
+    { timeout: 100_000 },
+  );
+  await page.waitForTimeout(1500); // the first fit eases for 400 ms
+  const at = await page.evaluate((id) => (window as WindowWithMap).__amemoMap?.screen(id) ?? null, first);
+  if (!at) throw Error("the dragged record has no screen position");
+  const world = (ids: string[]) =>
+    page.evaluate((i) => (window as WindowWithMap).__amemoMap?.world(i) ?? {}, ids);
+  const before = await world([neighbour, far]);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  const drag = await page.evaluate(
+    async ({ first, at }) => {
+      const map = (window as WindowWithMap).__amemoMap;
+      let previous = map?.screen(first);
+      let moved = 0;
+      let scope = 0;
+      const intervals: number[] = [];
+      let last = await new Promise<number>((r) => requestAnimationFrame(r));
+      const start = last;
+      let frames = 0;
+      while (last - start < 3000) {
+        frames++;
+        const t = frames / 30;
+        // d3-drag listens on the window after mousedown, as d3-zoom does in the pan test above
+        window.dispatchEvent(
+          new MouseEvent("mousemove", {
+            view: window,
+            bubbles: true,
+            cancelable: true,
+            buttons: 1,
+            clientX: at.x + 80 * Math.sin(t),
+            clientY: at.y + 40 * Math.sin(2 * t),
+          }),
+        );
+        const next = await new Promise<number>((r) => requestAnimationFrame(r));
+        const position = map?.screen(first);
+        if (position && previous && Math.hypot(position.x - previous.x, position.y - previous.y) > 0.01)
+          moved++;
+        previous = position;
+        scope = Math.max(scope, map?.live().scope ?? 0);
+        intervals.push(next - last);
+        last = next;
+      }
+      return { movedFrames: moved, fps: (1000 * moved) / (last - start), scope, intervals };
+    },
+    { first, at },
+  );
+  await page.mouse.up();
+  await expect
+    .poll(() => page.evaluate(() => (window as WindowWithMap).__amemoMap?.live().running), { timeout: 5000 })
+    .toBe(false);
+  const after = await world([neighbour, far]);
+  const shift = (id: string) => {
+    const a = after[id];
+    const b = before[id];
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : Number.NaN;
+  };
+  const metrics = { nodes, dragFps: drag.fps, scope: drag.scope, neighbourShift: shift(neighbour), drag };
+  mkdirSync("benchmark-results", { recursive: true });
+  writeFileSync(`benchmark-results/drag-${nodes}.json`, JSON.stringify(metrics, null, 2));
+  console.log(`${nodes} atoms: drag ${drag.fps.toFixed(1)} fps, ${drag.scope} records moving`);
+  expect(shift(neighbour)).toBeGreaterThan(1);
+  expect(shift(far)).toBe(0);
+  expect(drag.scope).toBeGreaterThan(1);
+  expect(drag.scope).toBeLessThanOrEqual(600); // LIVE_CAP: two hops around the hub, not the whole map
+  // 10 000 atoms: every drag frame repaints 22 260 links and 10 000 records, as a pan does; the rate is recorded in
+  // drag-10000.json and the log line above, not held to the 30 fps of the 1138-atom map
+  if (nodes === 1138) expect(drag.fps).toBeGreaterThanOrEqual(30);
 });
 
 test("capture and local search remain usable while the full map is arriving", async ({ page }) => {

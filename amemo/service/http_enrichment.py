@@ -7,7 +7,8 @@ model calling itself person:… gets 403). A private record is 404 to anyone but
 pinned texts of records, so their list and the withdraw action are the owner's only.
 
 Machine batches are never applied here: agents propose and review through the run-credential MCP tools and the
-runner applies verified batches when it seals both runs (enrichment.STORE)."""
+runner applies verified batches when it seals both runs (enrichment.STORE). The one exception is a proposed title
+(op clarify with field label): no reviewer run judges it, the owner accepts one variant or declines it here."""
 from __future__ import annotations
 
 from starlette.requests import Request
@@ -121,6 +122,27 @@ async def withdraw_proposal(request: Request) -> JSONResponse:
     return JSONResponse(await _arun(request, run))
 
 
+async def accept_title(request: Request) -> JSONResponse:
+    """The owner accepts one variant of a title the keeper proposed (enrichment.title_accept)."""
+    pid = request.path_params["id"]
+    body = await _body(request)
+    agent = _writer(request)
+
+    def run(conn):
+        done = enrichment.title_accept(conn, pid, agent=agent, choice=body.get("choice"), reason=body.get("reason"))
+        return _labelled(conn, [done])[0]
+    return JSONResponse(await _arun(request, run))
+
+
+async def reject_title(request: Request) -> JSONResponse:
+    """The owner declines a proposed title (enrichment.title_reject)."""
+    pid = request.path_params["id"]
+    body = await _body(request)
+    agent = _writer(request)
+    return JSONResponse(await _arun(request, lambda conn: _labelled(
+        conn, [enrichment.title_reject(conn, pid, agent=agent, reason=body.get("reason"))])[0]))
+
+
 async def rollback_definition(request: Request) -> JSONResponse:
     pid = request.path_params["id"]
     body = await _body(request)
@@ -137,4 +159,6 @@ ROUTES = [
     Route(f"{API}/enrichment/proposals", list_proposals, methods=["GET"]),
     Route(f"{API}/enrichment/proposals/{{id}}/withdraw", withdraw_proposal, methods=["POST"]),
     Route(f"{API}/enrichment/proposals/{{id}}/rollback", rollback_definition, methods=["POST"]),
+    Route(f"{API}/enrichment/proposals/{{id}}/accept", accept_title, methods=["POST"]),
+    Route(f"{API}/enrichment/proposals/{{id}}/reject", reject_title, methods=["POST"]),
 ]

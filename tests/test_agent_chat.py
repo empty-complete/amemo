@@ -63,7 +63,8 @@ def start(client):
 
 def test_real_local_client_search_history_retry_and_clear(client, pg):
     state = start(client)
-    assert [(a["slot"], a["connected"]) for a in state["agents"]] == [("linker", True), ("reviewer", False)]
+    assert [(a["slot"], a["connected"]) for a in state["agents"]] == [("linker", True), ("reviewer", True)]
+    assert state["agents"][1]["source"] == "keeper"                   # the keeper reviews in its own run
     for label, scope in [("violet widget", {}), ("TOP-SECRET widget", {"visibility": "private"})]:
         records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": label}, "body": {"en": label},
                                          "summary_plain": {"en": label}, "scope": scope, "basis": "author"})],
@@ -192,14 +193,14 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
     assert chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ) == {"turns": []}
 
 
-def test_one_connected_codex_can_propose_without_fallback_reviewer(client, pg):
+def test_one_connected_codex_also_reviews_in_a_separate_run(client, pg):
     from test_maintenance_runner import go
     start(client)
     out, spawn, _ = go(pg)
     assert out["result"] == "done"
-    assert [c["role"] for c in spawn.seen] == ["linker"]
-    assert out["publication"] == {"enabled": False, "reason": "reviewer_unavailable"}
-    assert out["reviewer"] == {"state": "skipped", "reason": "agent_not_connected"}
+    assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    assert out["publication"] == {"enabled": True, "reason": None}
+    assert out["executors"]["reviewer"]["source"] == "keeper"
 
 
 def test_shared_service_restricts_chat_and_executor_selection_to_owner(serve, tmp_path):
@@ -312,3 +313,30 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
         runs.finish(pg, run, state="failed", reason="timeout")
         runs.set_result(pg, "failed", ["timeout"])
     assert state() == {"state": "background_error", "reason": "timeout"}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
+def test_owner_reads_providers_and_models_and_saves_a_listed_model(serve, tmp_path, monkeypatch):
+    from test_agent_providers import tool
+    from amemo.agents import providers
+
+    providers.reset()
+    tool(tmp_path, "codex", "if args == ['login', 'status']:\n    print('Logged in using ChatGPT')\n    sys.exit(0)\n"
+                            "print(json.dumps({'models': [{'slug': 'gpt-5.6-luna', 'display_name': 'GPT-5.6 Luna',"
+                            " 'visibility': 'list'}]}))\n")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    c = serve()
+    assert c.get(V1 + "/chat/providers").status_code == 403
+    assert c.get(V1 + "/session", headers=SAME).json()["owner"]
+    states = {p["id"]: p["account"]["state"] for p in c.get(V1 + "/chat/providers").json()["providers"]}
+    assert states == {"claude": "missing", "chatgpt": "signed_in", "openai": "signed_out", "opencode": "missing"}
+    models = c.get(V1 + "/chat/providers/chatgpt/models").json()
+    assert models == {"provider": "chatgpt", "source": "cli",
+                      "models": [{"id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "exact": True}]}
+    assert c.get(V1 + "/chat/providers/antigravity/models").status_code == 404
+    missing = c.get(V1 + "/chat/providers/claude/models")
+    assert missing.status_code == 409 and missing.json()["code"] == "executor_missing"
+    saved = c.put(AGENTS, json={"slot": "linker", "profile": "codex:gpt-5.6-luna"}).json()
+    assert saved["agents"][0]["model"] == "gpt-5.6-luna" and saved["agents"][0]["connected"]
+    assert "clients" not in saved and saved["independent_review"] is False
+    assert saved["agents"][1]["source"] == "keeper" and saved["agents"][1]["connected"]

@@ -5,11 +5,11 @@ concepts:
     ru: относится к
     en: about
   definition:
-    ru: Атом говорит об этой сущности.
+    ru: Атом говорит о другом атоме — упоминание, не смысловая связь.
   inverse_label:
     ru: о нём
   pairs:
-  - atom>entity
+  - atom>atom
   symmetric: false
   via_field: about
 - code: derived_from
@@ -34,7 +34,6 @@ concepts:
     ru: состоит из
   pairs:
   - atom>atom
-  - entity>entity
   symmetric: false
 - code: depends_on
   label:
@@ -46,7 +45,6 @@ concepts:
     ru: влияет на
   pairs:
   - atom>atom
-  - atom>entity
   symmetric: false
 - code: refines
   label:
@@ -69,7 +67,6 @@ concepts:
     ru: заменён
   pairs:
   - atom>atom
-  - entity>entity
   symmetric: false
 - code: contradicts
   label:
@@ -92,7 +89,6 @@ concepts:
     ru: имеет пример
   pairs:
   - atom>atom
-  - entity>entity
   symmetric: false
 - code: answers
   label:
@@ -115,7 +111,6 @@ concepts:
     ru: то же, что
   pairs:
   - atom>atom
-  - entity>entity
   symmetric: true
 - code: see_also
   label:
@@ -127,9 +122,6 @@ concepts:
     ru: см. также
   pairs:
   - atom>atom
-  - atom>entity
-  - entity>atom
-  - entity>entity
   symmetric: true
 - code: used_in
   label:
@@ -140,6 +132,5 @@ concepts:
   inverse_label:
     ru: использует
   pairs:
-  - atom>entity
-  - entity>entity
+  - atom>atom
   symmetric: false

@@ -457,6 +457,23 @@ export interface paths {
         patch: operations["setRecordFolder"];
         trace?: never;
     };
+    "/records/{ref}/properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** profile.card — свойства записи по профилю её вида (amem.card/2) */
+        get: operations["getProperties"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/entities/{ref}/card": {
         parameters: {
             query?: never;
@@ -464,7 +481,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** profile.card — карточка amem.card/1 */
+        /**
+         * Устарело (до 0.3.0): GET /records/{ref}/properties в форме amem.card/1
+         * @deprecated
+         */
         get: operations["getCard"];
         put?: never;
         post?: never;
@@ -481,7 +501,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** recipes.around_entity; без ref — recipes.overview (обзор базы для неба на главной) */
+        /** recipes.around_entity; без ref — recipes.overview (обзор базы для карты памяти на главной) */
         get: operations["getGraph"];
         put?: never;
         post?: never;
@@ -826,7 +846,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Коды словаря с подписями ru/en (kind, entity_class, property, rel, …) */
+        /** Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset */
         get: operations["getVocab"];
         put?: never;
         post?: never;
@@ -969,13 +989,52 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the vault keeper, optional independent reviewer, installed clients and live keeper activity. */
+        /** Read the keeper, the optional second model, and live keeper activity. */
         get: operations["getChatAgents"];
         /**
-         * Choose the personal vault keeper or its optional independent reviewer.
-         * @description Only the signed-in vault owner can choose a client. After an explicit connection, unconfigured slots stay disconnected. A single linker can submit proposals for later independent review.
+         * Choose the keeper or, with checking by another model on, the second model.
+         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model.
          */
         put: operations["configureChatAgent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent providers with installation and sign-in state; only the signed-in vault owner. */
+        get: operations["getAgentProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/providers/{provider}/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Models the connected provider offers; only the signed-in vault owner.
+         * @description 404 not_found — the provider is not listed; 409 executor_missing or auth_required; 503 models_unavailable.
+         */
+        get: operations["getProviderModels"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1035,7 +1094,7 @@ export interface paths {
         get: operations["getMaintenance"];
         /**
          * Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access
-         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
+         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
          */
         put: operations["putMaintenance"];
         post?: never;
@@ -1407,6 +1466,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/enrichment/proposals/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only */
+        post: operations["acceptEnrichmentTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/enrichment/proposals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** enrichment.title_reject: the owner declines a proposed title; the record keeps its title and the same title is not proposed again. 409 proposal_closed once decided; 400 not_title for other proposals. Owner only */
+        post: operations["rejectEnrichmentTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/enrichment/proposals/{id}/rollback": {
         parameters: {
             query?: never;
@@ -1478,9 +1571,12 @@ export interface components {
         };
         /** @description Предложение пакета /submit (check.Proposal). Связи — не предложения, а links (LinkProposal) */
         Proposal: {
-            /** @enum {string} */
+            /**
+             * @description atom. Устарело (до 0.3.0): entity — переводится в атом (entity_class → kind), в отчёте замечание deprecated_target
+             * @enum {string}
+             */
             target: "atom" | "entity";
-            /** @description Тело атома или сущности (AtomPayload, EntityPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка */
+            /** @description Тело атома (AtomPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка */
             payload: Record<string, never>;
             /**
              * Format: uuid
@@ -1583,7 +1679,10 @@ export interface components {
         };
         RecordSummary: {
             ref: string;
-            /** @enum {string} */
+            /**
+             * @description Всегда atom (поле останется до 0.3.0)
+             * @enum {string}
+             */
             target: "atom" | "entity";
             label: string;
             kind_or_class: string;
@@ -1778,10 +1877,10 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
             /**
-             * @description manual — a person's link; accepted — a machine link published after an independent review of two exact revisions; unknown — any other machine link (legacy or imported, no review record).
+             * @description manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record).
              * @enum {string}
              */
-            review_class?: "manual" | "accepted" | "unknown";
+            review_class?: "manual" | "accepted" | "reviewed" | "unknown";
         };
         ChangeEvent: {
             /** @enum {string} */
@@ -1911,6 +2010,18 @@ export interface components {
             /** @constant */
             format: "amem.card/1";
             entity: components["schemas"]["RefLabel"];
+            profile?: string | null;
+            templates?: string[];
+            fields: components["schemas"]["CardField"][];
+            extra?: Record<string, never>[];
+            summary: Record<string, never>;
+            ancestors?: components["schemas"]["RefLabel"][];
+        };
+        /** @description Свойства записи по профилю её вида: как Card, но запись — в поле record */
+        PropertyCard: {
+            /** @constant */
+            format: "amem.card/2";
+            record: components["schemas"]["RefLabel"];
             profile?: string | null;
             templates?: string[];
             fields: components["schemas"]["CardField"][];
@@ -2209,7 +2320,7 @@ export interface components {
              * @description Только у вида атома (scheme kind)
              * @enum {string}
              */
-            family?: "source" | "work";
+            family?: "source" | "work" | "object";
             /** @description Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code */
             aliases?: {
                 code: string;
@@ -2329,8 +2440,11 @@ export interface components {
             client: string;
             /** @description Exact model ID passed with --model */
             model: string;
-            /** @enum {string} */
-            source: "env" | "settings" | "default";
+            /**
+             * @description keeper — the keeper reviews its own proposals (checking by another model is off)
+             * @enum {string}
+             */
+            source: "env" | "settings" | "default" | "keeper";
             available: boolean;
             /** @description executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
             reason: string | null;
@@ -2361,6 +2475,34 @@ export interface components {
         };
         /** @enum {string} */
         ChatSlot: "linker" | "reviewer";
+        AgentProvider: {
+            /** @description claude | chatgpt | openai | opencode | antigravity */
+            id: string;
+            name: string;
+            /** @description Executor client: claude-code | codex | codex-api | opencode */
+            client: string;
+            installed: boolean;
+            account: {
+                /** @enum {string} */
+                state: "signed_in" | "api_key" | "signed_out" | "missing" | "unknown";
+                /** @description Account e-mail or organization when the CLI reports it */
+                label: string | null;
+            };
+        };
+        AgentProviders: {
+            providers: components["schemas"]["AgentProvider"][];
+        };
+        ProviderModels: {
+            provider: string;
+            /** @enum {string} */
+            source: "cli" | "api" | "aliases";
+            models: {
+                id: string;
+                label: string;
+                /** @description false — an alias; saving it stores the exact ID one minimal run reports */
+                exact: boolean;
+            }[];
+        };
         ChatAgents: {
             activity: {
                 /** @enum {string} */
@@ -2369,14 +2511,7 @@ export interface components {
             };
             enabled: boolean;
             paused: boolean;
-            clients: {
-                client: string;
-                model: string;
-                available: boolean;
-                reason?: string | null;
-                /** @description Supports independent model evidence for maintenance. */
-                observable?: boolean;
-            }[];
+            independent_review: boolean;
             agents: (components["schemas"]["MaintenanceExecutor"] & {
                 slot: components["schemas"]["ChatSlot"];
                 connected: boolean;
@@ -2423,6 +2558,8 @@ export interface components {
             enabled: boolean;
             /** @default false */
             allow_clarity: boolean;
+            /** @description «Проверять другой моделью»; off by default */
+            independent_review: boolean;
             paused: boolean;
             /** @enum {string} */
             state: "off" | "paused" | "idle" | "running";
@@ -2446,7 +2583,7 @@ export interface components {
             } | null;
             publication: {
                 enabled: boolean;
-                /** @description same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected */
+                /** @description agent_not_connected | same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned (same_model and model_unattested only with independent_review on) */
                 reason: string | null;
                 /** @description What the owner can do about it, in English */
                 label: string | null;
@@ -2469,10 +2606,6 @@ export interface components {
                 error: string | null;
             };
             runs: components["schemas"]["MaintenanceRun"][];
-            unsupported_executors: {
-                client: string;
-                reason: string;
-            }[];
         };
         UpdateStatus: {
             /** @description Текущая версия amemo */
@@ -2717,7 +2850,7 @@ export interface components {
             op: "classify" | "split" | "group" | "define" | "clarify";
             /** @enum {string} */
             state: "pending" | "applied" | "rejected" | "stale" | "withdrawn";
-            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, template_unmet, reviewer_rejected, … */
+            /** @description same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, owner_rejected, template_unmet, reviewer_rejected, … */
             pending_reason?: string | null;
             /** @description the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias */
             inputs: {
@@ -2728,7 +2861,7 @@ export interface components {
                 alias?: string;
                 generation?: number;
             }[];
-            /** @description classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason} */
+            /** @description classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}, or a proposed title clarify {atom, revision, field: label, lang, before, variants (1–3), reason} that the owner accepts (one variant) or rejects */
             body: {
                 [key: string]: unknown;
             };
@@ -2832,6 +2965,10 @@ export interface components {
         /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
         RoleScope: "all" | "mine" | "ai";
         StatusFilter: components["schemas"]["Status"][];
+        /**
+         * @deprecated
+         * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind
+         */
         EntityClass: string[];
     };
     requestBodies: {
@@ -3000,10 +3137,18 @@ export interface operations {
                 q: string;
                 kind?: components["parameters"]["Kind"];
                 status?: components["parameters"]["StatusFilter"];
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind
+                 */
                 entity_class?: components["parameters"]["EntityClass"];
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — атомы видов семьи object
+                 */
                 target?: "atom" | "entity";
                 limit?: number;
-                /** @description В пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of, до трёх уровней вниз). Атом — 400, нет такой сущности — 404 */
+                /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
@@ -3300,7 +3445,10 @@ export interface operations {
     listRecords: {
         parameters: {
             query?: {
-                /** @description Только атомы или только сущности; по умолчанию оба */
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object
+                 */
                 target?: "atom" | "entity";
                 /** @description scope.folder или его начало; «-» — без папки; пусто — все */
                 folder?: string;
@@ -3310,7 +3458,7 @@ export interface operations {
                 tag?: string[];
                 /** @description С папкой — и вложенные папки; false — только сама папка */
                 nested?: boolean;
-                /** @description Записи о сущности или объекте (ent:… или id объекта) */
+                /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
                 limit?: number;
                 cursor?: string;
@@ -3769,6 +3917,31 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getProperties: {
+        parameters: {
+            query?: {
+                ancestors?: boolean;
+            };
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyCard"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCard: {
         parameters: {
             query?: {
@@ -3785,6 +3958,9 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    Deprecation?: "true";
+                    /** @description Дата выпуска 0.3.0 (HTTP-date) */
+                    Sunset?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3985,6 +4161,10 @@ export interface operations {
     listTemplates: {
         parameters: {
             query?: {
+                /**
+                 * @deprecated
+                 * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object
+                 */
                 target?: "atom" | "entity";
             };
             header?: never;
@@ -4455,10 +4635,10 @@ export interface operations {
                  * @example {
                  *       "proposals": [
                  *         {
-                 *           "target": "entity",
+                 *           "target": "atom",
                  *           "payload": {
                  *             "ref": "@node",
-                 *             "entity_class": "artifact",
+                 *             "kind": "artifact",
                  *             "label": {
                  *               "ru": "Узел крепления"
                  *             }
@@ -4802,7 +4982,7 @@ export interface operations {
             content: {
                 "application/json": {
                     slot: components["schemas"]["ChatSlot"];
-                    /** @description client:exact-model or null to disconnect */
+                    /** @description client:model from the provider's list, or null to disconnect */
                     profile: string | null;
                     /** @description Enable processing after save and the vault schedule. Omitting this keeps the existing choice. */
                     process_new?: boolean;
@@ -4817,6 +4997,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentProviders: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProviders"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProviderModels: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Models */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderModels"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -4985,6 +5213,8 @@ export interface operations {
                     reviewer?: string | null;
                     /** @description Owner permission for independently reviewed wording edits. Off initially. */
                     allow_clarity?: boolean;
+                    /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
+                    independent_review?: boolean;
                 };
             };
         };
@@ -5632,6 +5862,60 @@ export interface operations {
         };
     };
     withdrawEnrichmentProposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: components["requestBodies"]["KindPinChange"];
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptEnrichmentTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description index of the accepted variant */
+                    choice: number;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rejectEnrichmentTitle: {
         parameters: {
             query?: never;
             header?: never;

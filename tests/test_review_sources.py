@@ -54,11 +54,11 @@ def note_entity(label="@e") -> dict:
 def changed(kb, revision_id) -> list[tuple]:
     """Пункты source_changed ревизии: (состояние, details, changeset_id, created_by)."""
     return kb.execute("SELECT state, details, changeset_id, created_by FROM review_item "
-                      "WHERE coalesce(atom_revision_id, entity_revision_id) = %s AND reason = 'source_changed' "
+                      "WHERE atom_revision_id = %s AND reason = 'source_changed' "
                       "ORDER BY created_at, id", (revision_id,)).fetchall()
 
 
-def test_new_version_queues_current_atom_and_entity(kb, store, docs):
+def test_new_version_queues_current_atom_and_object(kb, store, docs):
     write(docs, V1)
     a = send(kb, store, docs, note_atom()).records[0]
     e = send(kb, store, docs, note_entity()).records[0]
@@ -68,7 +68,7 @@ def test_new_version_queues_current_atom_and_entity(kb, store, docs):
     for rec in (a, e):
         assert changed(kb, rec["revision_id"]) == [("queued", expected, None, PERSON)]
     items = review.items(kb, reason="source_changed")
-    assert {(i["target"], i["record_id"]) for i in items} == {("atom", a["record_id"]), ("entity", e["record_id"])}
+    assert {(i["target"], i["record_id"]) for i in items} == {("atom", a["record_id"]), ("atom", e["record_id"])}
 
 
 def test_pending_edit_on_old_version_is_queued_too(kb, store, docs):

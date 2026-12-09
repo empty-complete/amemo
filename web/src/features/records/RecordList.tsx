@@ -8,13 +8,14 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { RECORD_MIME } from "../../app/shell/Folders";
+import { RECORD_MIME } from "../../app/shell/Library";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { StatusText } from "../../ui/StatusText";
 import { ExportForm } from "../bundles/ExportForm";
+import { recordPath } from "../record/ref";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
@@ -23,11 +24,7 @@ import "./records.css";
 type Summary = components["schemas"]["RecordSummary"];
 type Vocab = components["schemas"]["VocabEntry"][];
 
-export function recordPath(ref: string) {
-  return ref.startsWith("ent:")
-    ? ({ to: "/entity/$ref", params: { ref } } as const)
-    : ({ to: "/atom/$ref", params: { ref } } as const);
-}
+export { recordPath };
 
 /** Подпись вида или класса словами, с заглавной буквы: в словарях ядра подписи строчные («факт»).
  * На языке интерфейса, иначе на другом (pickText); нет в словаре — код как есть. */
@@ -43,13 +40,11 @@ export type Pick = { range: boolean };
 export function RecordRow({
   r,
   vocab,
-  classes,
   selected,
   onPick,
 }: {
   r: Summary;
   vocab?: Vocab;
-  classes?: Vocab;
   /** Есть — строку можно выбрать: флажок, Ctrl/⌘-щелчок, Shift-щелчок. */
   selected?: boolean;
   onPick?: (p: Pick) => void;
@@ -93,11 +88,7 @@ export function RecordRow({
       >
         <span className="main">
           <span className="line1">
-            <KindChip
-              kind={r.kind_or_class}
-              target={r.target}
-              label={kindLabel(r.target === "entity" ? classes : vocab, r.kind_or_class, i18n.language)}
-            />
+            <KindChip kind={r.kind_or_class} label={kindLabel(vocab, r.kind_or_class, i18n.language)} />
             <span className="ttl">{r.label}</span>
           </span>
           <span className="line2">
@@ -132,7 +123,6 @@ export function RecordList({
   const { t } = useTranslation();
   const list = useInfiniteQuery(q.recordPages(folder, filter));
   const vocab = useQuery(q.vocab("kind"));
-  const classes = useQuery(q.vocab("entity_class"));
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
   useEffect(() => {
@@ -235,7 +225,6 @@ export function RecordList({
                 key={r.ref}
                 r={r}
                 vocab={vocab.data}
-                classes={classes.data}
                 selected={onFilter ? all || sel.has(r.ref) : undefined}
                 onPick={onFilter ? (p) => pick(i, p) : undefined}
               />

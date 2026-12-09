@@ -11,9 +11,9 @@ async function openDetails() {
 }
 
 test.each([
-  [{ atoms: 0, entities: 0, objects: 0, links: 0 }, ["0", "0", "0", "0"]],
-  [{ atoms: 0, links: 12345 }, ["0", "Нет данных", "Нет данных", (12345).toLocaleString("ru")]],
-  [undefined, Array(4).fill("Нет данных")],
+  [{ atoms: 0, entities: 0, objects: 0, links: 0 }, ["0", "0", "0"]],
+  [{ atoms: 0, links: 12345 }, ["0", "Нет данных", (12345).toLocaleString("ru")]],
+  [undefined, Array(3).fill("Нет данных")],
 ])("preserves reported counts and missing fields: %j", async (counts, expected) => {
   server.use(http.get("/api/v1/base", () => HttpResponse.json({ ...base, counts })));
   await renderWithApp(<BasePage />, "/base");
@@ -28,7 +28,7 @@ test.each(["backups", "review/stats"])(
     await renderWithApp(<BasePage />, "/base");
     await openDetails();
     expect(await screen.findByRole("alert")).toHaveTextContent("Тестовая ошибка");
-    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("23");
+    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("31");
     expect(screen.getByRole("table", { name: "Пакеты" })).toHaveTextContent("meteo");
     const caption = path === "backups" ? "Записи по статусам" : "Бэкапы";
     expect(await screen.findByRole("table", { name: caption })).toBeVisible();
@@ -49,7 +49,7 @@ test("secondary tables distinguish a partial service response and an empty backu
   await renderWithApp(<BasePage />, "/base");
   await openDetails();
   const statuses = await screen.findByRole("table", { name: "Записи по статусам" });
-  expect(within(statuses).getByRole("row", { name: /Проверено/ })).toHaveTextContent("2Нет данных");
+  expect(within(statuses).getByRole("row", { name: /Проверено/ })).toHaveTextContent("2");
   expect(screen.getByRole("table", { name: "Очередь по причинам" })).toHaveTextContent("правка30");
   expect(screen.getByRole("table", { name: "Сверка источников" })).toHaveTextContent("Нет данных");
   expect(await screen.findByText("Резервных копий пока нет")).toBeVisible();
@@ -63,17 +63,12 @@ test("a failed base read offers a retry without displaying zero counts", async (
   expect(screen.getByRole("heading", { name: "О хранилище" })).toBeVisible();
   server.resetHandlers();
   fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
-  expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("23");
+  expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("31");
 });
 
-test("the ordinary sample overview reports all four stored categories", async () => {
+test("the ordinary sample overview reports all three stored categories", async () => {
   await renderWithApp(<BasePage />, "/base");
-  expect((await screen.findAllByRole("definition")).map((e) => e.textContent)).toEqual([
-    "23",
-    "8",
-    "2",
-    "10",
-  ]);
+  expect((await screen.findAllByRole("definition")).map((e) => e.textContent)).toEqual(["31", "2", "10"]);
 });
 
 test("slow diagnostics leave primary counts and independent technical details readable", async () => {
@@ -92,7 +87,7 @@ test("slow diagnostics leave primary counts and independent technical details re
     await openDetails();
     const diagnostics = await screen.findByRole("region", { name: "Диагностика проверки" });
     expect(within(diagnostics).getByRole("status")).toBeVisible();
-    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("23");
+    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("31");
     expect(await screen.findByRole("table", { name: "Бэкапы" })).toHaveTextContent(
       "amemo-2026-11-07T03-00.dump",
     );

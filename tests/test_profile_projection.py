@@ -70,7 +70,7 @@ def test_rebuild_drops_stale_property_rows(pg):
 def test_rebuild_adds_missing_about_and_derived(pg):
     """atom_about и atom_derived защищены от удаления: перестройка только добавляет недостающие строки."""
     db.prepare(pg)
-    done = records.commit(pg, [Item("entity", entity("@doc")),
+    done = records.commit(pg, [Item("atom", entity("@doc")),
                                Item("atom", {**_param("@base", value("mass", 3, "kg")), "about": ["@doc"]}),
                                Item("atom", {**_param("@calc", value("mass", 6, "kg")),
                                              "derived_from": ["@base"]})], agent="person:alice")
@@ -82,7 +82,7 @@ def test_rebuild_adds_missing_about_and_derived(pg):
         pg.execute(f"ALTER TABLE {table} DISABLE TRIGGER {table}_immutable")
         pg.execute(f"DELETE FROM {table}")
         pg.execute(f"ALTER TABLE {table} ENABLE TRIGGER {table}_immutable")
-    assert records.rebuild_projections(pg) == 2
+    assert records.rebuild_projections(pg) == 3          # три ревизии: документ — тоже атом
     assert set(pg.execute("SELECT * FROM atom_about").fetchall()) == about
     assert set(pg.execute("SELECT * FROM atom_derived").fetchall()) == derived
     records.rebuild_projections(pg)                                    # повтор не дублирует и не падает

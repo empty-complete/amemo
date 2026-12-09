@@ -16,6 +16,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
+import { familyFrom } from "../../ui/families";
 import { Icon } from "../../ui/icons";
 import { langString, pickText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
@@ -32,6 +33,17 @@ import { useSubmit } from "./useSubmit";
 import "./write.css";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
+
+/** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
+const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
+
+/** References in an «About» value: plain refs or {ref} objects. */
+const refsOf = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value
+        .map((v) => (typeof v === "string" ? v : (v as { ref?: unknown } | null)?.ref))
+        .filter((r): r is string => typeof r === "string")
+    : [];
 
 export interface RecordEditorProps {
   initial: Draft;
@@ -186,7 +198,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
-  const templates = useQuery(q.templates(p.initial.target));
+  const templates = useQuery(q.templates("atom"));
   const [d, setD] = useState<Draft>(p.initial);
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
@@ -218,7 +230,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const pickRef = useRef<(hit: Hit, via: "[[" | "@") => void>(() => {});
   pickRef.current = (hit, via) => {
     setLabels((prev) => ({ ...prev, [hit.ref]: hit.label }));
-    if (via === "@" && hit.ref.startsWith("ent:") && aboutKey) {
+    if (via === "@" && aboutKey) {
       setD((prev) => {
         const cur = (prev.values[aboutKey] as string[] | undefined) ?? [];
         if (cur.includes(hit.ref)) return prev;
@@ -229,14 +241,17 @@ export function RecordEditor(p: RecordEditorProps) {
     }
   };
   const suggest: Suggest = useMemo(() => {
-    const pick = async (target: "atom" | "entity", s: string) =>
-      ((await qc.fetchQuery(q.pick(target, s))).items ?? []).map((h) => ({
-        ref: h.ref,
-        label: h.label ?? h.ref,
-      }));
+    // объект — атом предустановленного вида (семья object): @ предлагает такие атомы, [[ — любые записи
+    const pick = async (s: string, objectsOnly = false) => {
+      const items = (await qc.fetchQuery(q.pick("atom", s))).items ?? [];
+      const kinds = objectsOnly ? await qc.fetchQuery(q.vocab("kind")).catch(() => undefined) : undefined;
+      return items
+        .filter((h) => !objectsOnly || !kinds || familyFrom(kinds, h.kind ?? "") === "object")
+        .map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+    };
     return {
-      records: (s) => pick("atom", s),
-      objects: (s) => pick("entity", s),
+      records: (s) => pick(s),
+      objects: (s) => pick(s, true),
       tags: async (s) =>
         (data(await api.GET("/vocab/{scheme}", { params: { path: { scheme: "tag" } } })) ?? [])
           .map((x) => x.code)
@@ -253,14 +268,9 @@ export function RecordEditor(p: RecordEditorProps) {
       ...new Set([...body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].map((m) => (m[1] ?? "").trim())),
     ].filter((l) => l && !have.has(l.toLowerCase()));
     for (const label of want) {
-      for (const target of ["atom", "entity"] as const) {
-        const items = (await qc.fetchQuery(q.pick(target, label)).catch(() => ({ items: [] }))).items ?? [];
-        const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase());
-        if (hit && hit.ref !== p.recordId) {
-          out[hit.ref] = hit.label ?? label;
-          break;
-        }
-      }
+      const items = (await qc.fetchQuery(q.pick("atom", label)).catch(() => ({ items: [] }))).items ?? [];
+      const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase());
+      if (hit && hit.ref !== p.recordId) out[hit.ref] = hit.label ?? label;
     }
     return out;
   };
@@ -329,9 +339,14 @@ export function RecordEditor(p: RecordEditorProps) {
     const resolve = (label: string) =>
       Object.entries(known).find(([, l]) => l.trim().toLowerCase() === label.trim().toLowerCase())?.[0];
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
-    const about = ((draft.values.about as string[]) ?? []).filter((r) => r.startsWith("ent:"));
+    const about = (draft.values.about as string[]) ?? [];
+    // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
+    const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
+    const sent = [...links, ...(p.extraLinks ?? [])].filter(
+      (l) => !(l.rel === "see_also" && named.has(l.dst)),
+    );
     submit(
-      { proposals: [proposal], links: [...links, ...(p.extraLinks ?? [])] },
+      { proposals: [proposal], links: sent },
       {
         label: draft.label,
         what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
@@ -390,6 +405,7 @@ export function RecordEditor(p: RecordEditorProps) {
         rows={1}
         aria-label={t("edit.title")}
         placeholder={t("edit.title_ph")}
+        title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
         value={d.label}
         aria-invalid={issues?.label ? true : undefined}
         onKeyDown={(e) => {
@@ -408,7 +424,6 @@ export function RecordEditor(p: RecordEditorProps) {
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker
-          target={d.target}
           value={d.kind}
           onConfigure={p.onConfigure}
           onChange={(nt: Template) => {

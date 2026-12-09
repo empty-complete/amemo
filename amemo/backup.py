@@ -66,9 +66,11 @@ FORMAT = 1
 KEEP = 14
 PG_MAJOR = 18                    # клиент не старше сервера: 18 читает и пишет и 16, и 18
 NAME = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z$")
-COUNTED = ("atom", "atom_revision", "entity", "entity_revision", "link", "source", "object", "object_version",
-           "atom_use", "changeset", "review_item", "verification", "atom_property", "import_history", "folder",
-           "folder_log", "task")
+COUNTED = ("atom", "atom_revision", "link", "source", "object", "object_version", "atom_use", "changeset",
+           "review_item", "verification", "atom_property", "import_history", "folder", "folder_log", "task")
+# Tables counted only until a migration removes them (objects-as-atoms, 0029): a dump taken before it restores into
+# a base that still has them, and restore compares the manifest with that base before the next start migrates it.
+COUNTED_UNTIL = {"0029_objects_as_atoms.sql": ("entity", "entity_revision")}
 # Tables counted only once their migration is applied: a dump taken before it restores into a base without them,
 # and restore compares the manifest counts with the restored base as a whole (link review lifecycle, 0014/0015).
 COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_review", "link_veto"),
@@ -318,6 +320,13 @@ def _inside(root: Path, rel: str, what: str) -> Path:
 # Дамп и манифест
 
 
+def counted_tables(applied: set[str], *, extended_counts: bool = True) -> tuple[str, ...]:
+    """Таблицы, чьи строки считает манифест базы с миграциями applied."""
+    since = COUNTED_SINCE | EXTENDED_COUNTS if extended_counts else COUNTED_SINCE
+    until = tuple(t for name, tables in COUNTED_UNTIL.items() if name not in applied for t in tables)
+    return COUNTED + until + tuple(t for name, tables in since.items() if name in applied for t in tables)
+
+
 def _facts(conn: psycopg.Connection, *, extended_counts: bool = True) -> dict:
     """base_id, миграции, числа записей и пробный запрос — в той же транзакции, что снимок дампа."""
     row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
@@ -326,8 +335,7 @@ def _facts(conn: psycopg.Connection, *, extended_counts: bool = True) -> dict:
     migrations = [{"name": name, "sha256": digest} for name, digest in
                   conn.execute("SELECT name, sha256 FROM schema_migrations ORDER BY name")]
     applied = {m["name"] for m in migrations}
-    since = COUNTED_SINCE | EXTENDED_COUNTS if extended_counts else COUNTED_SINCE
-    counted = COUNTED + tuple(t for name, tables in since.items() if name in applied for t in tables)
+    counted = counted_tables(applied, extended_counts=extended_counts)
     counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in counted}
     # пробный атом — тот, чья подпись (любого языка: amemo.lang.sql) даёт непустой полнотекстовый запрос и находит
     # его поисковый документ

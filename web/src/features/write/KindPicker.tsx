@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import type { Family } from "../../ui/families";
 import { Icon } from "../../ui/icons";
 import { LANGS, useText } from "../../ui/lang";
 import { kindsStore } from "../kinds/store";
@@ -12,22 +13,34 @@ const PACK_ORDER = (p: string) => (p === "core" ? 0 : p === "mine" ? 2 : 1);
 
 /** Вид записи плашкой; нажатие — список по пакетам с поиском и «настроить» (не ряд из всех видов: антипример v7). */
 export function KindPicker({
-  target,
   value,
   onChange,
   onConfigure,
   inline = false,
+  kinds,
+  family,
+  placeholder,
 }: {
-  target: "atom" | "entity";
   value: string;
   onChange: (t: Template) => void;
   onConfigure?: () => void;
   /** Внутри другого всплывающего окна — список раскрывается на месте, а не вторым окном. */
   inline?: boolean;
+  /** Только эти виды (правило поля kinds). */
+  kinds?: string[];
+  /** Только виды этой семьи (например, object — новый объект из поля «о чём»). */
+  family?: Family;
+  /** Подпись плашки, пока вид не выбран. */
+  placeholder?: string;
 }) {
   const { t } = useTranslation();
   const { text: shown } = useText();
-  const list = useQuery(q.templates(target));
+  const all = useQuery(q.templates());
+  const list = {
+    data: all.data?.filter(
+      (x) => (!kinds || kinds.includes(x.code)) && (!family || (x.family ?? "work") === family),
+    ),
+  };
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const cur = list.data?.find((x) => x.code === value);
@@ -40,6 +53,7 @@ export function KindPicker({
     for (const x of items) by.set(x.pack, [...(by.get(x.pack) ?? []), x]);
     return [...by.entries()].sort((a, b) => PACK_ORDER(a[0]) - PACK_ORDER(b[0]));
   }, [list.data, text]);
+  const current = shown(cur?.label) || value || placeholder || "";
   const packName = (p: string) =>
     p === "core" ? t("edit.pack_core") : p === "mine" ? t("edit.pack_mine") : p;
   const list_ = (
@@ -91,7 +105,7 @@ export function KindPicker({
   );
   const chip = (
     <>
-      {shown(cur?.label) || value}
+      {current}
       <Icon name="down" size={12} />
     </>
   );
@@ -103,7 +117,7 @@ export function KindPicker({
           className="pill kind kindbtn"
           data-family={cur?.family ?? "work"}
           aria-expanded={open}
-          aria-label={t("edit.kind_change", { kind: shown(cur?.label) || value })}
+          aria-label={t("edit.kind_change", { kind: current })}
           onClick={() => setOpen((o) => !o)}
         >
           {chip}
@@ -121,7 +135,7 @@ export function KindPicker({
       <Button
         className="pill kind kindbtn"
         data-family={cur?.family ?? "work"}
-        aria-label={t("edit.kind_change", { kind: shown(cur?.label) || value })}
+        aria-label={t("edit.kind_change", { kind: current })}
       >
         {chip}
       </Button>

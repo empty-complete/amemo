@@ -6,8 +6,8 @@ import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { KeeperSettings } from "../keeper/KeeperSettings";
 import { AgentChat } from "./AgentChat";
-import { AgentSettings } from "./AgentSettings";
 import { AgentStatusBar } from "./AgentStatusBar";
 import { GroupingProposal } from "./GroupingProposal";
 
@@ -19,36 +19,31 @@ afterEach(async () => {
   await i18n.changeLanguage("ru");
 });
 
-test("one personal keeper serves the panel and status bar, including when a separate reviewer is connected", async () => {
+test("one keeper chosen in settings serves the panel and the status bar", async () => {
   const user = userEvent.setup();
   await renderWithApp(
     <>
-      <AgentSettings />
+      <KeeperSettings />
       <AgentChat />
       <AgentStatusBar />
     </>,
   );
-  const first = await screen.findByRole("group", { name: /Personal agent/ });
-  await user.click(within(first).getByRole("button", { name: "Connect an agent" }));
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Default agent" }), "chatgpt");
+  const model = await screen.findByRole("combobox", { name: "Model" });
+  await waitFor(() =>
+    expect(within(model).getByRole("option", { name: "GPT-5.5 Codex" })).toBeInTheDocument(),
+  );
+  await user.selectOptions(model, "gpt-5.5-codex");
   const panel = await screen.findByRole("region", { name: "Vault keeper" });
   const conversation = within(panel);
   const input = await conversation.findByRole("textbox");
   await user.type(input, "Where did I record the time?{Enter}");
   expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
-  await user.click(screen.getByText("Independent review", { selector: "summary" }));
-  const second = await screen.findByRole("group", { name: /Independent reviewer/ });
-  await user.selectOptions(within(second).getByRole("combobox"), "claude-code");
-  await user.click(within(second).getByRole("button", { name: "Connect an agent" }));
-  await waitFor(() =>
-    expect(
-      within(screen.getByRole("group", { name: /Independent reviewer/ })).getByRole("button", {
-        name: "Disconnect",
-      }),
-    ).toBeVisible(),
-  );
+  expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
-  expect(bar).toHaveTextContent("Codex");
-  expect(bar).toHaveTextContent("Idle");
+  expect(within(bar).queryByRole("button")).toBeNull();
+  expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
+  expect(bar).toHaveTextContent("ChatGPT");
   expect(bar).not.toHaveTextContent("Claude");
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
@@ -76,7 +71,7 @@ test("shows source links on replies and leaves private history hidden from other
         activity: { state: "idle", reason: null },
         enabled: false,
         paused: false,
-        clients: [],
+        independent_review: false,
         agents: [
           {
             slot: "linker",

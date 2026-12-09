@@ -6,6 +6,10 @@ export interface QuickDraft {
   id: string;
   text: string;
   about: string | null;
+  /** Records picked from the suggestions for @ and + / [[ tokens that are still in the text: their label → ref.
+   * The text carries the tokens; this only remembers which record a picked label meant. The device copy holds a
+   * single about reference (amemo/drafts.py): the context or the first picked @ record. */
+  picked?: { ref: string; label: string; trigger: "mention" | "link" }[];
   /** Home drafts can be reopened only in the same vault and login. */
   homeScope?: string;
   files?: CaptureFile[];
@@ -69,6 +73,25 @@ export function publicText(text: string): string {
   return kept.join("");
 }
 
+/** Where the private spans are, tags included ([start, end) each): an unclosed span runs to the end. */
+export function privateRanges(text: string): [number, number][] {
+  let start = 0;
+  let depth = 0;
+  const out: [number, number][] = [];
+  for (const tag of text.matchAll(privateTag)) {
+    if (tag[1]) {
+      if (depth === 0) continue;
+      depth -= 1;
+      if (depth === 0) out.push([start, tag.index + tag[0].length]);
+    } else {
+      if (depth === 0) start = tag.index;
+      depth += 1;
+    }
+  }
+  if (depth) out.push([start, text.length]);
+  return out;
+}
+
 export function publicDraftText(draft: QuickDraft | null): string {
   // A service redaction of our public copy means the editor cannot identify all private spans.
   return draft && !draft.privateRemoved ? publicText(draft.text) : "";
@@ -107,7 +130,11 @@ export async function saveOnDevice(d: QuickDraft, slot: "ru" | "en"): Promise<st
   const res = await apiFetch(deviceUrl(d.id), {
     method: "PUT",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: d.text, slot, about: d.about }),
+    body: JSON.stringify({
+      text: d.text,
+      slot,
+      about: d.about ?? d.picked?.find((p) => p.trigger === "mention")?.ref ?? null,
+    }),
   });
   if (!res.ok) throw new Error(`device draft: HTTP ${res.status}`);
   const body = (await res.json()) as { saved?: string; updated?: string };

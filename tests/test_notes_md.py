@@ -1,4 +1,4 @@
-"""Заметки Markdown (amemo/notes_md.py): .md по папкам, объекты в «Объекты/», файлы источников под исходными
+"""Заметки Markdown (amemo/notes_md.py): .md по папкам, объект — такая же заметка, файлы источников под исходными
 именами, шапка с amemo_id, ссылки [[путь|название]], значения таблицей, связи; выгрузка через api.bundle_export."""
 import json
 import os
@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, bundle, check, db, folders, notes_md
+from amemo import api, bundle, check, db, folders, notes_md, records
 from amemo.check import Proposal
+from amemo.records import Item
 from check_support import atom, entity, source_md, value
 
 PACKS = Path(__file__).with_name("packs")
@@ -21,7 +22,7 @@ def world(pg, monkeypatch, store, docs):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
     db.prepare(pg)
     r = check.submit(pg, store, docs, [
-        Proposal("entity", entity("@s", cls="sensor")),
+        Proposal("atom", entity("@s", cls="sensor")),
         Proposal("atom", atom("@m", kind="parameter", about=["@s"], tags=["shared"],
                               sources=[source_md("заметка.md", "Масса 3 кг")],
                               content={"values": [value("mass", 3, "kg")]})),
@@ -29,7 +30,7 @@ def world(pg, monkeypatch, store, docs):
                               tags=["shared"], sources=None)),
     ], links=[{"rel": "see_also", "src": "@n", "dst": "@m"}], agent=PERSON)
     assert r.state == "approved", r.report
-    refs = {rec["label"]: f"{'atm' if rec['target'] == 'atom' else 'ent'}:{rec['record_id']}" for rec in r.records}
+    refs = {rec["label"]: f"atm:{rec['record_id']}" for rec in r.records}
     note = refs["@n"]                      # ключ ответа check.submit — @имя записи в пачке
     folders.move(pg, note, "Проекты/Кампус", agent=PERSON)
     return pg, refs, note
@@ -44,12 +45,14 @@ def test_notes_by_folders_with_sources_and_links(world, store, tmp_path):
     pg, refs, note = world
     out = tmp_path / "notes.zip"
     m = notes_md.export(pg, store=store, out=out, selection=bundle.Selection(tags=("shared",)), agent=PERSON)
-    assert m["format"] == notes_md.FORMAT and m["counts"] == {"notes": 2, "objects": 1, "files": 1}
+    assert m["format"] == notes_md.FORMAT and m["counts"] == {"notes": 3, "files": 1}
     files = read(out)
-    # заметка — в своей папке, объект без папки — в «Объекты/», файл источника — под исходным именем
+    # заметка — в своей папке, объект без папки — в корне, как заметка, файл источника — под исходным именем
     note_path = "Проекты/Кампус/Кронштейн крепится к закладной анкером (n).md"
     param_path = "Кронштейн крепится к закладной анкером (m).md"
-    assert {note_path, param_path, "Объекты/Документ s.md", "Источники/заметка.md", notes_md.MANIFEST} <= set(files)
+    assert {note_path, param_path, "Документ s.md", "Источники/заметка.md", notes_md.MANIFEST} <= set(files)
+    assert not [n for n in files if n.startswith(("Объекты/", "Objects/"))]
+    assert 'kind: "sensor"' in files["Документ s.md"] and "class:" not in files["Документ s.md"]
     text = files[note_path]
     head, body = text.split("---\n", 2)[1:]
     assert f'amemo_id: "{note}"' in head and 'kind: "note"' in head and 'tags: ["shared"]' in head
@@ -57,10 +60,10 @@ def test_notes_by_folders_with_sources_and_links(world, store, tmp_path):
     assert "- see_also: [[Кронштейн крепится к закладной анкером (m)|Кронштейн крепится к закладной анкером (m)]]" \
         in body
     param = files[param_path]
-    assert 'about: ["[[Объекты/Документ s|Документ s]]"]' in param
+    assert 'about: ["[[Документ s|Документ s]]"]' in param
     assert "| mass | 3 | kg |" in param
     assert "- [[Источники/заметка.md]] — «Масса 3 кг»" in param
-    assert json.loads(files[notes_md.MANIFEST])["counts"]["notes"] == 2
+    assert json.loads(files[notes_md.MANIFEST])["counts"]["notes"] == 3
 
 
 def test_same_names_and_unsafe_signs():
@@ -104,7 +107,7 @@ def test_round_trip_and_obsidian_vault(world, store, docs, tmp_path):
         z.extractall(root)
     assert notes_md.is_notes(root) and notes_md.inspect(root)["counts"] == {"notes": 3, "with_id": 3}
     plan = notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=True)
-    assert plan["counts"] == {"new": 0, "changed": 0, "same": 2, "skipped": 1}
+    assert plan["counts"] == {"new": 0, "changed": 0, "same": 3, "skipped": 0}
     path = root / "Проекты/Кампус/Кронштейн крепится к закладной анкером (n).md"
     path.write_text(path.read_text(encoding="utf-8").replace("Общая заметка.", "Общая заметка, правка."),
                     encoding="utf-8")
@@ -114,10 +117,25 @@ def test_round_trip_and_obsidian_vault(world, store, docs, tmp_path):
     (root / ".obsidian").mkdir()
     (root / ".obsidian" / "workspace.md").write_text("служебное", encoding="utf-8")
     done = notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=False)
-    assert done["counts"] == {"new": 1, "changed": 1, "same": 1, "skipped": 1} and done["changeset_id"]
+    assert done["counts"] == {"new": 1, "changed": 1, "same": 2, "skipped": 0} and done["changeset_id"]
     row = pg.execute("SELECT r.payload->'body'->>'ru' FROM atom_current r WHERE r.atom_id = %s",
                      (note.split(":", 1)[1],)).fetchone()
     assert row[0].startswith("Общая заметка, правка.")
     idea = pg.execute("SELECT a.folder, r.payload->>'kind', r.payload->'tags' FROM atom a "
                       "JOIN atom_current r ON r.atom_id = a.id WHERE r.payload->'label'->>'ru' = 'Идея'").fetchone()
     assert idea == ("Входящие", "note", ["наука"])
+
+
+def test_object_is_an_ordinary_note_in_its_folder(pg, store, tmp_path):
+    db.prepare(pg)
+    made = records.commit(pg, [Item("atom", {"kind": "project", "label": {"ru": "Альфа"}})], agent=PERSON)
+    ref = f"atm:{made.revisions[0].record_id}"
+    folders.move(pg, ref, "Проекты", agent=PERSON)
+    out = tmp_path / "notes.zip"
+    manifest = notes_md.export(pg, store=store, out=out, selection=bundle.Selection(refs=(ref,)), agent=PERSON,
+                               with_files=False)
+    files = read(out)
+    assert "Проекты/Альфа.md" in files and not [n for n in files if n.startswith(("Объекты/", "Objects/"))]
+    text = files["Проекты/Альфа.md"]
+    assert f'amemo_id: "{ref}"' in text and 'kind: "project"' in text and "class:" not in text
+    assert manifest["counts"] == {"notes": 1, "files": 0}

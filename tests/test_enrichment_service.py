@@ -263,3 +263,39 @@ def test_reviewed_alias_through_mcp_is_found_by_ordinary_lookup_and_rolls_back(s
     kinds = owner.get(f"{V1}/vocab/kind").json()
     assert next(k for k in kinds if k["code"] == "note")["aliases"] == []
     assert owner.get(f"{V1}/records", params={"kind": "thought"}).json()["items"] == []
+
+
+def test_owner_takes_or_declines_a_proposed_title_over_http(serve, kb):
+    import uuid
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Run:
+        run_id: uuid.UUID
+        role: str
+        model: str | None
+        model_source: str
+
+    def propose(ref, *variants):
+        return enrichment.propose(kb, principal=Run(uuid.uuid4(), "linker", None, "unknown"), op="clarify", body={
+            "atom": ref, "revision": 1, "field": "label", "lang": "ru", "before": ref_label[ref],
+            "variants": list(variants), "reason": "a claim reads better"})
+
+    a, b = note(kb, "a", "Лучше понемногу каждый день."), note(kb, "b", "Как найти место в книге")
+    ref_label = {a: "a", b: "b"}
+    first, second = propose(a, "Регулярность важнее объёма", "Малый шаг каждый день"), propose(b, "Как найти место?")
+    client = serve()
+    problem(client.post(f"{V1}/enrichment/proposals/{first['id']}/accept", json={"choice": 0}), 403, "forbidden")
+    owner = person(client)
+    body = {"choice": 1}
+    contract.check_request(body, "/enrichment/proposals/{id}/accept", "post")
+    done = contract.check(owner.post(f"{V1}/enrichment/proposals/{first['id']}/accept", json=body),
+                          "/enrichment/proposals/{id}/accept", "post")
+    assert done["state"] == "applied" and done["result"]["label"] == "Малый шаг каждый день"
+    assert owner.get(f"{V1}/records/{a}").json()["payload"]["label"]["ru"] == "Малый шаг каждый день"
+    kept = contract.check(owner.post(f"{V1}/enrichment/proposals/{second['id']}/reject", json={}),
+                          "/enrichment/proposals/{id}/reject", "post")
+    assert kept["state"] == "rejected" and kept["pending_reason"] == "owner_rejected"
+    assert owner.get(f"{V1}/records/{b}").json()["payload"]["label"]["ru"] == "b"
+    problem(owner.post(f"{V1}/enrichment/proposals/{second['id']}/accept", json={"choice": 0}), 409,
+            "proposal_closed")

@@ -24,7 +24,8 @@ def _with_template(tmp_path, body, requires=True):
 
 
 def _entity_template(**extra):
-    return {"code": "t", "version": "1.0.0", "target": "entity", **extra}
+    """Шаблон-профиль: у любого шаблона атома (target atom) может быть раздел parameters."""
+    return {"code": "t", "version": "1.0.0", "target": "atom", **extra}
 
 
 def test_ontology_pack_loads():
@@ -46,10 +47,10 @@ def test_bad_parameters_name_file(tmp_path, parameters, message):
     assert "t.yaml" in str(e.value)
 
 
-def test_parameters_only_for_entities(tmp_path):
-    body = {"code": "t", "version": "1.0.0", "target": "atom", "parameters": [{"property": "mass"}]}
+def test_parameters_not_for_link_templates(tmp_path):
+    body = {"code": "t", "version": "1.0.0", "target": "link", "parameters": [{"property": "mass"}]}
     root = _with_template(tmp_path, body)
-    with pytest.raises(packs.PackError, match="parameters — only for templates with target entity"):
+    with pytest.raises(packs.PackError, match="parameters — only for atom templates"):
         packs.load_packs([packs.CORE_PACK, QUANTITIES, root])
 
 
@@ -57,14 +58,15 @@ def test_parameters_merge_by_property(pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(QUANTITIES), str(ONTOLOGY)]))
     db.prepare(pg)
     active = templates.active(pg)
-    rules = templates.rules_for(active, "entity", "sensor")
+    rules = templates.rules_for(active, "atom", "sensor")           # пакет ontology: прежний target entity
     assert [r["property"] for r in rules.parameters] == ["mass", "temperature", "length"]
     temperature = rules.parameters[1]
     assert temperature["required"] is True and temperature["origin"] == "measured"
     assert "default" not in temperature                      # правило потомка заменяет правило предка целиком
     assert rules.parameter_origins["temperature"] == "sensor@1.0.0"
     assert rules.parameter_origins["mass"] == "device@1.0.0"
-    assert templates.rules_for(active, "entity", "document").parameters == ()
+    assert rules.templates[-3:] == ("object@1.0.0", "device@1.0.0", "sensor@1.0.0")
+    assert templates.rules_for(active, "atom", "document").parameters == ()
 
 
 def _with_properties(tmp_path, parameters):

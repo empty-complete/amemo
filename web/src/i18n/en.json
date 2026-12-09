@@ -1,18 +1,7 @@
 {
   "chat": {
-    "settings": "Vault keeper",
     "title": "Vault keeper",
-    "linker": "Personal agent",
-    "reviewer": "Independent reviewer",
-    "client": "Client",
-    "model": "Exact model ID",
-    "connectionsHelp": "Choose the local client you have signed in to. One personal agent can find notes, report vault totals and suggest changes. It receives your question, recent conversation and the matching non-private excerpts.",
-    "missing": "{{client}} was not found on the service computer. Install the client and sign in from its terminal.",
-    "managed": "The service environment manages this connection.",
-    "process": "Process new notes on save and enable the daily pass",
-    "save": "Save",
     "connect": "Connect an agent",
-    "disconnect": "Disconnect",
     "offline": "The service is offline",
     "owner": "Agent connections and conversations are available to the vault owner.",
     "loading": "Loading…",
@@ -24,7 +13,7 @@
     "clear": "Clear conversation",
     "confirmClear": "Delete the messages in this chat?",
     "cancel": "Cancel",
-    "empty": "Connect your personal agent to find a thought, see vault statistics or suggest how to organize recent notes.",
+    "empty": "Connect an agent to find thoughts, see statistics and tidy up notes. The keeper suggests links with a reason — you decide.",
     "close": "Close vault keeper",
     "sources": "Notes consulted",
     "errors": {
@@ -34,19 +23,12 @@
       "no_grouping": "This proposal is no longer available in this conversation.",
       "auth_required": "Sign in to the selected client on the service computer and try again.",
       "usage_limit": "This model has reached its limit. Try again later or choose another agent.",
-      "model_unavailable": "This model is unavailable. Check its ID in Settings.",
-      "agent_changed": "The connection has changed. Open Settings and select the agent again.",
+      "model_unavailable": "This model is unavailable. Choose another in the keeper settings.",
+      "agent_changed": "The connection changed. Open the keeper settings.",
       "chat_busy": "The agent is already answering in this chat. Try again when it finishes.",
-      "client_error": "The client did not return an answer. Check the local client's sign-in and version.",
+      "client_error": "The agent did not reply. Check the provider sign-in.",
       "timeout": "The agent took too long to reply. Try sending again."
     },
-    "reviewerOptions": "Independent review",
-    "clientUpdate": "Update the client to a version with standalone support (OpenCode 2 or a recent Codex CLI).",
-    "apiKeyRequired": "Set OPENAI_API_KEY in the amemo service environment to use this connection.",
-    "apiBilling": "This connection bills your OpenAI API account.",
-    "unattestedClient": "For automatic publication choose Codex (OpenAI API) or Claude Code for both roles, with two different models.",
-    "reviewerHelp": "The reviewer checks proposed changes before publication. Choose a different exact model with verifiable model identity.",
-    "defaultHelp": "Existing background profile: {{profile}}. Connect a personal agent to use it in the keeper panel.",
     "tasks": "Vault tasks",
     "statistics": "Vault statistics",
     "organize": "Suggest groupings",
@@ -59,7 +41,6 @@
       "created": "Group created.",
       "open": "Show group on map"
     },
-    "processVault": "Manage background work",
     "counts": {
       "atoms": "Atoms",
       "entities": "Entities",
@@ -81,24 +62,24 @@
       "organizing": "Organizing notes…",
       "statistics": "Reading vault statistics…",
       "error": "Last operation failed",
-      "reviewing": "Awaiting independent review…",
+      "reviewing": "Checking links…",
       "background_error": "Last vault pass failed"
     },
     "runPass": "Run a vault pass",
-    "passHelp": "Find connections and propose changes to notes. Eligible changes can be published after independent review.",
+    "passHelp": "Looks for links between notes and checks them in a separate run.",
     "passRequested": "Pass requested."
   },
   "speech": {
     "title": "Dictation",
     "models": "Transcription models",
-    "privacy": "Recordings are transcribed on the computer running your amemo service. Only the transcript is added to your draft. Up to three minutes per recording.",
+    "privacy": "Transcribed locally, up to 3 minutes at a time",
     "language": "Spoken language",
     "auto": "Auto-detect Russian or English",
     "megabytes": "About {{size}} MB",
     "active": "In use",
     "use": "Use model",
     "download": "Download",
-    "custom": "Other multilingual CTranslate2 Whisper model on Hugging Face",
+    "custom": "Other Whisper model (CTranslate2)",
     "downloading": "Downloading {{model}}…",
     "loading": "Loading dictation settings…",
     "idle": "Dictate a thought",
@@ -141,17 +122,14 @@
   },
   "capture": {
     "greetByName": "{{greeting}}, {{name}}",
-    "workspace": "Home",
-    "library": "Library",
     "morning": "Good morning",
     "afternoon": "Good afternoon",
     "evening": "Good evening",
     "night": "Good evening",
-    "placeholder": "What would you like to remember?",
+    "placeholder": "One thought, in your own words",
     "save": "Remember",
     "saved": "Thought saved",
     "open": "Open note",
-    "chat": "Vault keeper",
     "readOnly": "Browse notes",
     "backToCapture": "Back to capture",
     "reconnect": "Reconnect to your vault"
@@ -172,7 +150,11 @@
     "bundles": "Bundles",
     "sections": "Sections",
     "back": "Back",
-    "forward": "Forward"
+    "forward": "Forward",
+    "capture": "Capture",
+    "library": "Library",
+    "collapse": "Collapse the column",
+    "expand": "Expand the column"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
@@ -182,7 +164,6 @@
     "moved_many_few": "{{count}} records moved to “{{to}}”",
     "moved_many_many": "{{count}} records moved to “{{to}}”",
     "moved_many_other": "{{count}} records moved to “{{to}}”",
-    "title": "Folders",
     "all": "All records",
     "tags": "Tags",
     "unfiled": "No folder",
@@ -202,12 +183,12 @@
     "name": "Folder name",
     "move_title": "Move to",
     "drag": "Drag onto a folder on the left",
-    "width": "Folder panel width",
+    "width": "Column width",
     "new_note": "New note",
     "open_list": "Open as list",
     "all_list": "All records as list",
     "collapse": "Collapse all folders",
-    "root_menu": "Folder panel: actions"
+    "root_menu": "Library: actions"
   },
   "records": {
     "empty": "Nothing here yet. Agents write to the base over MCP, and you can write the first note.",
@@ -315,28 +296,18 @@
   },
   "settings": {
     "profile": "Profile",
-    "displayName": "What should we call you?",
+    "displayName": "Name",
     "namePlaceholder": "Your name",
-    "nameHint": "Used in the greeting on this device.",
-    "folder_depth": "Folder nesting",
-    "folder_depth_hint": "How many folder levels can be created. Nested folders that already exist are always shown.",
-    "depth_1": "One level",
-    "depth_2": "Two levels",
-    "depth_3": "Three levels",
     "title": "Settings",
     "theme": "Theme",
     "language": "Language",
     "who": "Signed in as",
     "service": "Service",
     "version": "amemo version",
-    "sky_label": "Memory Map label length",
-    "sky_label_hint": "Choose how many characters to show on the map. Select a record to see its full title.",
-    "sky_label_n": "{{n}} characters",
-    "new_in": "Where new records go",
-    "new_in_root": "Empty — the root",
-    "new_in_hint": "A folder path, as in Obsidian, e.g. “Inbox” or “Projects/Campus”. Empty means the root. A missing folder appears with the first note. Agents' records go to the root.",
+    "mention_kind": "@ marks",
+    "new_in": "Folder for new records",
+    "new_in_root": "Root",
     "base_unnamed": "unnamed",
-    "s_general": "General",
     "s_appearance": "Appearance",
     "s_files": "Files and links",
     "s_hotkeys": "Hotkeys",
@@ -345,20 +316,14 @@
     "sections": "Settings sections",
     "search": "Search settings",
     "nothing": "No such setting",
-    "open": "Settings",
     "key_edit": "Read ⇄ edit a record",
     "key_save": "Save",
     "key_search": "Search",
     "key_collapse": "Collapse all folders",
     "core": {
-      "sky.home": "Memory Map",
-      "sky.record": "Neighbourhood on a record",
-      "sky.entity": "Map on the object page"
-    },
-    "core_hint": {
-      "sky.home": "Show the graph of notes and their links.",
-      "sky.record": "The Neighbourhood tab in the record's right panel.",
-      "sky.entity": "The object’s neighbourhood in the right column."
+      "map.home": "Memory Map",
+      "map.record": "Neighbourhood on a record",
+      "map.entity": "Map on the object page"
     }
   },
   "theme": {
@@ -467,8 +432,11 @@
       "tags": "Labels for filters and bundles. Click a tag for all records with it.",
       "basis": "What the claim rests on when it is not a quote from a source: the author's word, a method default or an assumption.",
       "by": "Who recorded the current revision: a person or a model. For a model, its confidence.",
-      "qualifier": "A property of this record's own, added while editing or in the kind settings."
-    }
+      "qualifier": "A property of this record's own, added while editing or in the kind settings.",
+      "label": "Name the thought as a claim someone could argue with"
+    },
+    "properties": "Properties",
+    "mentions": "Mentions"
   },
   "source": {
     "panel": "Source",
@@ -644,7 +612,7 @@
     "none": "Nothing found",
     "mineRemove": "Mine: remove"
   },
-  "sky": {
+  "map": {
     "record_links": "Links · {{total}} total",
     "on_map": "On this map: {{count}}",
     "no_map_links": "This record has no links on this map.",
@@ -659,7 +627,7 @@
     "close": "Close",
     "three": "3D",
     "three_off": "3D is not available in this browser",
-    "empty": "Nothing around here yet.",
+    "empty": "No links yet. They appear when there is a reason.",
     "announce": "Selected: {{kind}} “{{label}}”, {{status}}, links: {{degree}}",
     "open": "Open",
     "around": "Neighbourhood",
@@ -697,7 +665,6 @@
     "f_object": "Objects",
     "f_pending": "Awaiting a decision",
     "legend": "Legend",
-    "l_object": "object",
     "l_pending": "awaiting a decision",
     "keys": "Arrow keys follow links · Enter opens the record · Esc clears selection",
     "empty": "The base is empty. Agents write to it over MCP or the CLI, and you can write the first note.",
@@ -815,6 +782,10 @@
   "quick": {
     "title": "New thought",
     "text": "Write a thought",
+    "about": "About: {{what}}",
+    "found": "Recognised",
+    "link": "Link: {{what}}",
+    "not_found": "Not found: {{what}}",
     "done": "Done",
     "drafts": "Drafts",
     "retry": "Retry",
@@ -837,7 +808,8 @@
     "retry_device": "Retry saving on this device",
     "held": "Needs your decision",
     "held_hint": "These thoughts stayed on this device because their key is used by another record. Open one to save it as new, or discard it.",
-    "discard": "Discard"
+    "discard": "Discard",
+    "hint": "@ {{kind}}, # tag, [[ link to a note"
   },
   "pick": {
     "title": "Source",
@@ -865,8 +837,6 @@
   "catalogue": {
     "title": "Atom types",
     "manage": "Manage templates",
-    "open": "Open catalogue",
-    "hint": "Choose a type to see its records.",
     "empty": "The vocabulary has no atom types yet.",
     "unknown": "Record count unavailable",
     "meanings": {
@@ -1019,7 +989,7 @@
     "refuted": "rejected",
     "already": "Already resolved: {{who}}",
     "keys": "J K move · Y confirm · N reject · S skip",
-    "sky": "Neighbourhood",
+    "map": "Neighbourhood",
     "toast_confirmed": "Confirmed",
     "toast_refuted": "Rejected",
     "code": {
@@ -1114,7 +1084,7 @@
     "build": "Build bundle",
     "building": "Building",
     "done": "Bundle built",
-    "counts": "{{atoms}} records · {{entities}} objects · {{links}} links · {{objects}} files",
+    "counts": "{{atoms}} records · {{links}} links · {{objects}} files",
     "download": "Download zip",
     "report": "Open report",
     "again": "Build another",
@@ -1167,8 +1137,7 @@
     "remember": "Remember on this device",
     "enter": "Sign in",
     "rejected": "The token did not work: a typo, or it was revoked. Ask the owner for a new one.",
-    "leave": "Sign out",
-    "leave_hint": "The token will be erased from this device."
+    "leave": "Sign out"
   },
   "updates": {
     "title": "Version and updates",
@@ -1179,8 +1148,8 @@
     "install": "Update now",
     "auto": "Update automatically",
     "check": "Check now",
-    "manual_docker": "amemo runs in Docker: the service does not update itself — update the image.",
-    "manual_source": "amemo is installed from source or not from PyPI: update it the same way.",
+    "manual_docker": "In Docker, update the image",
+    "manual_source": "Update the way you installed amemo",
     "release": "Release {{v}}",
     "state_idle": "No update in progress",
     "state_checking": "Checking for updates",
@@ -1192,7 +1161,7 @@
     "badge_details": "View update details in Settings",
     "reload_text": "amemo was updated to {{v}} — reload the page",
     "reload": "Reload",
-    "locked": "The amemo app installs updates: turn automatic updates on or off in the amemo tray icon menu, «Update automatically»."
+    "locked": "Auto-update is in the amemo tray menu"
   },
   "window": {
     "minimize": "Minimize",
@@ -1325,7 +1294,7 @@
       "bundle_object_conflict": "A file of the bundle does not match the base",
       "maintenance_running": "A pass is already running.",
       "model_unpinned": "An exact model ID is needed, not an alias.",
-      "executor_unsupported": "This program cannot run background passes."
+      "executor_unsupported": "This agent does not run background work."
     }
   },
   "roles": {
@@ -1338,26 +1307,26 @@
     "scope_all": "All authors",
     "scope_mine": "Mine",
     "scope_ai": "AI",
-    "rule": "{{scope}} · rules {{rules}}",
+    "note": "{{scope}} · only confirmed links count",
     "stage_seed": "Seed",
     "stage_sprout": "Sprout",
     "stage_tree": "Tree",
-    "neighbours_one": "{{count}} verified semantic neighbour",
-    "neighbours_other": "{{count}} verified semantic neighbours",
-    "no_neighbours": "No verified semantic neighbours yet",
-    "unreviewed_one": "{{count}} more only through an unreviewed machine link (not counted)",
-    "unreviewed_other": "{{count}} more only through unreviewed machine links (not counted)",
-    "group_one": "In a cyclic group of {{count}} thought",
-    "group_other": "In a cyclic group of {{count}} thoughts",
-    "core_one": "In a tight core of {{count}} thought",
-    "core_other": "In a tight core of {{count}} thoughts",
-    "bridge_one": "Bridge between {{count}} cyclic group",
-    "bridge_other": "Bridge between {{count}} cyclic groups",
-    "show_paths": "Show cycles and paths",
+    "neighbours_one": "Linked to {{count}} thought",
+    "neighbours_other": "Linked to {{count}} thoughts",
+    "no_neighbours": "No confirmed links yet",
+    "unreviewed_one": "{{count}} more through an AI link awaiting review",
+    "unreviewed_other": "{{count}} more through AI links awaiting review",
+    "group_one": "In a loop of {{count}} thought",
+    "group_other": "In a loop of {{count}} thoughts",
+    "core_one": "In a dense knot of {{count}} thought",
+    "core_other": "In a dense knot of {{count}} thoughts",
+    "bridge_one": "Connects {{count}} loop",
+    "bridge_other": "Connects {{count}} loops",
+    "show_paths": "Show loops and paths",
     "group_size_one": "{{count}} thought",
     "group_size_other": "{{count}} thoughts",
     "path": "Path: {{steps}}",
-    "cycle": "Cycle: {{steps}}",
+    "cycle": "Loop: {{steps}}",
     "stale": "The graph changed. The role is being read again.",
     "author_owner": "Author: you",
     "author_agent": "Author: AI",
@@ -1365,25 +1334,26 @@
     "author_unknown": "Author: not recorded",
     "stats": "Graph statistics",
     "stat_atoms": "Thoughts",
-    "stat_pairs": "Verified neighbour pairs",
-    "stat_isolated": "Without verified neighbours",
-    "stat_groups": "Cyclic groups",
-    "stat_twoCore": "In the 2-core (after peeling leaves)",
-    "stat_tightCore": "In tight cores",
-    "stat_bridges": "Bridges between groups",
-    "stat_unreviewed": "Unreviewed machine pairs (not counted)",
-    "neighbours_few": "{{count}} verified semantic neighbours",
-    "neighbours_many": "{{count}} verified semantic neighbours",
-    "unreviewed_few": "{{count}} more only through unreviewed machine links (not counted)",
-    "unreviewed_many": "{{count}} more only through unreviewed machine links (not counted)",
-    "group_few": "In a cyclic group of {{count}} thoughts",
-    "group_many": "In a cyclic group of {{count}} thoughts",
-    "core_few": "In a tight core of {{count}} thoughts",
-    "core_many": "In a tight core of {{count}} thoughts",
-    "bridge_few": "Bridge between {{count}} cyclic groups",
-    "bridge_many": "Bridge between {{count}} cyclic groups",
+    "stat_pairs": "Confirmed links",
+    "stat_isolated": "Without confirmed links",
+    "stat_groups": "Closed loops",
+    "stat_twoCore": "Not at a loose end",
+    "stat_tightCore": "In dense knots",
+    "stat_bridges": "Bridges between loops",
+    "stat_unreviewed": "AI links awaiting review",
+    "neighbours_few": "Linked to {{count}} thoughts",
+    "neighbours_many": "Linked to {{count}} thoughts",
+    "unreviewed_few": "{{count}} more through AI links awaiting review",
+    "unreviewed_many": "{{count}} more through AI links awaiting review",
+    "group_few": "In a loop of {{count}} thoughts",
+    "group_many": "In a loop of {{count}} thoughts",
+    "core_few": "In a dense knot of {{count}} thoughts",
+    "core_many": "In a dense knot of {{count}} thoughts",
+    "bridge_few": "Connects {{count}} loops",
+    "bridge_many": "Connects {{count}} loops",
     "group_size_few": "{{count}} thoughts",
-    "group_size_many": "{{count}} thoughts"
+    "group_size_many": "{{count}} thoughts",
+    "stage_seed_hint": "Seed — no links yet. What you return to grows."
   },
   "derived": {
     "title": "Parts and groups",
@@ -1515,72 +1485,15 @@
     "map_clear": "Clear highlight"
   },
   "maintenance": {
-    "clarity_toggle": "Allow AI to clarify wording",
-    "clarity_hint": "A second agent reviews each small edit. The original stays in version history.",
-    "title": "Background linking",
-    "lead": "An agent reads new and changed notes and proposes links between thoughts. A second, independent model checks each proposal against both texts. Only accepted links reach the map; nothing waits for you.",
-    "absent": "This amemo service does not offer background linking.",
-    "state": {
-      "off": "Off",
-      "paused": "Paused",
-      "idle": "On, waiting for the next pass",
-      "running": "A pass is running"
-    },
-    "state_hint": {
-      "off": "No agent reads your notes in the background. Links you make yourself work as usual.",
-      "paused": "Passes are skipped until you resume. Changed notes are picked up afterwards.",
-      "idle": "The next pass reads notes changed since the last successful one.",
-      "running": "This page updates when the pass finishes."
-    },
-    "h_last": "Last pass",
-    "h_review": "Independent review",
-    "h_waiting": "Waiting proposals",
-    "h_schedule": "Schedule",
-    "never": "No pass has run yet.",
-    "last_success": "Last successful pass:",
     "result": {
       "done": "Finished",
       "failed": "Failed; the same notes are read again next time",
       "skipped": "Skipped; the same notes are read again next time",
-      "refused": "Did not start: the current setup cannot give an independent review",
+      "refused": "Did not start: check the keeper connection",
       "paused": "Paused; nothing ran",
       "lease_held": "Another pass was already running",
       "running": "Running"
     },
-    "review_on": "Links are published after a check by a different, verified model.",
-    "review_off": "Links cannot be published right now. Proposals wait; nothing is lost.",
-    "role": {
-      "linker": "Proposes links",
-      "reviewer": "Reviews independently"
-    },
-    "source": {
-      "env": "set by an environment variable",
-      "settings": "chosen in settings",
-      "default": "default"
-    },
-    "unavailable": "Unavailable",
-    "not_configured": "Not configured",
-    "waiting_none": "No proposals are waiting.",
-    "waiting_review": "waiting for the reviewer",
-    "waiting_hint": "They are retried automatically on the next pass. You do not need to review them.",
-    "schedule_on": "A system schedule is installed ({{platform}}).",
-    "schedule_off": "Turning on also installs a daily system schedule for this vault; turning off removes it.",
-    "schedule_missing": "Turned on, but the daily system schedule is not installed: passes run only when started here or from the command line.",
-    "schedule_error": "The daily system schedule could not be installed. The system said:",
-    "schedule_retry": "Retry installing the schedule",
-    "enable": "Turn on",
-    "disable": "Turn off",
-    "pause": "Pause",
-    "resume": "Resume",
-    "run_now": "Run a pass now",
-    "run_started": "The pass has started.",
-    "read_only": "Only the owner with write access can change background linking.",
-    "choose": "Choose models",
-    "choose_hint": "Enter program:exact-model, for example claude-code:claude-sonnet-5-5. The reviewer must use a different exact model and a program that reports it. Leave empty for the default.",
-    "env_locked": "A value set by an environment variable takes precedence over this choice.",
-    "save_executors": "Save models",
-    "default_executors": "Use defaults",
-    "saved": "Saved.",
     "run_state": {
       "running": "running",
       "done": "finished",
@@ -1592,20 +1505,15 @@
       "claimed": "model only claimed",
       "unknown": "model unknown"
     },
-    "unsupported": "Programs that cannot run background passes",
-    "unsupported_why": {
-      "cowork": "Cowork runs the local amemo connection only in an open Claude app session.",
-      "claude-code-cloud": "Cloud routines cannot reach your local database."
-    },
     "reason": {
       "disabled": "Background linking is turned off.",
       "paused": "Paused by the owner; nothing ran.",
-      "same_model": "The proposer and the reviewer use the same model. Choose a reviewer with a different exact model.",
-      "model_unattested": "Automatic publication needs two different observed models. Choose Codex (OpenAI API) or Claude Code for both roles. Pending proposals remain available.",
-      "model_unpinned": "An exact model ID is needed, not an alias such as opus.",
-      "executor_unsupported": "This program cannot run background passes. Use Claude Code or Codex.",
-      "executor_missing": "The agent program is not installed or not on PATH.",
-      "reviewer_unavailable": "No independent reviewer ran. Proposals wait for the next pass.",
+      "same_model": "Checking with another model is on, but the same model is chosen. Choose another.",
+      "model_unattested": "Checking with another model needs two models that their runs confirm (Claude or the OpenAI API). Proposals wait.",
+      "model_unpinned": "Choose a model from the provider's list.",
+      "executor_unsupported": "Choose an agent from the list in the keeper settings.",
+      "executor_missing": "The agent program was not found on the service computer.",
+      "reviewer_unavailable": "The check did not run. Proposals wait for the next pass.",
       "model_unavailable": "The model was unavailable. The next pass will try again.",
       "timeout": "The agent took too long and was stopped.",
       "auth_required": "The agent program needs you to sign in.",
@@ -1623,7 +1531,13 @@
       "runner_error": "The pass stopped on an internal error; the next pass tries again.",
       "exit": "The agent program exited with an error code.",
       "stale_revision": "A note changed after the proposal; it needs a new check.",
-      "vetoed": "You withdrew this link."
+      "vetoed": "You withdrew this link.",
+      "agent_not_connected": "Connect the keeper in Settings.",
+      "run_incomplete": "A run did not finish. Proposals wait for the next pass.",
+      "same_run": "A proposal is checked in a separate run and waits for the next pass.",
+      "models_unavailable": "The provider did not return its model list.",
+      "model_unresolved": "Could not determine the exact model version.",
+      "executor_incompatible": "Update the agent program."
     },
     "waiting_one": "{{count}} proposed link is waiting.",
     "waiting_few": "{{count}} proposed links are waiting.",
@@ -1643,7 +1557,7 @@
     "unpin": "Let agents suggest",
     "history": "Kind history",
     "by_owner": "you",
-    "by_agents": "agents, independently checked",
+    "by_agents": "agents, after a check",
     "event": {
       "set": "{{before}} → {{after}}",
       "pin": "Pinned {{after}}",
@@ -1655,7 +1569,9 @@
     "op": {
       "classify": "Kind: {{kinds}}",
       "split": "Split into {{count}} parts",
-      "group": "Group «{{name}}»"
+      "group": "Group «{{name}}»",
+      "title": "Title: {{title}}",
+      "clarify": "Wording edit"
     },
     "state": {
       "pending": "waiting",
@@ -1676,7 +1592,8 @@
       "template_unmet": "the record lacks fields this kind needs",
       "reviewer_rejected": "the reviewer rejected it",
       "already_split": "already split",
-      "already_grouped": "already grouped"
+      "already_grouped": "already grouped",
+      "owner_rejected": "you kept it as is"
     },
     "checked_by": "proposed by {{proposer}}, checked by {{reviewer}}",
     "change_title": "Change kind",
@@ -1699,8 +1616,9 @@
     "title": "History of the link to “{{other}}”",
     "class": {
       "manual": "Established: {{who}} made this link.",
-      "accepted": "Established: accepted after an independent check of both texts.",
-      "unknown": "Status unknown: a machine link without a review record. It is not counted as verified."
+      "accepted": "Established: checked by another model against both texts.",
+      "unknown": "Status unknown: a machine link without a review record. It is not counted as verified.",
+      "reviewed": "Established: the keeper checked both texts in a separate run. Not checked by another model."
     },
     "none": "No review history is available for this link.",
     "none_manual": "A person made this link directly; there is no review history.",
@@ -1738,11 +1656,72 @@
     "dismiss": "Hide",
     "withdrawn_done": "The link is removed. You can restore it below.",
     "restore": "Restore",
-    "restore_hint": "Restoring lifts the block only: the link returns after a new independent check or when you make it yourself.",
+    "restore_hint": "Restoring lifts the block only: the link returns after a new check or when you make it yourself.",
     "stale": "This link changed while the page was open. The lists are refreshed; check them and try again.",
     "withdrawn_title_one": "{{count}} link removed by the owner",
     "withdrawn_title_few": "{{count}} links removed by the owner",
     "withdrawn_title_many": "{{count}} links removed by the owner",
     "withdrawn_title_other": "{{count}} links removed by the owner"
+  },
+  "keeper": {
+    "title": "Keeper",
+    "h_connection": "Connection",
+    "agent": "Default agent",
+    "agent_none": "Not connected",
+    "model": "Model",
+    "model_pick": "Choose a model",
+    "models_loading": "Loading models…",
+    "models_failed": "Could not load the model list.",
+    "refresh": "Refresh",
+    "alias_hint": "The exact version is set when you save.",
+    "env_locked": "Set by the service environment.",
+    "independent": "Check with another model",
+    "reviewer_agent": "Checking agent",
+    "reviewer_model": "Checking model",
+    "h_providers": "Providers",
+    "account": {
+      "signed_in": "Signed in",
+      "signed_in_as": "Signed in as {{who}}",
+      "api_key": "API key",
+      "signed_out": "Sign in to {{name}} in a terminal",
+      "missing": "Not installed",
+      "unknown": "Sign-in not checked"
+    },
+    "h_background": "Background work",
+    "background": "Background work",
+    "pause": "Pause",
+    "clarity": "Fix typos and unclear wording",
+    "status": "Status",
+    "state": {
+      "off": "Off",
+      "paused": "Paused",
+      "idle": "Waiting for the next pass",
+      "running": "Running"
+    },
+    "last": "Last pass",
+    "never": "No passes yet",
+    "run_now": "Run now",
+    "run_started": "Pass started.",
+    "schedule": "Schedule",
+    "schedule_on": "Daily",
+    "schedule_off": "None",
+    "schedule_missing": "Not installed",
+    "schedule_error": "Could not install the schedule. System response:",
+    "schedule_retry": "Retry",
+    "waiting": "Waiting for a check",
+    "log": "Run log",
+    "role": {
+      "linker": "Linking",
+      "reviewer": "Checking"
+    },
+    "read_only": "Only the owner can change the keeper settings.",
+    "settings_link": "Keeper settings"
+  },
+  "titleProposal": {
+    "title": "The keeper suggests a title",
+    "use": "Use",
+    "accept": "Use the title “{{title}}”",
+    "reject": "Keep as is",
+    "stale": "The note changed after the suggestion; the title stays as it was."
   }
 }

@@ -26,7 +26,7 @@ const test = base.extend<{ branch: Branch }>({
 test.use({ locale: "en-US", storageState: { cookies: [], origins: [] } });
 
 const row = (page: Page, name: string) =>
-  page.locator("#folders").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
+  page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
 const folderFilter = (page: Page) => page.getByRole("combobox", { name: "Folder", exact: true });
 const filters = (page: Page) => page.getByRole("button", { name: "Filters", exact: true });
 const filteredList = (folder: string) => `./records?folder=${encodeURIComponent(folder)}`;
@@ -62,7 +62,7 @@ test("a previously saved missing folder can be cleared on Home", async ({ page, 
   });
   expect(renamed.ok()).toBe(true);
   await page.goto("./?view=map");
-  await expect(page.getByText("Nothing around here yet.")).toBeVisible();
+  await expect(page.getByText("No links yet. They appear when there is a reason.")).toBeVisible();
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText(`Folder · ${branch.folder}`)).toBeVisible();
   await filters(page).press("Enter");
@@ -81,7 +81,7 @@ test("the next note is actually stored in the moved default folder", async ({ pa
   await row(page, branch.name).press("Control+,");
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Files and links" }).click();
-  const field = dialog.getByRole("combobox", { name: "Where new records go" });
+  const field = dialog.getByRole("combobox", { name: "Folder for new records" });
   await field.fill(branch.folder);
   await field.press("Enter");
   await dialog.getByRole("button", { name: "Close" }).click();

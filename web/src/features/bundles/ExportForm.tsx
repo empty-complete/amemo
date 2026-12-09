@@ -95,7 +95,6 @@ function ReportButton({ href }: { href: string }) {
 export function ExportForm({ refs, share = false }: { refs?: string[]; share?: boolean } = {}) {
   const { t, i18n } = useTranslation();
   const kinds = useQuery(q.vocab("kind"));
-  const classes = useQuery(q.vocab("entity_class"));
   const projects = useQuery({
     ...q.records(null),
     select: (d) => d.items.filter((r) => r.kind_or_class === "project"),
@@ -108,7 +107,6 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
   const [tags, setTags] = useState("");
   const [project, setProject] = useState("");
   const [kindSel, setKindSel] = useState<string[]>([]);
-  const [classSel, setClassSel] = useState<string[]>([]);
   const [statuses, setStatuses] = useState<Status[]>(
     STATUSES.filter((s) => s !== "superseded" && s !== "deprecated"),
   );
@@ -136,7 +134,6 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                   .filter(Boolean),
                 project: project || null,
                 kinds: kindSel,
-                entity_classes: classSel,
                 statuses: anthology ? ["verified"] : statuses,
                 since: since ? new Date(since).toISOString() : null,
               },
@@ -171,7 +168,6 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
             ? t("bundles.md_counts", { notes: c.notes ?? 0, objects: c.objects ?? 0, files: c.files ?? 0 })
             : t("bundles.counts", {
                 atoms: c.atoms ?? 0,
-                entities: c.entities ?? 0,
                 links: c.links ?? 0,
                 objects: c.objects ?? 0,
               })}
@@ -230,19 +226,6 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                   type="checkbox"
                   checked={kindSel.includes(k.code)}
                   onChange={() => setKindSel(toggle(kindSel, k.code))}
-                />
-                {lab(k.label)}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="fl fl--row">
-            <legend>{t("bundles.classes")}</legend>
-            {classes.data?.map((k) => (
-              <label key={k.code} className="chk">
-                <input
-                  type="checkbox"
-                  checked={classSel.includes(k.code)}
-                  onChange={() => setClassSel(toggle(classSel, k.code))}
                 />
                 {lab(k.label)}
               </label>

@@ -11,11 +11,11 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
+import { MemoryMap } from "../map/MemoryMap";
 import { Body } from "../record/Body";
 import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
 import { kindLabel, recordPath } from "../records/RecordList";
-import { Sky } from "../sky/Sky";
 import { SourcePanel } from "../source/SourcePanel";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
@@ -263,9 +263,9 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
           <SourcePanel sources={record.sources} basis={p.basis} active={active} onActive={setActive} />
         </div>
       )}
-      <section className="widget" aria-label={t("review.sky")}>
-        <h2>{t("review.sky")}</h2>
-        <Sky centerRef={record.ref} height={340} />
+      <section className="widget" aria-label={t("review.map")}>
+        <h2>{t("review.map")}</h2>
+        <MemoryMap centerRef={record.ref} height={340} />
       </section>
     </article>
   );

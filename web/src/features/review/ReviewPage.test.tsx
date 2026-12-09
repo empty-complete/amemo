@@ -6,7 +6,7 @@ import { resetQueue, UNDO_MS } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { ReviewPage } from "./ReviewPage";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
 
 const ID = (n: number) => `5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4e${n.toString(16).padStart(2, "0")}`;

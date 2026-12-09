@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from "react";
 
-/** Navigation disclosure on the map and in narrow windows. */
+/** Navigation disclosure in narrow windows: the left column above the content. */
 let open = false;
 const subs = new Set<() => void>();
 
 export const menuStore = {
   set(v: boolean) {
     if (open === v) return;
-    if (!v && document.getElementById("folders")?.contains(document.activeElement)) {
-      document.querySelector<HTMLButtonElement>('button[aria-controls="folders"]')?.focus();
+    if (!v && document.getElementById("sidebar")?.contains(document.activeElement)) {
+      document.querySelector<HTMLButtonElement>(".bar__menu")?.focus();
     }
     open = v;
     for (const s of subs) s();

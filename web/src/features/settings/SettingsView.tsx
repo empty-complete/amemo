@@ -2,10 +2,11 @@
 // и в окне (кнопка внизу панели папок, Ctrl+,), и на странице /settings.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthToken } from "../../api/auth";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { changeLocale, type Locale } from "../../app/i18n";
@@ -14,30 +15,22 @@ import { useNewNoteFolder } from "../../app/shell/folderTree";
 import { applyTheme, readTheme, type Theme } from "../../app/theme";
 import { agentName } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
+import { useText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
-import { AgentSettings } from "../chat/AgentSettings";
-import { MaintenanceSection } from "../maintenance/MaintenanceSection";
+import { RegionState } from "../../ui/RegionState";
+import { KeeperSettings } from "../keeper/KeeperSettings";
+import { personKinds, sentence } from "../kinds/shown";
+import { kindsStore } from "../kinds/store";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
+import { useMentionKind } from "../write/mentionKind";
 import { useProfileName } from "./profile";
+import { Row, Switch } from "./Row";
 import { CORE_PLUGINS, type CorePlugin, setCorePlugin, settingsWindow, useCorePlugin } from "./store";
 import "./settings.css";
 
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
-
-/** Строка настройки: подпись и пояснение слева, значение справа. */
-function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <div className="settings__row">
-      <span>
-        {label}
-        {hint && <small className="muted">{hint}</small>}
-      </span>
-      <span className="settings__ctl">{children}</span>
-    </div>
-  );
-}
 
 function DisplayName() {
   const { t } = useTranslation();
@@ -94,8 +87,8 @@ function ThemeSelect() {
   );
 }
 
-/** «Куда класть новые записи» — путь папки, как в Obsidian: пусто — корень; папки нет — служба заведёт её с первой
- * записью. Подсказки — пути уже заведённых папок; сохраняется по Enter и при уходе из поля. */
+/** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки.
+ * Сохраняется по Enter и при уходе из поля. */
 function NewInField() {
   const { t } = useTranslation();
   const [newIn, setNewIn] = useNewNoteFolder();
@@ -138,6 +131,33 @@ function NewInField() {
   );
 }
 
+/** Which kind of atom `@` marks in the quick capture (write/mentionKind.ts): the kinds a person sees. */
+function MentionKind() {
+  const { t } = useTranslation();
+  const { lang, text } = useText();
+  const [kind, setKind] = useMentionKind();
+  const types = useQuery(q.templates("atom"));
+  const byName = new Intl.Collator(lang);
+  const rows = personKinds(types.data ?? [])
+    .map((type) => ({ code: type.code, label: sentence(text(type.label) || type.code, lang) }))
+    .sort((a, b) => byName.compare(a.label, b.label));
+  if (!rows.some((r) => r.code === kind)) rows.unshift({ code: kind, label: kind });
+  return (
+    <select
+      className="fld"
+      aria-label={t("settings.mention_kind")}
+      value={kind}
+      onChange={(e) => setKind(e.target.value)}
+    >
+      {rows.map((r) => (
+        <option key={r.code} value={r.code}>
+          {r.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function About() {
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
@@ -159,7 +179,6 @@ function About() {
           <Button variant="outline" onPress={() => auth.clear()}>
             {t("signin.leave")}
           </Button>
-          <p className="muted">{t("signin.leave_hint")}</p>
         </div>
       )}
     </>
@@ -169,33 +188,64 @@ function About() {
 function CoreToggle({ id }: { id: CorePlugin }) {
   const { t } = useTranslation();
   const on = useCorePlugin(id);
-  return (
-    <label className="settings__switch">
-      <input
-        type="checkbox"
-        role="switch"
-        aria-checked={on}
-        checked={on}
-        onChange={(e) => setCorePlugin(id, e.target.checked)}
-      />
-      <span className="sr-only">{t(`settings.core.${id}`)}</span>
-    </label>
-  );
+  return <Switch label={t(`settings.core.${id}`)} checked={on} onChange={(v) => setCorePlugin(id, v)} />;
 }
 
-function KindsLink() {
+/** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
+ * скрыты (kinds/shown.ts); свои виды правятся в «Мои виды». */
+function KindRows() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
+  const { lang, text } = useText();
+  const types = useQuery({ ...q.templates("atom"), staleTime: 0 });
+  const session = useQuery(q.session());
+  if (types.error)
+    return (
+      <RegionState
+        state="error"
+        message={errorText(types.error, t("region.offline"))}
+        retry={() => void types.refetch()}
+      />
+    );
+  if (!types.data) return <RegionState state="loading" />;
+  const byName = new Intl.Collator(lang);
+  const rows = personKinds(types.data)
+    .map((type) => ({ type, label: sentence(text(type.label) || type.code, lang) }))
+    .sort(
+      (a, b) =>
+        Number(b.type.code === "note") - Number(a.type.code === "note") || byName.compare(a.label, b.label),
+    );
   return (
-    <Button
-      variant="outline"
-      onPress={() => {
-        settingsWindow.close();
-        void navigate({ to: "/kinds" });
-      }}
-    >
-      {t("catalogue.open")}
-    </Button>
+    <>
+      <ul className="settings__list">
+        {rows.map(({ type, label }) => (
+          <li key={type.code}>
+            <Link
+              className="settings__item"
+              to="/records"
+              search={{ target: "atom", kind: [type.code] }}
+              onClick={() => settingsWindow.close()}
+            >
+              <span>{label}</span>
+              {typeof type.records === "number" && (
+                <span className="muted">{t("records.count", { count: type.records })}</span>
+              )}
+              <Icon name="chev" size={13} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {session.data?.can_write && session.data.agent.startsWith("person:") && (
+        <Button
+          variant="outline"
+          onPress={() => {
+            settingsWindow.close();
+            kindsStore.open();
+          }}
+        >
+          {t("kinds.title")}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -233,7 +283,16 @@ function Hotkeys() {
   );
 }
 
-type Item = { id: string; label: string; hint?: string; wide?: boolean; render: () => ReactNode };
+/** hint — only extra words for the settings search; it is never shown. */
+/** bare — the item draws its own rows (the keeper tab). */
+type Item = {
+  id: string;
+  label: string;
+  hint?: string;
+  wide?: boolean;
+  bare?: boolean;
+  render: () => ReactNode;
+};
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
 
 function useSections(): Section[] {
@@ -244,19 +303,7 @@ function useSections(): Section[] {
       icon: "user",
       title: t("settings.profile"),
       items: [
-        {
-          id: "display-name",
-          label: t("settings.displayName"),
-          hint: t("settings.nameHint"),
-          render: () => <DisplayName />,
-        },
-      ],
-    },
-    {
-      id: "general",
-      icon: "user",
-      title: t("settings.s_general"),
-      items: [
+        { id: "display-name", label: t("settings.displayName"), render: () => <DisplayName /> },
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
@@ -282,44 +329,28 @@ function useSections(): Section[] {
         {
           id: "new_in",
           label: t("settings.new_in"),
-          hint: t("settings.new_in_hint"),
           render: () => <NewInField />,
         },
+        { id: "mention_kind", label: t("settings.mention_kind"), render: () => <MentionKind /> },
       ],
     },
     {
       id: "kinds",
       icon: "stack",
       title: t("catalogue.title"),
-      items: [
-        { id: "kinds", label: t("catalogue.title"), hint: t("catalogue.hint"), render: () => <KindsLink /> },
-      ],
+      items: [{ id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows /> }],
     },
     {
-      id: "linking",
-      icon: "link",
-      title: t("maintenance.title"),
-      items: [
-        {
-          id: "maintenance",
-          label: t("maintenance.title"),
-          hint: t("maintenance.lead"),
-          wide: true,
-          render: () => <MaintenanceSection embedded />,
-        },
-      ],
-    },
-    {
-      id: "agents",
+      id: "keeper",
       icon: "chat",
-      title: t("chat.settings"),
+      title: t("keeper.title"),
       items: [
         {
-          id: "chat-agents",
-          label: t("chat.settings"),
-          hint: t("chat.connectionsHelp"),
-          wide: true,
-          render: () => <AgentSettings />,
+          id: "keeper",
+          label: t("keeper.title"),
+          hint: `${t("keeper.agent")} ${t("keeper.independent")} ${t("keeper.background")}`,
+          bare: true,
+          render: () => <KeeperSettings />,
         },
       ],
     },
@@ -336,7 +367,6 @@ function useSections(): Section[] {
       items: CORE_PLUGINS.map((id) => ({
         id,
         label: t(`settings.core.${id}`),
-        hint: t(`settings.core_hint.${id}`),
         render: () => <CoreToggle id={id} />,
       })),
     },
@@ -344,10 +374,13 @@ function useSections(): Section[] {
 }
 
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
-export function SettingsView({ initial = "general", titleId }: { initial?: string; titleId?: string }) {
+export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
   const sections = useSections();
-  const [current, setCurrent] = useState(initial);
+  const [current, setCurrent] = useState(() => {
+    const start = initial === "agents" || initial === "linking" ? "keeper" : initial; // прежние разделы
+    return sections.some((x) => x.id === start) ? start : "profile";
+  });
   const [query, setQuery] = useState("");
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
@@ -399,12 +432,14 @@ export function SettingsView({ initial = "general", titleId }: { initial?: strin
           >
             <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
             {x.items.map((it) =>
-              it.wide ? (
+              it.bare ? (
+                <div key={it.id}>{it.render()}</div>
+              ) : it.wide ? (
                 <div key={it.id} className="settings__wide">
                   {it.render()}
                 </div>
               ) : (
-                <Row key={it.id} label={it.label} hint={it.hint}>
+                <Row key={it.id} label={it.label}>
                   {it.render()}
                 </Row>
               ),

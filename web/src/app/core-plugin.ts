@@ -12,12 +12,12 @@ export const corePlugin: Plugin = {
   widgets: [
     { id: "source", title: { ru: "Источник", en: "Source" }, slots: ["side"], component: SourceWidget },
     {
-      id: "sky.record",
+      id: "map.record",
       title: { ru: "Окрестность", en: "Neighbourhood" },
       slots: ["side"],
       component: NeighbourhoodWidget,
-      toggle: "sky.record",
-      panelClass: "side__panel--sky",
+      toggle: "map.record",
+      panelClass: "side__panel--map",
     },
   ],
   dataSources: [

@@ -1,0 +1,6 @@
+code: topic
+version: 1.0.0
+target: atom
+applies_to: topic
+extends: [object]
+description: {ru: "Тема или область знаний, объединяющая атомы."}

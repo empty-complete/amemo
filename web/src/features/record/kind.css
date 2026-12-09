@@ -49,3 +49,26 @@
 .kind__field select {
   min-height: 32px;
 }
+/* A title the keeper proposed, under the record's title (TitleProposal.tsx). */
+.title-proposal {
+  margin: 0 0 var(--s-m, 16px);
+  padding: 8px 12px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 8px;
+}
+.title-proposal h2 {
+  font-size: 14px;
+  margin: 0 0 4px;
+}
+.title-proposal ul {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.title-proposal li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}

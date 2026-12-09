@@ -23,8 +23,8 @@ import psycopg
 CLASSES = ("owner", "agent", "person", "unknown")
 SCOPES = ("all", "mine", "ai")
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
-_PREFIX = {"atom": "atm", "entity": "ent"}
-_TARGET = {"atm": "atom", "ent": "entity"}
+_PREFIX = {"atom": "atm"}
+_TARGET = {"atm": "atom", "ent": "atom"}     # ent: — permanent alias of atm: (objects-as-atoms design, 2.4)
 
 
 IMPORT_REPORT = "amem.import/1"         # changeset.check_report of a bundle import: written only by amemo.bundle
@@ -38,22 +38,25 @@ def import_report(origin_base: str, authors: dict[str, str | None]) -> dict:
 
 def origin_sql(table: str, record: str) -> str:
     """SQL expression: the original author (agent id) of the record whose id is the SQL expression record, or NULL
-    when it is unknown. table — atom or entity (only from the closed set). Only revision 1 and its own changeset
+    when it is unknown. table — atom (entity is the deprecated name of the same table). Only revision 1 and its own changeset
     decide: a later edit, re-import or import_history row of another changeset never rewrites the author.
 
     1. The revision-1 changeset is marked amem.import/1 — the author that the import recorded for the record.
     2. An import before the mark (67ac07d and older) is known only by what server code wrote into the same
-       changeset: an atom created there (n = 1) with provenance.origin_base (the entity schema has no provenance,
-       so an entity imported beside an atom is known by its atom), an import_history row of this record in this
+       changeset: an atom created there (n = 1) with provenance.origin_base (a former object had no provenance,
+       so an object imported beside an atom is known by its atom), an import_history row of this record in this
        changeset, or a review item imported with details.origin_base. Then only that n = 1 history row of the
        same changeset names the author, and not when its payload carries origin_base itself (in the source base
        revision 1 was an import too, so its agent is an importer). Otherwise unknown. The changeset reason text
        decides nothing.
-    3. A migration — unknown. 4. Otherwise the agent of the revision-1 changeset."""
+    3. A migration — unknown. 4. Otherwise the agent of the revision-1 changeset.
+    An import report of a former object (before migration 0029) names it ent:<id>: both prefixes are read."""
+    if table == "entity":
+        table = "atom"
     if table not in _PREFIX:
         raise ValueError(f"unknown record target {table!r}")
-    history = (f"(SELECT o_h.agent FROM import_history o_h WHERE o_h.target = '{table}' "
-               f"AND o_h.record_id = o_r1.{table}_id AND o_h.n = 1 AND o_h.changeset_id = o_cs.id "
+    history = ("(SELECT o_h.agent FROM import_history o_h WHERE "
+               f"o_h.record_id = o_r1.{table}_id AND o_h.n = 1 AND o_h.changeset_id = o_cs.id "
                "AND NOT coalesce(o_h.payload->'provenance' ? 'origin_base', false) "
                "ORDER BY o_h.recorded_at LIMIT 1)")
     legacy = ("o_cs.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
@@ -61,11 +64,12 @@ def origin_sql(table: str, record: str) -> str:
               "OR o_cs.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
               "AND l_q.changeset_id IS NOT NULL AND l_q.details ? 'origin_base') "
               f"OR EXISTS (SELECT 1 FROM import_history l_h WHERE l_h.record_id = o_r1.{table}_id "
-              f"AND l_h.target = '{table}' AND l_h.changeset_id = o_cs.id)")
+              "AND l_h.changeset_id = o_cs.id)")
     return (
         "(SELECT CASE "
         f"WHEN o_cs.check_report->>'format' = '{IMPORT_REPORT}' "
-        f"THEN o_cs.check_report->'authors'->>('{_PREFIX[table]}:' || o_r1.{table}_id::text) "
+        f"THEN coalesce(o_cs.check_report->'authors'->>('atm:' || o_r1.{table}_id::text), "
+        f"o_cs.check_report->'authors'->>('ent:' || o_r1.{table}_id::text)) "
         f"WHEN {legacy} THEN {history} "
         "WHEN o_act.kind = 'migration' THEN NULL "
         "ELSE o_cs.agent END "
@@ -115,18 +119,18 @@ def scope_condition(table: str, record: str, scope: str | None, owner: str | Non
 
 
 def origins(conn: psycopg.Connection, refs) -> dict[str, str | None]:
-    """Original authors of records atm:/ent: by reference; a reference to a missing record is left out."""
-    by_target: dict[str, list[str]] = {}
+    """Original authors of records atm:/ent: by reference (keyed by the reference as given); a reference to a missing
+    record is left out."""
+    wanted: dict[str, list[str]] = {}
     for ref in dict.fromkeys(refs):
         prefix, _, record_id = ref.partition(":")
         if prefix in _TARGET and record_id:
-            by_target.setdefault(_TARGET[prefix], []).append(record_id)
-    out: dict[str, str | None] = {}
-    for table, record_ids in by_target.items():
-        rows = conn.execute(f"SELECT rec.id, {origin_sql(table, 'rec.id')} FROM {table} rec "
-                            "WHERE rec.id = ANY(%(ids)s::uuid[])", {"ids": record_ids}).fetchall()
-        out.update({f"{_PREFIX[table]}:{row[0]}": row[1] for row in rows})
-    return out
+            wanted.setdefault(record_id.lower(), []).append(ref)
+    if not wanted:
+        return {}
+    rows = conn.execute(f"SELECT rec.id, {origin_sql('atom', 'rec.id')} FROM atom rec "
+                        "WHERE rec.id = ANY(%(ids)s::uuid[])", {"ids": list(wanted)}).fetchall()
+    return {ref: row[1] for row in rows for ref in wanted.get(str(row[0]), [])}
 
 
 def classes(conn: psycopg.Connection, refs, owner: str | None) -> dict[str, str]:

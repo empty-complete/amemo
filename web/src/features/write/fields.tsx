@@ -1,12 +1,25 @@
-import { useQuery } from "@tanstack/react-query";
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
-import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
+import {
+  ComboBox,
+  Dialog,
+  Heading,
+  Input,
+  ListBox,
+  ListBoxItem,
+  Modal,
+  ModalOverlay,
+  Popover,
+} from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { unitLabel } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
-import { langOf, pickText, useText } from "../../ui/lang";
-import { CreateObject } from "./CreateObject";
+import { langOf, pickText, typedString, useText } from "../../ui/lang";
+import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
 import "../record/record.css";
@@ -39,8 +52,8 @@ function RefField({
   const { lang } = useText();
   const [text, setText] = useState("");
   const query = useDebounced(text);
-  const target = f.type === "object" ? "entity" : "atom";
-  const session = useQuery({ ...q.session(), enabled: target === "entity" });
+  const named = f.type === "object";
+  const session = useQuery({ ...q.session(), enabled: named });
   const input = useRef<HTMLInputElement>(null);
   const [newName, setNewName] = useState<string | null>(null);
   const [restoreFocus, setRestoreFocus] = useState(false);
@@ -49,17 +62,14 @@ function RefField({
     input.current?.focus({ preventScroll: true });
     setRestoreFocus(false);
   }, [restoreFocus]);
-  const hits = useQuery(q.pick(target, query));
-  const classes = f.accepts?.entity_classes ?? [];
-  const kinds = f.accepts?.kinds ?? [];
+  // объект — атом любого вида: поиск по всем записям, правило поля kinds (прежде entity_classes) сужает выбор
+  const hits = useQuery(q.pick("atom", query));
+  const kinds = f.accepts?.kinds?.length ? f.accepts.kinds : (f.accepts?.entity_classes ?? []);
   const items = (hits.data?.items ?? []).filter(
-    (h) =>
-      !value.includes(h.ref) &&
-      (!classes.length || !h.entity_class || classes.includes(h.entity_class)) &&
-      (!kinds.length || !h.kind || kinds.includes(h.kind)),
+    (h) => !value.includes(h.ref) && (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
   const choices = items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
-  if (target === "entity" && session.data?.can_write && session.data.agent.startsWith("person:"))
+  if (named && session.data?.can_write && session.data.agent.startsWith("person:"))
     choices.push({ ref: "create", label: t("edit.create_object") });
 
   function closeCreate() {
@@ -131,9 +141,9 @@ function RefField({
         </Popover>
       </ComboBox>
       {newName !== null && (
-        <CreateObject
+        <NewObject
           initialName={newName}
-          allowedClasses={classes}
+          kinds={kinds}
           onClose={closeCreate}
           onCreated={(ref, label) => {
             onChange([...value, ref], { ...labels, [ref]: label });
@@ -143,6 +153,111 @@ function RefField({
         />
       )}
     </span>
+  );
+}
+
+/** Новый объект прямо из поля: атом предустановленного вида с одной подписью. Виды — из правила поля kinds, без
+ * правила — виды семьи object; выбор — общий KindPicker. Пишет только человек с правом записи: basis не задан. */
+function NewObject({
+  initialName,
+  kinds,
+  onCreated,
+  onClose,
+}: {
+  initialName: string;
+  kinds: string[];
+  onCreated: (ref: string, label: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { lang } = useText();
+  const client = useQueryClient();
+  const [name, setName] = useState(initialName);
+  const [kind, setKind] = useState("");
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  const [error, setError] = useState("");
+  const label = name.trim();
+  const valid = !!label && !!kind;
+
+  async function create() {
+    if (!valid || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setError("");
+    try {
+      // без основания basis пишет только человек: проверить действующего автора, обновив сессию
+      const session = await client.fetchQuery({ ...q.session(), staleTime: 0 });
+      if (!session.can_write || !session.agent.startsWith("person:")) {
+        setError(t("edit.object_no_access"));
+        return;
+      }
+      const payload = { kind, label: typedString(label, lang) };
+      const result = data(
+        await api.POST("/submit", { body: { proposals: [{ target: "atom", payload: payload as never }] } }),
+      );
+      const ref = (result.records[0] as { ref?: string } | undefined)?.ref;
+      if (!ref?.startsWith("atm:")) {
+        setError(t("edit.object_unconfirmed"));
+        return;
+      }
+      for (const key of ["pick", "records", "search", "graph", "changes", "base", "folders"]) {
+        void client.invalidateQueries({ queryKey: [key] });
+      }
+      onCreated(ref, label);
+    } catch (e) {
+      setError(errorText(e, t("edit.object_unconfirmed")));
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalOverlay
+      isOpen
+      isDismissable={!saving}
+      isKeyboardDismissDisabled={saving}
+      onOpenChange={(open) => {
+        if (!open && !busy.current) onClose();
+      }}
+      className="modal-overlay"
+    >
+      <Modal className="modal">
+        <Dialog className="modal__in">
+          <Heading slot="title">{t("edit.create_object")}</Heading>
+          <p>{t("edit.object_help")}</p>
+          <label className="object-field">
+            {t("edit.object_name")}
+            <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
+          </label>
+          <fieldset className="object-field" disabled={saving}>
+            <legend>{t("edit.object_class")}</legend>
+            <KindPicker
+              inline
+              value={kind}
+              placeholder={t("edit.object_choose_class")}
+              kinds={kinds.length ? kinds : undefined}
+              family={kinds.length ? undefined : "object"}
+              onChange={(x) => setKind(x.code)}
+            />
+          </fieldset>
+          {error && (
+            <p className="fielderr" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="editor__foot">
+            <Button className="pillbtn" isDisabled={!valid} isPending={saving} onPress={create}>
+              {t("edit.object_attach")}
+            </Button>
+            <Button variant="ghost" isDisabled={saving} onPress={onClose}>
+              {t("folders.cancel")}
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 

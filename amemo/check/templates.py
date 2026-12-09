@@ -24,20 +24,57 @@ class Rules:
     # чьё правило действует — замечание называет шаблон: path → code@version, rel обязательной связи → code@version
     field_origins: dict[str, str] = field(default_factory=dict)
     link_origins: dict[str, str] = field(default_factory=dict)
-    # профиль сущности: ParameterRule (json), сведённые по property; property → code@version
+    # профиль величин вида: ParameterRule (json), сведённые по property; property → code@version
     parameters: tuple[dict, ...] = ()
     parameter_origins: dict[str, str] = field(default_factory=dict)
 
 
 def active(conn) -> dict[str, dict]:
-    """code → тело шаблона (с version) из template_active ⋈ template."""
+    """code → тело шаблона (с version) из template_active ⋈ template, в новом формате (normalize): шаблон класса
+    сущности — шаблон атома, расширяющий object."""
     rows = conn.execute("SELECT t.code, t.body FROM template_active a "
                         "JOIN template t ON t.code = a.code AND t.version = a.version ORDER BY t.code").fetchall()
-    return {code: body for code, body in rows}
+    return normalize({code: body for code, body in rows})
 
 
-def rules_for(active: dict[str, dict], target: str, code: str) -> Rules:
-    """Интерфейсы target по возрастанию кода, затем шаблон applies_to = code; extends — слева направо."""
+OBJECT_INTERFACE = "object_interface"      # метка normalize, не поле схемы: packs.as_atom_templates её снимает
+
+
+def normalize(bodies: dict[str, dict]) -> dict[str, dict]:
+    """Старый формат шаблона читается как новый (спецификация objects-as-atoms, разд. 4.1): target entity —
+    шаблон атома, расширяющий object; entity_classes — kinds, to_classes — to_kinds. Интерфейс старого формата
+    (target entity без applies_to) действует только на виды семьи object (метка OBJECT_INTERFACE). Тело в таблице
+    template не меняется: body_hash загруженных версий тот же."""
+    out = {}
+    for code, body in bodies.items():
+        body = dict(body)
+        if body.get("target") == "entity":
+            body["target"] = "atom"
+            if not body.get("applies_to"):
+                # интерфейс: object не наследует — иначе object применился бы раньше has_label и has_source, и они
+                # вернули бы обязательность пояснения и источника; object даёт шаблон вида (или запасной путь ниже)
+                body[OBJECT_INTERFACE] = True
+            elif code != "object":
+                body["extends"] = ["object", *[e for e in body.get("extends") or [] if e != "object"]]
+        if body.get("fields"):
+            body["fields"] = [{**{k: v for k, v in r.items() if k != "entity_classes"},
+                               **({"kinds": r["entity_classes"]} if r.get("entity_classes") and not r.get("kinds")
+                                  else {})}
+                              for r in body["fields"]]
+        links = body.get("links") or {}
+        if links.get("required"):
+            body["links"] = {**links, "required": [
+                {**{k: v for k, v in r.items() if k != "to_classes"},
+                 **({"to_kinds": r["to_classes"]} if r.get("to_classes") and not r.get("to_kinds") else {})}
+                for r in links["required"]]}
+        out[code] = body
+    return out
+
+
+def rules_for(active: dict[str, dict], target: str, code: str, *, families: dict[str, str] | None = None) -> Rules:
+    """Интерфейсы target по возрастанию кода (абстрактные шаблоны — не интерфейсы), затем шаблон applies_to = code;
+    вид семьи object без своего шаблона берёт шаблон object (спецификация objects-as-atoms, разд. 2.2); extends —
+    слева направо."""
     order: list[str] = []
     seen: set[str] = set()
 
@@ -50,9 +87,13 @@ def rules_for(active: dict[str, dict], target: str, code: str) -> Rules:
         order.append(name)
 
     of_target = {name: t for name, t in active.items() if t["target"] == target}
-    for name in sorted(name for name, t in of_target.items() if not t.get("applies_to")):
+    is_object = (families or {}).get(code) == "object"
+    for name in sorted(n for n, t in of_target.items() if not t.get("applies_to") and not t.get("abstract")
+                       and (is_object or not t.get(OBJECT_INTERFACE))):
         apply(name)
     own = next((name for name, t in of_target.items() if t.get("applies_to") == code), None)
+    if own is None and is_object and "object" in of_target:
+        own = "object"
     if own is not None:
         apply(own)
 

@@ -86,9 +86,7 @@ test("история опубликованной связи: обе цитат�
   page,
 }) => {
   const panel = await openLinkHistory(page, info.question, "Два слова на закладке");
-  await expect(
-    panel.getByText("Установлена: принята после независимой проверки обоих текстов."),
-  ).toBeVisible();
+  await expect(panel.getByText("Установлена: проверена другой моделью по обоим текстам.")).toBeVisible();
   await expect(panel.getByText("Опубликована")).toBeVisible();
   await expect(panel.getByText("Эта запись · версия 1")).toBeVisible();
   await expect(panel.getByText("место, где остановился", { exact: true })).toBeVisible();
@@ -126,9 +124,7 @@ test("по-английски: та же история с английским�
   const why = page.getByRole("button", { name: "Why this link to “Два слова на закладке”" });
   await why.click();
   const panel = page.getByRole("region", { name: "History of the link to “Два слова на закладке”" });
-  await expect(
-    panel.getByText("Established: accepted after an independent check of both texts."),
-  ).toBeVisible();
+  await expect(panel.getByText("Established: checked by another model against both texts.")).toBeVisible();
   await expect(panel.getByText("This note · version 1")).toBeVisible();
   await expect(panel.getByText("место, где остановился", { exact: true })).toBeVisible();
   await expect(panel.getByText("Proposed by")).toBeVisible();
@@ -145,12 +141,10 @@ test("читатель по токену видит историю, но не «
   await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
   await page.goto(`${info.token_url}/ui/settings`);
-  await page.getByRole("button", { name: "Фоновое связывание" }).click();
-  await expect(
-    page.getByText("Менять фоновое связывание может только владелец с правом записи."),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Включить" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Запустить проход сейчас" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Хранитель", exact: true }).click();
+  await expect(page.getByText("Менять настройки Хранителя может только владелец.")).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Запустить сейчас" })).toHaveCount(0);
 });
 
 test("другой человек с правом записи не владелец: «Убрать связь» скрыта", async ({ page }) => {
@@ -165,57 +159,46 @@ test("другой человек с правом записи не владел
   await expect(page.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
 });
 
-test("настройки: состояние простыми словами, недоступный рецензент, включение, пауза, продолжение, проход", async ({
+test("настройки Хранителя: состояние простыми словами, включение, пауза, продолжение, проход", async ({
   page,
 }) => {
   await page.goto("settings");
-  await page.getByRole("button", { name: "Фоновое связывание" }).click();
-  const sec = page.locator("section.mnt");
-  await expect(sec.getByRole("status").first()).toHaveText(/Выключено|Включено|На паузе/);
-  // в изолированном окружении нет ни Claude Code, ни Codex: независимая проверка честно недоступна
-  await expect(
-    sec.getByText("Сейчас связи не могут быть опубликованы. Предложения ждут, ничего не теряется."),
-  ).toBeVisible();
-  await expect(
-    sec.getByText(/Недоступен: Программа агента не установлена или не найдена в PATH\./).first(),
-  ).toBeVisible();
-  await expect(sec.getByText(/ежедневное системное расписание/).first()).toBeVisible();
-  await expect(sec.getByText("Ожидающих предложений нет.")).toBeVisible();
-  await fits(page, "section.mnt");
+  await page.getByRole("button", { name: "Хранитель", exact: true }).click();
+  const sec = page.locator(".keeper-set");
+  await expect(sec.getByRole("status").first()).toHaveText(/Выключена|Ждёт следующего прохода|На паузе/);
+  // в изолированном окружении нет ни Claude Code, ни Codex: проверка честно недоступна
+  await expect(sec.getByText("Программа агента не найдена на компьютере службы.").first()).toBeVisible();
+  await fits(page, ".keeper-set");
   await shot(page, "settings-before");
 
-  if (await sec.getByRole("button", { name: "Включить" }).isVisible()) {
-    await sec.getByRole("button", { name: "Включить" }).click();
-  }
-  await expect(sec.getByText("Включено, ждёт следующего прохода")).toBeVisible();
+  const background = sec.getByRole("switch", { name: "Фоновая работа" });
+  if (!(await background.isChecked())) await background.click();
+  await expect(sec.getByText("Ждёт следующего прохода")).toBeVisible();
   // включение пробует установить расписание; в стенде регистрация запрещена прослойкой systemctl —
   // служба отвечает 200 с ошибкой, и экран показывает её дословно с кнопкой повтора
-  await expect(
-    sec.getByText("Не удалось установить ежедневное системное расписание. Ответ системы:"),
-  ).toBeVisible();
+  await expect(sec.getByText("Не удалось установить расписание. Ответ системы:")).toBeVisible();
   await expect(sec.getByText(/registration disabled in this test fixture/)).toBeVisible();
-  await sec.getByRole("button", { name: "Повторить установку расписания" }).click();
+  await sec.getByRole("button", { name: "Повторить" }).click();
   await expect(sec.getByText(/registration disabled in this test fixture/)).toBeVisible();
-  const pause = sec.getByRole("button", { name: "Приостановить" });
+  const pause = sec.getByRole("switch", { name: "Пауза" });
   await expect(pause).toBeEnabled(); // повтор установки закончился
-  await pause.focus();
-  await page.keyboard.press("Enter");
+  await pause.click();
   await expect(sec.getByText("На паузе", { exact: true })).toBeVisible();
-  await expect(sec.getByRole("button", { name: "Запустить проход сейчас" })).toBeDisabled();
-  await sec.getByRole("button", { name: "Продолжить" }).click();
-  await expect(sec.getByText("Включено, ждёт следующего прохода")).toBeVisible();
-  await sec.getByRole("button", { name: "Запустить проход сейчас" }).click();
+  await expect(sec.getByRole("button", { name: "Запустить сейчас" })).toBeDisabled();
+  await pause.click();
+  await expect(sec.getByText("Ждёт следующего прохода")).toBeVisible();
+  await sec.getByRole("button", { name: "Запустить сейчас" }).click();
   await expect(sec.getByText("Проход запущен.")).toBeVisible();
   // проход ушёл в заглушку службы через обычный вход владельца — агент не запускался
   const passes = readFileSync(info.pass_log, "utf8").trim().split("\n");
   expect(passes.length).toBeGreaterThanOrEqual(1);
   // перезагрузка: состояние хранит служба, а не страница
   await page.reload();
-  await page.getByRole("button", { name: "Фоновое связывание" }).click();
-  await expect(page.locator("section.mnt").getByText("Включено, ждёт следующего прохода")).toBeVisible();
+  await page.getByRole("button", { name: "Хранитель", exact: true }).click();
+  await expect(page.locator(".keeper-set").getByText("Ждёт следующего прохода")).toBeVisible();
   await shot(page, "settings-after");
-  await page.locator("section.mnt").getByRole("button", { name: "Выключить" }).click();
-  await expect(page.locator("section.mnt").getByText("Выключено", { exact: true })).toBeVisible();
+  await page.locator(".keeper-set").getByRole("switch", { name: "Фоновая работа" }).click();
+  await expect(page.locator(".keeper-set").getByText("Выключена", { exact: true })).toBeVisible();
 });
 
 test("владелец убирает связь и возвращает её; возврат не публикует связь заново", async ({ page }, ti) => {

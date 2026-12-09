@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { familyOf } from "./families";
+import { familyFrom } from "./families";
 import { StatusText } from "./StatusText";
 
 test("статус передаётся словом и значком, а не только цветом", () => {
@@ -8,10 +8,14 @@ test("статус передаётся словом и значком, а не 
   expect(container.querySelector("svg[aria-hidden='true']")).not.toBeNull();
 });
 
-test("семьи знания: источники, работа, объекты", () => {
-  expect(familyOf("parameter")).toBe("source");
-  expect(familyOf("decision")).toBe("work");
-  expect(familyOf("note")).toBe("work");
-  expect(familyOf("artifact", "entity")).toBe("object");
-  expect(familyOf("something-new")).toBe("work");
+test("семьи знания: источники, работа, объекты — из словаря видов", () => {
+  const kinds = [
+    { code: "parameter", family: "source" as const },
+    { code: "decision", family: "work" as const },
+    { code: "artifact", family: "object" as const },
+  ];
+  expect(familyFrom(kinds, "parameter")).toBe("source");
+  expect(familyFrom(kinds, "decision")).toBe("work");
+  expect(familyFrom(kinds, "artifact")).toBe("object");
+  expect(familyFrom(kinds, "something-new")).toBe("work");
 });

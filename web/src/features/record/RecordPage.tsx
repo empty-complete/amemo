@@ -28,7 +28,10 @@ import { type DerivedDialog, DerivedWidget } from "./Derived";
 import { recordToDocument } from "./doc";
 import { KindWidget } from "./Kind";
 import { type Payload, Properties, valueLine } from "./Properties";
+import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
+import { distinctSummary } from "./summary";
+import { TitleProposal } from "./TitleProposal";
 import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 
@@ -55,14 +58,9 @@ function useWikiRefs(body: string): Record<string, string> {
       const out: Record<string, string> = {};
       for (const l of labels) {
         const key = l.toLowerCase();
-        for (const target of ["atom", "entity"] as const) {
-          const items = (await qc.fetchQuery(q.pick(target, l)).catch(() => ({ items: [] }))).items ?? [];
-          const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === key);
-          if (hit) {
-            out[key] = hit.ref;
-            break;
-          }
-        }
+        const items = (await qc.fetchQuery(q.pick("atom", l)).catch(() => ({ items: [] }))).items ?? [];
+        const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === key);
+        if (hit) out[key] = hit.ref;
       }
       return out;
     },
@@ -132,11 +130,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     .find((pr) => pr.record_id === uuid && pr.target === saved.target);
   const view = queued ? { ...saved, payload: queued.payload as View["payload"] } : saved;
   const p = view.payload as unknown as Payload;
-  const vocab = useQuery(q.vocab(view.target === "entity" ? "entity_class" : "kind"));
+  const vocab = useQuery(q.vocab("kind"));
   const links = useQuery(q.links(view.ref));
   const [active, setActive] = useState(0);
   const session = useQuery(q.session());
-  // человек правит любую запись и сущность: правка — новая ревизия от его имени, история остаётся; правка записи
+  // человек правит любую запись: правка — новая ревизия от его имени, история остаётся; правка записи
   // модели статус не меняет (подтверждают проверкой)
   const person = !!session.data?.can_write && session.data.agent.startsWith("person:");
   const own = person && session.data?.agent === view.agent;
@@ -145,14 +143,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [moving, setMoving] = useState(false);
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
-  const owner = person && !!session.data?.can_write && view.target === "atom" && mode === "human";
+  const owner = person && !!session.data?.can_write && mode === "human";
   const [rejected, setRejected] = useState<{ draft: Draft; issues: FieldIssues } | null>(null);
-  const templates = useQuery({ ...q.templates(view.target), enabled: person });
-  const kindCode = String(
-    (view.payload as { kind?: string; entity_class?: string }).kind ??
-      (view.payload as { entity_class?: string }).entity_class ??
-      "",
-  );
+  const templates = useQuery({ ...q.templates("atom"), enabled: person });
+  const kindCode = String((view.payload as { kind?: string }).kind ?? "");
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
   const draft = editing ? (rejected?.draft ?? loadDraft(editKey)) : null;
@@ -171,7 +165,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   }, [person]);
   const { copy, message } = useCopy(t("record.copy_failed"));
   const doc = useMemo(() => recordToDocument(p, view.about, view.sources as never, lang), [p, view, lang]);
-  const kind = p.kind ?? p.entity_class ?? "";
+  const kind = p.kind ?? "";
   const label = pickText(p.label, lang);
   const main = p.content?.values?.[0];
 
@@ -197,7 +191,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     });
 
   const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
-  const summary = pickText(p.summary_plain ?? p.description, lang);
+  const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
   const body = pickText(p.body, lang);
 
   return (
@@ -349,6 +343,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             <h1 id="rec-title" className="title">
               {label}
             </h1>
+            <TitleProposal recordRef={view.ref} />
             {pending && (
               <p className="pending">
                 <Icon name="clock" />
@@ -376,14 +371,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 ) : (
                   !summary && <p className="muted">{t("record.no_body")}</p>
                 )}
+                <PropertyView recordRef={view.ref} />
                 <div className="widgets">
                   <SourcesWidget sources={view.sources} active={active} onActive={setActive} />
                   <AttachmentsWidget files={view.attachments ?? []} />
                   <LinksWidget recordRef={view.ref} />
-                  {view.target === "atom" && <KindWidget recordRef={view.ref} />}
-                  {view.target === "atom" && (
-                    <DerivedWidget recordRef={view.ref} dialog={derived} onDialog={setDerived} />
-                  )}
+                  <MentionsWidget recordRef={view.ref} />
+                  <KindWidget recordRef={view.ref} />
+                  <DerivedWidget recordRef={view.ref} dialog={derived} onDialog={setDerived} />
                   <HistoryWidget recordRef={saved.ref} view={saved} />
                   <SimilarWidget recordRef={view.ref} />
                 </div>

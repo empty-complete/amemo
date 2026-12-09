@@ -12,21 +12,13 @@ import { applyTheme, readTheme, resolveTheme } from "../theme";
 import { menuStore, useMenuOpen } from "./menu";
 import { dragRegion, inApp, WindowControls } from "./WindowControls";
 
-export function TopBar({
-  chatOpen,
-  onChat,
-  onMenu,
-}: {
-  chatOpen?: boolean;
-  onChat?: () => void;
-  onMenu?: () => void;
-} = {}) {
+export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const capture = useRef<CaptureCommands>(null);
   const navigate = useNavigate();
   const place = useWritePlace();
-  const about = place.ref?.startsWith("ent:") ? place.ref : null;
+  const about = place.ref; // «о чём» — любая запись: объект — атом предустановленного вида
   useEffect(() => {
     placeStore.bindEditors({
       capture: () => {
@@ -42,11 +34,11 @@ export function TopBar({
   const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!menuOpen) return;
-    const folders = document.getElementById("folders");
-    folders?.focus({ preventScroll: true });
+    const column = document.getElementById("sidebar");
+    column?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return;
-      if (event.target === menuButton.current || folders?.contains(event.target)) {
+      if (event.target === menuButton.current || column?.contains(event.target)) {
         event.preventDefault();
         menuStore.set(false);
       }
@@ -68,7 +60,7 @@ export function TopBar({
         aria-label={t("nav.menu")}
         title={t("nav.menu")}
         aria-expanded={menuOpen}
-        aria-controls="folders"
+        aria-controls="sidebar"
         onClick={() => {
           onMenu?.();
           menuStore.set(!menuOpen);
@@ -100,20 +92,6 @@ export function TopBar({
           </button>
         </span>
       </span>
-      {onChat && (
-        <button
-          type="button"
-          className="iconbtn bar__chat"
-          aria-label={t("capture.chat")}
-          title={t("capture.chat")}
-          aria-expanded={!!chatOpen}
-          aria-controls={chatOpen ? "agent-chat-panel" : undefined}
-          onClick={onChat}
-        >
-          <Icon name="chat" />
-          <span className="hide-s">{t("capture.chat")}</span>
-        </button>
-      )}
       <Link to="/" search={{}} className="wordmark" aria-label={t("app.home")}>
         amemo
       </Link>

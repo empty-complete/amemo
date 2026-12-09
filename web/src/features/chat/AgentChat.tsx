@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
-import { useMaintenanceActions } from "../maintenance/api";
+import { reasonBase, useMaintenanceActions } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import {
   type Agent,
@@ -155,11 +155,10 @@ function Thread({
       )}
       {!agent.available && (
         <p role="status">
-          {agent.reason === "auth_required"
-            ? t("chat.apiKeyRequired")
-            : agent.reason === "executor_incompatible"
-              ? t("chat.clientUpdate")
-              : t("chat.missing", { client: clientName(agent.client) })}
+          {t(`maintenance.reason.${reasonBase(agent.reason ?? "")}`, { defaultValue: t("chat.offline") })}{" "}
+          <button type="button" className="chat-link" onClick={() => settingsWindow.open("keeper")}>
+            {t("keeper.settings_link")}
+          </button>
         </p>
       )}
       <fieldset className="keeper-tools" aria-label={t("chat.tasks")}>
@@ -185,8 +184,8 @@ function Thread({
       {(run.isSuccess || passBlocked || run.isError) && (
         <p className="keeper-run-info">
           {run.isSuccess && t("chat.passRequested")}{" "}
-          <button type="button" className="chat-link" onClick={() => settingsWindow.open("linking")}>
-            {t("chat.processVault")}
+          <button type="button" className="chat-link" onClick={() => settingsWindow.open("keeper")}>
+            {t("keeper.settings_link")}
           </button>
         </p>
       )}
@@ -264,9 +263,7 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
   const { query, scope, owner, session } = useConnections();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (
-      document.activeElement?.matches(".bar__chat, .keeper-status__button, [aria-controls=agent-chat-panel]")
-    )
+    if (document.activeElement?.matches(".sidebar__keeper, [aria-controls=agent-chat-panel]"))
       heading.current?.focus({ preventScroll: true });
   }, []);
   const selected = keeperOf(query.data);
@@ -311,7 +308,7 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
       ) : (
         <div className="chat-empty">
           <p>{t("chat.empty")}</p>
-          <button className="pillbtn" type="button" onClick={() => settingsWindow.open("agents")}>
+          <button className="pillbtn" type="button" onClick={() => settingsWindow.open("keeper")}>
             {t("chat.connect")}
           </button>
         </div>

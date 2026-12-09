@@ -32,6 +32,17 @@ async function enterSubject(kind = "note") {
   return { user, title, picker, onQueued };
 }
 
+/** Kind of the new object: the shared KindPicker, opened in place and limited to object kinds. */
+async function chooseKind(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: ReturnType<typeof within>,
+  name: RegExp,
+) {
+  const group = within(dialog.getByRole("group", { name: "Класс объекта" }));
+  await user.click(group.getByRole("button", { name: /Вид:/ }));
+  await user.click(await group.findByRole("button", { name }));
+}
+
 async function openPicker(kind = "note") {
   const editor = await enterSubject(kind);
   const { user } = editor;
@@ -67,7 +78,7 @@ test("Escape closes subject suggestions and keeps their query without cancelling
   expect(writeLog).toHaveLength(0);
 });
 
-test("class and explicit confirmation are required; double click attaches one object to the open note", async () => {
+test("kind and explicit confirmation are required; double click attaches one atom of that kind", async () => {
   const { user, dialog, title, picker, onQueued } = await openPicker();
   const create = dialog.getByRole("button", { name: "Создать и добавить" });
   expect(create).toBeDisabled();
@@ -75,12 +86,12 @@ test("class and explicit confirmation are required; double click attaches one ob
   await user.click(dialog.getByRole("textbox", { name: "Название" }));
   await user.keyboard("{Control>}{Enter}{/Control}");
   expect(onQueued).not.toHaveBeenCalled();
-  await user.selectOptions(dialog.getByRole("combobox", { name: "Класс объекта" }), "project");
+  await chooseKind(user, dialog, /^изделие/i);
   await user.dblClick(create);
   expect(await screen.findByRole("button", { name: "Убрать InchTools" })).toBeVisible();
   await waitFor(() => expect(picker).toHaveFocus());
   expect(db.records.filter((row) => row.label === "InchTools")).toMatchObject([
-    { target: "entity", kind_or_class: "project" },
+    { target: "atom", kind_or_class: "artifact" },
   ]);
   expect(title).toHaveValue("Моя незаконченная заметка");
   expect(screen.getByRole("textbox", { name: "Текст записи" })).toHaveTextContent(body);
@@ -99,7 +110,7 @@ test("service rejection leaves the name and note editable; Esc returns without a
       return problem(403, "Доступ запрещён");
     }),
   );
-  await user.selectOptions(dialog.getByRole("combobox", { name: "Класс объекта" }), "project");
+  await chooseKind(user, dialog, /^изделие/i);
   const create = dialog.getByRole("button", { name: "Создать и добавить" });
   await user.click(create);
   try {
@@ -139,15 +150,41 @@ test("Cancel returns focus to the subject picker and keeps the open note", async
   expect(await screen.findByRole("alertdialog")).toBeVisible();
 });
 
-test("the field limits the class choices to those its template accepts", async () => {
-  const { dialog } = await openPicker("sensor_reading");
-  const options = within(dialog.getByRole("combobox", { name: "Класс объекта" }));
+test("the field limits the kind choices to those its template accepts", async () => {
+  const { user, dialog } = await openPicker("sensor_reading");
+  const group = within(dialog.getByRole("group", { name: "Класс объекта" }));
+  await user.click(group.getByRole("button", { name: /Вид:/ }));
   await waitFor(() => {
-    expect(options.getAllByRole<HTMLOptionElement>("option").map((item) => item.value)).toEqual([
-      "",
-      "artifact",
-    ]);
+    const kinds = group
+      .getAllByRole("button")
+      .filter((b) => b.hasAttribute("aria-pressed"))
+      .map((b) => b.textContent);
+    expect(kinds).toHaveLength(1);
+    expect(kinds[0]).toMatch(/изделие/i);
   });
+});
+
+test("«Создать» posts an atom of the chosen object kind", async () => {
+  const { user, dialog } = await openPicker();
+  let sent: unknown;
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json({
+        changeset_id: "0193b7c2-5e1a-7d40-9f2e-0000000000ab",
+        complete: true,
+        records: [{ ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000aa" }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await chooseKind(user, dialog, /^изделие/i);
+  await user.click(dialog.getByRole("button", { name: "Создать и добавить" }));
+  await waitFor(() => expect(sent).toBeTruthy());
+  expect((sent as { proposals: unknown[] }).proposals).toEqual([
+    { target: "atom", payload: { kind: "artifact", label: { en: "InchTools" } } },
+  ]);
 });
 
 test.each([
@@ -156,7 +193,7 @@ test.each([
 ])("checks current session before submitting as $agent", async (permissions) => {
   const { user, dialog } = await openPicker();
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, ...permissions })));
-  await user.selectOptions(dialog.getByRole("combobox", { name: "Класс объекта" }), "project");
+  await chooseKind(user, dialog, /^изделие/i);
   await user.click(dialog.getByRole("button", { name: "Создать и добавить" }));
   expect(await dialog.findByRole("alert")).toBeVisible();
   expect(writeLog).toHaveLength(0);

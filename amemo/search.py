@@ -25,7 +25,7 @@ SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
 PROJECTION = UNICODE_CASE_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
-Target = Literal["atom", "entity"]
+Target = Literal["atom"]          # запись одна — атом; "entity" принимается как устаревшее имя (до 0.3.0)
 _UUID = re.compile(r"(?:atm:|ent:|obj:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 
@@ -82,10 +82,12 @@ def _content_strings(value, shown: bool = False, lang: str | None = None) -> lis
 
 
 def _parts(payload: dict, target: Target, text) -> tuple[list[str], list[str], list[str], list[str]]:
-    """LangString-поля тела по весам A–D; text(LangString) → строки одного слота или выбранного языка."""
+    """LangString-поля тела по весам A–D; text(LangString) → строки одного слота или выбранного языка. Одинаково для
+    любой записи: у атома нет description, у бывшего объекта — summary_plain и body, поэтому документ поиска каждой
+    записи совпадает с прежним (векторы не пересчитываются)."""
     a = text(payload.get("label"))
-    b = text(payload.get("summary_plain")) + text(payload.get("body")) if target == "atom" else []
-    c = text(payload.get("description")) if target == "entity" else []
+    b = text(payload.get("summary_plain")) + text(payload.get("body"))
+    c = text(payload.get("description"))
     return a, b, c, text(payload.get("retrieval_context"))
 
 
@@ -107,8 +109,7 @@ def search_text(payload: dict, target: Target) -> SearchText:
     if target not in ("atom", "entity"):
         raise ValueError(f"unknown record target {target!r}")
     a, b, c, d = _parts(payload, target, lambda value: _slot(value, "ru"))
-    if target == "atom":
-        c = _content_strings(payload.get("content", {}))
+    c = c + _content_strings(payload.get("content", {}))
     raw_codes = payload.get("codes") or []
     # aliases в спецификации идут перед марками; порядок частей D фиксируем независимо от порядка полей.
     d = list(payload.get("aliases") or []) + list(raw_codes) + d
@@ -131,8 +132,7 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
         return [picked] if picked else []
 
     a, b, c, d = _parts(payload, target, text)
-    if target == "atom":
-        c = _content_strings(payload.get("content", {}), shown=True, lang=lang)
+    c = c + _content_strings(payload.get("content", {}), shown=True, lang=lang)
     d = list(payload.get("aliases") or []) + list(payload.get("codes") or []) + d
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
@@ -141,9 +141,10 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
     """Проекция одной записи из её текущей ревизии; вызывается в транзакции записи и при перестройке."""
     if target not in ("atom", "entity"):
         raise ValueError(f"unknown record target {target!r}")
+    target = "atom"
     with conn.transaction():
         row = conn.execute(
-            f"SELECT id, payload, content_hash, recorded_at FROM {target}_current WHERE {target}_id = %s",
+            "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
             (record_id,)).fetchone()
         if row is None:
             conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
@@ -200,10 +201,8 @@ def ensure_projection(conn: psycopg.Connection) -> bool:
 def rebuild_search(conn: psycopg.Connection) -> int:
     """Полностью перестроить производный поиск из текущих ревизий; исходные записи не меняются."""
     with conn.transaction():
-        rows = []
-        for target in ("atom", "entity"):
-            rows.extend((target, row[0]) for row in conn.execute(
-                f"SELECT {target}_id FROM {target}_current ORDER BY {target}_id").fetchall())
+        rows = [("atom", row[0]) for row in conn.execute(
+            "SELECT atom_id FROM atom_current ORDER BY atom_id").fetchall()]
         conn.execute("DELETE FROM search_code")
         conn.execute("DELETE FROM search_document")
         for target, record_id in rows:
@@ -212,13 +211,16 @@ def rebuild_search(conn: psycopg.Connection) -> int:
 
 
 _CHANNEL_LIMIT = 50
-_REF_PREFIX = {"atom": "atm", "entity": "ent"}
+_REF_PREFIX = {"atom": "atm"}
+_TARGETS = ("atom", "entity")                       # entity — устаревшее имя атома вида семьи object (до 0.3.0)
+# виды семьи object — бывшие классы сущностей: ими отвечает устаревший target=entity
+_OBJECT_KINDS = "(SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object')"
 _DEFAULT_STATUSES = ("draft", "needs_review", "auto_verified", "verified")
 _STATUSES = _DEFAULT_STATUSES + ("rejected", "deprecated", "superseded")
 
 
 def _codes(value, name: str) -> tuple[str, ...] | None:
-    """Фильтр kind или entity_class: одно значение строкой или несколько последовательностью; повторы убираются.
+    """Фильтр kind (или устаревший entity_class — то же, что kind): одно значение строкой или несколько последовательностью; повторы убираются.
     None и пустой набор — без фильтра (как у lookup.list_records)."""
     if value is None:
         return None
@@ -236,52 +238,45 @@ def _codes(value, name: str) -> tuple[str, ...] | None:
 
 
 def _channel_targets(target, kinds, classes) -> tuple[Target, ...]:
-    """Виды записей канала. kinds отбирает атомы, classes — сущности: заданный фильтр одного вида записей
-    исключает другой вид, если для него фильтра нет; заданы оба — атомы этих видов и сущности этих классов."""
-    if target is not None and target not in _REF_PREFIX:
+    """Виды записей канала: запись одна — атом. target entity (устаревший) — атомы видов семьи object."""
+    if target is not None and target not in _TARGETS:
         raise ValueError(f"unknown record target {target!r}")
-    targets = (target,) if target is not None else ("atom", "entity")
-    if kinds is None and classes is None:
-        return targets
-    return tuple(t for t in targets
-                 if (t == "atom" and kinds is not None) or (t == "entity" and classes is not None))
+    return ("atom",)
 
 
-def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: dict) -> None:
-    """Условие вида атома или класса сущности для ветки канала; table — только из закрытого _REF_PREFIX."""
-    if table == "atom" and kinds is not None:
+def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: dict, target=None) -> None:
+    """Условие вида атома: kind и устаревший entity_class сливаются в один отбор kind; устаревший target entity —
+    виды семьи object."""
+    merged = tuple(dict.fromkeys((kinds or ()) + (classes or ()))) or None
+    if merged is not None:
         conditions.append("rec.kind = ANY(%(kinds)s)")
-        params["kinds"] = list(kinds)
-    if table == "entity" and classes is not None:
-        conditions.append("rec.entity_class = ANY(%(classes)s)")
-        params["classes"] = list(classes)
+        params["kinds"] = list(merged)
+    if target == "entity":
+        conditions.append(f"rec.kind IN {_OBJECT_KINDS}")
 
 
 SCOPE_DEPTH = 3                    # уровней part_of вниз от объекта: здание → система → изделие → деталь
 
 
 def object_scope(conn: psycopg.Connection, entity_id) -> list:
-    """Объект и его части (связи part_of к нему, вниз до SCOPE_DEPTH уровней): «в пределах объекта» — это записи
-    о нём самом и о том, из чего он состоит. Приём omnigraph — обход графа внутри поиска."""
+    """Запись и её части (связи part_of к ней, вниз до SCOPE_DEPTH уровней): «в пределах объекта» — это записи
+    о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска."""
     rows = conn.execute(
         "WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 UNION "
-        "SELECT l.src_entity, s.depth + 1 FROM link l JOIN scope s ON l.dst_entity = s.id "
-        "WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND l.src_entity IS NOT NULL AND s.depth < %(depth)s) "
+        "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
+        "WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND s.depth < %(depth)s) "
         "SELECT DISTINCT id FROM scope", {"root": entity_id, "depth": SCOPE_DEPTH}).fetchall()
     return [row[0] for row in rows]
 
 
 def _scope_conditions(table: str, scope, conditions: list[str], params: dict) -> None:
-    """Условие «в пределах объекта» (scope — id сущностей из object_scope): атом, текущая ревизия которого о
-    какой-то из них, или сама такая сущность. None — без фильтра."""
+    """Условие «в пределах объекта» (scope — id записей из object_scope): атом, текущая ревизия которого о
+    какой-то из них, или сама такая запись. None — без фильтра."""
     if scope is None:
         return
     params["scope"] = list(scope)
-    if table == "atom":
-        conditions.append("EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = d.revision_id "
-                          "AND ab.entity_id = ANY(%(scope)s::uuid[]))")
-    else:
-        conditions.append("d.record_id = ANY(%(scope)s::uuid[])")
+    conditions.append("(EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = d.revision_id "
+                      "AND ab.about_id = ANY(%(scope)s::uuid[])) OR d.record_id = ANY(%(scope)s::uuid[]))")
 
 
 def _channel_statuses(statuses) -> tuple[str, ...]:
@@ -318,9 +313,9 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
     if channel == "code_prefix":
         params["prefix"] = _like_prefix(params["query"])
     if exclude is not None:
-        if exclude[0] not in _REF_PREFIX:
+        if exclude[0] not in _TARGETS:
             raise ValueError(f"unknown record target {exclude[0]!r}")
-        params["exclude_target"], params["exclude_record_id"] = exclude
+        params["exclude_record_id"] = exclude[1]
 
     selects = []
     for current_target in targets:
@@ -328,8 +323,8 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         conditions = [f"d.target = %(target_{table})s", "rec.status = ANY(%(statuses)s)"]
         params[f"target_{table}"] = table
         if exclude is not None:
-            conditions.append("NOT (d.target = %(exclude_target)s AND d.record_id = %(exclude_record_id)s)")
-        _kind_conditions(table, kinds, classes, conditions, params)
+            conditions.append("d.record_id <> %(exclude_record_id)s")
+        _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
         if channel == "code_exact":
@@ -458,11 +453,11 @@ def _hash_params() -> dict:
 
 def _current_embedding(conn: psycopg.Connection, target: Target, record_id, model_id):
     """Свежий вектор именно текущей ревизии и активной модели; старую ревизию не подставлять."""
-    if target not in _REF_PREFIX:
+    if target not in _TARGETS:
         raise ValueError(f"unknown record target {target!r}")
     from pgvector.psycopg import register_vector
     register_vector(conn)
-    table = target
+    table = target = "atom"
     return conn.execute(
         f"SELECT e.vec FROM search_document d JOIN {table}_current r ON r.id = d.revision_id "
         f"AND r.{table}_id = d.record_id JOIN embedding e ON e.target = d.target "
@@ -486,9 +481,9 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
     params = {"query_vector": vector if isinstance(vector, HalfVector) else HalfVector(vector),
               "model_id": model_id, "statuses": list(allowed_statuses), **_hash_params()}
     if exclude is not None:
-        if exclude[0] not in _REF_PREFIX:
+        if exclude[0] not in _TARGETS:
             raise ValueError(f"unknown record target {exclude[0]!r}")
-        params["exclude_target"], params["exclude_record_id"] = exclude
+        params["exclude_record_id"] = exclude[1]
 
     selects = []
     for current_target in targets:
@@ -499,8 +494,8 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         ]
         params[f"target_{table}"] = table
         if exclude is not None:
-            conditions.append("NOT (d.target = %(exclude_target)s AND d.record_id = %(exclude_record_id)s)")
-        _kind_conditions(table, kinds, classes, conditions, params)
+            conditions.append("d.record_id <> %(exclude_record_id)s")
+        _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
         selects.append(
@@ -592,10 +587,9 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
         return []
     grouped = {}
     for candidate in candidates:
-        target = candidate["target"]
-        if target not in _REF_PREFIX:
-            raise ValueError(f"unknown record target {target!r}")
-        grouped.setdefault(target, []).append(candidate["record_id"])
+        if candidate["target"] not in _TARGETS:
+            raise ValueError(f"unknown record target {candidate['target']!r}")
+        grouped.setdefault("atom", []).append(candidate["record_id"])
     rows = {}
     for target, record_ids in grouped.items():
         result = conn.execute(

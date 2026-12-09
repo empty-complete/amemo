@@ -8,9 +8,11 @@ Sources (plan docs/superpowers/plans/2026-12-04-amemo-linking-agents.md §2.1):
   session. It is stored for display and never publishes.
 * ``unknown`` — everything else, including a run whose output names no model, several models or another model.
 
-Publishing a machine edge needs two ``observed`` runs that are different runs and ran different exact models.
-Client labels (claude-code, cowork, codex) never decide independence. The reasons returned are the shared
-``pending_reason`` values ``model_unattested`` and ``same_model``; ``Verdict.detail`` names the finer cause.
+Publishing a machine edge needs two different finished runs (separate). Whether they were also independent — two
+observed runs of different exact models (independent) — is recorded on every review and required only when the
+owner turns on independent_review. Client labels (claude-code, codex, opencode) never decide independence. The
+reasons returned are the shared ``pending_reason`` values ``same_run``, ``model_unattested`` and ``same_model``;
+``Verdict.detail`` names the finer cause.
 """
 from __future__ import annotations
 
@@ -32,7 +34,7 @@ class Unpinned(ValueError):
 
 @dataclass(frozen=True)
 class ModelEvidence:
-    client: str                      # label only: claude-code | codex | cowork
+    client: str                      # label only: claude-code | codex | codex-api | opencode
     requested: str | None            # the exact --model amemo passed
     model: str | None                # the exact ID the client reported, when it matches the request
     source: str                      # observed | claimed | unknown
@@ -95,4 +97,13 @@ def independent(a: ModelEvidence, b: ModelEvidence) -> Verdict:
         return Verdict(False, "same_model", "same_model")
     if family(a.model) == family(b.model):
         return Verdict(False, "same_model", "same_model_family")
+    return Verdict(True)
+
+
+def separate(a: ModelEvidence, b: ModelEvidence) -> Verdict:
+    """Two different finished runs; the model may be the same or unknown. One keeper reviews its own proposals in a
+    separate run unless the owner asked for a second model."""
+    if (a.run_id and b.run_id and a.run_id == b.run_id) or (
+            a.evidence_sha256 and a.evidence_sha256 == b.evidence_sha256):
+        return Verdict(False, "same_run", "same_run")
     return Verdict(True)

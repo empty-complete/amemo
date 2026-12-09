@@ -190,10 +190,10 @@ def test_level1_without_agent_skips_agent_rules(ready):
     assert report.issues == []
 
 
-def test_person_entity_is_verified_without_audit(ready, store, docs, monkeypatch):
-    """Выборка аудита сущностей: у человека очереди нет даже при выборке 100 %."""
+def test_person_object_is_verified_without_audit(ready, store, docs, monkeypatch):
+    """Выборка аудита объектов (атомов видов семьи object): у человека очереди нет даже при выборке 100 %."""
     monkeypatch.setattr(review, "AUDIT_RATE", 1.0)
-    r = check.submit(ready, store, docs, [Proposal("entity", {"ref": "@d", "entity_class": "device",
+    r = check.submit(ready, store, docs, [Proposal("atom", {"ref": "@d", "kind": "device",
                                                                "label": {"ru": "Насос циркуляционный"}})],
                      agent=PERSON)
     assert r.records[0]["status"] == "verified" and r.queued == []

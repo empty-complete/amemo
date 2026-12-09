@@ -12,8 +12,12 @@ entity_class, rels) — «без фильтра», как параметр, ко
 
 Подписи записей — lookup.labels одним запросом на ответ (label — подпись показанной ревизии на языке вызова,
 amemo.lang.current(), с заменой на другой слот); запись,
-которой нет, подписывается своей ссылкой. Записи называются atm:/ent:<UUID>, объекты — голым UUID, как id
+которой нет, подписывается своей ссылкой. Записи называются atm:<UUID>, объекты — голым UUID, как id
 в ObjectView: так их и передаёт интерфейс в /objects/{id} и в about=obj:<id>.
+
+Объект — атом предустановленного вида семьи object (спецификация objects-as-atoms): вход принимает ent: как
+постоянный псевдоним atm:, ответы пишут только atm:. Устаревшие фильтры (до 0.3.0): target=entity — виды семьи
+object, entity_class — то же, что kind; поле target ответа всегда atom.
 """
 from __future__ import annotations
 
@@ -45,7 +49,7 @@ from .model_v1 import Status
 from .ocfl_store import ObjectStore, StoreError
 
 STATUSES = tuple(s.value for s in Status)
-TARGETS = ("atom", "entity")
+TARGETS = ("atom", "entity")       # entity — устаревший фильтр (до 0.3.0): атомы видов семьи object
 WHO = recipes.WHO
 REVIEW_OPEN = ("queued", "claimed")
 GRAPH_LIMIT_MAX = 1000              # limit у /graph — до 1000 узлов (по умолчанию recipes.GRAPH_LIMIT = 300)
@@ -186,6 +190,29 @@ def _kind_codes(conn, values) -> list[str] | None:
     return enrichment.resolve_kinds(conn, _codes(values, "kind"))
 
 
+def _atm(ref):
+    """ent:… → atm:… (постоянный псевдоним, спецификация objects-as-atoms, разд. 2.4); остальное — как есть."""
+    return f"atm:{ref[4:]}" if isinstance(ref, str) and ref.startswith("ent:") else ref
+
+
+NO_KIND = "-"                       # код вида, которого не бывает: пустое пересечение фильтров ничего не находит
+
+
+def _record_kinds(conn, target=None, kind=None, entity_class=None) -> list[str] | None:
+    """Фильтр видов записей: kind (с псевдонимами вида) и устаревшие entity_class (то же, что kind) и target=entity
+    (только виды семьи object); None — без фильтра."""
+    target = _enum(target, "target", TARGETS)
+    kinds = _kind_codes(conn, kind)
+    classes = _codes(entity_class, "entity_class")
+    if classes:
+        kinds = list(dict.fromkeys([*(kinds or []), *classes]))
+    if target == "entity":
+        objects = vocab.object_kinds(conn)
+        kinds = [k for k in kinds if k in objects] if kinds else objects
+        kinds = kinds or [NO_KIND]
+    return kinds
+
+
 def _codes(values, name: str) -> list[str] | None:
     """Набор кодов фильтра: строка — один код; пустой набор — без фильтра (None)."""
     if values is None:
@@ -260,16 +287,17 @@ def _object_id(value) -> uuid.UUID:
 # --- подписи ---
 
 def _labels(conn: psycopg.Connection, refs) -> dict[str, dict]:
-    """RefLabel для ссылок (atm:/ent:) одним запросом: ref, label, kind или entity_class."""
+    """RefLabel для ссылок (atm:/ent:) одним запросом: ref (ent: — как atm:), label, kind. Ключ ответа — ссылка
+    как пришла."""
     refs = list(dict.fromkeys(r for r in refs if isinstance(r, str)))
-    found = lookup.labels(conn, refs, lang=lang.current()) if refs else {}
+    found = lookup.labels(conn, list(dict.fromkeys(_atm(r) for r in refs)), lang=lang.current()) if refs else {}
     out = {}
     for ref in refs:
-        info = found.get(ref)
-        label = {"ref": ref, "label": (info or {}).get("label") or ref}
-        for key in ("kind", "entity_class"):
-            if info and info.get(key):
-                label[key] = info[key]
+        info = found.get(_atm(ref))
+        label = {"ref": _atm(ref), "label": (info or {}).get("label") or _atm(ref)}
+        code = (info or {}).get("kind") or (info or {}).get("entity_class")
+        if code:
+            label["kind"] = code
         out[ref] = label
     return out
 
@@ -340,8 +368,7 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
     result = recipes.exact_fact(
         conn, private.strip(q), agent=agent, activity=activity,
         limit=_int(limit, "limit", low=1, high=100, default=10),
-        target=_enum(target, "target", TARGETS), kind=_kind_codes(conn, kind),
-        entity_class=_codes(entity_class, "entity_class"), statuses=_statuses(status), provider=provider,
+        kind=_record_kinds(conn, target, kind, entity_class), statuses=_statuses(status), provider=provider,
         on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner)
     return _derived_groups(conn, _search_result(conn, result, owner))
 
@@ -369,17 +396,15 @@ def _derived_groups(conn: psycopg.Connection, found: dict) -> dict:
 
 
 def _object(conn: psycopg.Connection, about) -> uuid.UUID | None:
-    """Фильтр «в пределах объекта»: ссылка ent:<UUID или ключ> → id сущности; атом — BadRequest, нет — 404."""
+    """Фильтр «в пределах записи»: ссылка atm:/ent:<UUID или ключ> → id записи; нет — 404."""
     if _str(about, "about") is None or not about.strip():
         return None
     try:
-        target, record_id = records.resolve(conn, about.strip())
+        _, record_id = records.resolve(conn, about.strip())
     except records.RecordNotFound:
         raise
     except records.RecordError as e:
-        raise BadRequest(f"about {about!r}: an entity ent:<UUID or key> is required ({e})") from None
-    if target != "entity":
-        raise BadRequest(f"about {about!r}: an entity ent:<UUID or key> is required, not an atom")
+        raise BadRequest(f"about {about!r}: a record atm:<UUID or key> is required ({e})") from None
     return record_id
 
 
@@ -413,9 +438,8 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
         label = labels[item["ref"]]
         hit = {"ref": item["ref"], "revision": item["revision"], "label": _text(item["label"]) or label["label"],
                "snippet": item["snippet"], "status": item["status"], "review_state": item["review_state"]}
-        for key in ("kind", "entity_class"):
-            if key in label:
-                hit[key] = label[key]
+        if "kind" in label:
+            hit["kind"] = label["kind"]
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
         hit["author"] = authors[item["ref"]]
         hit["score"] = item["score"]
@@ -432,7 +456,7 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
 
 
 def _current_about(conn: psycopg.Connection, items: list[dict]) -> dict[str, list[str]]:
-    """about ревизий выдачи (атомы): ref → ссылки ent: по порядку тела."""
+    """about ревизий выдачи: ref → ссылки atm: по порядку тела (старые тела хранят ent: — тот же адрес)."""
     atoms = [(item["ref"].split(":", 1)[1], item["revision"]) for item in items if item["ref"].startswith("atm:")]
     if not atoms:
         return {}
@@ -440,7 +464,7 @@ def _current_about(conn: psycopg.Connection, items: list[dict]) -> dict[str, lis
         "SELECT r.atom_id, r.payload->'about' FROM atom_revision r "
         "JOIN unnest(%s::uuid[], %s::int[]) AS q(id, n) ON r.atom_id = q.id AND r.n = q.n",
         ([a for a, _ in atoms], [n for _, n in atoms])).fetchall()
-    return {f"atm:{atom_id}": [ref for ref in (about or []) if isinstance(ref, str)] for atom_id, about in rows}
+    return {f"atm:{atom_id}": [_atm(ref) for ref in (about or []) if isinstance(ref, str)] for atom_id, about in rows}
 
 
 HELPFUL_MAX = 100                   # ссылок в одной отметке, не больше: выдача — до 100 находок
@@ -496,7 +520,7 @@ def folder_tree(conn: psycopg.Connection) -> dict:
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None) -> dict:
-    """RecordList: сводки записей под фильтром, страница по курсору; about — ent:… или объект (obj:<UUID>, UUID).
+    """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
     author — all / mine / ai relative to owner, in the query itself (recent Mine before a search query); every
     summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
@@ -504,8 +528,8 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
     for value in tags:
         _str(value, "tag")
-    page = lookup.list_records(conn, target=_enum(target, "target", TARGETS), folder=folder or None,
-                               kinds=_kind_codes(conn, kind), statuses=_statuses(status),
+    page = lookup.list_records(conn, folder=folder or None,
+                               kinds=_record_kinds(conn, target, kind), statuses=_statuses(status),
                                tag=[t for t in tags if t] or None, about=about or None,
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
@@ -518,7 +542,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
 def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
     """RecordSummary из сводок lookup: about — RefLabel одним запросом; запись без подписи — своей ссылкой."""
     labels = _labels(conn, [ref for item in items for ref in item["about"]])
-    return [{**item, "label": item["label"] or item["ref"],
+    return [{**item, "ref": _atm(item["ref"]), "target": "atom", "label": item["label"] or _atm(item["ref"]),
              "about": [labels[ref] for ref in item["about"] if isinstance(ref, str)]} for item in items]
 
 
@@ -551,17 +575,15 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
             shown["recorded_at"] = shown["recorded_at"].isoformat()
     # the author's exact code points (amemo.verbatim): the editor gets them back and the next revision keeps them
     payload = verbatim.overlay(conn, target, shown["id"], shown["payload"])
-    canonical = f"{records.PREFIX[target]}:{record_id}"
-    about = [r for r in payload.get("about") or [] if isinstance(r, str)] if target == "atom" else []
-    chain = _ancestors(conn, about[0] if about else (canonical if target == "entity" else None))
+    canonical = f"atm:{record_id}"
+    about = [_atm(r) for r in payload.get("about") or [] if isinstance(r, str)]
+    chain = _ancestors(conn, about[0] if about else canonical)
     items = [row for state in REVIEW_OPEN for row in review.items(conn, state=state, record=canonical, limit=500)]
     labels = _labels(conn, [canonical, *about, *chain])
-    score = None
-    if target == "atom":
-        try:
-            score = usefulness.score(conn, record_id)
-        except ValueError:                       # отметка из будущего (часы ушли назад) — польза не считается
-            score = None
+    try:
+        score = usefulness.score(conn, record_id)
+    except ValueError:                           # отметка из будущего (часы ушли назад) — польза не считается
+        score = None
     return {
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
@@ -573,24 +595,24 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
     }
 
 
-def _ancestors(conn: psycopg.Connection, entity_ref: str | None) -> list[str]:
-    """Цепочка part_of сущности вверх, от корня, без неё самой; у нескольких родителей — первый по id."""
-    if entity_ref is None or not entity_ref.startswith("ent:"):
+def _ancestors(conn: psycopg.Connection, ref: str | None) -> list[str]:
+    """Цепочка part_of записи вверх, от корня, без неё самой; у нескольких родителей — первый по id."""
+    ref = _atm(ref)
+    if ref is None or not ref.startswith("atm:"):
         return []
     try:
-        current = uuid.UUID(entity_ref[4:])
+        current = uuid.UUID(ref[4:])
     except ValueError:
         return []
     seen, chain = {current}, []
     for _ in range(ANCESTORS_DEPTH):
-        row = conn.execute("SELECT dst_entity FROM link WHERE rel = 'part_of' AND src_entity = %s "
-                           "AND dst_entity IS NOT NULL AND retired_at IS NULL ORDER BY dst_entity LIMIT 1",
-                           (current,)).fetchone()
+        row = conn.execute("SELECT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
+                           "AND retired_at IS NULL ORDER BY dst_atom LIMIT 1", (current,)).fetchone()
         if row is None or row[0] in seen:
             break
         current = row[0]
         seen.add(current)
-        chain.append(f"ent:{current}")
+        chain.append(f"atm:{current}")
     return chain[::-1]
 
 
@@ -625,7 +647,7 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
 
 def _item_context(conn: psycopg.Connection, rows: list[dict]) -> tuple[dict, dict, dict]:
     """Документ и объекты пунктов очереди пакетом на весь список (часть J веб-UI): id пункта → первый источник ревизии
-    {object, object_name} и id пункта → about атома (ссылки ent: по порядку тела). Без запроса на каждый пункт."""
+    {object, object_name} и id пункта → about атома (ссылки atm: по порядку тела). Без запроса на каждый пункт."""
     by_target: dict[str, list] = {}
     for row in rows:
         by_target.setdefault(row["target"], []).append(row["revision_id"])
@@ -640,13 +662,13 @@ def _item_context(conn: psycopg.Connection, rows: list[dict]) -> tuple[dict, dic
             "SELECT id, coalesce(original_name, url) FROM object WHERE id = ANY(%s::uuid[])",
             (list(set(first.values())),)).fetchall()}
     about, pinned = {}, {}
-    for target, revisions in by_target.items():
-        kind = "kind" if target == "atom" else "entity_class"
+    revisions = [rid for revs in by_target.values() for rid in revs]
+    if revisions:
         for rid, label, code, refs in conn.execute(
-                f"SELECT id, payload->'label', payload->>%s, payload->'about' "
-                f"FROM {target}_revision WHERE id = ANY(%s::uuid[])", (kind, revisions)):
-            pinned[rid] = {"label": lang.pick(label, lang.current()), kind: code}
-            about[rid] = [ref for ref in (refs or []) if isinstance(ref, str)]
+                "SELECT id, payload->'label', coalesce(payload->>'kind', payload->>'entity_class'), payload->'about' "
+                "FROM atom_revision WHERE id = ANY(%s::uuid[])", (revisions,)):
+            pinned[rid] = {"label": lang.pick(label, lang.current()), "kind": code}
+            about[rid] = [_atm(ref) for ref in (refs or []) if isinstance(ref, str)]
     sources, abouts = {}, {}
     for row in rows:
         oid = first.get(row["revision_id"])
@@ -659,9 +681,9 @@ def _review_item(row: dict, labels: dict[str, dict], source: dict | None = None,
                  about: list[str] | None = None, *, pinned=None) -> dict:
     """ReviewItem из строки review.items: подпись и вид записи, время — ISO 8601; source и about — у списка очереди."""
     label = pinned or labels.get(row["ref"])
-    item = {"id": str(row["id"]), "ref": row["ref"]}
+    item = {"id": str(row["id"]), "ref": _atm(row["ref"])}
     if label is not None:
-        item["label"] = label["label"] or row["ref"]
+        item["label"] = label["label"] or _atm(row["ref"])
         if _kind_or_class(label):
             item["kind_or_class"] = _kind_or_class(label)
     item |= {"reason": row["reason"], "state": row["state"], "details": row["details"],
@@ -709,8 +731,8 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
 
 def links(conn: psycopg.Connection, ref) -> list[dict]:
     """LinkView[]: действующие связи записи с подписью другого конца."""
-    target, record_id = records.resolve(conn, _ref(ref))
-    own = f"{records.PREFIX[target]}:{record_id}"
+    _, record_id = records.resolve(conn, _ref(ref))
+    own = f"atm:{record_id}"
     rows = lookup.links(conn, record_id)
     labels = _labels(conn, [row["dst"] if row["src"] == own else row["src"] for row in rows])
     classes = {str(k): v for k, v in link_review.review_classes(conn, [row["id"] for row in rows]).items()}
@@ -753,10 +775,11 @@ def pick(conn: psycopg.Connection, text, *, target=None) -> str:
     if not text or not text.strip():
         raise BadRequest("ref: a reference atm:/ent: or a text to find the record is required")
     if _REF.fullmatch(text):
-        found_target, record_id = records.resolve(conn, text)
-        return f"{records.PREFIX[found_target]}:{record_id}"
+        _, record_id = records.resolve(conn, text)
+        return f"atm:{record_id}"
     query = private.strip(text).strip()
-    filters = {"target": _enum(target, "target", TARGETS), "kind": None, "entity_class": None, "statuses": None}
+    # target=entity (устаревшее: так искали объект для карточки) — среди видов семьи object
+    filters = {"target": None, "kind": _record_kinds(conn, target), "entity_class": None, "statuses": None}
     channels = [search_._code_exact(conn, query, **filters), search_._fts(conn, query, **filters),
                 search_._code_prefix(conn, query, **filters)]
     refs = [list(dict.fromkeys(row["ref"] for row in rows)) for rows in channels]
@@ -776,7 +799,7 @@ def pick(conn: psycopg.Connection, text, *, target=None) -> str:
     for ref in candidates[:PICK_CANDIDATES]:
         info = labels.get(ref) or {}
         shown.append({"ref": ref, "label": info.get("label") or ref,
-                      **{key: info[key] for key in ("kind", "entity_class", "status") if info.get(key)}})
+                      **{key: info[key] for key in ("kind", "status") if info.get(key)}})
     # канал отдаёт не больше search._CHANNEL_LIMIT строк: на пределе настоящих совпадений может быть больше
     at_limit = any(len(rows) >= search_._CHANNEL_LIMIT for rows in channels)
     count = f"at least {len(candidates)}" if at_limit else str(len(candidates))
@@ -786,25 +809,37 @@ def pick(conn: psycopg.Connection, text, *, target=None) -> str:
 
 # --- карточка и граф ---
 
-def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
-    """Card (amem.card/1): поля профиля с подписями величин; предки свёрнуты в RefLabel, от корня."""
+def properties(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
+    """PropertyCard (amem.card/2, GET /records/{ref}/properties): свойства любой записи по профилю её вида
+    (profile.card); поля профиля с подписями величин; предки свёрнуты в RefLabel, от корня."""
     full = profile.card(conn, _ref(ref), ancestors=_bool(ancestors, "ancestors", default=True))
-    properties = {code: _text(data.get("label")) for code, data in conn.execute(
+    labels = {code: _text(data.get("label")) for code, data in conn.execute(
         "SELECT code, data FROM concept WHERE scheme = 'property' AND code = ANY(%s)",
         ([f["property"] for f in full["fields"]],)).fetchall()}
     fields = []
     for field in full["fields"]:
         field = {**field, **{key: _text(field.get(key)) for key in ("ask", "hint", "when")}}
-        if properties.get(field["property"]):
-            field["label"] = properties[field["property"]]
+        if labels.get(field["property"]):
+            field["label"] = labels[field["property"]]
         fields.append(field)
 
-    def entity(view: dict) -> dict:
-        return {"ref": view["ref"], "label": _text(view["label"]) or view["ref"],
-                "entity_class": view["entity_class"]}
+    def record(view: dict) -> dict:
+        return {"ref": view["ref"], "label": _text(view["label"]) or view["ref"], "kind": view["kind"]}
 
-    return {**full, "entity": entity(full["entity"]), "fields": fields,
-            "ancestors": [entity(parent["entity"]) for parent in reversed(full["ancestors"])]}
+    return {**full, "record": record(full["record"]), "fields": fields,
+            "ancestors": [record(parent["record"]) for parent in reversed(full["ancestors"])]}
+
+
+def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
+    """Card (amem.card/1, устаревший GET /entities/{ref}/card до 0.3.0): то же, что properties, в прежней форме —
+    запись в поле entity, вид ещё и в entity_class."""
+    out = properties(conn, ref, ancestors=ancestors)
+
+    def entity(view: dict) -> dict:
+        return {**view, "entity_class": view["kind"]}
+
+    return {**{k: v for k, v in out.items() if k != "record"}, "format": profile.FORMAT_V1,
+            "entity": entity(out["record"]), "ancestors": [entity(a) for a in out["ancestors"]]}
 
 
 def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project=None, rels=None,
@@ -855,7 +890,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     out_nodes = []
     for node in nodes:
         code = node.get("kind") or node.get("entity_class")
-        family = families.get(code, vocab.DEFAULT_FAMILY) if node["target"] == "atom" else "object"
+        family = families.get(code, vocab.DEFAULT_FAMILY)
         out_nodes.append({"ref": node["ref"], "label": labels[node["ref"]]["label"], "kind_or_class": code,
                           "family": family, "status": node["status"],
                           **({"depth": node["depth"]} if "depth" in node else {}),
@@ -1131,31 +1166,34 @@ SUGGEST_LIMIT = 8
 def suggest(conn: psycopg.Connection, *, q=None, target=None, limit=None) -> list[dict]:
     """Подсказки при наборе (@объект, [[запись, поле «О чём»): записи, в названии которых есть q — часть слова,
     без учёта регистра; сначала названия, которые с q начинаются, затем недавние. Пустой q — последние изменённые.
-    target — atom или entity (по умолчанию оба). Отклонённые и выведенные из оборота не предлагаются."""
+    target — устаревший фильтр (до 0.3.0): entity — только виды семьи object. Отклонённые и выведенные из оборота
+    не предлагаются."""
     q = _str(q, "q")
-    target = _enum(target, "target", TARGETS) if target not in (None, "") else None
+    kinds = _record_kinds(conn, target if target not in (None, "") else None)
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
     esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    parts = []
-    for t, cls in (("atom", "kind"), ("entity", "entity_class")):
-        if target in (None, t):
-            parts.append(
-                f"SELECT '{records.PREFIX[t]}:' || r.id AS ref, '{t}' AS target, r.{cls} AS kind_or_class, "
-                f"coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
-                f"c.recorded_at AS at FROM {t} r JOIN {t}_current c ON c.{t}_id = r.id "
-                f"WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded')")
     rows = conn.execute(
-        f"SELECT ref, target, kind_or_class, label FROM ({' UNION ALL '.join(parts)}) x "
+        "SELECT ref, target, kind_or_class, label FROM ("
+        "SELECT 'atm:' || r.id AS ref, 'atom' AS target, r.kind AS kind_or_class, "
+        "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
+        "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
+        "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
+        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
         f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
         f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
-        {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit}).fetchall()
+        {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit,
+         "kinds": kinds}).fetchall()
     return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
 
 
 def templates(conn: psycopg.Connection, *, target=None) -> list[dict]:
-    """TemplateView[] — форма каждого вида атома и класса сущности (amemo/forms.py); target — atom или entity."""
-    return forms.views(conn, target=_enum(target, "target", TARGETS))
+    """TemplateView[] — форма каждого вида атома (amemo/forms.py); target entity (устаревшее) — виды семьи object."""
+    views = forms.views(conn, target="atom" if _enum(target, "target", TARGETS) else None)
+    if _enum(target, "target", TARGETS) == "entity":
+        objects = set(vocab.object_kinds(conn))
+        views = [v for v in views if v["code"] in objects]
+    return views
 
 
 def template_put(conn: psycopg.Connection, code, draft, *, agent: str) -> dict:
@@ -1181,7 +1219,7 @@ def base(conn: psycopg.Connection) -> dict:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            "SELECT (SELECT count(*) FROM atom) AS atoms, (SELECT count(*) FROM entity) AS entities, "
+            "SELECT (SELECT count(*) FROM atom) AS atoms, 0 AS entities, "
             "(SELECT count(*) FROM object) AS objects, (SELECT count(*) FROM link WHERE retired_at IS NULL) AS links, "
             "(SELECT count(*) FROM review_item WHERE state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
     review_open = counts.pop("review_open")
@@ -1328,7 +1366,7 @@ def _review_rows(conn, rows, *, hide_private_about=False):
     refs = {ref for related in abouts.values() for ref in related}
     if hide_private_about and refs:
         hidden = {ref for ref, in conn.execute(
-            "SELECT 'ent:' || entity_id::text FROM entity_current WHERE 'ent:' || entity_id::text = ANY(%s) "
+            "SELECT 'atm:' || atom_id::text FROM atom_current WHERE 'atm:' || atom_id::text = ANY(%s) "
             "AND payload #>> '{scope,visibility}' = 'private'", (list(refs),))}
         abouts = {key: [ref for ref in related if ref not in hidden] for key, related in abouts.items()}
     labels = _labels(conn, [ref for refs in abouts.values() for ref in refs])
@@ -1367,7 +1405,7 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     записи, null — текущей нет) и proposed (ревизия пункта, с changes — отличиями от текущей, пути RFC 6901);
     у source_changed — versions: объекты с прежними версиями (from) и новой (to)."""
     row = review.item(conn, _item_id(item_id))
-    t = row["target"]
+    t = "atom"
     pinned = _revision(conn, t, row["revision_id"])
     payload = pinned["payload"]
     if not owner:
@@ -1376,7 +1414,7 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
         if current_private or (payload.get("scope") or {}).get("visibility") == "private":
             raise Missing("this review item is unavailable")
     item = _review_item(row, {}, pinned={"label": lang.pick(payload.get("label"), lang.current()),
-                                         "kind": payload.get("kind"), "entity_class": payload.get("entity_class")})
+                                         "kind": payload.get("kind") or payload.get("entity_class")})
     view = {"item": item, "record": record(conn, row["ref"], revision=None if row["reason"] in COMPARED
                                           else pinned["revision"]),
             "current": None, "proposed": None, "versions": None}
@@ -1912,15 +1950,13 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             message += f"; first: {first['ref']}{': ' + first['path'] if first['path'] else ''}: {first['message']}"
         raise CheckRejected(message, changeset_id=str(result.changeset_id), issues=issues, warnings=warnings)
     written = []
-    targets = {}
     for rec in result.records:
-        ref = f"{records.PREFIX[rec['target']]}:{rec['record_id']}"
-        targets[rec["record_id"]] = rec["target"]
-        written.append({"label": _proposal_label(rec["label"]), "ref": ref, "target": rec["target"],
+        ref = f"atm:{rec['record_id']}"
+        written.append({"label": _proposal_label(rec["label"]), "ref": ref, "target": "atom",
                         "record_id": str(rec["record_id"]), "revision_id": str(rec["revision_id"]),
                         "created": rec["created"], "status": rec["status"], "review_state": rec["review_state"]})
     queued = [{"id": str(q["id"]), "reason": q["reason"], "label": _proposal_label(q["label"]),
-               "ref": f"{records.PREFIX[targets[q['record_id']]]}:{q['record_id']}",
+               "ref": f"atm:{q['record_id']}",
                "record_id": str(q["record_id"])} for q in result.queued]
     return {"changeset_id": str(result.changeset_id), "complete": result.complete, "records": written,
             "queued": queued, "report": _report(result.report), "warnings": warnings}
@@ -2130,8 +2166,8 @@ def _selection(value) -> bundle.Selection:
         raise BadRequest(f"selection: unknown fields {', '.join(map(str, unknown))}; allowed are "
                          f"{', '.join(SELECTION_FIELDS)}")
     project = _str(value.get("project"), "selection.project")
-    if project is not None and not _ref(project, "selection.project").startswith("ent:"):
-        raise BadRequest(f"selection.project {project!r}: an entity ent:<UUID or key> is required")
+    if project is not None:
+        project = _atm(_ref(project, "selection.project"))
     lists = {name: tuple(_codes(value.get(name), f"selection.{name}") or ())
              for name in ("tags", "kinds", "entity_classes", "refs")}
     for ref in lists["refs"]:

@@ -7,8 +7,9 @@ import { TopBar } from "../../app/shell/TopBar";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { readQuickDrafts } from "./quickDrafts";
+import { titleOf } from "./title";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
 const accepted = {
   changeset_id: "fixture",
@@ -62,7 +63,7 @@ test.each([
   await waitFor(() => expect(requests).toHaveLength(1));
   const payload = requests[0]?.proposals[0]?.payload;
   expect(payload?.body).toEqual({ [slot]: text });
-  expect(payload?.label).toEqual({ [slot]: text.trim().split("\n")[0] });
+  expect(payload?.label).toEqual({ [slot]: titleOf(text.trim()) });
   // the code points themselves, not only what they look like
   expect([...(payload?.body?.[slot] ?? "")].map((c) => c.codePointAt(0))).toEqual(
     [...text].map((c) => c.codePointAt(0)),

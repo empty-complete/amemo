@@ -11,6 +11,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await page.reload();
   const field = page.locator("textarea[data-home-input]");
   const text = "Камертон лежит в зелёной коробке.";
+  // the capture title is the first sentence without its period (write/title.ts)
+  const title = "Камертон лежит в зелёной коробке";
   await field.fill(text);
   const added = page.waitForResponse(
     (r) => r.url().endsWith("/api/v1/submit") && r.request().method() === "POST",
@@ -20,20 +22,21 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const ref = saved.records[0].ref;
   const bar = page.locator(".keeper-status");
   await expect(bar).toContainText("Агент не подключён");
-  await bar.getByRole("button").click();
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Разделы" })
+    .getByRole("button", { name: "Хранитель", exact: true })
+    .click();
   const panel = page.getByRole("region", { name: "Хранитель", exact: true });
   await panel.getByRole("button", { name: "Подключить агента" }).click();
   const settings = page.getByRole("dialog");
-  const first = settings.getByRole("group", { name: /Личный агент/ });
-  await first.getByRole("combobox").selectOption("codex");
-  await first.getByRole("checkbox").uncheck(); // chat is independent of the OS schedule
-  await first.getByRole("button", { name: "Подключить агента" }).click();
-  const disconnect = first.getByRole("button", { name: "Отключить" });
-  await expect(disconnect).toBeVisible();
-  await expect(bar).toContainText("Codex");
+  await settings.getByRole("combobox", { name: "Агент по умолчанию" }).selectOption("chatgpt");
+  await settings.getByRole("combobox", { name: "Модель" }).selectOption("gpt-5.5-codex");
+  await expect(bar).toContainText("ChatGPT");
   await expect(bar).not.toContainText("Claude");
-  // the pressed button is replaced; Escape must start inside the dialog, where a person's focus would be
-  await disconnect.focus();
+  // Escape must start inside the dialog, where a person's focus would be
+  const model = settings.getByRole("combobox", { name: "Модель" });
+  await model.focus();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
   const input = panel.getByRole("textbox", { name: "Спросить о своём хранилище…" });
@@ -46,7 +49,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await page.setViewportSize({ width: 390, height: 844 });
   await source.click();
   await expect(page).toHaveURL(new RegExp(ref.split(":")[1]));
-  await expect(page.getByRole("main").getByRole("heading", { name: text, exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading", { name: title, exact: true })).toBeVisible();
   await page.goBack();
   await expect(panel).toBeVisible();
   await input.fill("Обсудим дальше?");
@@ -107,8 +110,9 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const maintenance = async () => (await page.request.get("/api/v1/maintenance")).json();
   await expect.poll(async () => (await maintenance()).last_run?.result, { timeout: 30_000 }).toBe("done");
   const pass = await maintenance();
-  expect(pass.runs.map((r: { role: string }) => r.role)).toEqual(["linker"]);
-  expect(pass.publication.enabled).toBe(false);
+  expect(pass.runs.map((r: { role: string }) => r.role).sort()).toEqual(["linker", "reviewer"]);
+  expect(pass.publication.enabled).toBe(true);
+  expect(pass.executors.reviewer.source).toBe("keeper");
   for (const slot of ["linker", "reviewer"]) {
     await page.request.put("/api/v1/chat/agents", { data: { slot, profile: null } });
   }

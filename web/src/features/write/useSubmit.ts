@@ -2,12 +2,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/client";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { skyBus } from "../sky/bus";
-import type { Family } from "../sky/model";
+import { mapBus } from "../map/bus";
+import type { Family } from "../map/model";
 import type { LinkProposal, Proposal } from "./proposal";
 import { enqueue, type Pending } from "./submitQueue";
 
-/** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временную звезду. */
+/** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
 export function useSubmit() {
   const qc = useQueryClient();
   return useCallback(
@@ -34,7 +34,7 @@ export function useSubmit() {
           about: meta.about,
           body: { ...body, links: body.links ?? [] },
           onDone: async (r) => {
-            skyBus.retract(id);
+            mapBus.retract(id);
             // новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем
             const folder = meta.folder ?? newNoteFolder();
             const made = ((r?.records ?? []) as { ref?: string; created?: boolean }[])

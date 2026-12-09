@@ -101,9 +101,9 @@ paths:
         - { $ref: "#/components/parameters/Kind" }
         - { $ref: "#/components/parameters/StatusFilter" }
         - { $ref: "#/components/parameters/EntityClass" }
-        - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — атомы видов семьи object" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
-        - { name: about, in: query, schema: { type: string }, description: "В пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of, до трёх уровней вниз). Атом — 400, нет такой сущности — 404" }
+        - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
@@ -277,13 +277,13 @@ paths:
       operationId: listRecords
       summary: Список записей для панели папок и «Все записи»
       parameters:
-        - { name: target, in: query, schema: { type: string, enum: [atom, entity] }, description: "Только атомы или только сущности; по умолчанию оба" }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object" }
         - { name: folder, in: query, schema: { type: string }, description: "scope.folder или его начало; «-» — без папки; пусто — все" }
         - { $ref: "#/components/parameters/Kind" }
         - { $ref: "#/components/parameters/StatusFilter" }
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Теги; у записи должны быть все" }
         - { name: nested, in: query, schema: { type: boolean, default: true }, description: "С папкой — и вложенные папки; false — только сама папка" }
-        - { name: about, in: query, schema: { type: string }, description: "Записи о сущности или объекте (ent:… или id объекта)" }
+        - { name: about, in: query, schema: { type: string }, description: "Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта)" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -580,23 +580,41 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordSummary" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
-  /entities/{ref}/card:
+  /records/{ref}/properties:
     get:
       tags: [read]
-      operationId: getCard
-      summary: profile.card — карточка amem.card/1
+      operationId: getProperties
+      summary: profile.card — свойства записи по профилю её вида (amem.card/2)
       parameters:
         - { $ref: "#/components/parameters/Ref" }
         - { name: ancestors, in: query, schema: { type: boolean, default: true } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Card" } } } }
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PropertyCard" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /entities/{ref}/card:
+    get:
+      tags: [read]
+      operationId: getCard
+      deprecated: true
+      summary: "Устарело (до 0.3.0): GET /records/{ref}/properties в форме amem.card/1"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: ancestors, in: query, schema: { type: boolean, default: true } }
+      responses:
+        "200":
+          description: OK
+          headers:
+            Deprecation: { schema: { type: string, const: "true" } }
+            Sunset: { schema: { type: string }, description: "Дата выпуска 0.3.0 (HTTP-date)" }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Card" } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /graph:
     get:
       tags: [read]
       operationId: getGraph
-      summary: "recipes.around_entity; без ref — recipes.overview (обзор базы для неба на главной)"
+      summary: "recipes.around_entity; без ref — recipes.overview (обзор базы для карты памяти на главной)"
       parameters:
         - { name: ref, in: query, schema: { type: string }, description: "Центр окрестности. В одном снимке выбираются ближайшие узлы до limit и все текущие направленные рёбра между ними с учётом rels. Без ref — обзор: узлы по degree по убыванию (при равенстве — новые первыми) до limit, рёбра только между вернувшимися" }
         - { name: depth, in: query, schema: { type: integer, minimum: 1, maximum: 3, default: 1 } }
@@ -711,7 +729,7 @@ paths:
       operationId: listTemplates
       summary: Шаблоны видов с формой для UI (из FieldRule, parameters и блока ui шаблона)
       parameters:
-        - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object" }
       responses:
         "200":
           description: OK
@@ -1001,8 +1019,8 @@ paths:
                   description: "Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key."
             example:
               proposals:
-                - target: entity
-                  payload: { ref: "@node", entity_class: artifact, label: { ru: "Узел крепления" } }
+                - target: atom
+                  payload: { ref: "@node", kind: artifact, label: { ru: "Узел крепления" } }
                 - target: atom
                   payload:
                     ref: "@bracket"
@@ -1037,7 +1055,7 @@ paths:
     get:
       tags: [read]
       operationId: getVocab
-      summary: Коды словаря с подписями ru/en (kind, entity_class, property, rel, …)
+      summary: "Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset"
       parameters: [{ name: scheme, in: path, required: true, schema: { type: string } }]
       responses:
         "200":
@@ -1146,14 +1164,14 @@ paths:
   /chat/agents:
     get:
       operationId: getChatAgents
-      summary: Read the vault keeper, optional independent reviewer, installed clients and live keeper activity.
+      summary: Read the keeper, the optional second model, and live keeper activity.
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: configureChatAgent
-      summary: Choose the personal vault keeper or its optional independent reviewer.
-      description: Only the signed-in vault owner can choose a client. After an explicit connection, unconfigured slots stay disconnected. A single linker can submit proposals for later independent review.
+      summary: Choose the keeper or, with checking by another model on, the second model.
+      description: Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model.
       requestBody:
         required: true
         content:
@@ -1164,10 +1182,33 @@ paths:
               required: [slot, profile]
               properties:
                 slot: { $ref: "#/components/schemas/ChatSlot" }
-                profile: { type: [string, "null"], description: "client:exact-model or null to disconnect" }
+                profile: { type: [string, "null"], description: "client:model from the provider's list, or null to disconnect" }
                 process_new: { type: boolean, description: "Enable processing after save and the vault schedule. Omitting this keeps the existing choice." }
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/providers:
+    get:
+      operationId: getAgentProviders
+      summary: Agent providers with installation and sign-in state; only the signed-in vault owner.
+      parameters:
+        - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Providers, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProviders" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/providers/{provider}/models:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getProviderModels
+      summary: Models the connected provider offers; only the signed-in vault owner.
+      description: 404 not_found — the provider is not listed; 409 executor_missing or auth_required; 503 models_unavailable.
+      parameters:
+        - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Models, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderModels" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /chat/conversations/{slot}:
@@ -1248,7 +1289,7 @@ paths:
         enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed
         registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays
         paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or
-        null to clear the setting. The owner chooses the agents and wording-edit permission. Clearing a role restores its legacy
+        null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy
         default until an owner explicitly configures agent connections; thereafter that role stays disconnected.
         An alias is 400 model_unpinned, another client 400 executor_unsupported.
       requestBody:
@@ -1265,6 +1306,7 @@ paths:
                 linker: { type: [string, "null"] }
                 reviewer: { type: [string, "null"] }
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
+                independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -1632,6 +1674,32 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /enrichment/proposals/{id}/accept:
+    post:
+      tags: [enrichment]
+      operationId: acceptEnrichmentTitle
+      summary: "enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [choice], properties: { choice: { type: integer, minimum: 0, maximum: 2, description: "index of the accepted variant" }, reason: { type: string } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /enrichment/proposals/{id}/reject:
+    post:
+      tags: [enrichment]
+      operationId: rejectEnrichmentTitle
+      summary: "enrichment.title_reject: the owner declines a proposed title; the record keeps its title and the same title is not proposed again. 409 proposal_closed once decided; 400 not_title for other proposals. Owner only"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /enrichment/proposals/{id}/rollback:
     post:
       tags: [enrichment]
@@ -1656,7 +1724,7 @@ components:
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
     RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
-    EntityClass: { name: entity_class, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
+    EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
   requestBodies:
     KindPinChange:
@@ -1753,8 +1821,8 @@ components:
       required: [target, payload]
       description: "Предложение пакета /submit (check.Proposal). Связи — не предложения, а links (LinkProposal)"
       properties:
-        target: { type: string, enum: [atom, entity] }
-        payload: { type: object, description: "Тело атома или сущности (AtomPayload, EntityPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
+        target: { type: string, enum: [atom, entity], description: "atom. Устарело (до 0.3.0): entity — переводится в атом (entity_class → kind), в отчёте замечание deprecated_target" }
+        payload: { type: object, description: "Тело атома (AtomPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
         record_id: { type: [string, "null"], format: uuid, description: "Новая запись — без record_id или null; правка существующей — её UUID" }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
 
@@ -1868,7 +1936,7 @@ components:
       required: [ref, target, label, kind_or_class, status, recorded_at, agent]
       properties:
         ref: { type: string }
-        target: { type: string, enum: [atom, entity] }
+        target: { type: string, enum: [atom, entity], description: "Всегда atom (поле останется до 0.3.0)" }
         label: { type: string }
         kind_or_class: { type: string }
         status: { $ref: "#/components/schemas/Status" }
@@ -2068,8 +2136,8 @@ components:
         created_at: { type: string, format: date-time }
         review_class:
           type: string
-          enum: [manual, accepted, unknown]
-          description: "manual — a person's link; accepted — a machine link published after an independent review of two exact revisions; unknown — any other machine link (legacy or imported, no review record)."
+          enum: [manual, accepted, reviewed, unknown]
+          description: "manual — a person's link; accepted — published after a review in a separate run on a different observed model (and every decision before 0028); reviewed — published after a review in a separate run on the same or an unconfirmed model; unknown — any other machine link (legacy or imported, no review record)."
 
     ChangeEvent:
       type: object
@@ -2170,6 +2238,20 @@ components:
       properties:
         format: { type: string, const: amem.card/1 }
         entity: { $ref: "#/components/schemas/RefLabel" }
+        profile: { type: [string, "null"] }
+        templates: { type: array, items: { type: string } }
+        fields: { type: array, items: { $ref: "#/components/schemas/CardField" } }
+        extra: { type: array, items: { type: object } }
+        summary: { type: object }
+        ancestors: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
+
+    PropertyCard:
+      type: object
+      required: [format, record, fields, summary]
+      description: "Свойства записи по профилю её вида: как Card, но запись — в поле record"
+      properties:
+        format: { type: string, const: amem.card/2 }
+        record: { $ref: "#/components/schemas/RefLabel" }
         profile: { type: [string, "null"] }
         templates: { type: array, items: { type: string } }
         fields: { type: array, items: { $ref: "#/components/schemas/CardField" } }
@@ -2466,7 +2548,7 @@ components:
         pack: { type: string, description: "Имя пакета; schema — служебный перечень схемы, agent — добавил агент" }
         broader: { type: [string, "null"] }
         unit: { type: [string, "null"], description: "Только словарь property: единица UCUM по умолчанию" }
-        family: { type: string, enum: [source, work], description: "Только у вида атома (scheme kind)" }
+        family: { type: string, enum: [source, work, object], description: "Только у вида атома (scheme kind)" }
         aliases: { type: array, description: "Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code", items: { type: object, required: [code, label], properties: { code: { type: string }, label: { type: object, properties: { ru: { type: string }, en: { type: string } } } } } }
 
     Base:
@@ -2563,7 +2645,7 @@ components:
       properties:
         client: { type: string, description: "claude-code | codex | codex-api | opencode" }
         model: { type: string, description: "Exact model ID passed with --model" }
-        source: { type: string, enum: [env, settings, default] }
+        source: { type: string, enum: [env, settings, default, keeper], description: "keeper — the keeper reviews its own proposals (checking by another model is off)" }
         available: { type: boolean }
         reason: { type: [string, "null"], description: "executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected" }
     MaintenanceRun:
@@ -2584,9 +2666,43 @@ components:
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
     ChatSlot: { type: string, enum: [linker, reviewer] }
+    AgentProvider:
+      type: object
+      required: [id, name, client, installed, account]
+      properties:
+        id: { type: string, description: "claude | chatgpt | openai | opencode | antigravity" }
+        name: { type: string }
+        client: { type: string, description: "Executor client: claude-code | codex | codex-api | opencode" }
+        installed: { type: boolean }
+        account:
+          type: object
+          required: [state, label]
+          properties:
+            state: { type: string, enum: [signed_in, api_key, signed_out, missing, unknown] }
+            label: { type: [string, "null"], description: "Account e-mail or organization when the CLI reports it" }
+    AgentProviders:
+      type: object
+      required: [providers]
+      properties:
+        providers: { type: array, items: { $ref: "#/components/schemas/AgentProvider" } }
+    ProviderModels:
+      type: object
+      required: [provider, source, models]
+      properties:
+        provider: { type: string }
+        source: { type: string, enum: [cli, api, aliases] }
+        models:
+          type: array
+          items:
+            type: object
+            required: [id, label, exact]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              exact: { type: boolean, description: "false — an alias; saving it stores the exact ID one minimal run reports" }
     ChatAgents:
       type: object
-      required: [agents, clients, enabled, paused, activity]
+      required: [agents, enabled, paused, independent_review, activity]
       properties:
         activity:
           type: object
@@ -2596,17 +2712,7 @@ components:
             reason: { type: [string, "null"] }
         enabled: { type: boolean }
         paused: { type: boolean }
-        clients:
-          type: array
-          items:
-            type: object
-            required: [client, model, available]
-            properties:
-              client: { type: string }
-              model: { type: string }
-              available: { type: boolean }
-              reason: { type: [string, "null"] }
-              observable: { type: boolean, description: "Supports independent model evidence for maintenance." }
+        independent_review: { type: boolean }
         agents:
           type: array
           items:
@@ -2670,10 +2776,11 @@ components:
 
     MaintenanceStatus:
       type: object
-      required: [enabled, paused, state, checkpoint, last_success, last_run, publication, executors, pending, schedule, runs, unsupported_executors]
+      required: [enabled, paused, independent_review, state, checkpoint, last_success, last_run, publication, executors, pending, schedule, runs]
       properties:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
+        independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }
         checkpoint: { type: [string, "null"], format: date-time, description: "null: the next pass reads the whole vault" }
@@ -2693,7 +2800,7 @@ components:
           required: [enabled, reason, label]
           properties:
             enabled: { type: boolean }
-            reason: { type: [string, "null"], description: "same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned | agent_not_connected" }
+            reason: { type: [string, "null"], description: "agent_not_connected | same_model | model_unattested | reviewer_unavailable | executor_missing | executor_unsupported | executor_incompatible | auth_required | model_unpinned (same_model and model_unattested only with independent_review on)" }
             label: { type: [string, "null"], description: "What the owner can do about it, in English" }
         executors:
           type: object
@@ -2711,9 +2818,6 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        unsupported_executors:
-          type: array
-          items: { type: object, required: [client, reason], properties: { client: { type: string }, reason: { type: string } } }
     UpdateStatus:
       type: object
       required: [current, latest, channel, install, auto, state, checked_at, message]
@@ -2984,9 +3088,9 @@ components:
         id: { type: string }
         op: { type: string, enum: [classify, split, group, define, clarify] }
         state: { type: string, enum: [pending, applied, rejected, stale, withdrawn] }
-        pending_reason: { type: [string, "null"], description: "same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, template_unmet, reviewer_rejected, …" }
+        pending_reason: { type: [string, "null"], description: "same_model, model_unattested, deferred, stale_revision, owner_pinned, owner_undone, owner_dissolved, owner_withdrawn, owner_rejected, template_unmet, reviewer_rejected, …" }
         inputs: { type: array, description: "the pinned inputs: {atom, revision} per atom, {kind, version} for a definition (version null for a new kind), or {kind, alias, version, generation} for an alias", items: { type: object, properties: { atom: { type: string }, revision: { type: integer }, kind: { type: string }, version: { type: [string, "null"] }, alias: { type: string }, generation: { type: integer } } } }
-        body: { type: object, additionalProperties: true, description: "classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}" }
+        body: { type: object, additionalProperties: true, description: "classify {items: [{atom, revision, before, kind, reason}]}; split {parent, revision, reason, parts: [{position, start, end, quote, text, kind}]}; group {name, rationale, members}; define {code, draft, reason} or an alias {code, alias_of, label, reason}; clarify {atom, revision, lang, before, after, reason}, or a proposed title clarify {atom, revision, field: label, lang, before, variants (1–3), reason} that the owner accepts (one variant) or rejects" }
         result: { type: [object, "null"] }
         proposer_run_id: { type: string }
         proposer_model: { type: [string, "null"] }

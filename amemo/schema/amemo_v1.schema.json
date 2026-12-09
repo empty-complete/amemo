@@ -90,7 +90,7 @@
       "properties": {
         "about": {
           "items": {
-            "pattern": "^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+            "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
             "type": "string"
           },
           "type": [
@@ -210,6 +210,34 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LangString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edition_of": {
+          "description": "Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).",
+          "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_ids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalIds"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "folder": {
@@ -397,7 +425,7 @@
       "properties": {
         "about": {
           "items": {
-            "pattern": "^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+            "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
             "type": "string"
           },
           "type": [
@@ -481,6 +509,34 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LangString"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edition_of": {
+          "description": "Норматив или документ, редакцией которого является этот атом; задаёт срок действия редакции (проекция edition).",
+          "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "external_ids": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalIds"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "key": {
@@ -674,15 +730,6 @@
             "null"
           ]
         },
-        "entities": {
-          "items": {
-            "$ref": "#/$defs/EntityPayload"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
         "links": {
           "items": {
             "$ref": "#/$defs/LinkPayload"
@@ -705,7 +752,7 @@
     },
     "BundleManifest": {
       "additionalProperties": false,
-      "description": "Манифест подборки amem.bundle/1 (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.",
+      "description": "Манифест подборки amem.bundle/2 (импорт читает и /1) (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.",
       "properties": {
         "agent": {
           "pattern": "^(person|model):[a-z0-9_.-]+$",
@@ -726,7 +773,7 @@
           "type": "string"
         },
         "format": {
-          "pattern": "^amem\\.bundle/1$",
+          "pattern": "^amem\\.bundle/[12]$",
           "type": "string"
         },
         "packs": {
@@ -772,7 +819,7 @@
     },
     "Card": {
       "additionalProperties": false,
-      "description": "Карточка сущности amem.card/1 (profile.card): поля профиля её класса, величины вне профиля (extra), сводка и карточки предков по part_of. Вычисляется, не хранится.",
+      "description": "Устаревшая карточка amem.card/1 (GET /entities/{ref}/card до 0.3.0): поля профиля вида, величины вне профиля (extra), сводка и карточки предков по part_of. Вычисляется, не хранится.",
       "properties": {
         "ancestors": {
           "items": {
@@ -1090,6 +1137,7 @@
         "schema",
         "unknown_code",
         "ref_unknown",
+        "deprecated_target",
         "template",
         "ucum",
         "unit_required",
@@ -1307,7 +1355,7 @@
           "$ref": "#/$defs/LangString"
         },
         "pairs": {
-          "description": "Допустимые пары концов связи «от>к» — atom>entity.",
+          "description": "Допустимые пары концов связи «от>к» — atom>atom (entity — устаревшее имя атома вида-объекта).",
           "items": {
             "pattern": "^(atom|entity)>(atom|entity)$",
             "type": "string"
@@ -1413,301 +1461,6 @@
       "title": "Content",
       "type": "object"
     },
-    "Entity": {
-      "additionalProperties": false,
-      "description": "",
-      "properties": {
-        "activity": {
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "agent": {
-          "pattern": "^(person|model):[a-z0-9_.-]+$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "aliases": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "changeset": {
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "codes": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "content_hash": {
-          "description": "Хэш канонического тела ревизии; метка cN — версия правил канонизации (сейчас c1, amemo/canon.py).",
-          "pattern": "^sha256-c[1-9][0-9]*:[0-9a-f]{64}$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "created_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "description": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LangString"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "edition_of": {
-          "description": "Только у класса edition — норматив или документ, редакцией которого она является.",
-          "pattern": "^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "entity_class": {
-          "pattern": "^[a-z][a-z0-9_]*$",
-          "type": "string"
-        },
-        "external_ids": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ExternalIds"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "folder": {
-          "description": "Папка записи — метаданные, не часть ревизии (amemo/folders.py); null — без папки.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-          "type": "string"
-        },
-        "key": {
-          "pattern": "^[a-z0-9][a-z0-9_.]*$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "label": {
-          "$ref": "#/$defs/LangString"
-        },
-        "recorded_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ref": {
-          "pattern": "^@[a-z0-9_]+$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "review_state": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ReviewState"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "revision": {
-          "minimum": 1,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "schema_version": {
-          "pattern": "^amem\\.entity/[0-9]+$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sources": {
-          "description": "Файлы, которыми представлена сущность (для документа и редакции), или откуда она известна.",
-          "items": {
-            "$ref": "#/$defs/Source"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Status"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "valid_from": {
-          "format": "date",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "valid_to": {
-          "format": "date",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "entity_class",
-        "label"
-      ],
-      "title": "Entity",
-      "type": "object"
-    },
-    "EntityPayload": {
-      "additionalProperties": false,
-      "description": "Вещь — объект, система, изделие, узел, материал, норматив, редакция, документ. В ревизии хранится в канонической форме: без ref и path, ссылки — только по UUID, у источника object, object_version и digest (проверяет этап 2).",
-      "properties": {
-        "aliases": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "codes": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "description": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/LangString"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "edition_of": {
-          "description": "Только у класса edition — норматив или документ, редакцией которого она является.",
-          "pattern": "^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "entity_class": {
-          "pattern": "^[a-z][a-z0-9_]*$",
-          "type": "string"
-        },
-        "external_ids": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ExternalIds"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "key": {
-          "pattern": "^[a-z0-9][a-z0-9_.]*$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "label": {
-          "$ref": "#/$defs/LangString"
-        },
-        "ref": {
-          "pattern": "^@[a-z0-9_]+$",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "sources": {
-          "description": "Файлы, которыми представлена сущность (для документа и редакции), или откуда она известна.",
-          "items": {
-            "$ref": "#/$defs/Source"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "valid_from": {
-          "format": "date",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "valid_to": {
-          "format": "date",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "entity_class",
-        "label"
-      ],
-      "title": "EntityPayload",
-      "type": "object"
-    },
     "ExternalIds": {
       "additionalProperties": false,
       "description": "",
@@ -1736,9 +1489,21 @@
     },
     "FieldRule": {
       "additionalProperties": false,
-      "description": "Правило шаблона для поля. path — через точку; [] — каждый элемент списка, ставится у промежуточных списков (sources[].edition). Правило с [] относится к каждому элементу: у нормы каждый источник — сам документ. required — поле непустое: список — хотя бы один элемент, текст — непустой ru, объект — хотя бы одно непустое поле. min_count — не меньше N элементов (для N больше 1; для одного — required). selector_types — хотя бы один селектор из перечня, с учётом цепочки refined_by. entity_classes — класс сущности, на которую ведёт ссылка. ucum — значение — код UCUM. severity по умолчанию — violation.",
+      "description": "Правило шаблона для поля. path — через точку; [] — каждый элемент списка, ставится у промежуточных списков (sources[].edition). Правило с [] относится к каждому элементу: у нормы каждый источник — сам документ. required — поле непустое: список — хотя бы один элемент, текст — непустой ru, объект — хотя бы одно непустое поле. min_count — не меньше N элементов (для N больше 1; для одного — required). selector_types — хотя бы один селектор из перечня, с учётом цепочки refined_by. kinds — вид атома, на который ведёт ссылка (entity_classes — устаревшее имя). ucum — значение — код UCUM. severity по умолчанию — violation.",
       "properties": {
         "entity_classes": {
+          "description": "Устарело — читается как kinds.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kinds": {
+          "description": "Вид атома, на который ведёт ссылка.",
           "items": {
             "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
@@ -1874,7 +1639,8 @@
       "description": "Семья вида атома (Concept.family, спецификация подпроекта 4, разд. 1.2): откуда знание — из документа или из работы. По ней интерфейс группирует виды и раскрашивает граф. Вид без family считается work.",
       "enum": [
         "source",
-        "work"
+        "work",
+        "object"
       ],
       "title": "KindFamily",
       "type": "string"
@@ -2064,7 +1830,7 @@
     },
     "LinkRules": {
       "additionalProperties": false,
-      "description": "Связи атома этого вида. allowed — какие исходящие связи разрешены (входящие не ограничиваются); исходящая связь другого вида — нарушение violation. required — хотя бы одна связь этого вида, а при to_classes — к сущности одного из этих классов; about и derived_from проверяются по полям атома. severity по умолчанию — violation.",
+      "description": "Связи атома этого вида. allowed — какие исходящие связи разрешены (входящие не ограничиваются); исходящая связь другого вида — нарушение violation. required — хотя бы одна связь этого вида, а при to_kinds — к атому одного из этих видов; about и derived_from проверяются по полям атома. severity по умолчанию — violation.",
       "properties": {
         "allowed": {
           "items": {
@@ -2241,7 +2007,7 @@
     },
     "ParameterRule": {
       "additionalProperties": false,
-      "description": "Правило профиля сущности: какая величина нужна объекту этого класса. required — блокер; default — умолчание области (в карточке показывается, значением не считается); origin — код словаря parameter_origin.",
+      "description": "Правило профиля величин вида: какая величина нужна записи этого вида. required — блокер; default — умолчание области (в карточке показывается, значением не считается); origin — код словаря parameter_origin.",
       "properties": {
         "ask": {
           "anyOf": [
@@ -2312,6 +2078,72 @@
         "property"
       ],
       "title": "ParameterRule",
+      "type": "object"
+    },
+    "PropertyCard": {
+      "additionalProperties": false,
+      "description": "Свойства записи amem.card/2 (profile.card): поля профиля её вида, величины вне профиля (extra), сводка и свойства предков по part_of. Как amem.card/1, но запись — в поле record. Вычисляется, не хранится.",
+      "properties": {
+        "ancestors": {
+          "items": {
+            "$ref": "#/$defs/Any"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "extra": {
+          "items": {
+            "$ref": "#/$defs/Any"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/CardField"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "format": {
+          "pattern": "^amem\\.card/2$",
+          "type": "string"
+        },
+        "profile": {
+          "description": "Шаблон вида с профилем (code@version) или пусто, если профиля нет.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "record": {
+          "$ref": "#/$defs/Any"
+        },
+        "summary": {
+          "$ref": "#/$defs/Any"
+        },
+        "templates": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "format",
+        "record",
+        "summary"
+      ],
+      "title": "PropertyCard",
       "type": "object"
     },
     "Provenance": {
@@ -2439,6 +2271,18 @@
           ]
         },
         "to_classes": {
+          "description": "Устарело — читается как to_kinds.",
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "to_kinds": {
+          "description": "Вид атома на другом конце связи.",
           "items": {
             "pattern": "^[a-z][a-z0-9_]*$",
             "type": "string"
@@ -2457,7 +2301,7 @@
     },
     "ReviewItem": {
       "additionalProperties": false,
-      "description": "Пункт очереди проверки. Ревизия — атома или сущности, по target.",
+      "description": "Пункт очереди проверки. Ревизия — атома (target atom; entity — в пунктах до 0.1.0a14).",
       "properties": {
         "changeset_id": {
           "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
@@ -2594,7 +2438,7 @@
           ]
         },
         "project": {
-          "pattern": "^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+          "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
           "type": [
             "string",
             "null"
@@ -2672,8 +2516,8 @@
           ]
         },
         "edition": {
-          "description": "Редакция документа — сущность класса edition.",
-          "pattern": "^(ent:([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
+          "description": "Редакция документа — атом вида edition (ent: — прежний адрес того же атома).",
+          "pattern": "^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$",
           "type": [
             "string",
             "null"
@@ -2758,7 +2602,7 @@
       "type": "string"
     },
     "Status": {
-      "description": "Статус атома, сущности или понятия словаря.",
+      "description": "Статус атома или понятия словаря.",
       "enum": [
         "draft",
         "needs_review",
@@ -2837,8 +2681,15 @@
     },
     "Template": {
       "additionalProperties": false,
-      "description": "Шаблон вида атома, класса сущности или вида связи (applies_to) — или интерфейс (applies_to пуст): интерфейс действует на все записи своего target, даже если у вида нет своего шаблона. extends — интерфейсы и шаблоны того же target, без циклов; применяются слева направо, затем свои правила. Правила сводятся по path: правило потомка заменяет правило предка с тем же path. Данные с версией (semver).",
+      "description": "Шаблон вида атома или вида связи (applies_to) — или интерфейс (applies_to пуст и не abstract): интерфейс действует на все записи своего target, даже если у вида нет своего шаблона. extends — интерфейсы и шаблоны того же target, без циклов; применяются слева направо, затем свои правила. Правила сводятся по path: правило потомка заменяет правило предка с тем же path. Данные с версией (semver).",
       "properties": {
+        "abstract": {
+          "description": "Только для extends — без applies_to, но не интерфейс — сам не применяется (спецификация objects-as-atoms, разд. 2.2).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "applies_to": {
           "pattern": "^[a-z][a-z0-9_]*$",
           "type": [
@@ -2899,7 +2750,7 @@
           ]
         },
         "parameters": {
-          "description": "Профиль параметров — только у target entity.",
+          "description": "Профиль величин вида.",
           "items": {
             "$ref": "#/$defs/ParameterRule"
           },
@@ -3257,15 +3108,6 @@
     "atoms": {
       "items": {
         "$ref": "#/$defs/AtomPayload"
-      },
-      "type": [
-        "array",
-        "null"
-      ]
-    },
-    "entities": {
-      "items": {
-        "$ref": "#/$defs/EntityPayload"
       },
       "type": [
         "array",

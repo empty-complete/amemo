@@ -20,7 +20,7 @@ test("импорт: проверка → пробный импорт → вли�
     .locator('input[type="file"]')
     .setInputFiles({ name: "зима.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
   const card = page.getByRole("region", { name: "В подборке" });
-  await expect(card).toContainText("5 записей · 2 объектов");
+  await expect(card).toContainText("7 записей · 3 связей · 1 файлов");
   await expect(card).toContainText("Части целы");
   await page.getByRole("radio", { name: /Всё на проверку/ }).check();
   await page.getByRole("button", { name: "Пробный импорт" }).click();

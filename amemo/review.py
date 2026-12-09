@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 
 from . import records
 from .ids import uuid7
-from .records import PREFIX, check_target
+from .records import as_target
 
 AUDIT_RATE = 0.02                      # постоянная доля аудита записей, перешедших в auto_verified (разд. 7.4)
 OPEN = ("queued", "claimed")
@@ -73,7 +73,7 @@ def insert_item(conn, target: str, record_id: uuid.UUID, revision_id: uuid.UUID,
                 changeset_id: uuid.UUID | None, details: dict, agent: str, at: datetime) -> dict | None:
     """Поставить пункт в очередь; словарь пункта (id, reason, record_id) или None, если такой открытый пункт
     у ревизии уже есть. Вызывается в транзакции, где запись уже заблокирована, а агент уже записан."""
-    check_target(target)
+    target = as_target(target)
     row = conn.execute(
         f"INSERT INTO review_item (id, target, record_id, {target}_revision_id, reason, state, changeset_id, details, "
         "created_at, created_by) VALUES (%s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s) "
@@ -88,7 +88,7 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
     """Закрыть (obsolete) открытые пункты записи, чья ревизия больше не та, о которой спрашивают (разд. 7.3):
     ревизия не текущая и не ждёт решения; ждёт решения, но старше текущей; запись выведена из работы
     (rejected, deprecated, superseded). Число закрытых пунктов. Запись должна быть заблокирована."""
-    check_target(target)
+    target = as_target(target)
     cur = conn.execute(f"SELECT c.id, c.n, r.status FROM {target} r LEFT JOIN {target}_current c "
                        f"ON c.{target}_id = r.id WHERE r.id = %s", (record_id,)).fetchone()
     if cur is None:
@@ -114,7 +114,7 @@ def source_changed_details(rows) -> dict:
 
 def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: datetime) -> list[dict]:
     """Новая версия n объекта (разд. 8.8): пункт source_changed каждой текущей и ждущей решения ревизии атома
-    и сущности со ссылкой на версию меньше n. Ждущая правка, принятая позже, иначе осталась бы со ссылкой на старую
+    (в том числе бывшего объекта) со ссылкой на версию меньше n. Ждущая правка, принятая позже, иначе осталась бы со ссылкой на старую
     версию без пересмотра; ждущая правка старше текущей — уже не вопрос (разд. 7.3), её нет.
 
     Записи rejected, deprecated, superseded пропускаются. details — source_changed_details. Открытый
@@ -123,28 +123,27 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
     (разделяемая блокировка) не идут параллельно, ревизию со ссылкой на старую версию, не видимую здесь, пакет
     ставит сам (разд. 7.5, шаг 6). Записи не блокируются: что изменится мимо, закроется лениво при захвате."""
     out: list[dict] = []
-    for target in ("atom", "entity"):
-        rows = conn.execute(
-            f"SELECT v.{target}_id, v.id, array_agg(DISTINCT s.object_version ORDER BY s.object_version) "
-            f"FROM source s JOIN {target}_revision v ON v.id = s.{target}_revision_id "
-            f"JOIN {target} r ON r.id = v.{target}_id "
-            f"LEFT JOIN {target}_current c ON c.{target}_id = r.id "
-            "WHERE s.object_id = %(obj)s AND s.object_version < %(n)s AND NOT r.status = ANY(%(closing)s) "
-            "AND (v.id = c.id OR (v.review_state = 'pending' AND v.n > coalesce(c.n, 0))) "
-            f"GROUP BY v.{target}_id, v.id ORDER BY v.id",
-            {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
-        for record_id, revision_id, old in rows:
-            item = insert_item(conn, target, record_id, revision_id, "source_changed", changeset_id=None,
-                               details=source_changed_details([(object_id, old, n)]),
-                               agent=agent, at=at)
-            if item is not None:
-                out.append(item)
+    rows = conn.execute(
+        "SELECT v.atom_id, v.id, array_agg(DISTINCT s.object_version ORDER BY s.object_version) "
+        "FROM source s JOIN atom_revision v ON v.id = s.atom_revision_id "
+        "JOIN atom r ON r.id = v.atom_id "
+        "LEFT JOIN atom_current c ON c.atom_id = r.id "
+        "WHERE s.object_id = %(obj)s AND s.object_version < %(n)s AND NOT r.status = ANY(%(closing)s) "
+        "AND (v.id = c.id OR (v.review_state = 'pending' AND v.n > coalesce(c.n, 0))) "
+        "GROUP BY v.atom_id, v.id ORDER BY v.id",
+        {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
+    for record_id, revision_id, old in rows:
+        item = insert_item(conn, "atom", record_id, revision_id, "source_changed", changeset_id=None,
+                           details=source_changed_details([(object_id, old, n)]),
+                           agent=agent, at=at)
+        if item is not None:
+            out.append(item)
     return out
 
 
 # --- общее ---
 
-_ITEM = ("SELECT ri.id, ri.target, ri.record_id, coalesce(ri.atom_revision_id, ri.entity_revision_id), ri.reason, "
+_ITEM = ("SELECT ri.id, 'atom', ri.record_id, ri.atom_revision_id, ri.reason, "
          "ri.state, ri.changeset_id, ri.details, ri.created_at, ri.created_by, ri.claimed_by, ri.claimed_until, "
          "ri.closed_at, cs.agent FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id")
 _FIELDS = ("id", "target", "record_id", "revision_id", "reason", "state", "changeset_id", "details", "created_at",
@@ -153,7 +152,7 @@ _FIELDS = ("id", "target", "record_id", "revision_id", "reason", "state", "chang
 
 def _row(row) -> dict:
     item = dict(zip(_FIELDS, row))
-    item["ref"] = f"{PREFIX[item['target']]}:{item['record_id']}"
+    item["ref"] = f"atm:{item['record_id']}"
     return item
 
 
@@ -561,23 +560,19 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
         "WHERE c.state = 'rejected' AND c.created_at > %s AND c.created_at <= %s AND i->>'severity' = 'violation' "
         "GROUP BY 1 ORDER BY 2 DESC, 1", (since, now)).fetchall()
 
-    records_by = {}
-    for target in ("atom", "entity"):
-        counts = dict(conn.execute(f"SELECT status, count(*) FROM {target} GROUP BY status").fetchall())
-        records_by["atoms" if target == "atom" else "entities"] = {s: counts.get(s, 0) for s in STATUSES}
+    counts = dict(conn.execute("SELECT status, count(*) FROM atom GROUP BY status").fetchall())
+    records_by = {"atoms": {s: counts.get(s, 0) for s in STATUSES}}
 
     verdicts = dict(conn.execute(
         "SELECT coalesce(verdict, 'unchecked'), count(*) FROM source "
-        "WHERE atom_revision_id IN (SELECT id FROM atom_current) "
-        "OR entity_revision_id IN (SELECT id FROM entity_current) GROUP BY 1").fetchall())
+        "WHERE atom_revision_id IN (SELECT id FROM atom_current) GROUP BY 1").fetchall())
 
     # автор пакета: у пунктов, поставленных вручную, нет пакета — берём пакет самой ревизии
     audit = {a: {"decided": n, "refuted": r} for a, n, r in conn.execute(
         "SELECT cs.agent, count(*), count(*) FILTER (WHERE v.outcome = 'refuted') "
         "FROM verification v JOIN review_item ri ON ri.id = v.review_item_id "
         "LEFT JOIN atom_revision ar ON ar.id = ri.atom_revision_id "
-        "LEFT JOIN entity_revision er ON er.id = ri.entity_revision_id "
-        "JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, ar.changeset_id, er.changeset_id) "
+        "JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, ar.changeset_id) "
         "WHERE ri.reason = 'audit' GROUP BY cs.agent ORDER BY cs.agent")}
 
     # проверяющая модель (навык amemo-verify): когда решала последний раз и сколько решила за окно

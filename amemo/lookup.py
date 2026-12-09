@@ -1,12 +1,14 @@
 """Чтение схемы v1: запись с текущей ревизией или «как было на момент», история, редакции на дату, связи;
 список записей и подписи для экранов; объекты источников, их статус и источники ревизии.
 
-Запись отдаётся словарём в формате model_v1.Atom / model_v1.Entity: тело ревизии + технические поля.
-Запись можно назвать UUID или ссылкой atm:/ent: с UUID или ключом (records.resolve).
+Запись отдаётся словарём в формате model_v1.Atom: тело ревизии + технические поля. Запись одна — атом; бывший
+объект — атом вида семьи object (спецификация objects-as-atoms). Запись можно назвать UUID или ссылкой atm:/ent:
+с UUID или ключом (records.resolve; ent: — постоянный псевдоним atm:). Устаревший target «entity» принимается и
+читается как atom, в списке — как атомы видов семьи object.
 «На момент» (at) — время транзакции: что база знала тогда, включая решения проверки, принятые до этого момента.
 at — только время с часовым поясом: время без пояса база прочла бы в поясе сеанса и ошиблась бы на часы.
 
-Для экранов: list_records — страница сводок записей (папка, вид, статус, тег, about — сущность или объект),
+Для экранов: list_records — страница сводок записей (папка, вид, статус, тег, about — запись или объект-файл),
 summary — сводка одной записи, labels — подписи ссылок одним запросом; get отдаёт и папку записи (folder).
 Объекты: get_object — объект с версиями, object_status — последняя отметка, object_view — карточка (status,
 cited_by, pages, sheets), object_by_path — объект по пути, object_search — поиск по имени и пути с курсором;
@@ -27,8 +29,9 @@ from psycopg.types.json import Jsonb
 
 from . import authorship, folders, lang as lang_, search
 from .objects import object_uuid
-from .records import (PREFIX, TARGET, RecordError, RecordNotFound, Target, as_uuid, check_target, parse_ref,
-                      resolve)
+from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, parse_ref, resolve
+
+_OBJECT_KINDS = "(SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object')"
 
 # порядок ревизий «на момент»: 0 — действующая (none или принятая к этому моменту), 1 — ещё ждёт решения
 _AS_OF_ORDER = """CASE WHEN r.review_state = 'none'
@@ -36,8 +39,11 @@ _AS_OF_ORDER = """CASE WHEN r.review_state = 'none'
 
 
 def _record(row: dict, target: Target) -> dict:
+    payload = row["payload"]
+    if "kind" not in payload and row.get("kind"):       # текущая ревизия бывшего объекта ещё amem.entity/1
+        payload = {**payload, "kind": row["kind"]}
     return {
-        **row["payload"],
+        **payload,
         "id": str(row["record_id"]),
         "schema_version": row["schema_version"],
         "revision": row["n"],
@@ -60,12 +66,10 @@ def _uuid(value: uuid.UUID | str) -> str:
 def _record_id(conn: psycopg.Connection, target: Target, value) -> str | None:
     """UUID записи для get и history: UUID, его строка или ссылка atm:/ent: с UUID или ключом.
 
-    Ссылка на запись другого вида — RecordError; по ключу записи нет — None, как у UUID, которого нет."""
+    По ключу записи нет — None, как у UUID, которого нет."""
     if not (isinstance(value, str) and ":" in value):
         return _uuid(value)
-    found, record_id, _ = parse_ref(value)
-    if found != target:
-        raise RecordError(f"{value}: a reference to a record of {found}, but {target} is needed")
+    _, record_id, _ = parse_ref(value)
     if record_id is not None:
         return str(record_id)
     try:
@@ -84,8 +88,9 @@ def get(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str, *,
         at: datetime | None = None) -> dict | None:
     """Запись с текущей ревизией; at — как база видела её в этот момент (статус и решение проверки — тоже).
 
-    record_id — UUID или ссылка atm:/ent: с UUID или ключом; записи нет — None."""
-    check_target(target)
+    record_id — UUID или ссылка atm:/ent: с UUID или ключом; записи нет — None. target — atom (entity — устаревшее
+    имя той же записи)."""
+    target = as_target(target)
     at = _moment(at)
     record_id = _record_id(conn, target, record_id)
     if record_id is None:
@@ -101,10 +106,11 @@ def get(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str, *,
         # решение, принятое после этого момента, тогда ещё не было принято
         review = ("CASE WHEN r.review_state IN ('accepted', 'declined') AND r.reviewed_at > %(at)s "
                   "THEN 'pending' ELSE r.review_state END")
-        status = (f"(SELECT s.status FROM status_log s WHERE s.target = '{t}' AND s.record_id = r.{t}_id "
+        status = (f"(SELECT s.status FROM status_log s WHERE s.record_id = r.{t}_id "
                   "AND s.changed_at <= %(at)s ORDER BY s.changed_at DESC, s.id DESC LIMIT 1)")
     sql = (f"SELECT r.{t}_id AS record_id, r.schema_version, r.n, r.content_hash, r.payload, "
            f"{review} AS review_state, r.recorded_at, r.changeset_id, {status} AS status, rec.folder, rec.created_at, "
+           f"rec.kind, "
            f"cs.agent, cs.activity FROM {source} r JOIN {t} rec ON rec.id = r.{t}_id "
            f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{t}_id = %(id)s {where} {order} LIMIT 1")
     with conn.cursor(row_factory=dict_row) as cur:
@@ -119,7 +125,7 @@ def history(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str
     review_state, recorded_at, changeset_id, agent — подборка с историей берёт их отсюда как есть.
 
     record_id — как у get; записи нет — пустой список."""
-    check_target(target)
+    target = as_target(target)
     record_id = _record_id(conn, target, record_id)
     if record_id is None:
         return []
@@ -131,8 +137,8 @@ def history(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str
 
 
 def by_key(conn: psycopg.Connection, target: Target, key: str) -> str | None:
-    """Ключ → каноническая ссылка atm:/ent:<UUID> или None."""
-    check_target(target)
+    """Ключ → каноническая ссылка atm:<UUID> или None."""
+    target = as_target(target)
     row = conn.execute(f"SELECT id FROM {target} WHERE key = %s", (key,)).fetchone()
     return f"{PREFIX[target]}:{row[0]}" if row else None
 
@@ -196,8 +202,10 @@ def _after(cursor) -> tuple[datetime, uuid.UUID] | None:
                           "required") from e
 
 
-def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool = True) -> list[str]:
-    """Условия фильтра на строку записи rec (папка, вид или класс, статус) — им не нужна ревизия."""
+def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool = True,
+                    objects_only: bool = False) -> list[str]:
+    """Условия фильтра на строку записи rec (папка, вид, статус) — им не нужна ревизия; objects_only — только виды
+    семьи object (устаревший target entity)."""
     where = []
     if path == folders.NO_FOLDER:
         where.append("rec.folder IS NULL")
@@ -206,19 +214,21 @@ def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool =
     elif path:
         where.append("rec.folder = %(folder)s")
     if kinds:
-        where.append(f"rec.{'kind' if t == 'atom' else 'entity_class'} = ANY(%(kinds)s::text[])")
+        where.append("rec.kind = ANY(%(kinds)s::text[])")
+    if objects_only:
+        where.append(f"rec.kind IN {_OBJECT_KINDS}")
     if statuses:
         where.append("rec.status = ANY(%(statuses)s::text[])")
     return where
 
 
 def _revision_filters(t: Target, tag, about_id, source_id) -> list[str]:
-    """Условия фильтра на показанную ревизию r вида t: тег и about (только у атомов) и источник на объект."""
+    """Условия фильтра на показанную ревизию r: тег, about и источник на объект-файл."""
     where = []
     if tag:
         where.append("r.payload->'tags' @> %(tag)s")
     if about_id:
-        where.append("EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.entity_id = %(about)s)")
+        where.append("EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = %(about)s)")
     if source_id:
         where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.{t}_revision_id = r.id AND so.object_id = %(object)s)")
     return where
@@ -227,9 +237,8 @@ def _revision_filters(t: Target, tag, about_id, source_id) -> list[str]:
 def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> str:
     """Страница записей вида t: показанные ревизии под фильтром, по индексу (recorded_at, id записи) с конца;
     подпись — на языке lang с заменой (amemo.lang.sql)."""
-    kind = "kind" if t == "atom" else "entity_class"
-    lists = ("coalesce(r.payload->'about', '[]') AS about, coalesce(r.payload->'tags', '[]') AS tags" if t == "atom"
-             else "'[]'::jsonb AS about, '[]'::jsonb AS tags")
+    kind = "kind"
+    lists = "coalesce(r.payload->'about', '[]') AS about, coalesce(r.payload->'tags', '[]') AS tags"
     if after:
         where = [*where, f"(r.recorded_at, r.{t}_id) < (%(after_at)s::timestamptz, %(after_id)s::uuid)"]
     label = lang_.sql("r.payload->'label'", lang)
@@ -241,12 +250,12 @@ def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> s
 
 
 def _list_total(targets: list[Target], path, kinds, statuses, revision_where: dict[str, list[str]],
-                nested: bool = True) -> str:
+                nested: bool = True, objects_only: bool = False) -> str:
     """Сколько записей под фильтром. Без фильтров по ревизии — по строкам записей (у каждой записи ровно одна
     показанная ревизия, и искать её не нужно), иначе — по показанным ревизиям."""
     counts = []
     for t in targets:
-        where = _record_filters(t, path, kinds, statuses, nested)
+        where = _record_filters(t, path, kinds, statuses, nested, objects_only)
         if revision_where[t]:
             join = f"JOIN {t} rec ON rec.id = r.{t}_id " if where else ""      # без фильтров записи — не нужна
             counts.append(f"(SELECT count(*) FROM {t}_revision r {join}"
@@ -260,7 +269,7 @@ _EMPTY = {"items": [], "next_cursor": None, "total": 0}
 
 
 def _object_ref(about: str) -> uuid.UUID | None:
-    """obj:<UUID> или голый UUID → UUID объекта; иначе None (это ссылка на сущность или неверная строка)."""
+    """obj:<UUID> или голый UUID → UUID объекта-файла; иначе None (это ссылка на запись или неверная строка)."""
     if not isinstance(about, str):
         raise RecordError(f"about {about!r}: a string is required")
     try:
@@ -284,13 +293,12 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     Фильтры складываются (И):
     - folder — папка вместе с вложенными (nested=False — только сама папка: дерево в боковой панели);
       «-» — записи без папки; None или «» — все;
-    - target — ограничить список атомами или сущностями; по умолчанию оба;
-    - kinds — коды вида атома или класса сущности (kind_or_class);
+    - target — устаревший фильтр (до 0.3.0): atom — все записи, entity — атомы видов семьи object;
+    - kinds — коды вида атома (kind_or_class);
     - statuses — статусы; по умолчанию все, как в дереве папок: иначе счётчики папок и список разошлись бы;
-    - tag — тег атома или несколько тегов (у записи должны быть все); about — сущность (ent: с UUID или ключом), о которой текущая ревизия атома, либо объект
-      (obj:<UUID> или голый UUID объекта): записи — атомы и сущности, у чьей текущей ревизии есть источник на него.
-      У сущностей нет ни тегов, ни about-сущности: с этими фильтрами их в списке нет. Неизвестные сущность или
-      объект — пустой список, не RecordNotFound.
+    - tag — тег атома или несколько тегов (у записи должны быть все); about — запись (atm:/ent: с UUID или ключом),
+      о которой текущая ревизия атома, либо объект-файл (obj:<UUID> или голый UUID объекта): записи, у чьей текущей
+      ревизии есть источник на него. Неизвестные запись или объект — пустой список, не RecordNotFound.
     Пустой набор kinds или statuses — без фильтра, как None.
 
     Порядок — recorded_at показанной ревизии по убыванию, затем id; cursor — next_cursor прошлой страницы
@@ -302,13 +310,14 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     Ответ: items, next_cursor (None — страница последняя), total — сколько записей под фильтром. Страница
     и total читаются в одной транзакции REPEATABLE READ — из одного снимка базы.
     Сводка: ref, target, label (на языке lang, иначе из другого слота — amemo.lang.order), kind_or_class, status,
-    folder, about (ссылки ent:), tags, recorded_at, agent."""
+    folder, about (ссылки тела как есть: atm:, у старых ревизий — ent:), tags, recorded_at, agent."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= LIST_LIMIT:
         raise RecordError(f"limit {limit!r}: an integer from 1 to {LIST_LIMIT} is required")
     if not isinstance(nested, bool):
         raise RecordError(f"nested {nested!r}: true or false is required")
+    objects_only = target == "entity"
     if target is not None:
-        check_target(target)
+        as_target(target)
     kinds = _codes(kinds, "kinds")
     statuses = _codes(statuses, "statuses")
     lang = _lang(lang)
@@ -335,32 +344,29 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
         if about is not None and about != "":
             source_id = _object_ref(about)
             if source_id is None:
-                if parse_ref(about)[0] != "entity":
-                    raise RecordError(f"about {about!r}: a reference ent:<UUID or key> or obj:<UUID> of an object is "
-                                      "required")
+                try:
+                    parse_ref(about)
+                except RecordError:
+                    raise RecordError(f"about {about!r}: a reference atm:<UUID or key> or obj:<UUID> of an object is "
+                                      "required") from None
                 try:
                     about_id = resolve(conn, about)[1]
                 except RecordNotFound:
                     return dict(_EMPTY)
         params |= {"about": about_id, "object": source_id}
-        revision_where = {t: _revision_filters(t, tag, about_id, source_id) for t in TARGET.values()}
+        revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id)}
         for t, where in revision_where.items():
             authorship.scope_condition(t, f"r.{t}_id", author, owner, where, params)
-        # у сущностей нет ни тегов, ни about-сущности: с этими фильтрами — только атомы
-        targets = [target] if target else list(TARGET.values())
-        if tag or about_id:
-            if target == "entity":
-                return dict(_EMPTY)
-            targets = ["atom"]
-        pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested), *revision_where[t]], after,
-                            lang) for t in targets]
+        targets = ["atom"]
+        pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only),
+                                *revision_where[t]], after, lang) for t in targets]
         # prepare=False: план — под значения фильтров. Подготовленный запрос PostgreSQL со временем исполняет общим
         # планом, а редкому тегу или маленькой папке нужен другой путь (индекс фильтра), чем частому (обход по времени)
         with conn.cursor(row_factory=dict_row) as cur:
             rows = cur.execute(f"SELECT * FROM ({' UNION ALL '.join(pages)}) p "
                                "ORDER BY p.recorded_at DESC, p.id DESC LIMIT %(take)s", params,
                                prepare=False).fetchall()
-        total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested), params,
+        total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested, objects_only), params,
                              prepare=False).fetchone()[0]
     more = len(rows) > limit
     page = rows[:limit]
@@ -388,8 +394,8 @@ def summary(conn: psycopg.Connection, ref: str, *, lang: str | None = None) -> d
 
 
 def labels(conn: psycopg.Connection, refs: Iterable[str], *, lang: str | None = None) -> dict[str, dict]:
-    """Подписи записей одним запросом: {ref: {label, kind | entity_class, status}} — подпись показанной ревизии
-    на языке lang с заменой (как в list_records), вид атома или класс сущности, статус.
+    """Подписи записей одним запросом: {ref: {label, kind, status}} — подпись показанной ревизии
+    на языке lang с заменой (как в list_records), вид атома, статус.
 
     Ссылки — atm:/ent: с UUID или ключом; ключ ответа — ссылка как в запросе. Неизвестной или неверной ссылки
     в ответе нет: подписи нужны экрану, и одна битая ссылка не должна ронять весь ответ."""
@@ -408,17 +414,13 @@ def labels(conn: psycopg.Connection, refs: Iterable[str], *, lang: str | None = 
             found.append(ref)
     if not by_id and not by_key:
         return {}
-    params, branches = {}, []
-    for t in TARGET.values():
-        params[f"{t}_ids"] = [record_id for target, record_id in by_id if target == t]
-        params[f"{t}_keys"] = [key for target, key in by_key if target == t]
-        kind = "kind" if t == "atom" else "entity_class"
-        branches.append(f"SELECT '{t}', rec.id, rec.key, rec.{kind}, rec.status, {label} "
-                        f"FROM {t} rec JOIN {t}_revision r ON r.{t}_id = rec.id AND {_shown(t)} "
-                        f"WHERE rec.id = ANY(%({t}_ids)s::uuid[]) OR rec.key = ANY(%({t}_keys)s::text[])")
+    params = {"atom_ids": [record_id for _, record_id in by_id], "atom_keys": [key for _, key in by_key]}
+    sql = (f"SELECT 'atom', rec.id, rec.key, rec.kind, rec.status, {label} "
+           f"FROM atom rec JOIN atom_revision r ON r.atom_id = rec.id AND {_shown('atom')} "
+           "WHERE rec.id = ANY(%(atom_ids)s::uuid[]) OR rec.key = ANY(%(atom_keys)s::text[])")
     out: dict[str, dict] = {}
-    for target, record_id, key, code, status, text in conn.execute(" UNION ALL ".join(branches), params):
-        info = {"label": text, "kind" if target == "atom" else "entity_class": code, "status": status}
+    for target, record_id, key, code, status, text in conn.execute(sql, params):
+        info = {"label": text, "kind": code, "status": status}
         for ref in by_id.get((target, record_id), []) + by_key.get((target, key), []):
             out[ref] = dict(info)
     return out
@@ -426,7 +428,7 @@ def labels(conn: psycopg.Connection, refs: Iterable[str], *, lang: str | None = 
 
 def editions_in_force(conn: psycopg.Connection, edition_of: uuid.UUID | str, on: date) -> list[uuid.UUID]:
     """Редакции документа, действующие на дату. Редакции без даты начала не учитываются."""
-    rows = conn.execute("SELECT entity_id FROM edition WHERE edition_of = %s AND valid @> %s::date ORDER BY entity_id",
+    rows = conn.execute("SELECT atom_id FROM edition WHERE edition_of = %s AND valid @> %s::date ORDER BY atom_id",
                         (_uuid(edition_of), on)).fetchall()
     return [r[0] for r in rows]
 
@@ -438,17 +440,13 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
     at = _moment(at)
     when = ("l.created_at <= %(at)s AND (l.retired_at IS NULL OR l.retired_at > %(at)s)" if at
             else "l.retired_at IS NULL")
-    sql = ("SELECT l.id, l.rel, coalesce(l.src_atom, l.src_entity) AS src, "
-           "CASE WHEN l.src_atom IS NULL THEN 'ent' ELSE 'atm' END AS src_prefix, "
-           "coalesce(l.dst_atom, l.dst_entity) AS dst, "
-           "CASE WHEN l.dst_atom IS NULL THEN 'ent' ELSE 'atm' END AS dst_prefix, l.note, l.qualifiers, l.confidence, "
+    sql = ("SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, l.note, l.qualifiers, l.confidence, "
            "l.changeset_id, l.agent, l.created_at "
-           f"FROM link l WHERE (coalesce(l.src_atom, l.src_entity) = %(id)s OR coalesce(l.dst_atom, l.dst_entity) = %(id)s) "
-           f"AND {when} ORDER BY l.id")
+           f"FROM link l WHERE (l.src_atom = %(id)s OR l.dst_atom = %(id)s) AND {when} ORDER BY l.id")
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(sql, {"id": _uuid(node), "at": at}).fetchall()
-    return [{"id": str(r["id"]), "rel": r["rel"], "src": f"{r['src_prefix']}:{r['src']}",
-             "dst": f"{r['dst_prefix']}:{r['dst']}", **({"note": r["note"]} if r["note"] else {}),
+    return [{"id": str(r["id"]), "rel": r["rel"], "src": f"atm:{r['src']}",
+             "dst": f"atm:{r['dst']}", **({"note": r["note"]} if r["note"] else {}),
              **({"qualifiers": r["qualifiers"]} if r["qualifiers"] else {}),
              **({"confidence": r["confidence"]} if r["confidence"] is not None else {}),
              "changeset": str(r["changeset_id"]), "agent": r["agent"], "created_at": r["created_at"].isoformat()}
@@ -467,7 +465,7 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
 
     На входе — UUID или строки; ключи ответа — uuid.UUID, по ключу на каждую запрошенную ревизию (без источников —
     пустой список)."""
-    check_target(target)
+    target = as_target(target)
     out: dict[uuid.UUID, list[dict]] = {as_uuid(r, "revision_id"): [] for r in revision_ids}
     if not out:
         return out
@@ -482,7 +480,7 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
                 "object_version": r["object_version"]}
         item |= {k: r[k] for k in ("selectors", "quote", "role", "verdict", "page", "anchor") if r[k] is not None}
         if r["edition_id"] is not None:
-            item["edition"] = f"ent:{r['edition_id']}"
+            item["edition"] = f"atm:{r['edition_id']}"
         if r["checked_at"] is not None:
             item["checked_at"] = r["checked_at"].isoformat()
         out[r["revision_id"]].append(item)
@@ -540,7 +538,7 @@ def _citations(conn: psycopg.Connection, object_id: str) -> list[dict]:
     записей: соединение с {t}_current сортировало бы все ревизии базы. Отклонённая ревизия текущей не бывает."""
     out = []
     with conn.cursor(row_factory=dict_row) as cur:
-        for target in ("atom", "entity"):
+        for target in ("atom",):
             rows = cur.execute(
                 f"SELECT r.{target}_id AS record_id, s.object_version, s.selectors, s.quote, s.verdict "
                 f"FROM source s JOIN {target}_revision r ON r.id = s.{target}_revision_id "

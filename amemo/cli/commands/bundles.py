@@ -18,10 +18,10 @@ def register(sub, shared) -> None:
     p = add(sub, shared, "export", "Export a bundle to a zip file.", run_export)
     p.add_argument("out", metavar="FILE.zip", help="new file for the bundle (must not already exist)")
     p.add_argument("--tag", action="append", help="filter by tag (repeatable)")
-    p.add_argument("--project", help="filter by project entity (ent:…)")
+    p.add_argument("--project", help="filter by project (atm:…)")
     p.add_argument("--kind", action="append", help="filter by atom kind")
-    p.add_argument("--class", dest="entity_class", action="append", help="filter by entity class")
-    p.add_argument("--ref", action="append", help="include a record by its atm: or ent: reference")
+    p.add_argument("--class", dest="entity_class", action="append", help="deprecated: the same as --kind")
+    p.add_argument("--ref", action="append", help="include a record by its atm: reference (ent: still resolves)")
     p.add_argument("--status", action="append", help="filter by status (default: all except rejected)")
     p.add_argument("--since", help="include records changed since this ISO 8601 timestamp (with time zone)")
     p.add_argument("--include-private", action="store_true", help="include records marked private")
@@ -41,8 +41,8 @@ def register(sub, shared) -> None:
 
 def _selection(args) -> dict:
     selection = {}
-    for name, value in (("tags", args.tag), ("kinds", args.kind), ("entity_classes", args.entity_class),
-                        ("refs", args.ref), ("statuses", args.status)):
+    kinds = [*(args.kind or []), *(args.entity_class or [])] or None          # --class — устаревшее имя --kind
+    for name, value in (("tags", args.tag), ("kinds", kinds), ("refs", args.ref), ("statuses", args.status)):
         if value:
             selection[name] = value
     if args.project:

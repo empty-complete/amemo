@@ -16,7 +16,7 @@ WIND_NEW = "Ветровое давление района II равно 0,30 к
 
 
 def prop(body: dict, record_id=None) -> Proposal:
-    return Proposal("entity" if "entity_class" in body else "atom", body, record_id)
+    return Proposal("atom", body, record_id)
 
 
 def lab(text: str) -> dict:
@@ -177,17 +177,18 @@ def test_explicit_provider_error_raises(kb):
         run(kb, atom("@a1", label=lab(WIND_NEW)), provider=Broken())
 
 
-# --- сущности ---
+# --- объекты (атомы видов семьи object) ---
 
-def test_entity_alias_duplicate_suggests_same_as(kb):
+def test_object_alias_duplicate_suggests_merge(kb):
+    """Подсказка дубля одна для всех записей — merge (спецификация objects-as-atoms, разд. 2.6)."""
     ids = stored(kb, entity("@e0", cls="organization", label=lab("Пример"), aliases=["Пример и партнёры"]))
     issues, _ = run(kb, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
     assert codes(issues) == [("duplicate", "warning", "@e1")]
-    assert [c["suggest"] for c in issues[0].details["candidates"]] == ["same_as"]
-    assert issues[0].details["candidates"][0]["ref"] == f"ent:{ids['@e0']}"
+    assert [c["suggest"] for c in issues[0].details["candidates"]] == ["merge"]
+    assert issues[0].details["candidates"][0]["ref"] == f"atm:{ids['@e0']}"
 
 
-def test_entity_other_class_is_not_duplicate(kb):
+def test_object_other_kind_is_not_duplicate(kb):
     stored(kb, entity("@e0", cls="person", label=lab("Пример"), aliases=["Пример и партнёры"]))
     issues, _ = run(kb, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
     assert issues == []

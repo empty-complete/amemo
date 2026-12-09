@@ -7,7 +7,7 @@ import { RegionState } from "../../ui/RegionState";
 import { VaultDetails } from "./VaultDetails";
 import "./base.css";
 
-const categories = ["atoms", "entities", "objects", "links"] as const;
+const categories = ["atoms", "objects", "links"] as const;
 
 export function BasePage() {
   const { t, i18n } = useTranslation();

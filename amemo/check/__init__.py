@@ -37,7 +37,8 @@ class Proposal:
     """Предложенная ревизия: новая запись, если record_id нет, иначе новая ревизия существующей.
     Статус агент не предлагает: его ставит автопроверка. base_revision — номер ревизии, от которой начата правка:
     если текущая ревизия записи к моменту записи уже другая, пакет отклоняется (revision_stale), а не перезаписывает
-    чужую правку молча."""
+    чужую правку молча. target entity — устаревшее имя атома вида семьи object (до 0.3.0): уровень 1 переводит его в
+    атом со сведением deprecated_target."""
     target: Literal["atom", "entity"]
     payload: dict
     record_id: uuid.UUID | str | None = None
@@ -182,9 +183,9 @@ def _risk(item: Prepared, report: Report, conflicts: dict[str, list[str]], *, pe
     rules = item.rules.high_risk if item.rules is not None else frozenset()
     if "always" in rules:
         risk.append(f"template:{item.code}:always")
-    if "numeric" in rules and item.target == "atom" and numbers.atom_numbers(item.payload):
+    if "numeric" in rules and numbers.atom_numbers(item.payload):
         risk.append(f"template:{item.code}:numeric")
-    confidence = item.payload.get("confidence") if item.target == "atom" else None
+    confidence = item.payload.get("confidence")
     if "low_confidence" in rules and confidence is not None and confidence < LOW_CONFIDENCE:
         risk.append(f"template:{item.code}:low_confidence")
     risk.extend(conflicts.get(item.label, []))
@@ -212,7 +213,10 @@ def _decide(plan: _Plan, status: str | None) -> None:
     if plan.warned or plan.risk:
         plan.status = "needs_review"
     else:
-        plan.status = "draft" if plan.item.target == "atom" else "auto_verified"
+        # что сверять по смыслу — только у записи с источником или основанием: запись без них (объект — проект,
+        # документ, …; шаблон object не требует ни того, ни другого) проходит автопроверку, как прежде сущность
+        payload = plan.item.payload
+        plan.status = "draft" if payload.get("sources") or payload.get("basis") else "auto_verified"
 
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,

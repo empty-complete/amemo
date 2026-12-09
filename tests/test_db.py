@@ -16,7 +16,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0013_rename_amemo.sql", "0014_link_review.sql", "0015_maintenance.sql", "0016_submit_receipt.sql",
               "0017_derived.sql", "0018_verbatim.sql", "0019_enrichment.sql", "0020_schedule_registration.sql",
               "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
-              "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql"]
+              "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
+              "0028_keeper_review.sql", "0029_objects_as_atoms.sql"]
 
 
 def test_migration_files_are_listed():
@@ -100,7 +101,7 @@ def test_load_vocab_fills_concepts_and_templates(pg):
     assert pg.execute("SELECT count(*) FROM concept").fetchone()[0] == _concept_count()
     assert pg.execute("SELECT count(*) FROM template").fetchone()[0] == _template_count()
     about = pg.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = 'about'").fetchone()[0]
-    assert about["pairs"] == ["atom>entity"] and about["via_field"] == "about"
+    assert about["pairs"] == ["atom>atom"] and about["via_field"] == "about"
     origins = dict(pg.execute("SELECT scheme, min(origin) FROM concept GROUP BY scheme").fetchall())
     assert origins["kind"] == "core" and origins["status"] == "schema"
 
@@ -177,7 +178,7 @@ def test_missing_migration_file_is_refused(pg, tmp_path, monkeypatch):
         db.migrate(pg)
 
 
-PROTECTED = ["entity_revision", "atom_revision", "link", "changeset", "status_log", "atom_about", "atom_derived",
+PROTECTED = ["atom_revision", "link", "changeset", "status_log", "atom_about", "atom_derived",
              "template", "object", "object_path", "object_version", "object_status", "source",
              "review_item", "verification", "import_history", "folder_log"]
 
@@ -190,7 +191,7 @@ def test_truncate_is_forbidden(pg, table):
 
 
 def _changeset_and_atom(pg):
-    db.load_vocab(pg)                        # kind/entity_class/rel — внешние ключи на concept
+    db.load_vocab(pg)                        # kind/rel — внешние ключи на concept
     pg.execute("INSERT INTO agent (id) VALUES ('model:claude')")
     cs, atom = ids.uuid7(), ids.uuid7()
     pg.execute("INSERT INTO changeset (id, agent, state, created_at) VALUES (%s, 'model:claude', 'approved', now())",
@@ -239,10 +240,10 @@ NFD = unicodedata.normalize("NFD", "й.pdf")
 
 def _objects(pg) -> dict:
     """Файл с путём, версией, текстом и отметкой; страница сайта и переписка с версией; файл и страница сайта без
-    версий; ревизии атома и сущности с источником — строки, на которых проверяются ограничения таблиц объектов."""
+    версий; ревизии двух атомов (второй — объект, вид document) с источником — строки, на которых проверяются ограничения таблиц объектов."""
     cs, atom = _changeset_and_atom(pg)
     world = {"file": ids.uuid7(), "web": ids.uuid7(), "message": ids.uuid7(), "bare": ids.uuid7(),
-             "web_bare": ids.uuid7(), "revision": ids.uuid7(), "entity": ids.uuid7(), "entity_revision": ids.uuid7()}
+             "web_bare": ids.uuid7(), "revision": ids.uuid7(), "document": ids.uuid7(), "second_revision": ids.uuid7()}
     pg.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'a.pdf', now())",
                (world["file"],))
     pg.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'b.pdf', now())",
@@ -267,13 +268,13 @@ def _objects(pg) -> dict:
                (world["revision"], atom, "sha256-c1:" + "0" * 64, cs))
     pg.execute("INSERT INTO source (id, atom_revision_id, position, object_id, object_version) "
                "VALUES (%s, %s, 0, %s, 1)", (ids.uuid7(), world["revision"], world["file"]))
-    pg.execute("INSERT INTO entity (id, entity_class, status, created_at, status_changed_at) "
-               "VALUES (%s, 'document', 'draft', now(), now())", (world["entity"],))
-    pg.execute("INSERT INTO entity_revision (id, entity_id, n, schema_version, payload, content_hash, changeset_id, "
-               "recorded_at, review_state) VALUES (%s, %s, 1, 'amem.entity/1', '{}', %s, %s, now(), 'none')",
-               (world["entity_revision"], world["entity"], "sha256-c1:" + "1" * 64, cs))
-    pg.execute("INSERT INTO source (id, entity_revision_id, position, object_id, object_version) "
-               "VALUES (%s, %s, 0, %s, 1)", (ids.uuid7(), world["entity_revision"], world["file"]))
+    pg.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at) "
+               "VALUES (%s, 'document', 'draft', now(), now())", (world["document"],))
+    pg.execute("INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
+               "recorded_at, review_state) VALUES (%s, %s, 1, 'amem.atom/1', '{}', %s, %s, now(), 'none')",
+               (world["second_revision"], world["document"], "sha256-c1:" + "1" * 64, cs))
+    pg.execute("INSERT INTO source (id, atom_revision_id, position, object_id, object_version) "
+               "VALUES (%s, %s, 0, %s, 1)", (ids.uuid7(), world["second_revision"], world["file"]))
     return world
 
 
@@ -317,9 +318,9 @@ def _insert_version(object_key, kind, n, digest=None, size=None):
 
 def _insert_source(position=1, verdict=None, checked=False, page=None, anchor=None, revisions=("atom",), version=1,
                    edition=None):
-    """revisions — чьи ревизии у источника: atom, entity, обе, ни одной; unknown / unknown_entity — ревизии нет."""
-    return ("INSERT INTO source (id, atom_revision_id, entity_revision_id, position, object_id, object_version, "
-            "verdict, page, anchor, edition_id, checked_at) VALUES (%(new)s, %(atom_ref)s, %(entity_ref)s, "
+    """revisions — чья ревизия у источника: atom (первый атом), second (второй) или ни одной; unknown — ревизии нет."""
+    return ("INSERT INTO source (id, atom_revision_id, position, object_id, object_version, "
+            "verdict, page, anchor, edition_id, checked_at) VALUES (%(new)s, %(atom_ref)s, "
             "%(position)s, %(file)s, %(version)s, %(verdict)s, %(page)s, %(anchor)s, %(edition)s, "
             "CASE WHEN %(checked)s THEN now() END)",
             {"position": position, "verdict": verdict, "checked": checked, "page": page, "anchor": anchor,
@@ -332,10 +333,8 @@ def _row(world, params):
     if "object_key" in row:
         row["object"] = world[row["object_key"]]
     revisions = row.get("revisions", ())
-    row["atom_ref"] = (world["revision"] if "atom" in revisions else ids.uuid7() if "unknown" in revisions
-                       else None)
-    row["entity_ref"] = (world["entity_revision"] if "entity" in revisions else ids.uuid7()
-                         if "unknown_entity" in revisions else None)
+    row["atom_ref"] = (world["revision"] if "atom" in revisions else world["second_revision"]
+                       if "second" in revisions else ids.uuid7() if "unknown" in revisions else None)
     return row
 
 
@@ -384,17 +383,15 @@ VIOLATIONS = {
                                     "VALUES (%(new)s, %(file)s, 'parsed', 'model:nobody', now())", {}, Foreign),
     "отметка неизвестного объекта": ("INSERT INTO object_status (id, object_id, status, agent, changed_at) "
                                      "VALUES (%(new)s, %(missing)s, 'parsed', 'model:claude', now())", {}, Foreign),
-    "источник без ревизии": (*_insert_source(revisions=()), Check),
-    "источник двух ревизий": (*_insert_source(revisions=("atom", "entity")), Check),
+    "источник без ревизии": (*_insert_source(revisions=()), psycopg.errors.NotNullViolation),
     "источник неизвестной ревизии": (*_insert_source(revisions=("unknown",)), Foreign),
-    "источник неизвестной ревизии сущности": (*_insert_source(revisions=("unknown_entity",)), Foreign),
     "итог сверки без времени": (*_insert_source(verdict="ok"), Check),
     "время сверки без итога": (*_insert_source(checked=True), Check),
     "страница без итога сверки": (*_insert_source(page=3), Check),
     "место без итога сверки": (*_insert_source(anchor="Таблица 1"), Check),
     "страница 0": (*_insert_source(verdict="ok", checked=True, page=0), Check),
     "тот же номер в ревизии": (*_insert_source(position=0), Unique),
-    "тот же номер в ревизии сущности": (*_insert_source(position=0, revisions=("entity",)), Unique),
+    "тот же номер во второй ревизии": (*_insert_source(position=0, revisions=("second",)), Unique),
     "отрицательный номер источника": (*_insert_source(position=-1), Check),
     "версии объекта нет": (*_insert_source(version=5), Foreign),
     "редакции нет": (*_insert_source(edition=ids.uuid7()), Foreign),
@@ -407,7 +404,7 @@ VALID = [
     _insert_object("file", name="Письмо"),            # имя уникально только у переписки
     _insert_version("bare", "file", 1, "sha256:" + "cd" * 32, 3),
     _insert_source(verdict="ok", checked=True, page=3, anchor="Таблица 1"),
-    _insert_source(position=1, revisions=("entity",)),
+    _insert_source(position=1, revisions=("second",)),
 ]
 
 

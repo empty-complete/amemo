@@ -1,0 +1,181 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
+import { showsMap } from "../../features/home/entry";
+import { useProfileName } from "../../features/settings/profile";
+import { settingsWindow, useCorePlugin } from "../../features/settings/store";
+import { ColumnGrip } from "../../ui/ColumnGrip";
+import { Icon } from "../../ui/icons";
+import { applyTheme, readTheme, resolveTheme } from "../theme";
+import { Library } from "./Library";
+import { menuStore, useMenuOpen } from "./menu";
+import { sidebarStore, useSidebarRail } from "./sidebarRail";
+// shell.css first: the column rules below override its defaults
+import "./shell.css";
+import "./sidebar.css";
+
+const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
+
+/** Левая колонка на всех экранах: запись, карта, хранитель, библиотека, профиль. На компьютере сворачивается
+ * до полосы иконок (подсказка — data-tip), в узком окне открывается кнопкой «Меню» над содержимым. */
+export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () => void }) {
+  const { t } = useTranslation();
+  const rail = useSidebarRail();
+  const open = useMenuOpen();
+  const mapEnabled = useCorePlugin("map.home");
+  const location = useRouterState({ select: (s) => s.location });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the narrow disclosure closes on every navigation
+  useEffect(() => menuStore.set(false), [location.href]);
+  const home = location.pathname === "/";
+  const onMap = home && mapEnabled && showsMap(location.search as Parameters<typeof showsMap>[0]);
+  const capturing = home && !showsMap(location.search as Parameters<typeof showsMap>[0]);
+  const base = useQuery(q.base());
+  const { name } = useProfileName();
+  const initial = Array.from(name)[0]?.toLocaleUpperCase();
+  const profile = name ? `${name}, ${t("settings.profile")}` : t("settings.profile");
+  const label = (text: string) => ({ "aria-label": text, "data-tip": text });
+  return (
+    <nav
+      id="sidebar"
+      className="sidebar"
+      tabIndex={-1}
+      aria-label={t("nav.sections")}
+      data-open={open || undefined}
+      data-rail={rail || undefined}
+    >
+      <div className="sidebar__top">
+        <button
+          type="button"
+          className="iconbtn sidebar__toggle"
+          aria-expanded={!rail}
+          {...label(t(rail ? "nav.expand" : "nav.collapse"))}
+          onClick={sidebarStore.toggle}
+        >
+          <Icon name="sidebar" />
+        </button>
+      </div>
+      <div className="sidebar__content">
+        <ul className="sidebar__main">
+          <li>
+            <Link
+              to="/"
+              search={{}}
+              activeOptions={{ exact: true }}
+              aria-current={capturing ? "page" : undefined}
+              {...label(t("nav.capture"))}
+            >
+              <Icon name="pencil" />
+              <span className="sidebar__label">{t("nav.capture")}</span>
+            </Link>
+          </li>
+          {mapEnabled && (
+            <li>
+              <Link
+                to="/"
+                search={{ view: "map" }}
+                activeOptions={{ exact: true }}
+                aria-current={onMap ? "page" : undefined}
+                {...label(t("map.name"))}
+              >
+                <Icon name="mapNodes" />
+                <span className="sidebar__label">{t("map.name")}</span>
+              </Link>
+            </li>
+          )}
+          <li>
+            <button
+              type="button"
+              className="frow-btn sidebar__keeper"
+              aria-expanded={chatOpen}
+              aria-controls={chatOpen ? "agent-chat-panel" : undefined}
+              {...label(t("chat.title"))}
+              onClick={onChat}
+            >
+              <Icon name="chat" />
+              <span className="sidebar__label">{t("chat.title")}</span>
+            </button>
+          </li>
+          <li className="sidebar__library-rail">
+            <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
+              <Icon name="folder" />
+              <span className="sidebar__label">{t("nav.library")}</span>
+            </Link>
+          </li>
+        </ul>
+        <Library />
+        <ul className="sep sidebar__sections">
+          <li>
+            <Link to="/kinds">
+              <Icon name="stack" />
+              <span>{t("catalogue.title")}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <Link to="/review">
+              <Icon name="check" />
+              <span>{t("nav.review")}</span>
+              <span className="n">{base.data?.review_open || ""}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <Link to="/changes">
+              <Icon name="history" />
+              <span>{t("nav.changes")}</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/base">
+              <Icon name="archive" />
+              <span>{t("nav.base")}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <Link to="/bundles">
+              <Icon name="archive" />
+              <span>{t("nav.bundles")}</span>
+            </Link>
+          </li>
+          <li>
+            <Link to="/bundles" search={{ tab: "import" } as never}>
+              <Icon name="inbox" />
+              <span>{t("tree.import")}</span>
+            </Link>
+          </li>
+          <li className="show-s">
+            <button type="button" className="frow-btn" onClick={toggleTheme}>
+              <Icon name="theme" />
+              <span>{t("nav.theme")}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+      <div className="sidebar__foot">
+        <button
+          className="profile-link"
+          type="button"
+          aria-label={profile}
+          data-tip={name || t("settings.profile")}
+          onClick={() => settingsWindow.open("profile")}
+        >
+          <span className="profile-initial" aria-hidden="true" data-initial={initial}>
+            {!initial && <Icon name="user" />}
+          </span>
+          <span className="sidebar__label">{name || t("settings.profile")}</span>
+          <Icon name="chev" />
+        </button>
+      </div>
+      {!rail && (
+        <ColumnGrip
+          name="--folders-w"
+          label={t("folders.width")}
+          min={180}
+          max={520}
+          initial={248}
+          className="sidebargrip"
+        />
+      )}
+    </nav>
+  );
+}

@@ -33,7 +33,7 @@ def world(pg, monkeypatch, store, docs):
         Proposal("atom", atom("@guess", kind="note", basis="assumed", sources=None, body={"ru": "Догадка модели."})),
     ], agent=MODEL)
     assert m.state == "approved", m.report
-    refs = {rec["label"]: f"{'atm' if rec['target'] == 'atom' else 'ent'}:{rec['record_id']}"
+    refs = {rec["label"]: f"atm:{rec['record_id']}"
             for rec in [*r.records, *m.records]}
     return pg, refs
 
@@ -55,9 +55,11 @@ def test_export_writes_bundle_and_report(world, tmp_path):
     res = anthology.export(pg, store=None, folder=out, agent=PERSON, title="Датчики")
     assert out.exists()
     m = res["manifest"]
-    assert m["format"] == "amem.bundle/1"
+    assert m["format"] == "amem.bundle/2"
     assert m["selection"]["statuses"] == ["verified"]
-    assert m["counts"]["atoms"] == len(res["refs"]) >= 2
+    # объект «о чём» (атом вида sensor) приходит замыканием ссылок, но в отчёт не попадает
+    assert m["counts"]["atoms"] == len(res["refs"]) + 1 and len(res["refs"]) >= 2
+    assert refs["@s"] not in res["refs"]
     rep = bundle.inspect(out)
     assert rep["ok"] and rep["counts"]["atoms"] == m["counts"]["atoms"]
     html = res["report"]

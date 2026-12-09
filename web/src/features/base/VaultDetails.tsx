@@ -11,7 +11,7 @@ import { RegionState } from "../../ui/RegionState";
 type Counts = Record<string, number>;
 type Stats = {
   days?: number;
-  records?: { atoms?: Counts; entities?: Counts };
+  records?: { atoms?: Counts };
   queue?: Record<string, { queued?: number; claimed?: number }>;
   done?: { by_reason?: Record<string, { count: number; median_s: number | null }> };
   verdicts?: Counts;
@@ -70,18 +70,18 @@ function ReviewTables({ stats }: { stats: Stats }) {
   const { t, i18n } = useTranslation();
   const missing = t("basepage.unavailable");
   const num = (n: number | undefined) => (typeof n === "number" ? n.toLocaleString(i18n.language) : missing);
-  const { atoms, entities } = stats.records ?? {};
-  const statuses = new Set([...Object.keys(atoms ?? {}), ...Object.keys(entities ?? {})]);
+  const { atoms } = stats.records ?? {};
+  const statuses = new Set(Object.keys(atoms ?? {}));
   const reasons = new Set([...Object.keys(stats.queue ?? {}), ...Object.keys(stats.done?.by_reason ?? {})]);
   return (
     <>
       <DetailTable
         title={t("basepage.records")}
-        columns={[t("basepage.status"), t("basepage.atoms"), t("basepage.entities")]}
+        columns={[t("basepage.status"), t("basepage.atoms")]}
         rows={Array.from(statuses, (key) => ({
           key,
           label: t(`status.${key}`, { defaultValue: key }),
-          cells: [num(atoms?.[key]), num(entities?.[key])],
+          cells: [num(atoms?.[key])],
         }))}
         empty={missing}
         numeric

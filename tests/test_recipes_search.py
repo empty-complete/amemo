@@ -185,7 +185,7 @@ def wanted_payload_id(kb, key):
 def test_similar_text_finds_expected_neighbour_and_logs_only_retrieval(kb, provider):
     written = write(kb, atom("alpha", "alpha"), atom("near", "near alpha"), atom("beta", "beta"))
     activate(kb, provider)
-    tables = ("atom", "entity", "changeset", "retrieval", "retrieval_item", "atom_use")
+    tables = ("atom", "changeset", "retrieval", "retrieval_item", "atom_use")
     before = {table: kb.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in tables}
 
     result = search_recipe(kb, "similar", "near alpha", provider=provider)
@@ -439,8 +439,9 @@ def test_any_words_query(query, expected):
 
 # --- в пределах объекта (about) и марка с опечаткой (code_fuzzy) — приёмы omnigraph ---
 
-def entity(key, label, entity_class="project"):
-    return Item("entity", {"ref": f"@{key}", "entity_class": entity_class, "key": key, "label": {"ru": label}})
+def entity(key, label, kind="project"):
+    """Объект — атом предустановленного вида (семья object)."""
+    return Item("atom", {"ref": f"@{key}", "kind": kind, "key": key, "label": {"ru": label}})
 
 
 def about(key, label, *on):

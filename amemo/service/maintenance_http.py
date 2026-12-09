@@ -1,7 +1,7 @@
 """Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run.
 
 Anyone with read access sees MaintenanceStatus (amemo/maintenance/status.py). Only a person with write access turns
-maintenance on or off, pauses it, chooses the executors or starts a pass. A pass runs in a background thread on its
+maintenance on or off, pauses it, chooses the agents, turns checking by another model on or off, or starts a pass. A pass runs in a background thread on its
 own connection; app.state.maintenance_pass replaces it in tests, so no real agent client ever starts there.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from .. import api
 from . import problems
 
 API = "/api/v1"
-KEYS = {"enabled", "paused", "allow_clarity", "linker", "reviewer"}
+KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "linker", "reviewer"}
 SYNTHETIC_ENV = "AMEMO_MAINTENANCE_SYNTHETIC"     # UI tests: a fake status in memory; no database writes, no agents
 
 
@@ -37,9 +37,14 @@ def _synthetic(app) -> dict | None:
 def _synthetic_apply(fake: dict, body: dict) -> dict:
     from ..maintenance import runner
 
-    for key in ("enabled", "paused", "allow_clarity"):
+    for key in ("enabled", "paused", "allow_clarity", "independent_review"):
         if key in body:
             fake[key] = body[key]
+    if "independent_review" in body:              # the keeper reviews its own proposals unless the option is on
+        keeper = fake["executors"]["linker"]
+        fake["executors"]["reviewer"] = (
+            {"client": "codex", "model": "gpt-5.5-codex", "source": "default", "available": True, "reason": None}
+            if body["independent_review"] else {**keeper, "source": "keeper"})
     for role in ("linker", "reviewer"):
         if role in body:
             spec = body[role] or runner.DEFAULTS[role]
@@ -108,6 +113,8 @@ def _apply(app, body: dict) -> dict:
                                    config=str(config) if config else None)
         if "allow_clarity" in body:
             runs.set_flags(conn, allow_clarity=body["allow_clarity"])
+        if "independent_review" in body:
+            runs.set_flags(conn, independent_review=body["independent_review"])
         if "paused" in body:
             runs.set_flags(conn, paused=body["paused"])
         for role in ("linker", "reviewer"):
@@ -131,9 +138,11 @@ async def put_maintenance(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the body is not JSON") from None
     if not isinstance(body, dict) or not body or set(body) - KEYS:
         raise problems.Problem(400, "bad_request", f"body: one or more of {', '.join(sorted(KEYS))}")
-    if {"allow_clarity", "linker", "reviewer"} & body.keys() and request.state.agent != request.app.state.settings.agent:
-        raise api.Forbidden("only the vault owner changes agent connections or the wording-edit permission")
-    for key in ("enabled", "paused", "allow_clarity"):
+    if ({"allow_clarity", "independent_review", "linker", "reviewer"} & body.keys()
+            and request.state.agent != request.app.state.settings.agent):
+        raise api.Forbidden("only the vault owner changes agent connections, checking by another model or the "
+                            "wording-edit permission")
+    for key in ("enabled", "paused", "allow_clarity", "independent_review"):
         if key in body and not isinstance(body[key], bool):
             raise problems.Problem(400, "bad_request", f"{key}: true or false")
     for role in ("linker", "reviewer"):

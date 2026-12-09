@@ -29,8 +29,6 @@ from .attest import ModelEvidence, Unpinned, pin
 SUPPORTED = ("claude-code", "codex", "codex-api", "opencode")
 OBSERVABLE = ("claude-code", "codex-api")                    # clients whose structured output names the serving model
 EXECUTABLES = {"claude-code": "claude", "codex": "codex", "codex-api": "codex", "opencode": "opencode"}
-UNSUPPORTED = {"cowork": "Cowork runs the local MCP server only in an interactive Claude-app session",
-               "claude-code-cloud": "cloud routines cannot reach the local database"}
 SKILLS = ("amemo-link", "amemo-link-review")
 CHILD_ENV_VARS = ("AMEMO_RUN_CREDENTIAL", "AMEMO_DSN", "AMEMO_CONFIG")   # names only; values stay in the env
 DETAIL_LIMIT = 200

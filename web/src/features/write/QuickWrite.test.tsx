@@ -6,14 +6,14 @@ import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { CardPage } from "../card/CardPage";
+import { PropertyView } from "../record/PropertyView";
 import { draftKey, loadDraft } from "./drafts";
 import { readQuickDrafts } from "./quickDrafts";
 import { resetQueue, UNDO_MS } from "./submitQueue";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
-const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -32,7 +32,7 @@ async function startCapture() {
 test("plain capture sends a note verbatim in its original context and configured folder", async () => {
   const text = "  Вопрос?  #тема @влажности  \n\n  Следующая строка  ";
   setNewNoteFolder("Архив");
-  await renderWithApp(<TopBar />, `/entity/${E3}`);
+  await renderWithApp(<TopBar />, `/atom/${E3}`);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: text } });
   const done = screen.getByRole("button", { name: "Готово" });
@@ -173,7 +173,7 @@ test.each(["session", "rejection"])("%s failure keeps the same unsent capture fo
 test("объект: пустое обязательное поле — значение → «известно», «Не знаю» → «Вопрос открыт», «Принять» умолчание", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<CardPage entityRef={E3} />, `/entity/${E3}`);
+  await renderWithApp(<PropertyView recordRef={E3} />, `/atom/${E3}`);
   const cond = await screen.findByRole("region", { name: "Условия" });
   await user.click(within(cond).getByRole("button", { name: "Нужно" }));
   await user.type(within(cond).getByRole("textbox", { name: "Рабочая температура" }), "-40{Enter}");
@@ -187,7 +187,7 @@ test("объект: пустое обязательное поле — знач�
 
 test("объект: «Добавить заметку» — строка не пишет в базу, а открывает редактор с черновиком", async () => {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<CardPage entityRef={E3} />, `/entity/${E3}`);
+  const { router } = await renderWithApp(<PropertyView recordRef={E3} />, `/atom/${E3}`);
   const before = db.records.length;
   await user.type(
     await screen.findByRole("textbox", { name: "Добавить заметку" }),
@@ -197,4 +197,26 @@ test("объект: «Добавить заметку» — строка не п
   expect(router.state.location.search).toMatchObject({ about: E3, kind: "decision" });
   expect(db.records.length).toBe(before);
   expect(loadDraft(draftKey("new", E3))?.label).toBe("Решили поставить козырёк");
+});
+
+test("the submit carries the composer's phase durations for the service's slow-request log", async () => {
+  const seen: string[] = [];
+  server.use(
+    http.post("/api/v1/submit", ({ request }) => {
+      seen.push(request.headers.get("x-amemo-client-phases") ?? "");
+      return HttpResponse.json({
+        changeset_id: "fixture",
+        complete: true,
+        records: [{ ref: "atm:fixture" }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  fireEvent.change(field, { target: { value: "Короткая мысль" } });
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(seen).toHaveLength(1));
+  expect(seen[0]).toMatch(/^device=\d+;session=\d+;key=\d+$/);
 });

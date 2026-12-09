@@ -14,9 +14,9 @@ def seed(conn):
     old_label = f"{prefix} на старом стенде"
     source = conn.execute("SELECT payload->'sources'->0 FROM atom_current WHERE "
                           "payload->'sources'->0 IS NOT NULL LIMIT 1").fetchone()[0]
-    device = records.commit(conn, [Item("entity", {"entity_class": "document", "label": {"ru": prefix}})],
+    device = records.commit(conn, [Item("atom", {"kind": "document", "label": {"ru": prefix}})],
                             agent=owner).revisions[0]
-    about = f"ent:{device.record_id}"
+    about = f"atm:{device.record_id}"
     body = {"kind": "note", "basis": "author", "label": {"ru": old_label}, "body": {"ru": "Первая редакция."},
             "about": [about], "sources": [source]}
     rare, common = records.commit(conn, [Item("atom", body), Item("atom", {

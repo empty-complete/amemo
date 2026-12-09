@@ -1,10 +1,12 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type KeyboardEvent,
   type ReactNode,
   type Ref,
   useEffect,
+  useId,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -16,9 +18,11 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { langOf, textLang } from "../../ui/lang";
+import { Icon } from "../../ui/icons";
+import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
+import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
 import {
   type CaptureFile,
   clearCaptureFiles,
@@ -27,6 +31,7 @@ import {
   stageCaptureFile,
 } from "./captureFileStore";
 import { completeSource, submitCapture, uploadCaptureFile } from "./captureSubmission";
+import { useMentionKind } from "./mentionKind";
 import {
   type DeviceState,
   dropHeld,
@@ -41,8 +46,35 @@ import {
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
+import { type Option, useDebounced, useSuggest } from "./Suggest";
+import { titleOf } from "./title";
+import { bracketLabel, parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
+import "./write.css";
 
 const DEVICE_DELAY_MS = 250;
+type Picked = NonNullable<QuickDraft["picked"]>[number];
+type Hit = { ref: string; label?: string | null };
+const sameLabel = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+const pickedFor = (picked: readonly Picked[] | undefined, t: Token) =>
+  t.trigger === "tag"
+    ? undefined
+    : picked?.find((p) => p.trigger === t.trigger && sameLabel(bracketLabel(p.label), t.value));
+
+/** What a token stands for: a tag, the record it names (found), no such record (missing), or not known yet. */
+function resolveToken(
+  t: Token,
+  picked: readonly Picked[] | undefined,
+  ofKind: readonly Hit[] | undefined,
+  linkHits: (label: string) => readonly Hit[] | undefined,
+): { state: MarkState; ref?: string } {
+  if (t.trigger === "tag") return { state: "tag" };
+  const cached = pickedFor(picked, t);
+  if (cached) return { state: t.trigger, ref: cached.ref };
+  const hits = t.trigger === "mention" ? ofKind : linkHits(t.value);
+  if (!hits) return { state: "pending" };
+  const hit = hits.find((h) => sameLabel(bracketLabel(h.label ?? ""), t.value));
+  return hit ? { state: t.trigger, ref: hit.ref } : { state: "missing" };
+}
 const sessionScope = (session: { base: unknown; agent: unknown }) =>
   JSON.stringify([session.base, session.agent]);
 
@@ -267,11 +299,15 @@ export function QuickWrite({
     setDraft(null);
     return true;
   }
-  function edit(text: string) {
+  function edit(text: string, picked = draft?.picked) {
     if (!draft) return;
+    // a picked record is remembered only while its token is still in the text
+    const inText = picked?.length ? parseTokens(text) : [];
+    const kept = picked?.filter((p) => inText.some((tk) => pickedFor([p], tk)));
     const next = {
       ...draft,
       text,
+      picked: kept?.length ? kept : undefined,
       delivery: undefined,
       privateRemoved: text ? draft.privateRemoved : undefined,
     };
@@ -354,6 +390,142 @@ export function QuickWrite({
   const files = draft?.files ?? [];
   const fileOnly = Boolean(draft && !draft.text.trim() && !privateDraft && files.length);
   const ready = Boolean((visible.trim() || fileOnly) && (privateDraft || files.every(completeSource)));
+
+  // Tokens in the text (tokens.ts), as in TaskNotes: #tag, @name (an atom of the kind chosen in Settings) and
+  // +[[Label]] / [[Label|shown]] (a link) stay in the text, are highlighted once recognised and become tags, about
+  // references and see_also links on save. Only public text is parsed or searched.
+  const [markKind] = useMentionKind();
+  const ofKind = useQuery({ ...q.ofKind(markKind), enabled: showing });
+  // the line under the field names what @ marks by the kind chosen in Settings (person by default)
+  const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
+  const hintId = useId();
+  const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
+  const [caret, setCaret] = useState(0);
+  const typed = draft?.text ?? "";
+  const parsable = !!draft && !draft.privateRemoved;
+  const tokens = useMemo(() => (parsable ? parseTokens(typed) : []), [parsable, typed]);
+  const typing = parsable ? typingAt(typed, caret) : null;
+  const query = useDebounced(typing ? `${typing.trigger}:${typing.query}` : "");
+  const words = query.slice(query.indexOf(":") + 1);
+  const fresh =
+    !!typing &&
+    query === `${typing.trigger}:${typing.query}` &&
+    typing.query.length >= TRIGGERS[typing.trigger].minQuery;
+  const source = typing && TRIGGERS[typing.trigger].source;
+  const recordHits = useQuery({
+    ...q.pick("atom", words),
+    enabled: fresh && source === "records",
+  });
+  const tagHits = useQuery({ ...q.tags(words), enabled: fresh && source === "tags" });
+  const needle = words.toLocaleLowerCase();
+  const options: Option[] = !fresh
+    ? []
+    : source === "tags"
+      ? (tagHits.data ?? []).map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
+      : source === "kind"
+        ? (ofKind.data ?? [])
+            .filter((h) => h.label.toLocaleLowerCase().includes(needle))
+            .sort(
+              (x, y) =>
+                Number(y.label.toLocaleLowerCase().startsWith(needle)) -
+                  Number(x.label.toLocaleLowerCase().startsWith(needle)) || x.label.localeCompare(y.label),
+            )
+            .slice(0, 8)
+            .map((h) => ({ id: h.ref, label: h.label }))
+        : (recordHits.data?.items ?? []).map((h) => ({ id: h.ref, label: h.label ?? h.ref }));
+  const suggest = useSuggest(options, (o) => {
+    const current = latestDraft.current;
+    if (!typing || !current) return;
+    const { trigger } = typing;
+    const label = trigger === "tag" ? o.id : o.label;
+    // a closing ]] already after the caret is replaced with the pick
+    const closed = typing.typed.includes("[[") && current.text.slice(caret, caret + 2) === "]]";
+    const rest = current.text.slice(closed ? caret + 2 : caret);
+    let insert = TRIGGERS[trigger].insert(label, typing.typed);
+    if (/^\s/u.test(rest)) insert = insert.trimEnd();
+    const picked =
+      trigger === "tag"
+        ? current.picked
+        : [
+            ...(current.picked ?? []).filter((p) => !(p.trigger === trigger && sameLabel(p.label, o.label))),
+            { ref: o.id, label: o.label, trigger },
+          ];
+    const text = current.text.slice(0, typing.from) + insert + rest;
+    edit(text, picked);
+    const at = typing.from + insert.length;
+    setCaret(at);
+    // a key typed before the next frame already moved the caret: leave it there
+    requestAnimationFrame(() => {
+      if (field.current?.value === text) field.current.setSelectionRange(at, at);
+    });
+  });
+  // A typed link label not picked from the list resolves to the record with exactly that label.
+  const settled = useDebounced(tokens, 400);
+  const linkLabels = useMemo(
+    () => [
+      ...new Set(
+        settled
+          .filter((tk) => tk.trigger === "link" && !pickedFor(draft?.picked, tk))
+          .map((tk) => tk.value.toLocaleLowerCase()),
+      ),
+    ],
+    [settled, draft?.picked],
+  );
+  const linkQueries = useQueries({ queries: linkLabels.map((label) => q.pick("atom", label)) });
+  const linkHits = (label: string) => linkQueries[linkLabels.indexOf(label.toLocaleLowerCase())]?.data?.items;
+  const resolved = tokens.map((tk) => ({
+    token: tk,
+    ...resolveToken(tk, draft?.picked, ofKind.data, linkHits),
+  }));
+  // the token being typed is not judged while its list is open
+  const settledTokens = resolved.filter((r) => !(suggest.open && typing && r.token.start === typing.from));
+  const marks: Mark[] = settledTokens.map((r) => ({
+    start: r.token.start,
+    end: r.token.end,
+    state: r.state,
+  }));
+  const chips = (() => {
+    const seen = new Map<string, { key: string; state: MarkState; text: string; tokens: Token[] }>();
+    for (const r of settledTokens) {
+      if (r.state === "pending") continue;
+      const key = `${r.state}:${r.ref ?? r.token.value.toLocaleLowerCase()}`;
+      const shown = r.token.shown ?? r.token.value;
+      const text =
+        r.state === "tag"
+          ? `#${r.token.value}`
+          : r.state === "missing"
+            ? t("quick.not_found", { what: shown })
+            : r.state === "mention"
+              ? t("quick.about", { what: shown })
+              : t("quick.link", { what: shown });
+      const chip = seen.get(key) ?? { key, state: r.state, text, tokens: [] };
+      chip.tokens.push(r.token);
+      seen.set(key, chip);
+    }
+    return [...seen.values()];
+  })();
+  /** At save: every token resolved against fresh lists (a link label the list has not looked up yet is fetched). */
+  async function structured(d: QuickDraft) {
+    const all = d.privateRemoved ? [] : parseTokens(d.text);
+    const kindList = await qc.fetchQuery(q.ofKind(markKind)).catch(() => []);
+    const lookups = new Map<string, readonly Hit[]>();
+    for (const tk of all) {
+      if (tk.trigger !== "link" || pickedFor(d.picked, tk)) continue;
+      const label = tk.value.toLocaleLowerCase();
+      if (!lookups.has(label))
+        lookups.set(label, (await qc.fetchQuery(q.pick("atom", tk.value)).catch(() => null))?.items ?? []);
+    }
+    const tags: string[] = [];
+    const about: string[] = [];
+    const links: string[] = [];
+    for (const tk of all) {
+      const r = resolveToken(tk, d.picked, kindList, (label) => lookups.get(label.toLocaleLowerCase()));
+      if (r.state === "tag" && !tags.some((x) => sameLabel(x, tk.value))) tags.push(tk.value);
+      if (r.state === "mention" && r.ref && !about.includes(r.ref)) about.push(r.ref);
+      if (r.state === "link" && r.ref && !links.includes(r.ref)) links.push(r.ref);
+    }
+    return { tags, about, links };
+  }
   async function submit(copy: "ordinary" | "public") {
     if (
       !draft ||
@@ -378,16 +550,24 @@ export function QuickWrite({
     if (!persist(draft)) return;
     sending.current.add(current.id);
     setDraft({ ...draft });
+    // Phase durations (ms) go to the service with the submit: its slow-request log names the slow step.
+    const deviceStart = performance.now();
     if (files.length) {
       forgetDevice(draft.id);
       await deviceChain.current;
     } else if (!privateDraft) await writeDevice(draft);
+    const device = performance.now() - deviceStart;
     setServiceError(null);
     const folder = newNoteFolder();
-    // One text in one slot: the title is the first line of the same thought, in the thought's language.
+    // One text in one slot: the title is made from the same thought by the mechanical rules (title.ts), in the
+    // thought's language; a text with no words left falls back to the first file's name or the link's domain.
     const body = fileOnly ? (files[0]?.name ?? "") : visible;
     const slot = slotOfDraft(current, body);
-    const label = { [slot]: body.trim().split("\n")[0] ?? "" };
+    const label = { [slot]: titleOf(body.trim(), files[0]?.name) };
+    // the page's context first, then the records named with @; #tags; +[[links]] as see_also from the new note
+    const found = fileOnly ? { tags: [], about: [], links: [] } : await structured(current);
+    const about = [...new Set([current.about, ...found.about].filter((ref): ref is string => !!ref))];
+    const links = found.links.map((dst) => ({ rel: "see_also", src: "@n0", dst }));
     const payload = {
       ref: "@n0",
       kind: "note",
@@ -395,14 +575,17 @@ export function QuickWrite({
       label,
       summary_plain: label,
       body: { [slot]: body },
-      ...(current.about ? { about: [current.about] } : {}),
+      ...(about.length ? { about } : {}),
+      ...(found.tags.length ? { tags: found.tags } : {}),
     };
     let confirmed = false;
     let submitted = false;
     let fileError = "";
     try {
       // Share the shell's handshake so the browser receives its cookie before this POST.
+      const sessionStart = performance.now();
       await qc.fetchQuery(files.length ? { ...q.session(), staleTime: 0 } : q.session());
+      const session = performance.now() - sessionStart;
       checkSession();
       if (!privateDraft) {
         for (const [index, entry] of files.entries()) {
@@ -432,6 +615,8 @@ export function QuickWrite({
         payload,
         privateDraft ? [] : (current.files ?? []),
         checkSession,
+        { device, session },
+        links,
       );
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");
@@ -495,6 +680,11 @@ export function QuickWrite({
     // The full editor also listens on window. Keep sheet keystrokes inside its dialog.
     if (!home) e.stopPropagation();
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    // An open suggestion list owns Enter, Tab, the arrows and Escape: Enter picks, it never submits.
+    if (!locked && e.target === field.current && suggest.onKey(e)) {
+      e.stopPropagation();
+      return;
+    }
     if (e.key === "Escape" && !home) {
       e.preventDefault();
       if (!e.repeat) close();
@@ -517,17 +707,58 @@ export function QuickWrite({
       onKeyDown={onKey}
       onSubmit={(e) => e.preventDefault()}
     >
-      <textarea
-        ref={field}
-        className="quick__text"
-        data-home-input={home ? "" : undefined}
-        aria-label={t("quick.text")}
-        placeholder={t(home ? "capture.placeholder" : "quick.text")}
-        rows={home ? 3 : 4}
-        value={draft.text}
-        readOnly={busy || addingFiles}
-        onChange={(e) => edit(e.target.value)}
-      />
+      <div className="suggest__wrap quick__textwrap">
+        <div className="quick__field">
+          <CaptureHighlight text={draft.text} marks={marks} field={field} />
+          <textarea
+            ref={field}
+            className="quick__text"
+            data-home-input={home ? "" : undefined}
+            aria-label={t("quick.text")}
+            placeholder={t(home ? "capture.placeholder" : "quick.text")}
+            aria-describedby={chips.length || locked ? undefined : hintId}
+            rows={home ? 3 : 4}
+            value={draft.text}
+            readOnly={busy || addingFiles}
+            onChange={(e) => {
+              edit(e.target.value);
+              setCaret(e.target.selectionStart ?? e.target.value.length);
+              suggest.reopen();
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+            {...suggest.fieldProps}
+          />
+        </div>
+        {!locked && suggest.list}
+      </div>
+      {chips.length === 0 && !locked && (
+        <p id={hintId} className="quick__hint">
+          {t("quick.hint", { kind: markName.charAt(0).toLocaleLowerCase(i18n.language) + markName.slice(1) })}
+        </p>
+      )}
+      {chips.length > 0 && (
+        <ul className="quick__found" aria-label={t("quick.found")}>
+          <li className="quick__found-head" aria-hidden="true">
+            {t("quick.found")}
+          </li>
+          {chips.map((chip) => (
+            <li key={chip.key} className="pill quick__chip" data-state={chip.state} title={chip.text}>
+              <span className="pill__t">{chip.text}</span>
+              <button
+                type="button"
+                aria-label={t("edit.remove", { what: chip.text })}
+                disabled={locked}
+                onClick={() => {
+                  edit(removeTokens(draft.text, chip.tokens));
+                  field.current?.focus();
+                }}
+              >
+                <Icon name="cross" size={12} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <CaptureFiles
         files={files}
         privateDraft={privateDraft}

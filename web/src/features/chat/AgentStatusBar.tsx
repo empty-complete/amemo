@@ -3,7 +3,7 @@ import { ApiError } from "../../api/errors";
 import { clientName, keeperOf, useConnections } from "./api";
 import "./chat.css";
 
-export function AgentStatusBar({ onOpen, open = false }: { onOpen?: () => void; open?: boolean } = {}) {
+export function AgentStatusBar() {
   const { t } = useTranslation();
   const { query, owner, session } = useConnections();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
@@ -17,12 +17,8 @@ export function AgentStatusBar({ onOpen, open = false }: { onOpen?: () => void; 
   const label = !paused && !error && query.isPending ? t("chat.loading") : t(`chat.activity.${state}`);
   return (
     <footer className="keeper-status" data-state={state}>
-      <button
-        type="button"
-        className="keeper-status__button"
-        onClick={onOpen}
-        aria-expanded={open}
-        aria-controls={open ? "agent-chat-panel" : undefined}
+      <div
+        className="keeper-status__line"
         title={
           activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: label }) : undefined
         }
@@ -35,7 +31,7 @@ export function AgentStatusBar({ onOpen, open = false }: { onOpen?: () => void; 
           </span>
         )}
         <span role="status">{label}</span>
-      </button>
+      </div>
     </footer>
   );
 }

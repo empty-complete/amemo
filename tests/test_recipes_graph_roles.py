@@ -1,5 +1,5 @@
 """Recipe graph_roles: the semantic projection of visible active atoms on one snapshot (nine atoms of the linking
-policy). Scope uses original authorship; only manual and accepted links count, old machine links stay apart."""
+policy). Scope uses original authorship; only manual and reviewed (accepted or reviewed) links count, old machine links stay apart."""
 import uuid
 
 import pytest
@@ -30,11 +30,12 @@ def link(conn, rel, a, b, agent=OWNER):
 
 
 def nine(kb):
-    """A..F, L, O — the owner's, X — the model's. Returns letter → atm:UUID."""
-    topic = records.commit(kb, [Item("entity", {"entity_class": "project", "key": "topic",
-                                                "label": {"ru": "topic"}})], agent=OWNER).revisions[0].record_id
-    refs = {"X": write(kb, "X", AI, about=[f"ent:{topic}"])}
-    refs |= {k: write(kb, k, OWNER, about=[f"ent:{topic}"]) for k in "ABCDEFLO"}
+    """A..F, L, O — the owner's, X — the model's, T — the owner's project (an atom of the preset kind project) that
+    every atom mentions. Returns letter → atm:UUID."""
+    topic = records.commit(kb, [Item("atom", {"kind": "project", "key": "topic",
+                                              "label": {"ru": "topic"}})], agent=OWNER).revisions[0].record_id
+    refs = {"T": f"atm:{topic}", "X": write(kb, "X", AI, about=[f"atm:{topic}"])}
+    refs |= {k: write(kb, k, OWNER, about=[f"atm:{topic}"]) for k in "ABCDEFLO"}
     for rel, a, b in [("refines", "A", "B"), ("example_of", "B", "A"), ("depends_on", "B", "C"),
                       ("answers", "C", "A"), ("refines", "D", "E"), ("contradicts", "E", "F"),
                       ("example_of", "F", "D"), ("depends_on", "C", "X"), ("answers", "X", "D"),
@@ -56,14 +57,14 @@ def test_all_scope_matches_the_oracle(kb):
     refs = nine(kb)
     result = roles(kb)
     assert result["recipe"] == "graph_roles" and result["scope"] == "all" and result["rules"] == "graph-roles/1"
-    assert result["totals"] == {"atoms": 9, "pairs": 9, "isolated": 1, "two_core_atoms": 7, "tight_core_atoms": 0,
+    assert result["totals"] == {"atoms": 10, "pairs": 9, "isolated": 2, "two_core_atoms": 7, "tight_core_atoms": 0,
                                 "unreviewed_pairs": 1}
     nodes = by_ref(result)
     assert [nodes[refs[k]]["neighbours"] for k in "ABCDEFXLO"] == [3, 2, 3, 3, 2, 2, 2, 1, 0]
     assert (nodes[refs["O"]]["unreviewed_neighbours"], nodes[refs["A"]]["unreviewed_neighbours"]) == (1, 1)
     assert nodes[refs["O"]]["stage"] == "seed"                    # isolate stays in scope; see_also does not grow it
     assert [b["ref"] for b in result["bridges"]] == [refs["X"]]
-    assert all(ref.startswith("atm:") for ref in nodes)          # the object is not a node of the calculation
+    assert nodes[refs["T"]]["neighbours"] == 0                    # about is a mention, not a semantic pair
 
 
 def test_bridge_detail_uses_the_same_scope_and_snapshot(kb):
@@ -83,7 +84,7 @@ def test_bridge_detail_uses_the_same_scope_and_snapshot(kb):
 def test_mine_scope_hides_the_ai_atom_everywhere(kb):
     refs = nine(kb)
     result = roles(kb, scope="mine")
-    assert result["totals"]["atoms"] == 8 and result["totals"]["pairs"] == 7
+    assert result["totals"]["atoms"] == 9 and result["totals"]["pairs"] == 7          # with the project T
     assert by_ref(result)[refs["C"]]["neighbours"] == 2 and result["bridges"] == []
     assert refs["X"].split(":", 1)[1] not in repr(result)
     assert recipes.graph_bridge(kb, refs["X"], scope="mine", owner=OWNER) is None
@@ -166,3 +167,16 @@ def test_reviewed_machine_link_counts_and_unreviewed_stays_apart(kb):
     assert (by_ref(after)[o]["neighbours"], by_ref(after)[o]["unreviewed_neighbours"]) == (1, 0)
     assert after["totals"]["pairs"] == 10 and after["totals"]["unreviewed_pairs"] == 0
     assert after["snapshot"] != roles(kb, scope="mine")["snapshot"]
+
+
+def test_a_keeper_reviewed_link_counts_like_an_accepted_one(kb):
+    from amemo.ids import uuid7
+
+    refs = nine(kb)
+    o, a = refs["O"], refs["A"]
+    published(kb, o, a)
+    link_id, pid = kb.execute("SELECT link_id, id FROM link_proposal WHERE state = 'published'").fetchone()
+    kb.execute("INSERT INTO link_review (id, proposal_id, reviewer_run_id, verdict, reason, outcome, finalized_at, "
+               "link_id, independent) VALUES (%s, %s, %s, 'accept', 'same keeper', 'applied', now(), %s, false)",
+               (uuid7(), pid, uuid7(), link_id))
+    assert by_ref(roles(kb))[o]["neighbours"] == 1

@@ -1,0 +1,149 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { forwardRef, useImperativeHandle } from "react";
+import big from "../../mocks/fixtures/graph-big.json";
+import { limitOverview } from "../../mocks/handlers-c";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { mapBus } from "./bus";
+import { MemoryMap } from "./MemoryMap";
+import type { MapModel } from "./model";
+
+vi.mock("./MapCanvas", () => ({
+  default: forwardRef(function Fake(
+    p: {
+      model: MapModel;
+      dim: Set<string>;
+      selected: string | null;
+      onSelect: (id: string | null) => void;
+      onOpen: (id: string) => void;
+    },
+    ref,
+  ) {
+    useImperativeHandle(ref, () => ({
+      add: () => {},
+      fit: () => {},
+      focus: () => {},
+      screen: () => null,
+      // атомы по кругу: у соседей разные направления
+      positions: () =>
+        new Map(p.model.nodes.map((n, i) => [n.id, { x: Math.cos(i) * 100, y: Math.sin(i) * 100 }])),
+    }));
+    return (
+      <div>
+        {p.model.nodes.map((n) => (
+          <button
+            key={n.id}
+            type="button"
+            data-dim={p.dim.has(n.id) || undefined}
+            aria-pressed={p.selected === n.id}
+            onClick={() => p.onSelect(n.id)}
+            onDoubleClick={() => p.onOpen(n.id)}
+          >
+            {n.label}
+          </button>
+        ))}
+      </div>
+    );
+  }),
+}));
+
+const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
+
+test("выбор атома показывает панель; «Открыть» ведёт на запись", async () => {
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
+  await user.click(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" }));
+  const card = screen.getByRole("region", { name: "Выбранный атом" });
+  const writeAction = within(card).getByRole<HTMLAnchorElement>("link", { name: /заметк/i });
+  const writeUrl = new URL(writeAction.href);
+  expect(writeUrl.searchParams.get("related")).toBe(A3);
+  expect(writeUrl.searchParams.has("about")).toBe(false);
+  expect(card).toHaveTextContent("Погрешность влажности В-2: ±2 %");
+  expect(card).not.toHaveTextContent("Ждёт проверки");
+  expect(await within(card).findByRole("time")).toHaveAttribute("datetime");
+  expect(
+    await within(card).findByText(/только в диапазоне от 10 до 90/, {}, { timeout: 4000 }),
+  ).toBeInTheDocument();
+  await user.click(within(card).getByRole("link", { name: "Открыть" }));
+  expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
+});
+
+test("подпись карты говорит, сколько атомов и как ходить", async () => {
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
+  expect(
+    await screen.findByRole("application", {
+      name: /Карта памяти. 19 записей, 21 связь. Стрелки.*Enter.*Esc/,
+    }),
+  ).toBeInTheDocument();
+});
+
+test("глубина 1 уменьшает окрестность", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
+  await screen.findByRole("application", { name: /19 записей/ });
+  await user.click(screen.getByRole("radio", { name: "Глубина 1" }));
+  expect(await screen.findByRole("application", { name: /Карта памяти. \d запис/ })).toBeInTheDocument();
+});
+
+test("предел — честная строка", async () => {
+  server.use(http.get("/api/v1/graph", () => HttpResponse.json(limitOverview(big, 300))));
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
+  expect(await screen.findByText("Показано записей: 300 из 420.")).toBeInTheDocument();
+});
+
+test("клавиши: стрелка выбирает, Enter открывает, Esc снимает; aria-live говорит, что выбрано", async () => {
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<MemoryMap centerRef={A3} height={340} />, `/atom/${A3}`);
+  const model = await screen.findByRole("application");
+  await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %", pressed: false });
+  model.focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() =>
+    expect(
+      screen.getByText(/Выбрано: .*«Погрешность влажности В-2: ±2 %», ждёт решения/),
+    ).toBeInTheDocument(),
+  );
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("region", { name: "Выбранный атом" })).not.toBeInTheDocument();
+  await user.keyboard("{ArrowRight}{Enter}");
+  expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
+});
+
+test("фильтр приглушает, а не убирает", async () => {
+  await renderWithApp(
+    <MemoryMap height={440} filter={{ families: new Set(["object"]), pendingOnly: false }} />,
+    "/",
+  );
+  const a3 = await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" });
+  expect(a3).toHaveAttribute("data-dim", "true");
+  expect(screen.getByRole("button", { name: "Датчик влажности В-2" })).not.toHaveAttribute("data-dim");
+});
+
+test("событие «запись создана» добавляет атом и выбирает его", async () => {
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
+  await screen.findByRole("application", { name: /19 записей/ });
+  mapBus.emit({
+    node: {
+      id: "atm:new",
+      label: "Новая заметка",
+      kind: "note",
+      family: "work",
+      status: "draft",
+      pending: false,
+      object: false,
+      degree: 1,
+      depth: 1,
+      r: 2.6,
+    },
+    links: [{ source: "atm:new", target: E3, rel: "about" }],
+  });
+  await waitFor(() => expect(screen.getByText(/Выбрано: .*«Новая заметка»/)).toBeInTheDocument());
+});
+
+test("пусто — словами", async () => {
+  await renderWithApp(<MemoryMap project="empty" height={440} />, "/");
+  expect(await screen.findByText("Связей пока нет. Появятся, когда найдётся причина.")).toBeInTheDocument();
+});

@@ -1,0 +1,232 @@
+.main__in:has(> .entitypage) {
+  max-width: none;
+  height: 100%;
+  padding: 0;
+}
+.main:has(.entitypage) {
+  overflow: hidden;
+}
+.entitypage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.entity {
+  display: grid;
+  align-content: start;
+  gap: var(--s-sm);
+  overflow: auto;
+  padding: var(--s-lg) var(--s-xl) var(--s-xl);
+}
+.entity > * {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.entitypage[data-graph] {
+  grid-template-columns: minmax(0, 1fr) var(--entity-side-w, 420px);
+}
+/* край графа — у сетки, а не внутри прокрутки панели: тянется на всю высоту */
+.entitypage > .colgrip.entitygrip {
+  left: auto;
+  right: calc(var(--entity-side-w, 420px) - 4px);
+}
+.entity__side {
+  --entity-map-h: 440px;
+  overflow: auto;
+  padding: var(--s-md);
+  border-left: 1px solid var(--separator);
+  background: var(--surface-secondary);
+}
+@media (max-width: 64rem) {
+  .main:has(.entitypage) {
+    overflow: auto;
+  }
+  .main__in:has(> .entitypage) {
+    height: auto;
+  }
+  .entitypage {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .entity {
+    overflow: visible;
+    padding: var(--s-md);
+  }
+  .entity__side {
+    border-left: 0;
+    border-top: 1px solid var(--separator);
+  }
+  .entity__side {
+    --entity-map-h: 340px;
+  }
+}
+.entity .note__bar {
+  margin-bottom: 0;
+  min-height: 20px;
+}
+.entity__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+}
+.entity__head h1.title {
+  margin: 0;
+}
+
+.fill {
+  display: grid;
+  gap: var(--s-xs);
+  margin-bottom: var(--s-sm);
+}
+.fill__bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-secondary);
+}
+.fill__bar span {
+  flex-basis: 0;
+}
+.fill__bar [data-state="known"] {
+  background: var(--success);
+}
+.fill__bar [data-state="conflict"] {
+  background: var(--warning);
+}
+.fill__bar [data-state="asked"] {
+  background: color-mix(in srgb, var(--warning) 45%, var(--surface-secondary));
+}
+.fill__bar [data-state="missing"] {
+  background: var(--surface-tertiary);
+}
+.fill__bar [data-state="na"] {
+  background: var(--separator);
+}
+.fill__line {
+  margin: 0;
+  font-size: var(--t-label);
+}
+
+.ctable {
+  display: grid;
+  gap: var(--s-lg);
+  padding-top: var(--s-md);
+}
+.ctable h2 {
+  margin: 0 0 var(--s-2xs);
+  font-size: var(--t-label);
+  font-weight: 500;
+  color: var(--muted);
+}
+.crow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-sm);
+  align-items: center;
+  padding: var(--s-xs) var(--s-sm);
+  border-bottom: 1px solid var(--separator);
+  font-size: var(--t-label);
+}
+.crow__name {
+  display: grid;
+  min-width: 0;
+}
+.crow__name a {
+  color: var(--foreground);
+  text-decoration: none;
+}
+.crow__name a:hover {
+  text-decoration: underline;
+}
+.crow__sub {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.crow__sub:empty {
+  display: none;
+}
+.cval {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  justify-self: end;
+}
+.cval .num {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.need {
+  color: var(--danger);
+  font-size: var(--t-meta);
+  font-weight: 600;
+}
+.cands {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-xs) 0 var(--s-2xs) var(--s-md);
+  border-left: 2px solid var(--warning);
+}
+.cands li {
+  display: grid;
+  gap: var(--s-3xs);
+}
+.cands q {
+  color: var(--ink-2);
+  quotes: "«" "»";
+}
+.fillform {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--s-2xs);
+  padding: var(--s-2xs) 0 var(--s-xs);
+}
+.notes {
+  display: grid;
+  gap: var(--s-2xs);
+  padding-top: var(--s-lg);
+}
+.notes h2 {
+  margin: 0;
+  font-size: var(--t-label);
+  font-weight: 500;
+  color: var(--muted);
+}
+.row--pending {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--s-xs) var(--s-sm);
+  opacity: 0.7;
+}
+.addrow {
+  padding: var(--s-2xs) var(--s-xs);
+}
+.fld--row {
+  width: 100%;
+  height: 36px;
+  border-color: transparent;
+  background: transparent;
+}
+.fld--row:hover {
+  background: var(--surface-secondary);
+}
+
+.fill__more {
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+.fill__more summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.fill__more ul {
+  columns: 2 16rem;
+  margin: var(--s-xs) 0 0;
+  padding-left: var(--s-md);
+}

@@ -1,6 +1,6 @@
 import { expect, type Locator, test } from "@playwright/test";
 
-const E3 = "ent:0193b7c2-5e1a-7d40-9f2e-000000000003";
+const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const WINDOW = 6500;
@@ -22,7 +22,7 @@ test("N на странице объекта — новая заметка в п
   isMobile,
 }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   await expect(page.getByRole("heading", { level: 1, name: "Датчик влажности В-2" })).toBeVisible();
   await page.locator("main h1").click();
   await page.keyboard.press("n");
@@ -40,20 +40,27 @@ test("N на странице объекта — новая заметка в п
 test("«Добавить заметку» у объекта: редактор с заголовком; брошенный — черновик «не записано»", async ({
   page,
 }) => {
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   const add = page.getByRole("textbox", { name: "Добавить заметку" });
   await add.fill("Временная мысль");
   await add.press("Enter");
   await expect(page).toHaveURL(/\/new\?/);
   await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue("Временная мысль");
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
   const notes = page.getByRole("region", { name: "Заметки и решения" });
   await expect(notes.getByText("Временная мысль")).toBeVisible();
   await expect(notes.getByText("не записано")).toBeVisible();
 });
 
+test("old /entity/ent: address opens the same record on the atom page", async ({ page }) => {
+  await page.goto(`./entity/${E3.replace("atm:", "ent:")}`);
+  await expect.poll(() => decodeURIComponent(page.url())).toContain(`/atom/${E3}`);
+  await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
+});
+
 test("пустое поле карточки — значение; «Принять» умолчание — полоса полноты растёт", async ({ page }) => {
-  await page.goto(`./entity/${E3}`);
+  await page.goto(`./atom/${E3}`);
+  await expect(page.getByRole("region", { name: "Свойства" })).toBeVisible();
   const cond = page.getByRole("region", { name: "Условия" });
   await cond.getByRole("button", { name: "Нужно" }).click();
   await cond.getByRole("textbox", { name: "Рабочая температура" }).fill("-40");
@@ -300,6 +307,14 @@ test("подсказки в тексте: @ — объект в «О чём», [
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/submit") && r.method() === "POST");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   const req = await sent;
-  const links = (req.postDataJSON() as { links: { dst: string; rel: string }[] }).links;
-  expect(links.map((l) => l.rel).sort()).toEqual(["about", "see_also"]);
+  const sentBody = req.postDataJSON() as {
+    proposals: { payload: { about?: string[] } }[];
+    links: { dst: string; rel: string }[];
+  };
+  // the object is an atom: it is named in the note's «about» field; other [[…]] references go as see_also links
+  expect(sentBody.proposals[0]?.payload.about).toEqual([E3]);
+  expect(sentBody.links).toContainEqual(expect.objectContaining({ rel: "see_also", dst: A3 }));
+  expect(sentBody.links.every((l) => l.rel === "see_also")).toBe(true);
+  // the object picked with @ is already in «about»: no second, see_also link to the same record
+  expect(sentBody.links.some((l) => l.dst === E3)).toBe(false);
 });

@@ -32,7 +32,7 @@ import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import api, private
+from . import api, private, titles
 
 log = logging.getLogger(__name__)
 
@@ -282,10 +282,10 @@ def remove(state: Path | str, id_: str, file: str | None = None) -> None:
 
 
 def proposal(draft: dict) -> list[dict]:
-    """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the first line as the title,
-    the whole text verbatim as the body, in the slot captured with the draft."""
+    """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the mechanical title
+    (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft."""
     slot, text = draft["slot"], draft["text"]
-    label = text.strip().split("\n")[0]
+    label = titles.title_of(text)
     payload = {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
                "summary_plain": {slot: label}, "body": {slot: text}}
     if draft.get("about"):

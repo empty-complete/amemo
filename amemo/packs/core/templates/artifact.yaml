@@ -1,0 +1,6 @@
+code: artifact
+version: 1.0.0
+target: atom
+applies_to: artifact
+extends: [object]
+description: {ru: "Вещь, сделанная людьми: изделие, устройство, конструкция, узел, образец. Доменные классы уточняют его через broader."}

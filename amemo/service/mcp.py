@@ -76,7 +76,7 @@ INSTRUCTIONS = (
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
 HINTS = {
-    "not_found": "find the record with amemo_search(query) and pass its atm:/ent: reference",
+    "not_found": "find the record with amemo_search(query) and pass its atm: reference (ent: still resolves)",
     "check_rejected": "fix what the issues name and send the batch again",
     "read_only": "the token is read-only: writing needs a token with write = true",
     "forbidden": "your login may not do this: folders are created and renamed by a person, and helpful is only "
@@ -287,7 +287,7 @@ def build(runtime: Runtime) -> MCPServer:
 
     def short(result: dict) -> dict:
         """Шаг 1: {ref, label, kind, status, snippet} и retrieval_id — без ранжирования и каналов."""
-        items = [{"ref": item["ref"], "label": item["label"], "kind": item.get("kind") or item.get("entity_class"),
+        items = [{"ref": item["ref"], "label": item["label"], "kind": item.get("kind"),
                   "status": item["status"], "snippet": item["snippet"], "author": item.get("author", "unknown")}
                  for item in result["items"]]
         return {"items": items, "retrieval_id": result["retrieval_id"], "semantic": result["semantic"]}
@@ -298,11 +298,11 @@ def build(runtime: Runtime) -> MCPServer:
     async def amemo_search(
             query: Annotated[str, Field(description="текст или марка / text or code")],
             ctx: Context,
-            kind: Annotated[list[str] | None, Field(description="виды атомов или классы сущностей")] = None,
+            kind: Annotated[list[str] | None, Field(description="виды записей / record kinds")] = None,
             limit: Annotated[int | None, Field(description="1–100, по умолчанию 10")] = None,
             about: Annotated[str | None, Field(description=(
-                "искать в пределах объекта: ent:<UUID или ключ> — записи о нём и о его частях (part_of) / "
-                "search within an object and its parts"))] = None,
+                "искать в пределах записи: atm:<UUID или ключ> — записи о ней и о её частях (part_of) / "
+                "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
                 "whose records: all (default), mine (written by the person of the base) or ai (written by a "
                 "model); old records of unknown origin are only in all"))] = None,
@@ -322,7 +322,7 @@ def build(runtime: Runtime) -> MCPServer:
     async def amemo_similar(
             ctx: Context,
             query: Annotated[str | None, Field(description="текст")] = None,
-            ref: Annotated[str | None, Field(description="ссылка atm:/ent: или текст, по которому найти запись")] = None,
+            ref: Annotated[str | None, Field(description="ссылка atm: (ent: — тот же адрес) или текст, по которому найти запись")] = None,
             limit: Annotated[int | None, Field(description="1–100, по умолчанию 10")] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
@@ -339,7 +339,7 @@ def build(runtime: Runtime) -> MCPServer:
     @server.tool(annotations=READ, description=(
         "Шаг 2: что вокруг находки — запись, последние события её истории и связи. / Step 2: record context."))
     async def amemo_timeline(
-            ref: Annotated[str, Field(description="ссылка atm:/ent: или текст")],
+            ref: Annotated[str, Field(description="ссылка atm: (ent: — тот же адрес) или текст")],
             ctx: Context,
             limit: Annotated[int | None, Field(description="последних событий, по умолчанию 10")] = None,
             lang: Lang = None) -> CallToolResult:
@@ -350,7 +350,7 @@ def build(runtime: Runtime) -> MCPServer:
         f"Шаг 3: полные записи — тело, источники с итогом сверки, статус, открытые пункты; до {GET_MAX} ссылок. / "
         f"Step 3: full records."))
     async def amemo_get(
-            refs: Annotated[list[str], Field(description="ссылки atm:/ent: (или текст) из amemo_search")],
+            refs: Annotated[list[str], Field(description="ссылки atm: (или текст) из amemo_search")],
             ctx: Context,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
@@ -369,12 +369,11 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, work, lang=lang)
 
     @server.tool(annotations=READ, description=(
-        "Карточка сущности amem.card/1: поля профиля с подписями. / Entity card."))
-    async def amemo_card(ref: Annotated[str, Field(description="ссылка ent: или текст")],
+        "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
+    async def amemo_card(ref: Annotated[str, Field(description="ссылка atm: (ent: — тот же адрес) или текст")],
                         ctx: Context,
                         lang: Lang = None) -> CallToolResult:
-        return await call(ctx, lambda conn, caller: api.card(conn, api.pick(conn, ref, target="entity")), where=ref,
-                          lang=lang)
+        return await call(ctx, lambda conn, caller: api.properties(conn, api.pick(conn, ref)), where=ref, lang=lang)
 
     # --- graph roles (rules graph-roles/1): the service's computed summary and one bridge's witnesses, read in one
     # repeatable-read snapshot; scope is relative to the person of this base (settings.agent), as in amemo_search ---
@@ -509,7 +508,7 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=SETTLE, description=(
         "Переложить запись в существующую папку (folder null — без папки). / Move a record to a folder."))
-    async def amemo_move(ref: Annotated[str, Field(description="ссылка atm:/ent: или текст")],
+    async def amemo_move(ref: Annotated[str, Field(description="ссылка atm: (ent: — тот же адрес) или текст")],
                         folder: Annotated[str | None, Field(description="путь папки или null")],
                         ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.record_folder(conn, api.pick(conn, ref), folder,
@@ -611,14 +610,17 @@ def build(runtime: Runtime) -> MCPServer:
                           write=True)
 
     @server.tool(annotations=READ, description=(
-        "Коды словаря с подписями: kind, entity_class, property, rel, … / Vocabulary codes with labels."))
-    async def amemo_vocab(scheme: Annotated[str, Field(description="схема: kind, entity_class, property, rel, …")],
+        "Коды словаря с подписями: kind, property, rel, … (entity_class устарело: виды семьи object). "
+        "/ Vocabulary codes with labels."))
+    async def amemo_vocab(scheme: Annotated[str, Field(description="схема: kind, property, rel, …")],
                          ctx: Context) -> CallToolResult:
         def work(conn, caller):
             entries = api.vocab_entries(conn, scheme)
             if not entries:          # HTTP отдаёт пустой список; модели полезнее знать, какие схемы есть
                 known = [r[0] for r in conn.execute("SELECT DISTINCT scheme FROM concept ORDER BY 1")]
                 raise api.BadRequest(f"no vocabulary scheme {scheme!r}: there are {', '.join(known)}")
+            if scheme == "entity_class":     # устарело до 0.3.0: объекты — атомы видов семьи object
+                return {"scheme": scheme, "entries": entries, "deprecated": True}
             return {"scheme": scheme, "entries": entries}
         return await call(ctx, work)
 
@@ -681,10 +683,10 @@ def build(runtime: Runtime) -> MCPServer:
     # --- autonomous enrichment: the same one-run credential; a batch is applied only after both runs are sealed ---
 
     @server.tool(annotations=WRITE, description=(
-        "Propose a revision-pinned batch for independent review (linker only). classify {items: [{atom,revision,"
-        "kind,reason}]}; split {parent,revision,parts,reason}; group {name,rationale,members}; define {code,draft or "
-        "alias_of and label,reason}; clarify {atom,revision,lang,before,after,reason} corrects one short passage "
-        "when the owner permits wording edits. See the amemo-link skill."))
+        "Propose a revision-pinned batch for review (linker only): classify {items: [{atom,revision,kind,reason}]}; "
+        "split {parent,revision,parts,reason}; group {name,rationale,members}; define {code,draft or alias_of and "
+        "label,reason}; clarify {atom,revision,lang,before,after,reason} fixes a passage if the owner permits; "
+        "with field label and 1-3 variants it offers titles the owner picks. See amemo-link."))
     async def amemo_enrich_propose(
             op: Annotated[Literal["classify", "split", "group", "define", "clarify"], Field(description="what the batch does")],
             body: Annotated[dict[str, Any], Field(description="the batch, as described for op")],

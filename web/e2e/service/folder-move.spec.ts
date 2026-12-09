@@ -5,7 +5,7 @@ test("перенос ветки мышью и с клавиатуры сохра
   page,
 }) => {
   await page.goto("./records");
-  const nav = page.getByRole("navigation", { name: "Папки" });
+  const nav = page.getByRole("navigation", { name: "Разделы" });
   const row = (name: string) => nav.getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
   const expand = (name: string) => nav.getByRole("button", { name: `Раскрыть «${name}»`, exact: true });
   const collapse = (name: string) => nav.getByRole("button", { name: `Свернуть «${name}»`, exact: true });

@@ -85,14 +85,15 @@ def test_item_of_foreign_revision_is_refused(kb):
         _item(kb, other_rev, record)
 
 
-def test_entity_item_checks_record_of_revision(kb):
-    first, second = (commit(kb, [Item("entity", {"ref": "@e", "entity_class": "document", "key": key,
-                                                 "label": {"ru": "Справочник величин"}})], agent=AGENT).revisions[0]
+def test_object_item_checks_record_of_revision(kb):
+    """Объект — атом вида семьи object: пункт очереди проверяет ревизию так же, как у любого атома."""
+    first, second = (commit(kb, [Item("atom", {"ref": "@e", "kind": "document", "key": key,
+                                               "label": {"ru": "Справочник величин"}})], agent=AGENT).revisions[0]
                      for key in ("doc.one", "doc.two"))
-    values = {"target": "entity", "reason": "semantic", "state": "queued", "created_at": _now(), "created_by": AGENT}
+    values = {"target": "atom", "reason": "semantic", "state": "queued", "created_at": _now(), "created_by": AGENT}
 
     def insert(record, rev):
-        row = {"id": uuid7(), "record_id": record, "entity_revision_id": rev, **values}
+        row = {"id": uuid7(), "record_id": record, "atom_revision_id": rev, **values}
         kb.execute(f"INSERT INTO review_item ({', '.join(row)}) VALUES ({', '.join(['%s'] * len(row))})",
                    list(row.values()))
 

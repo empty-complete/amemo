@@ -11,7 +11,7 @@ for (const locale of ["ru", "en"] as const) {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");
-    await page.getByRole("button", { name: copy.menu, exact: true }).click();
+    if (isMobile) await page.getByRole("button", { name: copy.menu, exact: true }).click();
     await page.getByRole("link", { name: copy.title, exact: true }).click();
     await expect(page).toHaveURL(/\/base$/);
     const main = page.getByRole("main");
@@ -20,12 +20,12 @@ for (const locale of ["ru", "en"] as const) {
     await expect(main.getByText("Метеоплощадка (образец)", { exact: true })).toBeVisible();
     const metricNames =
       locale === "ru"
-        ? ["Атомы", "Объекты", "Источники", "Связи между записями"]
-        : ["Atoms", "Objects", "Sources", "Links between records"];
+        ? ["Атомы", "Источники", "Связи между записями"]
+        : ["Atoms", "Sources", "Links between records"];
     for (const [i, name] of metricNames.entries()) {
       await expect(main.getByRole("term").nth(i)).toContainText(name);
     }
-    await expect(main.getByRole("definition")).toHaveCount(4);
+    await expect(main.getByRole("definition")).toHaveCount(3);
     await expect(main.getByRole("link")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => innerWidth),

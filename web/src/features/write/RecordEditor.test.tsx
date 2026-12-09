@@ -10,7 +10,7 @@ import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import { resetQueue, UNDO_MS } from "./submitQueue";
 
-vi.mock("../sky/SkyCanvas", () => ({ default: () => null }));
+vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
 
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";

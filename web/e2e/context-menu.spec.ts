@@ -28,7 +28,7 @@ for (const desktopShell of [true, false]) {
       });
     }
     await page.goto("./?view=map");
-    const canvas = page.locator(".sky__canvas canvas").first();
+    const canvas = page.locator(".memory-map__canvas canvas").first();
     await expect(canvas).toBeVisible();
     const bar = page.getByRole("banner");
     const [canvasMenu] = await Promise.all([
@@ -69,7 +69,7 @@ for (const desktopShell of [true, false]) {
     });
     expect(await allowsNativeMenu(heading)).toBe(true);
 
-    const tree = page.getByRole("navigation", { name: "Папки" });
+    const tree = page.getByRole("navigation", { name: "Разделы" });
     await tree.getByRole("link", { name: "Архив 2", exact: true }).click({ button: "right" });
     await expect(page.getByRole("menuitem", { name: "Открыть списком" })).toBeVisible();
     await page.keyboard.press("Escape");

@@ -84,7 +84,6 @@ function FieldRow({
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const classes = useQuery(q.vocab("entity_class"));
   const kinds = useQuery(q.vocab("kind"));
   const props = useQuery(q.vocab("property"));
   const lab = (l: LangString) => pickText(l, i18n.language);
@@ -175,24 +174,25 @@ function FieldRow({
       {f.type === "object" && (
         <fieldset className="chips">
           <legend className="sr-only">{t("kinds.accepts_classes")}</legend>
-          {classes.data?.map((c) => (
-            <label key={c.code} className="chk">
-              <input
-                type="checkbox"
-                checked={!!f.accepts?.entity_classes?.includes(c.code)}
-                onChange={() =>
-                  onChange({
-                    ...f,
-                    accepts: {
-                      ...(f.accepts ?? {}),
-                      entity_classes: toggle(f.accepts?.entity_classes, c.code),
-                    },
-                  })
-                }
-              />
-              {lab(c.label)}
-            </label>
-          ))}
+          {kinds.data
+            ?.filter((c) => c.family === "object")
+            .map((c) => (
+              <label key={c.code} className="chk">
+                <input
+                  type="checkbox"
+                  checked={!!(f.accepts?.kinds ?? f.accepts?.entity_classes)?.includes(c.code)}
+                  onChange={() => {
+                    // объект — атом вида семьи object: правило поля — kinds (прежнее entity_classes читается)
+                    const { entity_classes, ...rest } = f.accepts ?? {};
+                    onChange({
+                      ...f,
+                      accepts: { ...rest, kinds: toggle(f.accepts?.kinds ?? entity_classes, c.code) },
+                    });
+                  }}
+                />
+                {lab(c.label)}
+              </label>
+            ))}
         </fieldset>
       )}
       {f.type === "record" && (
@@ -541,7 +541,7 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
             <button
               type="button"
               className="iconbtn"
-              aria-label={t("sky.close")}
+              aria-label={t("map.close")}
               onClick={() => kindsStore.close()}
             >
               <Icon name="cross" />

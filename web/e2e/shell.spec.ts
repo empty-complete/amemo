@@ -1,55 +1,38 @@
 import { expect, test } from "@playwright/test";
 
-test("the Memory Map opens folders from navigation and keeps the selected record in place", async ({
-  page,
-  isMobile,
-}) => {
+test("the map keeps the column, opens a folder inline and the list in place", async ({ page, isMobile }) => {
   await page.goto("./?view=map");
-  const nav = page.getByRole("navigation", { name: "Папки" });
+  const nav = page.getByRole("navigation", { name: "Разделы" });
   const toggle = page.getByRole("button", { name: "Меню", exact: true });
   const map = page.getByRole("application");
   const canvas = map.locator("canvas").first();
   await expect(canvas).toBeVisible();
-  await expect(nav).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(await canvas.boundingBox()).toMatchObject({ x: 0, width: page.viewportSize()?.width });
-
-  const filters = page.getByRole("button", { name: "Фильтры", exact: true });
-  await filters.click();
-  const highlight = page.locator('.home__chip[data-family="work"]');
-  await highlight.click();
-  await highlight.press("Escape");
-  await map.press("ArrowRight");
-  const selected = page.locator(".home__card h3");
-  await expect(selected).toBeVisible();
-  const title = await selected.textContent();
-  if (!title) throw new Error("Missing title for the selected map record");
-  const url = page.url();
-  expect(new URL(url).searchParams.get("f")).toBe("work");
-  const bounds = await canvas.boundingBox();
-
-  await toggle.press("Enter");
-  await expect(nav).toBeFocused();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(nav.getByRole("link", { name: "Импорт" })).toBeInViewport({ ratio: 1 });
-  await expect(nav.getByRole("button", { name: "Настройки" })).toBeInViewport({ ratio: 1 });
-  if (!isMobile) expect(await canvas.boundingBox()).toEqual(bounds);
-  const archive = nav.getByRole("link", { name: "Архив 2", exact: true });
+  if (isMobile) {
+    await expect(nav).toBeHidden();
+    await toggle.press("Enter");
+    await expect(nav).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  } else {
+    await expect(toggle).toBeHidden();
+    await expect(nav).toBeVisible();
+    const column = await nav.boundingBox();
+    expect((await canvas.boundingBox())?.x).toBeGreaterThanOrEqual((column?.x ?? 0) + (column?.width ?? 0));
+  }
+  await expect(nav.getByRole("link", { name: "Карта памяти", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
-  await archive.press("Escape");
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(nav).toBeHidden();
-  expect(await canvas.boundingBox()).toEqual(bounds);
-  await expect(page).toHaveURL(url);
-  await expect(selected).toHaveText(title);
-
-  await toggle.click();
   const station = nav.getByRole("link", { name: "Станция 2024 2" });
   await expect(station).toBeVisible();
-  await toggle.click();
-  await expect(station).toBeHidden();
-  await toggle.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  if (isMobile) {
+    await station.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(nav).toBeHidden();
+    await toggle.click();
+  }
   await station.click();
   await expect(page).toHaveURL(
     (url) => url.pathname.endsWith("/records") && url.searchParams.get("folder") === "Архив/Станция 2024",
@@ -59,7 +42,7 @@ test("the Memory Map opens folders from navigation and keeps the selected record
     await expect(toggle).toBeFocused();
   } else {
     await expect(nav).toBeVisible();
-    await expect(toggle).toBeHidden();
+    await expect(station).toHaveAttribute("aria-current", "page");
   }
 });
 
@@ -70,7 +53,7 @@ for (const locale of ["en", "ru"] as const) {
   }) => {
     await page.addInitScript((lang) => localStorage.setItem("amemo.locale", lang), locale);
     await page.goto("./changes");
-    const nav = page.getByRole("navigation", { name: locale === "en" ? "Folders" : "Папки" });
+    const nav = page.getByRole("navigation", { name: locale === "en" ? "Sections" : "Разделы" });
     const menu = page.getByRole("button", { name: locale === "en" ? "Menu" : "Меню", exact: true });
     if (isMobile) await menu.click();
     const archive = nav.getByRole("link", { name: "Архив 2", exact: true });
@@ -118,18 +101,18 @@ test("папки: запись из дерева, папка списком из
   const menu = page.getByRole("button", { name: "Меню" });
   if (isMobile) {
     // на телефоне папки за кнопкой меню, первый экран — список
-    await expect(page.getByRole("navigation", { name: "Папки" })).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "Разделы" })).toBeHidden();
     await menu.click();
     await expect(menu).toHaveAttribute("aria-expanded", "true");
   } else {
     await expect(menu).toBeHidden();
   }
-  const nav = page.getByRole("navigation", { name: "Папки" });
+  const nav = page.getByRole("navigation", { name: "Разделы" });
   // папка раскрывается в панели; запись открывается из неё, а в центре — запись, не список
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
   await nav.getByRole("button", { name: "Раскрыть «Станция 2024»" }).click();
   await nav.getByRole("link", { name: /Корпус МС-1 из алюминия/ }).click();
-  await expect(page).toHaveURL(/\/(atom|entity)\//);
+  await expect(page).toHaveURL(/\/atom\//);
   // в центре — запись, а не список папки
   await expect(page.locator(".page-head")).toHaveCount(0);
   if (isMobile) {
@@ -145,7 +128,7 @@ test("папки: запись из дерева, папка списком из
   await expect(page.getByRole("link", { name: /Ставим мачту/ })).toHaveCount(0);
 });
 
-test("длинное дерево прокручивается между шапкой и закреплёнными действиями", async ({
+test("длинное дерево прокручивается между шапкой и закреплённым профилем", async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -157,9 +140,10 @@ test("длинное дерево прокручивается между шап
   });
   await page.goto("./records");
   if (isMobile) await page.getByRole("button", { name: "Меню" }).click();
-  const nav = page.getByRole("navigation", { name: "Папки" });
+  const nav = page.getByRole("navigation", { name: "Разделы" });
   const tree = nav.locator(".ftree");
-  const actions = nav.locator(".folders__actions");
+  const content = nav.locator(".sidebar__content");
+  const actions = nav.locator(".sidebar__foot");
   const statusBar = page.getByRole("contentinfo");
   const resources = nav.getByRole("button", { name: "Раскрыть «Ресурсы»" });
   await expect(resources).toHaveAttribute("aria-expanded", "false");
@@ -173,9 +157,8 @@ test("длинное дерево прокручивается между шап
     const gap = status.y - (footer.y + footer.height);
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThan(32);
-    await expect(actions.getByRole("link")).toBeInViewport({ ratio: 1 });
-    await expect(actions.getByRole("button")).toBeInViewport({ ratio: 1 });
-    const scroll = await tree.evaluate((el) => {
+    await expect(actions.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
+    const scroll = await content.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
       return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
     });
@@ -183,9 +166,10 @@ test("длинное дерево прокручивается между шап
       await resources.evaluate((el) => el.getBoundingClientRect().height),
     );
     expect(scroll.top).toBeGreaterThan(0);
-    await expect(tree.locator(".frec, .ftoggle").last()).toBeInViewport({ ratio: 1 });
-    await actions.getByRole("link", { name: "Импорт" }).click({ trial: true });
-    await actions.getByRole("button", { name: "Настройки" }).click({ trial: true });
+    const lastRow = tree.locator(".frec, .ftoggle").last();
+    await lastRow.scrollIntoViewIfNeeded();
+    await expect(lastRow).toBeInViewport({ ratio: 1 });
+    await actions.getByRole("button", { name: /Профиль$/ }).click({ trial: true });
     expect(await actions.boundingBox()).toEqual(footer);
     expect(await nav.evaluate((el) => el.scrollTop)).toBe(0);
     await testInfo.attach(`sidebar-${height}`, {
@@ -201,7 +185,7 @@ test("длинное дерево прокручивается между шап
   );
 });
 
-test("в низком узком окне действия закреплены при прокрутке папок и разделов", async ({ page }, testInfo) => {
+test("в низком узком окне профиль закреплён при прокрутке папок и разделов", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 240 });
   await page.addInitScript(() => {
     const folders = Array.from({ length: 60 }, (_, i) => `Папка ${i + 1}`);
@@ -209,16 +193,14 @@ test("в низком узком окне действия закреплены 
   });
   await page.goto("./records");
   await page.getByRole("button", { name: "Меню" }).click();
-  const nav = page.getByRole("navigation", { name: "Папки" });
-  const actions = nav.locator(".folders__actions");
-  const settings = actions.getByRole("button", { name: "Настройки" });
-  const importLink = actions.getByRole("link", { name: "Импорт" });
-  await expect(nav.getByRole("button", { name: "Настройки", exact: true })).toHaveCount(1);
-  const content = nav.locator(".folders__content");
+  const nav = page.getByRole("navigation", { name: "Разделы" });
+  const actions = nav.locator(".sidebar__foot");
+  const settings = actions.getByRole("button", { name: /Профиль$/ });
+  const importLink = nav.getByRole("link", { name: "Импорт" });
+  const content = nav.locator(".sidebar__content");
   const initial = await actions.boundingBox();
   const snapshot = async (position: string) => {
     await expect(settings).toBeInViewport({ ratio: 1 });
-    await expect(importLink).toBeInViewport({ ratio: 1 });
     const footer = await actions.boundingBox();
     const scroll = await content.evaluate((el) => ({
       top: el.scrollTop,
@@ -232,7 +214,6 @@ test("в низком узком окне действия закреплены 
         footer,
         scroll,
         settings: await settings.boundingBox(),
-        importLink: await importLink.boundingBox(),
       }),
       contentType: "application/json",
     });
@@ -241,6 +222,7 @@ test("в низком узком окне действия закреплены 
   expect((await snapshot("initial")).top).toBe(0);
   const first = nav.getByRole("button", { name: "Раскрыть «Папка 1»", exact: true });
   const last = nav.getByRole("button", { name: "Раскрыть «Папка 60»", exact: true });
+  await first.scrollIntoViewIfNeeded();
   await expect(first).toBeInViewport({ ratio: 1 });
   const firstY = await first.evaluate((el) => el.getBoundingClientRect().top);
   const lastY = await last.evaluate((el) => el.getBoundingClientRect().top);
@@ -260,13 +242,20 @@ test("в низком узком окне действия закреплены 
 
   await expanded.hover();
   await page.mouse.wheel(0, 480);
-  await expect(nav.getByRole("link", { name: "Подборки" })).toBeInViewport({ ratio: 1 });
   const end = await snapshot("end");
   expect(Math.abs(end.top - end.max)).toBeLessThanOrEqual(1);
+  // A short window may not fit every section at once: each one is still reached by scrolling the column.
+  for (const link of [nav.getByRole("link", { name: "Подборки" }), importLink]) {
+    await link.scrollIntoViewIfNeeded();
+    // fractional row heights may leave a sub-pixel sliver under the scroll edge
+    await expect(link).toBeInViewport({ ratio: 0.95 });
+  }
+  await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Настройки" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть" }).click();
+  if (await nav.isHidden()) await page.getByRole("button", { name: "Меню" }).click();
   await importLink.click();
   await expect(page).toHaveURL(/\/bundles\?tab=import/);
 });
@@ -279,7 +268,7 @@ test("на телефоне меню ведёт в разделы и стран�
   expect(wide).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "Меню" }).click();
   await page
-    .getByRole("navigation", { name: "Папки" })
+    .getByRole("navigation", { name: "Разделы" })
     .getByRole("link", { name: /^Проверка/ })
     .click();
   await expect(page).toHaveURL(/\/review/);
@@ -315,22 +304,25 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await mapEntry.click();
   await expect(page.getByRole("application")).toBeVisible();
   // клавиши оболочки — после первой отрисовки
-  await expect(page.getByRole("button", { name: "Меню", exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();
   await page.keyboard.press("Control+Comma");
   const win = page.getByRole("dialog", { name: "Настройки" });
-  await expect(win.getByRole("button", { name: "Общие" })).toHaveAttribute("aria-current", "page");
+  await expect(win.getByRole("button", { name: "Профиль", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("папк");
   // поле пути с подсказками папок (datalist) — для доступности это combobox
-  await expect(win.getByRole("combobox", { name: "Куда класть новые записи" })).toBeVisible();
+  await expect(win.getByRole("combobox", { name: "Папка для новых записей" })).toBeVisible();
   await win.getByRole("searchbox", { name: "Поиск по настройкам" }).fill("");
   await win.getByRole("button", { name: "Плагины ядра" }).click();
   await win.getByRole("switch", { name: "Карта памяти", exact: true }).uncheck();
   await win.getByRole("button", { name: "Закрыть" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Папки" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
   await page.getByRole("link", { name: "amemo, на главную" }).click();
-  await expect(page.getByPlaceholder("Какую мысль хотите сохранить?")).toBeVisible();
+  await expect(page.getByPlaceholder("Одна мысль — своими словами")).toBeVisible();
   await expect(mapEntry).toHaveCount(0);
 });

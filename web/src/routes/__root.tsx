@@ -1,12 +1,11 @@
-import { createRootRoute, Outlet, useMatch, useRouter } from "@tanstack/react-router";
+import { createRootRoute, Outlet, useRouter } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Folders } from "../app/shell/Folders";
 import { menuStore } from "../app/shell/menu";
+import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
+import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
 import { AgentStatusBar } from "../features/chat/AgentStatusBar";
-import { CaptureNav } from "../features/home/CaptureNav";
-import { showsMap } from "../features/home/entry";
 import { useKindsOpen } from "../features/kinds/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
@@ -45,8 +44,7 @@ export const Route = createRootRoute({
   component: function Shell() {
     const [chatOpen, setChatOpen] = useState(false);
     const router = useRouter();
-    const home = useMatch({ from: "/", shouldThrow: false });
-    const capturing = home && !showsMap(home.search);
+    const rail = useSidebarRail();
     const chatEntry = useRef<string>(undefined);
     useEffect(
       () =>
@@ -71,29 +69,23 @@ export const Route = createRootRoute({
       requestAnimationFrame(() =>
         (opener.current?.isConnected && opener.current.getClientRects().length
           ? opener.current
-          : [...document.querySelectorAll<HTMLButtonElement>(".capture-nav__keeper, .bar__chat")].find(
-              (button) => button.getClientRects().length,
+          : [...document.querySelectorAll<HTMLElement>(".sidebar__keeper, .bar__menu")].find(
+              (el) => el.getClientRects().length,
             )
         )?.focus(),
       );
     }
     return (
-      <div className="shell">
+      <div className="shell" data-sidebar={rail ? "rail" : undefined}>
         <TopBar
-          chatOpen={chatOpen}
           onMenu={() => {
             chatEntry.current = undefined;
             setChatOpen(false);
           }}
-          onChat={() => {
-            if (chatOpen) closeChat();
-            else openChat();
-          }}
         />
         <ReloadBanner />
         <div className="body" data-chat={chatOpen || undefined}>
-          {capturing && !chatOpen && <CaptureNav onChat={openChat} />}
-          <Folders />
+          <Sidebar chatOpen={chatOpen} onChat={() => (chatOpen ? closeChat() : openChat())} />
           {chatOpen && (
             <aside id="agent-chat-panel" className="agent-chat-panel">
               <Suspense fallback={null}>
@@ -107,7 +99,7 @@ export const Route = createRootRoute({
             </div>
           </main>
         </div>
-        <AgentStatusBar onOpen={openChat} open={chatOpen} />
+        <AgentStatusBar />
         <UndoToasts />
         <KindsLazy />
         <SettingsLazy />

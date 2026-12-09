@@ -1,18 +1,20 @@
-"""Подборки amem.bundle/1: отбор записей, экспорт в папку или zip, проверка без базы (спецификация 3c, разд. 4).
+"""Подборки amem.bundle/2: отбор записей, экспорт в папку или zip, проверка без базы (спецификация 3c, разд. 4;
+objects-as-atoms, разд. 4.2).
 
-Подборка — папка (или zip той же структуры): manifest.json и части JSON Lines — entities, atoms, links, objects,
-sources, concepts; по выбору — файлы объектов objects/sha256/<hex> и копии пакетов packs/<name>/. Записи идут
+Подборка — папка (или zip той же структуры): manifest.json и части JSON Lines — atoms, links, objects, sources,
+concepts; объект (бывшая сущность) — атом вида семьи object, ссылки только atm:. Импорт читает и amem.bundle/1:
+строка entities.jsonl становится атомом с тем же id (kind из entity_class), хэш сверяется с телом как есть, а
+записывается тело в форме атома (legacy_entities.as_atom_payload); по выбору — файлы объектов objects/sha256/<hex> и копии пакетов packs/<name>/. Записи идут
 как есть: id, key, статус и текущая ревизия с каноническим телом и content_hash — получатель узнаёт то же
 содержание по хэшу. Манифест пишется последним и даёт sha256 каждого файла: inspect сверяет их без базы.
 Импорт (import_) вливает подборку с теми же id и ничего не затирает: расхождение с локальной записью — ревизия,
 ждущая решения человека (пункт imported); устройство — в докстринге import_.
 
-Отбор: запись попадает, если подходит под все заданные условия своего вида (пустое условие не ограничивает):
-tags и kinds — условия атомов, entity_classes — сущностей, refs — явные ссылки своего вида (atm: / ent:),
-project — обоих. Условия другого вида запись не отбирают и не отсекают: Selection(kinds=("note",)) берёт заметки,
-а сущности приходят только замыканием. Selection() без условий — вся база. Статус (по умолчанию — все, кроме
+Отбор: запись попадает, если подходит под все заданные условия (пустое условие не ограничивает): tags, kinds
+(entity_classes — устаревшее имя, сливается с kinds), refs — явные ссылки (atm: / ent:), project — запись проекта,
+то, что входит в него по part_of, и атомы о них или в их scope. Selection() без условий — вся база. Статус (по умолчанию — все, кроме
 rejected), since и приватность ограничивают всегда; visibility: private исключается, пока не задано
-include_private. Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.REF_FIELDS: about,
+include_private. Замыкание — всегда, до неподвижной точки: все поля-ссылки тел (canon.ref_fields: about,
 scope.project, sources[].edition, edition_of, derived_from, content.formula.symbols[].term) у записей подборки и
 у записей, пришедших замыканием; связи с обоими концами в подборке (и выведенные из оборота); объекты источников и приложенные файлы;
 пакеты кодов и понятия агентов. Записи замыкания идут с любым статусом и вне since — ради целостности ссылок:
@@ -49,15 +51,18 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import __version__, authorship, canon, lookup, mine, model_v1, objects, packs, records, review, verbatim
+from . import (__version__, authorship, canon, legacy_entities, lookup, mine, model_v1, objects, packs, records,
+               review, verbatim, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
 
-FORMAT = "amem.bundle/1"
+FORMAT = "amem.bundle/2"
+READABLE = ("amem.bundle/1", "amem.bundle/2")      # импорт /1 — бессрочно (спецификация objects-as-atoms, разд. 4.6)
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
-PARTS = ("entities.jsonl", "atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
+PARTS = ("atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
+PARTS_V1 = ("entities.jsonl", *PARTS)
 # Optional parts (migration 0017, amemo/derived.py): owner-confirmed splits and molecules whose atoms all travel in the
 # bundle. A bundle without them (older ones) imports as before; an older reader lists them as unexpected files.
 DERIVED_PARTS = ("splits.jsonl", "molecules.jsonl")
@@ -65,8 +70,6 @@ DERIVED_PARTS = ("splits.jsonl", "molecules.jsonl")
 # accepted the link elsewhere did not happen here, so the link stays an unreviewed machine link (link_review
 # review_classes: unknown) until this base's own review accepts it. The source agent stays in the changeset report.
 IMPORTED_MACHINE_LINK = "model:amemo-bundle-import"
-_CODE = {"atom": "kind", "entity": "entity_class"}      # столбец вида записи — из закрытого набора
-_TARGET = {prefix: target for target, prefix in PREFIX.items()}
 # пределы распаковки zip: подборка из чужих рук не должна заполнить диск или зависнуть на миллионе записей
 MAX_UNPACKED = 4 << 30              # байт в сумме
 MAX_MEMBERS = 200_000               # файлов в архиве
@@ -104,7 +107,8 @@ def _reason(e: BaseException) -> str:
 
 @dataclass(frozen=True)
 class Selection:
-    """Условия отбора (разд. 4.1). Ссылки — atm:/ent: с UUID или ключом; project — ent:."""
+    """Условия отбора (разд. 4.1). Ссылки — atm:/ent: с UUID или ключом; project — тоже. entity_classes —
+    устаревшее имя kinds (до 0.3.0): коды сливаются."""
     tags: tuple[str, ...] = ()
     project: str | None = None
     kinds: tuple[str, ...] = ()
@@ -122,7 +126,7 @@ class Selection:
                     not all(isinstance(v, str) for v in value):
                 raise BundleError(f"Selection.{name}: a tuple of strings is required, got {value!r}")
         if self.project is not None and not isinstance(self.project, str):
-            raise BundleError(f"Selection.project: a string ent:… is required, got {self.project!r}")
+            raise BundleError(f"Selection.project: a string atm:… is required, got {self.project!r}")
 
     def as_json(self) -> dict:
         out = {}
@@ -141,110 +145,94 @@ def _json(value):
 
 
 def _ref_uuid(ref: str) -> uuid.UUID:
-    """Каноническая ссылка тела (ent:/atm:/obj:<UUID>) → UUID."""
+    """Каноническая ссылка тела (atm:/ent:/obj:<UUID>) → UUID."""
     return uuid.UUID(ref.split(":", 1)[1])
 
 
 def _resolve(conn, ref: str, allowed: tuple[str, ...]) -> tuple[Target, uuid.UUID]:
-    """Ссылка отбора → вид записи и id; по UUID или ключу; записи нет — BundleError."""
+    """Ссылка отбора → вид записи (atom) и id; по UUID или ключу; ent: — псевдоним atm:; записи нет — BundleError."""
     prefix, _, rest = ref.partition(":") if isinstance(ref, str) else ("", "", "")
     if prefix not in allowed or not rest:
         raise BundleError(f"{ref!r}: a reference {' or '.join(p + ':' for p in allowed)}<UUID or key> is required")
-    target = _TARGET[prefix]
     try:
-        record_id = uuid.UUID(rest)
-        found = conn.execute(f"SELECT 1 FROM {target} WHERE id = %s", (record_id,)).fetchone() is not None
-    except ValueError:
-        found_ref = lookup.by_key(conn, target, rest)
-        found, record_id = found_ref is not None, _ref_uuid(found_ref) if found_ref else None
-    if not found:
-        raise BundleError(f"{ref}: no such record")
-    return target, record_id
+        return records.resolve(conn, ref)
+    except RecordError as e:
+        raise BundleError(f"{ref}: no such record") from e
 
 
 def _part_tree(conn, root: uuid.UUID) -> set[uuid.UUID]:
-    """Сущность и всё, что входит в неё по действующим part_of (src part_of dst — вниз от dst)."""
+    """Запись и всё, что входит в неё по действующим part_of (src part_of dst — вниз от dst)."""
     rows = conn.execute(
-        "WITH RECURSIVE down(id) AS (SELECT %s::uuid UNION SELECT l.src_entity FROM link l JOIN down d "
-        "ON l.dst_entity = d.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND l.src_entity IS NOT NULL) "
+        "WITH RECURSIVE down(id) AS (SELECT %s::uuid UNION SELECT l.src_atom FROM link l JOIN down d "
+        "ON l.dst_atom = d.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL) "
         "SELECT id FROM down", (root,)).fetchall()
     return {r[0] for r in rows}
 
 
 def _containers(conn, start: set[uuid.UUID], statuses: list[str]) -> set[uuid.UUID]:
-    """Сущности, в которые start входит по действующим part_of (вверх), со статусом из отбора; UNION рвёт циклы."""
+    """Записи, в которые start входит по действующим part_of (вверх), со статусом из отбора; UNION рвёт циклы."""
     if not start:
         return set()
     rows = conn.execute(
-        "WITH RECURSIVE up(id) AS (SELECT unnest(%s::uuid[]) UNION SELECT l.dst_entity FROM link l JOIN up u "
-        "ON l.src_entity = u.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND l.dst_entity IS NOT NULL) "
-        "SELECT up.id FROM up JOIN entity e ON e.id = up.id WHERE e.status = ANY(%s)",
+        "WITH RECURSIVE up(id) AS (SELECT unnest(%s::uuid[]) UNION SELECT l.dst_atom FROM link l JOIN up u "
+        "ON l.src_atom = u.id WHERE l.rel = 'part_of' AND l.retired_at IS NULL) "
+        "SELECT up.id FROM up JOIN atom e ON e.id = up.id WHERE e.status = ANY(%s)",
         (list(start), statuses)).fetchall()
     return {r[0] for r in rows}
 
 
 def _select(conn, s: Selection) -> tuple[set[uuid.UUID], set[uuid.UUID]]:
-    """Атомы и сущности по условиям отбора, до замыкания."""
+    """Записи по условиям отбора, до замыкания. Второе множество всегда пусто: отдельных сущностей нет с 0029
+    (пара оставлена для вызывающих — anthology)."""
     unknown = set(s.statuses) - set(STATUSES)
     if unknown:
         raise BundleError(f"statuses: unknown statuses {sorted(unknown)}")
     if s.since is not None and (not isinstance(s.since, datetime) or s.since.tzinfo is None):
         raise BundleError(f"since {s.since!r}: a time with a time zone is required")
-    refs: dict[str, list[uuid.UUID]] = {"atom": [], "entity": []}
-    for ref in s.refs:
-        target, record_id = _resolve(conn, ref, ("atm", "ent"))
-        refs[target].append(record_id)
-    project = _resolve(conn, s.project, ("ent",))[1] if s.project else None
+    refs = [_resolve(conn, ref, ("atm", "ent"))[1] for ref in s.refs]
+    project = _resolve(conn, s.project, ("atm", "ent"))[1] if s.project else None
     tree = _part_tree(conn, project) if project else set()
-    anything = bool(s.tags or s.kinds or s.entity_classes or s.refs or project)
-    params = {"statuses": list(s.statuses), "since": s.since, "tags": list(s.tags), "kinds": list(s.kinds),
-              "classes": list(s.entity_classes), "atoms": refs["atom"], "entities": refs["entity"],
-              "project": f"ent:{project}", "tree": list(tree)}
-
-    def chosen(target: Target, own: list[str]) -> set[uuid.UUID]:
-        if anything and not own:
-            return set()                                  # заданы только условия другого вида
-        where = ["rec.status = ANY(%(statuses)s)", *own]
-        if s.since is not None:
-            where.append("r.recorded_at >= %(since)s")
-        if target == "atom" and not s.include_private:
-            where.append("coalesce(r.payload->'scope'->>'visibility', '') <> 'private'")
-        rows = conn.execute(f"SELECT rec.id FROM {target}_current r JOIN {target} rec ON rec.id = r.{target}_id "
-                            f"WHERE {' AND '.join(where)}", params).fetchall()
-        return {r[0] for r in rows}
-
-    atom_own = [*(["r.payload->'tags' ?| %(tags)s::text[]"] if s.tags else []),
-                *(["rec.kind = ANY(%(kinds)s)"] if s.kinds else []),
-                *(["rec.id = ANY(%(atoms)s)"] if refs["atom"] else []),
-                *(["(r.payload->'scope'->>'project' = %(project)s OR EXISTS (SELECT 1 FROM atom_about ab "
-                   "WHERE ab.revision_id = r.id AND ab.entity_id = ANY(%(tree)s)))"] if project else [])]
-    entity_own = [*(["rec.entity_class = ANY(%(classes)s)"] if s.entity_classes else []),
-                  *(["rec.id = ANY(%(entities)s)"] if refs["entity"] else []),
-                  *(["rec.id = ANY(%(tree)s)"] if project else [])]
-    return chosen("atom", atom_own), chosen("entity", entity_own)
+    kinds = list(dict.fromkeys([*s.kinds, *s.entity_classes]))
+    params = {"statuses": list(s.statuses), "since": s.since, "tags": list(s.tags), "kinds": kinds,
+              "atoms": refs, "projects": [f"atm:{project}", f"ent:{project}"], "tree": list(tree)}
+    where = ["rec.status = ANY(%(statuses)s)",
+             *(["r.payload->'tags' ?| %(tags)s::text[]"] if s.tags else []),
+             *(["rec.kind = ANY(%(kinds)s)"] if kinds else []),
+             *(["rec.id = ANY(%(atoms)s)"] if refs else []),
+             *(["(rec.id = ANY(%(tree)s) OR r.payload->'scope'->>'project' = ANY(%(projects)s) OR EXISTS ("
+                "SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = ANY(%(tree)s)))"]
+               if project else [])]
+    if s.since is not None:
+        where.append("r.recorded_at >= %(since)s")
+    if not s.include_private:
+        where.append("coalesce(r.payload->'scope'->>'visibility', '') <> 'private'")
+    rows = conn.execute(f"SELECT rec.id FROM atom_current r JOIN atom rec ON rec.id = r.atom_id "
+                        f"WHERE {' AND '.join(where)}", params).fetchall()
+    return {r[0] for r in rows}, set()
 
 
 def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]:
-    """Текущие ревизии записей одним запросом: id → строка записи и ревизии."""
+    """Текущие ревизии записей одним запросом: id → строка записи и ревизии. target — только atom (entity — то же,
+    устаревшее имя)."""
     if not ids:
         return {}
-    t = target
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            f"SELECT rec.id AS record_id, rec.key, rec.status, rec.folder, rec.{_CODE[t]} AS code, r.id, r.n, "
-            f"r.schema_version, "
-            f"r.content_hash, r.payload, r.review_state, r.recorded_at, cs.agent FROM {t}_current r "
-            f"JOIN {t} rec ON rec.id = r.{t}_id JOIN changeset cs ON cs.id = r.changeset_id "
-            f"WHERE rec.id = ANY(%s)", (list(ids),)).fetchall()
+            "SELECT rec.id AS record_id, rec.key, rec.status, rec.folder, rec.kind AS code, r.id, r.n, "
+            "r.schema_version, "
+            "r.content_hash, r.payload, r.review_state, r.recorded_at, cs.agent FROM atom_current r "
+            "JOIN atom rec ON rec.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
+            "WHERE rec.id = ANY(%s)", (list(ids),)).fetchall()
     return {r["record_id"]: r for r in rows}
 
 
-def _body_refs(target: Target, payload: dict) -> dict[str, set[uuid.UUID]]:
-    """Ссылки тела на атомы и сущности — по полям canon.REF_FIELDS (файлы собираются отдельно)."""
-    out: dict[str, set[uuid.UUID]] = {"atm": set(), "ent": set()}
-    for path, prefix in canon.REF_FIELDS[target].items():
-        if prefix in out:
-            out[prefix] |= {_ref_uuid(ref) for _, ref in canon.values_at(payload, path)}
+def _body_refs(payload: dict) -> set[uuid.UUID]:
+    """Ссылки тела на записи (atm: и прежние ent:) — по полям canon.ref_fields (файлы собираются отдельно)."""
+    out: set[uuid.UUID] = set()
+    for path, prefixes in canon.ref_fields("atom").items():
+        if "atm" in prefixes:
+            out |= {_ref_uuid(ref) for _, ref in canon.values_at(payload, path)
+                    if isinstance(ref, str) and ref.split(":", 1)[0] in ("atm", "ent")}
     return out
 
 
@@ -252,30 +240,26 @@ def _private(row: dict) -> bool:
     return (row["payload"].get("scope") or {}).get("visibility") == "private"
 
 
-def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict],
-             entity_ids: set[uuid.UUID]) -> tuple[dict[uuid.UUID, dict], dict[uuid.UUID, dict]]:
+def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict]) -> dict[uuid.UUID, dict]:
     """Отбор и всё, на что ссылаются тела его записей и записей, пришедших так же, — до неподвижной точки.
 
-    Ответ — текущие ревизии атомов и сущностей. Атом-цель rejected, приватный (без include_private) или без
-    действующей ревизии — BundleError с перечнем: подборка без него сломала бы ссылку у получателя."""
+    Ответ — текущие ревизии записей. Запись-цель rejected, приватная (без include_private) или без действующей
+    ревизии — BundleError с перечнем: подборка без неё сломала бы ссылку у получателя."""
     atoms = dict(atoms)
-    entities: dict[uuid.UUID, dict] = {}
-    want = {"atm": set(), "ent": set(entity_ids)}
-    fresh = [("atom", row) for row in atoms.values()]
-    visited = {"atm": set(atoms), "ent": set()}
+    want: set[uuid.UUID] = set()
+    fresh = list(atoms.values())
+    visited = set(atoms)
     refused: list[str] = []
     while True:
-        for target, row in fresh:
-            for prefix, ids in _body_refs(target, row["payload"]).items():
-                want[prefix] |= ids
+        for row in fresh:
+            want |= _body_refs(row["payload"])
         fresh = []
-        new_atoms, new_entities = want["atm"] - visited["atm"], want["ent"] - visited["ent"]
-        if not new_atoms and not new_entities:
+        new = want - visited
+        if not new:
             break
-        visited["atm"] |= new_atoms
-        visited["ent"] |= new_entities
-        got = _current(conn, "atom", new_atoms)
-        for atom_id in sorted(new_atoms):
+        visited |= new
+        got = _current(conn, "atom", new)
+        for atom_id in sorted(new):
             row = got.get(atom_id)
             why = ("no current revision" if row is None else "rejected" if row["status"] == "rejected"
                    else "private" if not s.include_private and _private(row) else None)
@@ -283,14 +267,11 @@ def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict],
                 refused.append(f"atm:{atom_id} ({why})")
             else:
                 atoms[atom_id] = row
-                fresh.append(("atom", row))
-        got = _current(conn, "entity", new_entities)
-        entities |= got
-        fresh += [("entity", row) for row in got.values()]
+                fresh.append(row)
     if refused:
         raise BundleError("records of the bundle refer to atoms that cannot be exported: " + ", ".join(refused)
                           + " — remove the reference from the selection or set include_private")
-    return atoms, entities
+    return atoms
 
 
 def _revision(row: dict) -> dict:
@@ -300,15 +281,15 @@ def _revision(row: dict) -> dict:
 
 
 def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_history: bool) -> list[dict]:
-    """Строки atoms.jsonl / entities.jsonl: запись и её текущая ревизия как есть; история — остальные ревизии.
+    """Строки atoms.jsonl: запись и её текущая ревизия как есть; история — остальные ревизии.
     author — original author of the record (amemo.authorship; None — unknown), not the author of the shown revision:
     the importing base keeps it in provenance.origin_agent."""
     out = []
-    origins = authorship.origins(conn, [f"{PREFIX[target]}:{record_id}" for record_id in current])
+    origins = authorship.origins(conn, [f"atm:{record_id}" for record_id in current])
     for record_id in sorted(current):
         row = current[record_id]
-        item = {"id": str(record_id), "key": row["key"], _CODE[target]: row["code"], "status": row["status"],
-                "author": origins.get(f"{PREFIX[target]}:{record_id}"), "revision": _revision(row)}
+        item = {"id": str(record_id), "key": row["key"], "kind": row["code"], "status": row["status"],
+                "author": origins.get(f"atm:{record_id}"), "revision": _revision(row)}
         if row.get("folder"):
             item["folder"] = row["folder"]          # папка — метаданные, не часть ревизии: импорт ставит её новым
         if with_history:
@@ -327,23 +308,21 @@ def _links(conn, nodes: set[uuid.UUID]) -> list[dict]:
     """Связи с обоими концами в подборке, включая выведенные из оборота."""
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT id, rel, src_atom, src_entity, dst_atom, dst_entity, note, qualifiers, confidence, created_at, "
-            "agent, retired_at FROM link WHERE coalesce(src_atom, src_entity) = ANY(%(n)s) "
-            "AND coalesce(dst_atom, dst_entity) = ANY(%(n)s) ORDER BY id", {"n": list(nodes)}).fetchall()
-    return [{"id": str(r["id"]), "rel": r["rel"],
-             "src": f"atm:{r['src_atom']}" if r["src_atom"] else f"ent:{r['src_entity']}",
-             "dst": f"atm:{r['dst_atom']}" if r["dst_atom"] else f"ent:{r['dst_entity']}",
+            "SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, created_at, "
+            "agent, retired_at FROM link WHERE src_atom = ANY(%(n)s) "
+            "AND dst_atom = ANY(%(n)s) ORDER BY id", {"n": list(nodes)}).fetchall()
+    return [{"id": str(r["id"]), "rel": r["rel"], "src": f"atm:{r['src_atom']}", "dst": f"atm:{r['dst_atom']}",
              "note": r["note"], "qualifiers": r["qualifiers"], "confidence": r["confidence"],
              "created_at": r["created_at"].isoformat(), "agent": r["agent"],
              "retired_at": r["retired_at"].isoformat() if r["retired_at"] else None} for r in rows]
 
 
-def _codes(atoms: list[dict], entities: list[dict], links: list[dict]) -> set[tuple[str, str]]:
+def _codes(atoms: list[dict], links: list[dict]) -> set[tuple[str, str]]:
     """Коды словарей, которыми пользуются записи подборки: (scheme, code)."""
     codes: set[tuple[str, str]] = set()
-    for row in atoms + entities:
+    for row in atoms:
         p = row["revision"]["payload"]
-        codes.add(("kind", row["kind"]) if "kind" in row else ("entity_class", row["entity_class"]))
+        codes.add(("kind", row["kind"]))
         for v in (p.get("content") or {}).get("values") or []:
             codes.add(("property", v["property"]))
         for q in p.get("qualifiers") or []:
@@ -509,16 +488,18 @@ def _molecules(conn, atoms: set[uuid.UUID]) -> list[dict]:
     return out
 
 
-def gather(conn: psycopg.Connection, selection: Selection) -> tuple[dict[uuid.UUID, dict], dict[uuid.UUID, dict]]:
-    """Отбор и его замыкание по ссылкам тел: текущие ревизии атомов и сущностей (общее у подборки и заметок
-    Markdown, notes_md). С проектом — и то, во что входят его сущности (датчик → стойка)."""
-    atom_ids, entity_ids = _select(conn, selection)
-    atoms, entities = _closure(conn, selection, _current(conn, "atom", atom_ids), entity_ids)
+def gather(conn: psycopg.Connection, selection: Selection) -> dict[uuid.UUID, dict]:
+    """Отбор и его замыкание по ссылкам тел: текущие ревизии записей (общее у подборки и заметок Markdown,
+    notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка)."""
+    atom_ids, _ = _select(conn, selection)
+    atoms = _closure(conn, selection, _current(conn, "atom", atom_ids))
     if selection.project:
-        more = _containers(conn, set(entities), list(selection.statuses)) - set(entities)
+        named = set(vocab.object_kinds(conn))            # объекты (бывшие сущности), как до 0029
+        more = _containers(conn, {a for a, r in atoms.items() if r["code"] in named},
+                           list(selection.statuses)) - set(atoms)
         if more:
-            atoms, entities = _closure(conn, selection, atoms, set(entities) | more)
-    return atoms, entities
+            atoms = _closure(conn, selection, {**atoms, **_current(conn, "atom", more)})
+    return atoms
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
@@ -538,12 +519,11 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
     work = folder.parent / f".{folder.name}.{uuid7()}.part"
     work.mkdir()
     try:
-        atoms, entities = gather(conn, selection)
+        atoms = gather(conn, selection)
         atom_rows = _record_rows(conn, "atom", atoms, with_history)
-        entity_rows = _record_rows(conn, "entity", entities, with_history)
-        link_rows = _links(conn, set(atoms) | set(entities))
+        link_rows = _links(conn, set(atoms))
         source_rows, object_ids = [], set()
-        for target, rows in (("atom", atom_rows), ("entity", entity_rows)):
+        for target, rows in (("atom", atom_rows),):
             found = lookup.revisions_sources(conn, target, [r["revision"]["id"] for r in rows])
             for row in rows:
                 for revision in [row["revision"], *row.get("history", [])]:
@@ -554,12 +534,12 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
                     object_ids.add(_ref_uuid(s["object"]))
         object_rows = [{**lookup.get_object(conn, o), "status": lookup.object_status(conn, o)}
                        for o in sorted(object_ids)]
-        pack_rows, concept_rows = _packs_used(conn, _codes(atom_rows, entity_rows, link_rows))
+        pack_rows, concept_rows = _packs_used(conn, _codes(atom_rows, link_rows))
         base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         if base_id is None:
             raise BundleError("the base has no base_id — run prepare")
         split_rows, molecule_rows = _splits(conn, set(atoms)), _molecules(conn, set(atoms))
-        for name, rows in zip(PARTS + DERIVED_PARTS, (entity_rows, atom_rows, link_rows, object_rows, source_rows,
+        for name, rows in zip(PARTS + DERIVED_PARTS, (atom_rows, link_rows, object_rows, source_rows,
                                                       concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
         if with_files:
@@ -569,7 +549,7 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
         manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(), "base_id": base_id[0],
                     "agent": agent, "amem_version": __version__, "selection": selection.as_json(),
                     "packs": pack_rows,
-                    "counts": {"atoms": len(atom_rows), "entities": len(entity_rows), "links": len(link_rows),
+                    "counts": {"atoms": len(atom_rows), "links": len(link_rows),
                                "objects": len(object_rows), "sources": len(source_rows),
                                "concepts": len(concept_rows), "splits": len(split_rows),
                                "molecules": len(molecule_rows)},
@@ -658,9 +638,9 @@ def _manifest(root: Path, label: Path) -> dict:
         raise BundleError(f"{label.name}: no manifest.json — this is not a bundle, or it was not written to the end") from None
     except (OSError, ValueError) as e:
         raise BundleError(f"{label.name}/manifest.json: not readable: {_reason(e)}") from e
-    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT:
+    if not isinstance(manifest, dict) or manifest.get("format") not in READABLE:
         got = manifest.get("format") if isinstance(manifest, dict) else None
-        raise BundleError(f"{label.name}: the format is {got!r}, {FORMAT} is expected")
+        raise BundleError(f"{label.name}: the format is {got!r}, {' or '.join(READABLE)} is expected")
     try:
         model_v1.BundleManifest.model_validate(manifest)
     except ValidationError as e:
@@ -676,7 +656,8 @@ def _manifest(root: Path, label: Path) -> dict:
 
 def _damaged(root: Path, manifest: dict) -> list[str]:
     """Части, которых нет или чей sha256 не совпал с манифестом; файлы объектов сверяются и по имени (digest)."""
-    out = {name for name in PARTS if name not in manifest["parts"]}     # обязательные части — всегда
+    required = PARTS_V1 if manifest.get("format") == "amem.bundle/1" else PARTS
+    out = {name for name in required if name not in manifest["parts"]}     # обязательные части — всегда
     for name, digest in manifest["parts"].items():
         file = root / name
         if not file.is_file() or _sha256(file) != digest:
@@ -750,10 +731,20 @@ class _Rec:
     checks: list[tuple[int, str, int | None, str | None]] = field(default_factory=list)
     unconfirmed: list[dict] = field(default_factory=list)
     revision: records.Revision | None = None
+    legacy: bool = False                 # строка entities.jsonl подборки amem.bundle/1: тело amem.entity/1
 
     @property
     def ref(self) -> str:
         return f"{PREFIX[self.target]}:{self.record_id}"
+
+
+def _v1_entity_row(row: dict) -> dict:
+    """Строка entities.jsonl подборки amem.bundle/1 → строка атома: тот же id, kind из entity_class; ревизии — как
+    есть (amem.entity/1): хэш сверяется с телом подборки, а пишется тело в форме атома (_plan_record)."""
+    out = {k: v for k, v in row.items() if k != "entity_class"}
+    if "kind" not in row:
+        out["kind"] = row.get("entity_class")
+    return out
 
 
 def _read_jsonl(root: Path, name: str) -> list[dict]:
@@ -838,8 +829,19 @@ def install_packs(conn, manifest: dict, root: Path, folder: Path) -> list[str]:
     return [f"{name} {version}" for name, version, _ in todo]
 
 
+def _older_core(version, loaded) -> bool:
+    """Ядро подборки — версия 1.x, а в базе загружено ядро 2.x и новее: подборки amem.bundle/1 из 0.1.0a13 принимаются
+    (спецификация objects-as-atoms, разд. 4.6) — коды, которых нет, отвергнет уровень 1."""
+    try:
+        return isinstance(version, str) and isinstance(loaded, str) and \
+            int(version.split(".")[0]) < 2 <= int(loaded.split(".")[0])
+    except ValueError:
+        return False
+
+
 def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
-    """Пакеты подборки загружены с теми же name, version, digest; иначе — отказ со списком и подсказкой.
+    """Пакеты подборки загружены с теми же name, version, digest; иначе — отказ со списком и подсказкой. Ядро 1.x
+    подборки из 0.1.0a13 принимает загруженное ядро 2.x (_older_core).
 
     Пакет «Мои виды» (mine) живёт в базе, а не в AMEMO_PACKS: с папкой packs/mine/ (with_packs) его виды
     сверяются с базой по содержимому, и ответ — эти виды (mine.read_pack) для _plan_mine; без папки он есть, если в
@@ -856,6 +858,8 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
         got = have.get((name, version))
         if got is not None and got == digest:
             continue
+        if name == "core" and _older_core(version, latest.get("core")):
+            continue                     # ядро 2.0.0 содержит всё ядра 1.x: классы сущностей — виды семьи object
         if name == mine.NAME:
             if (root / "packs" / mine.NAME / "pack.yaml").is_file():
                 try:
@@ -1088,8 +1092,11 @@ def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_ba
     t, rev = rec.target, rec.row["revision"]
     raw, incoming_hash = rev["payload"], rev["content_hash"]
     incoming = _map_sources(raw, vmap)
+    if rec.legacy:                       # объект подборки amem.bundle/1 — тело в форме атома (objects-as-atoms, 4.2)
+        incoming = legacy_entities.as_atom_payload(incoming)
     try:
-        keys = {incoming_hash, canon.content_hash(_without_origin(raw)), canon.content_hash(_without_origin(incoming))}
+        keys = {incoming_hash, canon.content_hash(_without_origin(raw)), canon.content_hash(_without_origin(incoming)),
+                canon.content_hash(_without_origin(legacy_entities.as_atom_payload(incoming)))}
     except canon.CanonError as e:
         raise BundleError(f"{rec.ref}: the body of the revision does not reduce to the canonical form: {e}") from e
     key = rec.row.get("key")
@@ -1103,7 +1110,7 @@ def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_ba
     # exact strings come back only where their NFC is the body value: the hash checked above still holds
     body = verbatim.apply(dict(incoming), rev.get("verbatim"))
     body = dict(body)
-    if t == "atom" and origin_base != own_base:          # provenance — только у атома (схема сущности его не знает)
+    if origin_base != own_base:
         body["provenance"] = {**(incoming.get("provenance") or {}), "origin_base": origin_base,
                               "origin_revision_hash": incoming_hash, "origin_agent": _original_author(rec.row)}
         body["provenance"] = {k: v for k, v in body["provenance"].items() if v is not None}
@@ -1350,8 +1357,8 @@ def _plan_links(conn, rows: list[dict], warnings: list[str],
         retired = link.get("retired_at") is not None
         ends = [(src, dst)] + ([(dst, src)] if symmetric else [])
         where = f"link {rel} {link['src']} → {link['dst']}"
-        row = conn.execute("SELECT id, retired_at, rel, coalesce(src_atom, src_entity), coalesce(dst_atom, dst_entity) "
-                           "FROM link WHERE id = %s", (link["id"],)).fetchone()
+        row = conn.execute("SELECT id, retired_at, rel, src_atom, dst_atom FROM link WHERE id = %s",
+                           (link["id"],)).fetchone()
         if row is not None and (row[2] != rel or (row[3], row[4]) not in ends):
             collisions.append(f"link {link['id']}: locally {row[2]} {row[3]} → {row[4]}, in the bundle {rel} "
                               f"{src} → {dst}")
@@ -1359,8 +1366,8 @@ def _plan_links(conn, rows: list[dict], warnings: list[str],
         mine = row[:2] if row is not None else None
         if mine is None:
             same = [r for a, b in ends for r in conn.execute(
-                "SELECT id, retired_at FROM link WHERE rel = %s AND coalesce(src_atom, src_entity) = %s "
-                "AND coalesce(dst_atom, dst_entity) = %s ORDER BY retired_at NULLS FIRST", (rel, a, b)).fetchall()]
+                "SELECT id, retired_at FROM link WHERE rel = %s AND src_atom = %s "
+                "AND dst_atom = %s ORDER BY retired_at NULLS FIRST", (rel, a, b)).fetchall()]
             active = [r for r in same if r[1] is None]
             other = active[0] if active else same[0] if same else None
             if other is not None and retired and other[1] is None:
@@ -1390,6 +1397,7 @@ def _level1(conn, recs: list[_Rec], links: list[dict]):
     from .check.report import Report
 
     names = {r.ref: f"@b{i}" for i, r in enumerate(recs) if r.action == "created"}
+    names |= {f"ent:{ref[4:]}": name for ref, name in names.items()}     # прежний адрес того же атома (bundle/1)
     proposals = []
     for r in recs:
         if r.body is None:
@@ -1401,7 +1409,7 @@ def _level1(conn, recs: list[_Rec], links: list[dict]):
             proposals.append(Proposal(r.target, payload, record_id=r.record_id))
     report = Report()
     level1.check(conn, proposals, [_swap({k: v for k, v in l.items() if k != "id"}, names) for l in links], report)
-    return report, {v: k for k, v in names.items()}
+    return report, {v: k for k, v in names.items() if k.startswith("atm:")}
 
 
 def _report_json(report, names: dict[str, str]) -> dict:
@@ -1439,8 +1447,12 @@ def _own_check(conn, store, rec: _Rec) -> None:
     from .check import level2
     from .check.report import Report
 
+    from . import profile
+
     t = rec.target
     rec.checks, rec.unconfirmed = [], []
+    kind = rec.body.get("kind") or rec.body.get("entity_class")
+    rules = profile.rules_for_kind(conn, kind) if kind else None       # вид-объект сверяется мягко (шаблон object)
     for position, src in enumerate(rec.body.get("sources") or []):
         try:
             object_id, n = _ref_uuid(src["object"]), src["object_version"]
@@ -1452,12 +1464,12 @@ def _own_check(conn, store, rec: _Rec) -> None:
         if kind == "file" and store.head(object_id) < n:
             verdict, page, anchor = "no_file", None, None
         else:
-            got = level2.judge_source(conn, store, t, src, position, Report())
+            got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
             verdict, page, anchor = got.verdict, got.page, got.anchor
         if verdict is None:
             continue                                      # не сверялся (источник сущности-документа, правило PDF)
         rec.checks.append((position, verdict, page, anchor))
-        if t == "atom" and verdict in UNCONFIRMED:
+        if level2.strict(rules) and verdict in UNCONFIRMED:
             rec.unconfirmed.append({"position": position, "object": src["object"], "object_version": n,
                                     "verdict": verdict})
 
@@ -1581,9 +1593,10 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         if own is None:
             raise BundleError("the base has no base_id — run prepare")
         own_base, origin_base = own[0], manifest["base_id"]
-        recs = [_Rec(target, row, _check_row(target, row, part))
-                for target, part in (("entity", "entities.jsonl"), ("atom", "atoms.jsonl"))
-                for row in _read_jsonl(root, part)]
+        legacy = [_v1_entity_row(row) for row in _read_jsonl(root, "entities.jsonl")] \
+            if manifest["format"] == "amem.bundle/1" else []
+        recs = [_Rec("atom", row, _check_row("atom", row, "entities.jsonl"), legacy=True) for row in legacy]
+        recs += [_Rec("atom", row, _check_row("atom", row, "atoms.jsonl")) for row in _read_jsonl(root, "atoms.jsonl")]
         link_rows, object_rows = _read_jsonl(root, "links.jsonl"), _read_jsonl(root, "objects.jsonl")
         concepts = _read_jsonl(root, "concepts.jsonl")
         files = {f"sha256:{PurePosixPath(n).name}": root / n for n in manifest["parts"]
@@ -1668,6 +1681,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             raise BundleError(f"the bundle is not written: {e.diag.message_primary}",
                               code="bundle_key_collision" if taken else None) from e
     _place(conn, recs, agent, warnings)
+    legacy_entities.upgrade(conn)        # тела amem.entity/1, если какие-то стали текущими, — в форме атома
     return Imported(cs, counts, queued=queued, warnings=warnings, report=_report_json(report, names),
                     complete=not queued, kinds=new_kinds)
 
