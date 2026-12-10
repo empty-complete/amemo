@@ -62,7 +62,7 @@ test("the English mobile home keeps a draft while switching between the keeper a
   // a sheet over the screen: the capture stays underneath, covered from the bar to the keeper line
   const sheet = await panel.boundingBox();
   expect(sheet?.x).toBe(0);
-  expect(sheet?.width).toBe(390);
+  expect(sheet?.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
   expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
   await menu.click();
   await expect(panel).toHaveCount(0);
