@@ -36,9 +36,17 @@
 .settings__about dd {
   margin: 0;
 }
+/* phone: label and a short control (switch, select) share a line; a long control wraps under the label, full width */
 @media (max-width: 40rem) {
   .settings__row {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .settings__row > span:first-child {
+    flex: 999 1 12rem;
+  }
+  .settings__row > .settings__ctl {
+    flex: 1 1 auto;
   }
 }
 
@@ -140,9 +148,6 @@
 .settings__switch input:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-.settings__switch input:disabled {
-  opacity: 0.5;
 }
 .settings__keys {
   width: 100%;

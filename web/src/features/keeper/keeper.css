@@ -46,6 +46,11 @@
 .kprov__head h4 {
   margin: 0;
   font-size: var(--t-label);
+  font-weight: 600;
+}
+.keeper-set__head > * {
+  display: flex;
+  margin: 0;
 }
 .kprov__desc,
 .kacc__line,
@@ -109,9 +114,4 @@
 .keeper-set__runs li {
   display: grid;
   gap: var(--s-3xs);
-}
-@media (max-width: 40rem) {
-  .keeper-set__pick {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
