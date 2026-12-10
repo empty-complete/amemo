@@ -22,6 +22,7 @@
 .keeper-set .settings__ctl {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--s-xs);
 }
 .kcard > .settings__row + .settings__row,
 .kacc,
