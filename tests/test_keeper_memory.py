@@ -70,11 +70,12 @@ def test_recall_gives_only_keeper_notes_relevant_first_and_bounded(kb):
     for i in range(memory.LIMIT + 3):
         write(kb, f"Keeper observation {i} about valves", KEEPER)
     found = memory.recall(kb, "pumps checked monthly")
-    assert found[0]["ref"] == pump and len(found) == memory.LIMIT
-    assert all(n["ref"] != pump for n in found[1:])
+    # the pump agreement is older than the newest notes, so only the search by the question brings it back
+    assert pump in [n["ref"] for n in found[:memory.SEARCHED]] and len(found) == memory.LIMIT
+    assert len({n["ref"] for n in found}) == len(found)
+    assert pump not in [n["ref"] for n in memory.recall(kb, None)]
     assert all("Owner" not in n["label"] and "Agent" not in n["label"] for n in found)
     assert all(set(n) == {"ref", "revision", "label", "note"} and len(n["note"]) <= memory.SNIPPET for n in found)
-    assert memory.recall(kb, None)                                  # the newest ones without a query
 
 
 def test_keeper_writes_its_own_note_only_while_allowed(kb, store):

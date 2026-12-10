@@ -4,6 +4,7 @@ const query = "датчик";
 const text = {
   ru: {
     filters: "Фильтры",
+    scope: "Чьи записи",
     fact: "Факт",
     decision: "Решение",
     verified: "Проверено",
@@ -13,6 +14,7 @@ const text = {
   },
   en: {
     filters: "Filters",
+    scope: "Whose records",
     fact: "Fact",
     decision: "Decision",
     verified: "Verified",
@@ -41,7 +43,7 @@ for (const locale of ["ru", "en"] as const) {
     await expect(fact).toBeHidden();
     await main.getByRole("heading", { level: 1 }).focus();
     await page.keyboard.press("Tab");
-    await expect(main.getByRole("radio", { checked: true })).toBeFocused();
+    await expect(main.getByRole("combobox", { name: labels.scope })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(disclosure).toBeFocused();
     await page.keyboard.press("Enter");

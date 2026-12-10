@@ -273,7 +273,8 @@ def login(provider_id: str, env, *, windows: bool | None = None, popen=None) -> 
     windows = os.name == "nt" if windows is None else windows
     if not windows or _which(p, env) is None:
         return {"opened": False, "command": command}
-    child = accounts.claude_env(env) if p.client == "claude-code" else accounts.drop_private(env)
+    # signing in is always the subscription: no key at all, not even a chosen account's
+    child = accounts.claude_env(accounts.drop_private(env)) if p.client == "claude-code" else accounts.drop_private(env)
     try:
         (popen or subprocess.Popen)(["cmd", "/c", "start", "", "cmd", "/k", *LOGIN[provider_id]], env=child,
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

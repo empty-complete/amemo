@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import uuid
 
+from ..ids import uuid7
+
 SYSTEM = "system"
 KEY_PROVIDERS = ("claude", "openai")
 CLAUDE_KEY = "AMEMO_KEEPER_ANTHROPIC_KEY"          # private: the key of the active Claude API-key account
@@ -105,7 +107,7 @@ def add(conn, provider, label, secret, *, activate: bool = True) -> str:
             or any(c.isspace() for c in secret.strip()) or not secret.strip().isprintable()):
         raise AccountError(400, "bad_request", "key: the API key as the provider issued it")
     secret = secret.strip()
-    account = uuid.uuid4()
+    account = uuid7()
     with conn.transaction():
         if activate:
             conn.execute("UPDATE keeper_account SET active = false WHERE provider = %s AND active", (provider,))

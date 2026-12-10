@@ -35,13 +35,6 @@ test("one author dropdown «Все / Мои / Агентов / Хранител�
   );
 });
 
-test("an older «ИИ» address stays readable in the dropdown", async () => {
-  await renderWithApp(<SearchResults params={p("погрешность", "ai")} />, "/search?q=погрешность&author=ai");
-  const scope = await screen.findByRole("combobox", { name: "Чьи записи" });
-  expect(scope).toHaveValue("ai");
-  expect(within(scope).getByRole("option", { name: "ИИ" })).toBeInTheDocument();
-});
-
 test("the scope goes to the service, and each row names its author", async () => {
   const asked: (string | null)[] = [];
   server.use(
@@ -101,4 +94,12 @@ test("empty Mine offers to search the whole base with the same query", async () 
   await userEvent.click(await screen.findByRole("button", { name: "Искать во всей базе" }));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ q: "редкое" }));
   expect(router.state.location.search).not.toHaveProperty("author", "mine");
+});
+
+// last in the file: its own search may still be answering when the test ends
+test("an older «ИИ» address stays readable in the dropdown", async () => {
+  await renderWithApp(<SearchResults params={p("погрешность", "ai")} />, "/search?q=погрешность&author=ai");
+  const scope = await screen.findByRole("combobox", { name: "Чьи записи" });
+  expect(scope).toHaveValue("ai");
+  expect(within(scope).getByRole("option", { name: "ИИ" })).toBeInTheDocument();
 });

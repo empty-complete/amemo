@@ -59,7 +59,7 @@ test("a selected bridge shows its stage, confirmed links, scope and the real pat
   expect(role).toHaveTextContent("Linked to 2 thoughts");
   expect(role).toHaveTextContent("Connects 2 loops");
   expect(role).toHaveTextContent("All authors · only confirmed links count");
-  expect(within(card).getByText("Author: AI")).toBeVisible();
+  expect(within(card).getByText("Author: an agent")).toBeVisible();
   await user.click(within(role).getByRole("button", { name: "Show loops and paths" }));
   const groups = await within(role).findAllByRole("listitem");
   expect(groups).toHaveLength(2);
