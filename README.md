@@ -824,6 +824,14 @@ amemo checks the serving model on every completed HTTPS response before it seals
 connection uses the CLI sign-in and OpenCode uses its configured provider. Their CLI streams omit serving model
 evidence, so proposals from those connections wait. [Codex custom provider](https://github.com/openai/codex/tree/rust-v0.174.0/codex-rs/responses-api-proxy)
 
+Settings → Keeper lists each provider's accounts. **System login** is the client's own sign-in on this computer;
+for Claude it is the Claude Code subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from
+every Claude Code process it starts, so a key set for other tools never moves the keeper off the subscription.
+If Claude Code is signed out, **Sign in** opens `claude /login` in a terminal (Windows) or shows the command. An API
+key is a separate account added with **Add**: it is stored in the vault, shown only by its last four characters and
+left out of backups. Notes the keeper writes itself are its memory; they appear under the **Keeper** author scope,
+and **The keeper may write its own notes** turns writing them off.
+
 A pass
 that is skipped, interrupted or does not read every changed note keeps its checkpoint, and the next pass reads the
 whole interval again. Installing or removing the schedule is idempotent and never changes the on/off and pause switches.
