@@ -43,10 +43,15 @@
     flex-wrap: wrap;
   }
   .settings__row > span:first-child {
-    flex: 999 1 12rem;
+    flex: 999 1 8rem;
   }
   .settings__row > .settings__ctl {
     flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: end;
+  }
+  .settings__row > .settings__ctl:has(input.fld) {
+    flex-basis: 100%;
   }
 }
 

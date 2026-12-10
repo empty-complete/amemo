@@ -48,9 +48,11 @@
   font-size: var(--t-label);
   font-weight: 600;
 }
-.keeper-set__head > * {
-  display: flex;
+.keeper-set__head > h3 {
   margin: 0;
+}
+.keeper-set__head > span {
+  display: flex;
 }
 .kprov__desc,
 .kacc__line,
