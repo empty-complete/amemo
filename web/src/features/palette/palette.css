@@ -89,7 +89,6 @@
   flex: 0 1 auto;
   min-width: 0;
   display: block;
-  max-width: 50%;
   height: auto;
   padding: 0;
   background: none;
@@ -97,6 +96,10 @@
   font-weight: 400;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* beside what the record is about the kind keeps at most half the line; alone it takes all of it */
+.palette--search .palette__sub > .kind:not(:only-child) {
+  max-width: 50%;
 }
 .palette--search .palette__sub > .kind::before {
   display: inline-block;
