@@ -92,7 +92,7 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
   // a pending proposed title waits under the record's title (TitleProposal); decided ones stay in this history
   const items = (suggestions.data ?? []).filter((p) => !(p.state === "pending" && isTitleProposal(p)));
   return (
-    <section className="widget kind" aria-labelledby="w-kind">
+    <section className="widget" aria-labelledby="w-kind">
       <h2 id="w-kind">{t("kind.title")}</h2>
       <p className="kind__now">
         <strong>{label(s.kind)}</strong>{" "}
