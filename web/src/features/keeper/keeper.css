@@ -91,12 +91,6 @@
 .kprov > button {
   justify-self: start;
 }
-.keeper-set__why {
-  margin: var(--s-3xs) 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--t-meta);
-}
 .keeper-set__detail code {
   white-space: pre-wrap;
   word-break: break-word;

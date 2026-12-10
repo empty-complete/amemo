@@ -380,6 +380,18 @@ export function MemoryMap(props: MemoryMapProps) {
         onKeyDown={onKey}
       >
         {body}
+        {/* an author scope with no records of its own: say so over the kept layout, not an empty canvas */}
+        {!!model?.nodes.length && shown && !shown.nodes.length && (
+          <p className="memory-map__msg" role="status">
+            {t(
+              props.author === "keeper"
+                ? "map.empty_keeper"
+                : props.author === "agents"
+                  ? "map.empty_agents"
+                  : "map.empty_scope",
+            )}
+          </p>
+        )}
         <div className="memory-map__bar">
           {(props.centerRef || props.showDepth) && (
             <ToggleButtonGroup

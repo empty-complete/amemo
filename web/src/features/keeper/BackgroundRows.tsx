@@ -85,7 +85,14 @@ export function BackgroundRows() {
         <h3 id="keeper-background" className="settings__sub">
           {t("keeper.h_background")}
         </h3>
-        <Row label={t("keeper.background")} info={t("keeper.background_info")}>
+        {/* the card's status line: the state, and why publication is off */}
+        <p className="kprov__note">
+          <span role="status" data-state={s.state}>
+            {t(`keeper.state.${s.state}`)}
+          </span>
+          {!s.publication.enabled && s.publication.reason && ` · ${reason(s.publication.reason)}`}
+        </p>
+        <Row label={t("keeper.on")} info={t("keeper.background_info")}>
           <Switch
             label={t("keeper.background")}
             checked={s.enabled}
@@ -120,7 +127,10 @@ export function BackgroundRows() {
             </p>
           </div>
         )}
-        <Row label={t("keeper.last")}>
+        <Row
+          label={t("keeper.last")}
+          hint={last && last.reasons.length > 0 ? last.reasons.map(reason).join(" ") : undefined}
+        >
           {last ? (
             <span>
               {t(`maintenance.result.${last.result}`, { defaultValue: last.label || last.result })}
@@ -134,17 +144,18 @@ export function BackgroundRows() {
           ) : (
             <span className="muted">{t("keeper.never")}</span>
           )}
+          {writer && (
+            <Button
+              variant="outline"
+              size="sm"
+              isDisabled={busy || s.state === "running" || s.paused}
+              isPending={act.run.isPending}
+              onPress={() => act.run.mutate()}
+            >
+              {t("keeper.run_now")}
+            </Button>
+          )}
         </Row>
-        {last && last.reasons.length > 0 && (
-          <ul className="keeper-set__why">
-            {last.reasons.map((r) => (
-              <li key={r}>{reason(r)}</li>
-            ))}
-          </ul>
-        )}
-        {!s.publication.enabled && s.publication.reason && (
-          <p className="keeper-set__why">{reason(s.publication.reason)}</p>
-        )}
         <Row label={t("keeper.pause")}>
           <Switch
             label={t("keeper.pause")}
@@ -160,22 +171,6 @@ export function BackgroundRows() {
             disabled={!owner || busy}
             onChange={(v) => act.change.mutate({ allow_clarity: v })}
           />
-        </Row>
-        <Row label={t("keeper.status")}>
-          <span role="status" data-state={s.state}>
-            {t(`keeper.state.${s.state}`)}
-          </span>
-          {writer && (
-            <Button
-              variant="outline"
-              size="sm"
-              isDisabled={busy || s.state === "running" || s.paused}
-              isPending={act.run.isPending}
-              onPress={() => act.run.mutate()}
-            >
-              {t("keeper.run_now")}
-            </Button>
-          )}
         </Row>
         {waiting > 0 && (
           <Row label={t("keeper.waiting")}>

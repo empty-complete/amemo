@@ -650,7 +650,10 @@
     "name": "Memory Map",
     "truncated": "Showing {{shown}} of $t(home.records).",
     "selected_atom": "Selected atom",
-    "selected_entity": "Selected object"
+    "selected_entity": "Selected object",
+    "empty_keeper": "The keeper has no notes yet",
+    "empty_agents": "Agents have no notes yet",
+    "empty_scope": "No notes yet"
   },
   "home": {
     "summary": "{{scope}} · {{atoms}} · {{objects}} · {{links}}",
@@ -1750,7 +1753,10 @@
     "writes": "The keeper may write its own notes",
     "writes_info": "The keeper saves short conclusions, agreements with you and observations as its own notes and recalls them in conversation and background passes. They appear under «Keeper», and you edit or delete them like any note. It never changes your notes.",
     "background_info": "Once a day, on the system schedule, the keeper connects new notes and checks its proposals.",
-    "clarity_info": "The keeper proposes fixes for typos and unclear passages; a fix applies only after it is checked."
+    "clarity_info": "The keeper proposes fixes for typos and unclear passages; a fix applies only after it is checked.",
+    "pick": "Agent and model",
+    "on": "On",
+    "refresh_models": "Refresh the model list"
   },
   "titleProposal": {
     "title": "The keeper suggests a title",

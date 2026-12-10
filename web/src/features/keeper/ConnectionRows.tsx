@@ -1,12 +1,14 @@
 // Подключение Хранителя по образцу настроек Orca: вверху одна строка «Хранитель» — провайдер и модель из его списка,
 // ниже карточки провайдеров с учётными записями. Выбор сохраняется сразу. Вторая модель — только при «Проверять
 // другой моделью».
+import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { InfoTip } from "../../ui/InfoTip";
+import { Icon } from "../../ui/icons";
 import { type Agent, type Connections, useConnections } from "../chat/api";
 import { MAINTENANCE_KEY, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
@@ -89,14 +91,18 @@ function AgentRow({
           ))}
         {models.data?.source === "aliases" && <InfoTip align="end">{t("keeper.alias_hint")}</InfoTip>}
         {provider && (
-          <button
-            type="button"
-            className="chat-link"
-            disabled={busy}
-            onClick={() => void refresh.models(provider.id)}
-          >
-            {t("keeper.refresh")}
-          </button>
+          <span title={t("keeper.refresh_models")}>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              aria-label={t("keeper.refresh_models")}
+              isDisabled={busy}
+              onPress={() => void refresh.models(provider.id)}
+            >
+              <Icon name="refresh" size={16} />
+            </Button>
+          </span>
         )}
       </span>
     </div>
@@ -133,7 +139,7 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
               key={`linker/${keeper.client}:${keeper.model}/${list.length}`}
               agent={keeper}
               providers={list}
-              label={t("keeper.title")}
+              label={t("keeper.pick")}
               agentLabel={t("keeper.agent")}
               modelLabel={t("keeper.model")}
               busy={save.isPending}
@@ -171,9 +177,17 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
       </section>
       <div className="keeper-set__head">
         <h3 className="settings__sub">{t("keeper.h_accounts")}</h3>
-        <button type="button" className="chat-link" onClick={() => void refresh.providers()}>
-          {t("keeper.refresh")}
-        </button>
+        <span title={t("keeper.refresh")}>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label={t("keeper.refresh")}
+            onPress={() => void refresh.providers()}
+          >
+            <Icon name="refresh" size={16} />
+          </Button>
+        </span>
       </div>
       {list.map((p) => (
         <ProviderCard key={p.id} provider={p} />

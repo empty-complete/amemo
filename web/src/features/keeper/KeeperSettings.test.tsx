@@ -151,6 +151,14 @@ test("проверка другой моделью выключена по ум�
   );
 });
 
+test("подписи не повторяют заголовки, «Обновить» — кнопка-значок", async () => {
+  serve();
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByText("Агент и модель")).toBeInTheDocument();
+  expect(await screen.findByText("Включена")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Обновить" }).querySelector("svg")).not.toBeNull();
+});
+
 test("фоновая работа, пауза и опечатки — переключатели в той же вкладке", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
