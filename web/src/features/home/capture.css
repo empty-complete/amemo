@@ -147,7 +147,7 @@
   .shell:has(.capture-home) .bar__search {
     margin-inline: auto 8px;
     height: 32px;
-    width: min(15.5rem, 25vw);
+    width: 22.5rem;
     background: transparent;
     border-color: var(--separator);
     box-shadow: none;

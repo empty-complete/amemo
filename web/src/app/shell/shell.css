@@ -61,6 +61,7 @@
   text-decoration: none;
 }
 .bar__searchwrap,
+.bar__combo,
 .bar__system {
   display: contents;
 }
@@ -69,7 +70,7 @@
   align-items: center;
   gap: var(--s-xs);
   height: 36px;
-  width: min(330px, 40vw);
+  width: 22.5rem;
   min-width: 0;
   margin-inline: auto;
   padding: 0 var(--s-sm);
@@ -87,6 +88,15 @@
   outline: 2px solid var(--focus);
   outline-offset: 0;
   background: var(--surface);
+}
+/* open: the field and its list are one frame; the field's lower corners give way to the list */
+.bar .bar__combo[data-open] .bar__search,
+.bar .bar__combo[data-open] .bar__search:hover {
+  outline: 0;
+  border-color: var(--border);
+  border-bottom-color: var(--separator);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--overlay);
 }
 .bar__search input {
   all: unset;

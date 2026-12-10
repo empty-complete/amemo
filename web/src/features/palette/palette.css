@@ -47,3 +47,38 @@
   font-size: var(--t-meta);
   white-space: nowrap;
 }
+
+/* the search list grows out of the field (CommandField): same width, no gap, square upper corners, one frame */
+.palette--search {
+  overflow-x: hidden;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.palette--search[data-placement="top"] {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.palette--search .palette__opt {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr) fit-content(35%);
+}
+.palette--search .palette__label,
+.palette--search .palette__meta {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.palette--search .kind {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 22px;
+  text-overflow: ellipsis;
+}
+.palette--search .kind::before {
+  display: inline-block;
+  margin-inline-end: var(--s-xs);
+  vertical-align: 1px;
+}
