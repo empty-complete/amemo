@@ -128,7 +128,7 @@
   font-size: var(--t-label);
 }
 .settings__keys td {
-  padding: var(--s-2xs) 0;
+  padding: var(--s-xs) 0;
 }
 .settings__keys tr + tr td {
   border-top: 1px solid var(--separator);
@@ -137,17 +137,30 @@
   text-align: right;
   white-space: nowrap;
 }
+/* steps of a sequence apart, keys of one chord close together */
+.settings__chords {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-sm);
+}
+.settings__chord {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
 .settings__keys kbd {
   display: inline-block;
-  min-width: 1.5em;
-  margin-left: var(--s-3xs);
+  min-width: 1.75em;
   padding: 1px 6px;
   border: 1px solid var(--separator);
   border-bottom-width: 2px;
   border-radius: 5px;
   background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: none;
   font-family: var(--mono);
   font-size: var(--t-meta);
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -263,4 +276,27 @@
   margin: 0 0 var(--s-sm);
   font-size: var(--t-label);
   font-weight: 600;
+}
+/* страница внутри раздела («Мои виды» в «Видах атомов»): возврат над заголовком */
+.setpage__back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--s-2xs);
+  margin: 0 0 var(--s-xs) calc(-1 * var(--s-xs));
+  padding: var(--s-2xs) var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-label);
+  cursor: pointer;
+}
+.setpage__back:hover {
+  background: var(--surface-secondary);
+  color: var(--foreground);
+}
+.setpage .kindspage {
+  max-width: none;
 }

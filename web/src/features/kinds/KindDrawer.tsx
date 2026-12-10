@@ -253,12 +253,12 @@ function FieldRow({
 /** Конструктор вида (разд. 5.9): свои виды и свойства в пакете «Мои виды»; ничего не зашито. */
 /** Конструктор видов: page — отдельной страницей «Мои виды» (/kinds), иначе — панелью поверх экрана
  * (из выбора вида в правке). */
-export function KindDrawer({ page = false }: { page?: boolean } = {}) {
+export function KindDrawer({ page = false, embedded = false }: { page?: boolean; embedded?: boolean } = {}) {
   const { t, i18n } = useTranslation();
   const open = useKindsOpen();
   const editCode = useKindsEdit();
   const qc = useQueryClient();
-  const list = useQuery({ ...q.templates("atom"), enabled: open || page });
+  const list = useQuery({ ...q.templates("atom"), enabled: open || page || embedded });
   const mine = (list.data ?? []).filter((x) => x.editable);
   const [code, setCode] = useState<string | null>(null);
   const [codeTouched, setCodeTouched] = useState(false);
@@ -520,6 +520,8 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     </>
   );
 
+  // inside Settings: the section draws its own heading and the way back to «Виды атомов»
+  if (embedded) return <div className="kindspage">{content}</div>;
   return page ? (
     <section className="kindspage" aria-labelledby="kinds-title">
       <div className="page-head">

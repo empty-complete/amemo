@@ -128,4 +128,5 @@
 }
 .kindspage .drawer__body {
   padding: 0;
+  overflow: visible;
 }

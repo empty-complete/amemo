@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
 import { kindsStore } from "../kinds/store";
-import { SettingsView } from "./SettingsView";
+import { keyChords, SettingsView } from "./SettingsView";
 import { settingsWindow } from "./store";
 
 afterEach(() => {
@@ -74,12 +74,35 @@ test("a pack kind in use is listed in sentence case with its count", async () =>
   );
 });
 
-test("«Мои виды» closes Settings and opens the kind editor", async () => {
+test("«Мои виды» is a page inside Settings with the way back to «Виды атомов»", async () => {
   const user = userEvent.setup();
   const close = vi.spyOn(settingsWindow, "close");
   const open = vi.spyOn(kindsStore, "open");
   await renderWithApp(<SettingsView initial="kinds" />);
   await user.click(await screen.findByRole("button", { name: "Мои виды" }));
-  expect(close).toHaveBeenCalled();
-  expect(open).toHaveBeenCalledWith();
+  const page = await screen.findByRole("region", { name: "Мои виды" });
+  expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
+  expect(close).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(within(page).getByRole("button", { name: "Виды атомов" }));
+  expect(await screen.findByRole("region", { name: "Виды атомов" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Мои виды" })).toBeNull();
+});
+
+test("key chords split into keys, without a doubled plus", () => {
+  expect(keyChords("Ctrl+E")).toEqual([["Ctrl", "E"]]);
+  expect(keyChords("Ctrl+Enter")).toEqual([["Ctrl", "Enter"]]);
+  expect(keyChords("Ctrl+,")).toEqual([["Ctrl", ","]]);
+  expect(keyChords("⌘K")).toEqual([["⌘", "K"]]);
+  expect(keyChords("G R")).toEqual([["G"], ["R"]]);
+  expect(keyChords("Shift+C")).toEqual([["Shift", "C"]]);
+});
+
+test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", async () => {
+  await renderWithApp(<SettingsView initial="hotkeys" />);
+  const region = screen.getByRole("region", { name: "Клавиши" });
+  expect(region.textContent).not.toContain("++");
+  const save = within(region).getByText("Сохранить запись").closest("tr");
+  expect(save?.querySelectorAll("kbd")).toHaveLength(2);
 });
