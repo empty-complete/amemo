@@ -15,11 +15,23 @@
 .memory-map:focus-visible {
   outline-color: var(--focus);
 }
+/* full screen: only the map and its own buttons; the column, the bar and the keeper line step aside (Esc or the
+   button brings them back) */
 .memory-map-window[data-full] .memory-map {
   position: fixed;
   z-index: 300;
-  inset: var(--bar-h) 0 0 0;
+  inset: 0;
   border-radius: 0;
+}
+.memory-map-window[data-full] > .home__card {
+  position: fixed;
+  z-index: 301;
+}
+.shell:has(.memory-map-window[data-full]) :is(.bar, .sidebar, .keeper-status, .agent-chat-panel) {
+  visibility: hidden;
+}
+.shell:has(.memory-map-window[data-full]) .main {
+  isolation: auto;
 }
 .memory-map__canvas {
   position: absolute;

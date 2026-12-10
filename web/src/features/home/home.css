@@ -90,11 +90,11 @@
     opacity 160ms ease-out,
     translate 160ms ease-out;
 }
+/* both panels open under their button, right edges aligned (anchor.ts sets top, right and the limits) */
 .home__stats:not([hidden]) {
-  top: var(--s-sm);
-  left: var(--s-md);
-  width: min(34rem, calc(100% - 2 * var(--s-md)));
-  max-height: calc(100% - 2 * var(--s-sm));
+  top: var(--s-xs);
+  right: var(--s-md);
+  width: 34rem;
 }
 @starting-style {
   .home__overlay:not([hidden]) {
@@ -110,16 +110,13 @@
   }
 }
 .home__filter-panel:not([hidden]) {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(20rem, 100%);
-  border-width: 0 0 0 1px;
-  border-radius: 0;
+  top: var(--s-xs);
+  right: var(--s-md);
+  width: 20rem;
 }
 @starting-style {
   .home__filter-panel:not([hidden]) {
-    translate: 12px 0;
+    translate: 0 -6px;
   }
 }
 .home__label {

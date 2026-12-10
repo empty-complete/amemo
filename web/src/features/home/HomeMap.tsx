@@ -17,6 +17,7 @@ import { AUTHOR_SCOPES, type AuthorScope, vaultStats } from "../map/roles";
 import type { MapView } from "../map/view";
 import { placeStore } from "../write/place";
 import "./home.css";
+import { useAnchoredPanel } from "./anchor";
 import { useMoleculeHighlight } from "./moleculeHighlight";
 
 const FAM: Family[] = ["source", "work", "object"];
@@ -77,6 +78,10 @@ export function HomeMap({
   const group = useMoleculeHighlight();
   const filtersId = useId();
   const filtersButton = useRef<HTMLButtonElement>(null);
+  const statsButton = useRef<HTMLButtonElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const statsPlace = useAnchoredPanel(statsOpen, statsButton, stage, 288);
+  const filtersPlace = useAnchoredPanel(filtersOpen, filtersButton, stage, 288);
   const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
   const kinds = useQuery(q.vocab("kind"));
@@ -232,6 +237,7 @@ export function HomeMap({
             ))}
           </div>
           <Button
+            ref={statsButton}
             size="sm"
             variant="tertiary"
             className="home__disclosure"
@@ -271,7 +277,7 @@ export function HomeMap({
           </div>
         )}
       </header>
-      <div className="home__stage">
+      <div ref={stage} className="home__stage">
         <MemoryMap
           viewRef={readView}
           initialView={visit?.key === router.state.location.state.__TSR_key ? visit?.view : undefined}
@@ -294,6 +300,7 @@ export function HomeMap({
           id={`${filtersId}-stats`}
           hidden={!statsOpen}
           className="home__overlay home__stats"
+          style={statsPlace}
           aria-label={t("roles.stats")}
         >
           {roles.data ? (
@@ -318,6 +325,7 @@ export function HomeMap({
           id={filtersId}
           hidden={!filtersOpen}
           className="home__overlay home__filter-panel"
+          style={filtersPlace}
           aria-label={t("home.scope")}
           onKeyDown={(e) => {
             if (e.key === "Escape") {

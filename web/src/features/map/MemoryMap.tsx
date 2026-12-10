@@ -102,6 +102,18 @@ export function MemoryMap(props: MemoryMapProps) {
     [props.onSelect],
   );
   const [full, setFull] = useState(false);
+  // Esc leaves full screen wherever the focus is; the map's own Esc (clear the selection) runs only outside it
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (host.current?.contains(e.target as Node)) return;
+      e.preventDefault();
+      setFull(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [full]);
   const [view, setView] = useState<MapView>(() =>
     props.initialView?.mode === "3d" && !webgl() ? { mode: "2d" } : (props.initialView ?? { mode: "2d" }),
   );
