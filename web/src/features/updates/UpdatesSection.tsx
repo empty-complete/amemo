@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next";
 import { ApiError, problemTitle } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RelativeTime } from "../../ui/RelativeTime";
-import { canInstall, useUpdateActions, useUpdates } from "./updates";
+import { Row, Switch } from "../settings/Row";
+import { canInstall, readMessage, useUpdateActions, useUpdates } from "./updates";
 import "./updates.css";
 
 function ServiceDetails({ message }: { message: string }) {
@@ -28,6 +29,7 @@ export function UpdatesSection() {
   const write = session.data?.can_write !== false;
   const busy = s.state === "checking" || s.state === "installing" || s.state === "restarting";
   const err = act.toggle.error ?? act.check.error ?? act.install.error;
+  const msg = readMessage(s.message);
   const releaseLabel =
     s.latest &&
     t(s.state === "available" ? "updates.available" : "updates.release", {
@@ -76,23 +78,25 @@ export function UpdatesSection() {
           {t(`updates.state_${s.state}`)}
         </p>
       )}
-      {s.message && <ServiceDetails message={s.message} />}
+      {msg.known.map((m) => (
+        <p key={m.key} className="muted">
+          {t(m.key, { v: m.v })}
+        </p>
+      ))}
+      {msg.raw && <ServiceDetails message={msg.raw} />}
       {s.auto_locked ? (
         // службу обновляет тот, кто её ставил (приложение для Windows): переключатель здесь не действует
         <p className="muted upd__locked">{t("updates.locked")}</p>
       ) : (
         <>
-          <label className="chk upd__auto">
-            <input
-              type="checkbox"
-              role="switch"
-              aria-checked={s.auto}
+          <Row label={t("updates.auto")}>
+            <Switch
+              label={t("updates.auto")}
               checked={s.auto}
               disabled={!write || act.toggle.isPending}
-              onChange={(e) => act.toggle.mutate(e.target.checked)}
+              onChange={(v) => act.toggle.mutate(v)}
             />
-            {t("updates.auto")}
-          </label>
+          </Row>
           {!canInstall(s) && <p className="muted">{t(`updates.manual_${s.install}`)}</p>}
         </>
       )}

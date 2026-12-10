@@ -1170,7 +1170,18 @@
     "badge_details": "View update details in Settings",
     "reload_text": "amemo was updated to {{v}} — reload the page",
     "reload": "Reload",
-    "locked": "Auto-update is in the amemo tray menu"
+    "locked": "Auto-update is in the amemo tray menu",
+    "msg": {
+      "none": "No updates available",
+      "installing": "Installing {{v}}",
+      "installing_other": "Another amemo process is installing the update",
+      "auto": "Version {{v}} is available, the service will install it automatically",
+      "manual": "Version {{v}} is available. Select Update now or run amemo update install",
+      "installed": "Version {{v}} is installed, the service will restart when idle",
+      "installed_restart": "Version {{v}} is installed, restart the service",
+      "updated": "amemo was updated to {{v}}",
+      "restarting": "Restarting into {{v}}"
+    }
   },
   "window": {
     "minimize": "Minimize",
