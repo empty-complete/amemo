@@ -414,7 +414,7 @@ textarea.fld {
   right: var(--s-md);
   max-width: 520px;
   max-height: calc(100dvh - var(--bar-h) - 2 * var(--s-xs));
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   margin-left: auto;
   border-radius: var(--r-panel);
@@ -424,6 +424,7 @@ textarea.fld {
 }
 .quick__in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
   padding: var(--s-md);
   outline: none;
@@ -532,6 +533,7 @@ textarea.fld {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
+  min-width: 0;
 }
 .quick__foot .pillbtn {
   margin-left: auto;
@@ -688,6 +690,13 @@ textarea.fld {
   display: block;
   width: 100%;
 }
+/* in the capture sheet the list flows under the field, so the sheet grows to show it instead of scrolling */
+.quick .suggest {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  margin-top: var(--s-2xs);
+}
 /* почему вид такой: мелко рядом с плашкой вида */
 .quick__why {
   min-width: 0;
@@ -756,6 +765,7 @@ textarea.fld {
 }
 /* «Сохранено на устройстве» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая */
 .quick__saved {
+  align-self: center;
   min-width: 0;
   margin-left: auto;
   overflow: hidden;

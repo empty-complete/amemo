@@ -7,7 +7,6 @@ import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
 import { AgentStatusBar } from "../features/chat/AgentStatusBar";
-import { useKindsOpen } from "../features/kinds/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
 import { UndoToasts } from "../features/write/UndoToast";
@@ -15,10 +14,6 @@ import { ColumnGrip } from "../ui/ColumnGrip";
 import "../app/shell/shell.css";
 
 const AgentChat = lazy(() => import("../features/chat/AgentChat").then((m) => ({ default: m.AgentChat })));
-
-const KindDrawer = lazy(() =>
-  import("../features/kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })),
-);
 
 const SettingsWindow = lazy(() => import("../features/settings/SettingsWindow"));
 
@@ -28,16 +23,6 @@ function SettingsLazy() {
   return open != null ? (
     <Suspense fallback={null}>
       <SettingsWindow />
-    </Suspense>
-  ) : null;
-}
-
-/** Конструктор видов грузится, только когда его открыли. */
-function KindsLazy() {
-  const open = useKindsOpen();
-  return open ? (
-    <Suspense fallback={null}>
-      <KindDrawer />
     </Suspense>
   ) : null;
 }
@@ -112,7 +97,6 @@ export const Route = createRootRoute({
         </div>
         <AgentStatusBar />
         <UndoToasts />
-        <KindsLazy />
         <SettingsLazy />
         <SignIn />
       </div>

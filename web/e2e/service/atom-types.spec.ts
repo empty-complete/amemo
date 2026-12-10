@@ -99,15 +99,18 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   expect((await page.request.delete(path)).ok()).toBe(true);
 });
 
-test("the command palette opens atom types and the full editor still opens the template drawer directly", async ({
+test("the command palette opens atom types and the full editor opens «Мои виды» in Settings", async ({
   page,
 }) => {
   await page.goto("./new?kind=question");
   const kind = page.getByRole("button", { name: /Вид: вопрос/i });
   await kind.click();
   await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Мои виды" })).toBeVisible();
+  const settings = page.getByRole("dialog", { name: "Настройки" });
+  await expect(settings.getByRole("region", { name: "Мои виды" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Виды атомов" }).first()).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByRole("search").getByRole("combobox");

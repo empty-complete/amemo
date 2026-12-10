@@ -178,14 +178,20 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
                     textValue={it.hit.label ?? it.hit.snippet}
                     className="palette__opt palette__opt--record"
                   >
-                    {it.hit.kind && (
-                      <KindChip
-                        kind={it.hit.kind}
-                        label={kindLabel(kinds.data, it.hit.kind, i18n.language)}
-                      />
-                    )}
                     <span className="palette__label">{it.hit.label ?? it.hit.snippet}</span>
-                    <span className="palette__meta">{it.hit.about?.[0]?.label}</span>
+                    {(it.hit.kind || it.hit.about?.[0]?.label) && (
+                      <span className="palette__sub">
+                        {it.hit.kind && (
+                          <KindChip
+                            kind={it.hit.kind}
+                            label={kindLabel(kinds.data, it.hit.kind, i18n.language)}
+                          />
+                        )}
+                        {it.hit.about?.[0]?.label && (
+                          <span className="palette__meta">{it.hit.about[0].label}</span>
+                        )}
+                      </span>
+                    )}
                   </ListBoxItem>
                 ) : (
                   <ListBoxItem key={it.id} id={it.id} textValue={it.cmd.title[lang]} className="palette__opt">
