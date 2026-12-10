@@ -765,6 +765,7 @@ textarea.fld {
 }
 /* «Сохранено на устройстве» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая */
 .quick__saved {
+  align-self: center;
   min-width: 0;
   margin-left: auto;
   overflow: hidden;
