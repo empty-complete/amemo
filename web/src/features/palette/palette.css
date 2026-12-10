@@ -60,19 +60,18 @@
   border-bottom: 0;
   border-radius: var(--radius) var(--radius) 0 0;
 }
-/* a record: kind on the left, its label with what it is about under it */
+/* a record: its label on the first line, so every title starts at one edge; the kind and what it is about under it */
 .palette--search .palette__opt--record {
-  grid-template-columns: fit-content(40%) minmax(0, 1fr);
-  row-gap: 0;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 2px;
 }
-.palette--search .palette__opt--record > .kind {
-  grid-row: span 2;
-}
-.palette--search .palette__opt--record > .palette__meta {
-  grid-column: 2;
-}
-.palette--search .palette__opt--record > .palette__meta:empty {
-  display: none;
+.palette__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
 }
 .palette--search .palette__label,
 .palette--search .palette__meta {
@@ -81,15 +80,30 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.palette--search .kind {
+.palette--search .palette__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* the kind reads as a quiet tag in the second line: its dot carries the family, no wash */
+.palette--search .palette__sub > .kind {
+  flex: 0 1 auto;
+  min-width: 0;
   display: block;
-  max-width: 100%;
+  max-width: 50%;
+  height: auto;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
   overflow: hidden;
-  line-height: 22px;
   text-overflow: ellipsis;
 }
-.palette--search .kind::before {
+.palette--search .palette__sub > .kind::before {
   display: inline-block;
-  margin-inline-end: var(--s-xs);
+  margin-inline-end: 6px;
   vertical-align: 1px;
+}
+.palette--search .palette__sub > .kind + .palette__meta::before {
+  content: "·";
+  margin-inline-end: var(--s-xs);
 }
