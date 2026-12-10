@@ -75,10 +75,6 @@ mark {
 @supports not selector(::-webkit-scrollbar) {
   * {
     scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-  }
-  :is(:hover, [data-scrolling]) {
-    scrollbar-color: var(--scroll-thumb) transparent;
   }
 }
 /* reduced motion must win over every component transition, hence !important */

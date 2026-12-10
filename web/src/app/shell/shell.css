@@ -604,9 +604,6 @@ kbd {
   border-left: 1px solid var(--separator);
   background: var(--surface);
 }
-.agent-chat-panel > .keepergrip {
-  left: -5px;
-}
 @media (max-width: 60rem) {
   .body[data-chat] > .agent-chat-panel {
     position: fixed;

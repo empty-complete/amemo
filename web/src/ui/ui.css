@@ -218,10 +218,7 @@
   line-height: 1.45;
   text-align: start;
   white-space: normal;
-  opacity: 1;
-  transition:
-    opacity var(--dur-micro) var(--ease),
-    display var(--dur-micro) allow-discrete;
+  transition: opacity var(--dur-micro) var(--ease);
 }
 .infotip[data-place="above"] .infotip__text {
   top: auto;

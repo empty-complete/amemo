@@ -103,7 +103,6 @@ export const Route = createRootRoute({
                 max={720}
                 initial={400}
                 side="left"
-                className="keepergrip"
               />
               <Suspense fallback={null}>
                 <AgentChat onClose={closeChat} />
