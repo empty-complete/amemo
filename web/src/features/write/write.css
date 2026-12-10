@@ -424,6 +424,7 @@ textarea.fld {
 }
 .quick__in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
   padding: var(--s-md);
   outline: none;
@@ -532,6 +533,7 @@ textarea.fld {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
+  min-width: 0;
 }
 .quick__foot .pillbtn {
   margin-left: auto;
