@@ -3,7 +3,8 @@
 import { useTranslation } from "react-i18next";
 import { PillSelect } from "../../ui/PillSelect";
 import { SCOPE_CHOICES, type Scope } from "./scope";
-import "./scope.css";
+
+const HEIGHT = { height: 32, flexShrink: 0 };
 
 export function ScopeSelect({
   value,
@@ -21,6 +22,8 @@ export function ScopeSelect({
     <PillSelect
       label={t("search.scope")}
       className={className ? `scopesel ${className}` : "scopesel"}
+      // as tall as the buttons beside it (the map header), without another stylesheet
+      style={HEIGHT}
       value={value === "all" ? "" : value}
       onChange={(v) => onChange((v || "all") as Scope)}
     >

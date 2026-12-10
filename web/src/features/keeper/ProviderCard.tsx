@@ -154,9 +154,11 @@ export function ProviderCard({ provider: p }: { provider: Provider }) {
   return (
     <section className="kprov" aria-labelledby={head}>
       <header className="kprov__head">
-        <span className="kprov__icon" aria-hidden="true">
-          {MONOGRAM[p.id] ?? p.name.charAt(0)}
-        </span>
+        <span
+          className="profile-initial"
+          aria-hidden="true"
+          data-initial={MONOGRAM[p.id] ?? p.name.charAt(0)}
+        />
         <span>
           <h4 id={head}>{p.name}</h4>
           <span className="kprov__desc">{t(`keeper.desc.${p.id}`, { defaultValue: p.name })}</span>

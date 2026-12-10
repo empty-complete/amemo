@@ -16,8 +16,7 @@ import uuid
 from .. import api, authorship, lang, private
 
 SEARCHED = 4             # notes found by the question or batch
-RECENT = 4               # newest notes
-LIMIT = 6                # notes in one context
+LIMIT = 6                # notes in one context; the newest fill what the search leaves
 SNIPPET = 400            # characters of one note
 NOTE_MAX = 1000          # characters the keeper may write in one note
 LABEL_MAX = 80
@@ -69,7 +68,7 @@ def recall(conn, query: str | None = None, *, provider=None) -> list[dict]:
     query = private.strip(query or "").strip()
     found = _found(conn, query, provider) if query else []
     seen = {x["ref"] for x in found}
-    out = found + [x for x in _recent(conn, RECENT) if x["ref"] not in seen]
+    out = found + [x for x in _recent(conn, LIMIT) if x["ref"] not in seen]
     return out[:LIMIT]
 
 

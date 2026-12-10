@@ -1,5 +1,0 @@
-/* the author scope: one dropdown, the same above the map and in search, as tall as the buttons beside it */
-.pillsel.scopesel {
-  flex-shrink: 0;
-  height: 32px;
-}

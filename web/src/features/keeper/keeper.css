@@ -6,18 +6,10 @@
 .kcard,
 .kprov {
   display: grid;
-  padding: var(--s-2xs) var(--s-md);
+  padding: var(--s-sm) var(--s-md) var(--s-2xs);
   border: 1px solid var(--separator);
   border-radius: 12px;
   background: var(--surface);
-}
-.keeper-set h3 {
-  margin: var(--s-sm) 0 0;
-  font-size: var(--t-label);
-  font-weight: 600;
-}
-.keeper-set .settings__row {
-  min-height: 3.5rem;
 }
 .keeper-set .settings__ctl {
   display: flex;
@@ -43,10 +35,6 @@
 .keeper-set__pick {
   grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
 }
-.keeper-set__pick .fld {
-  flex: 1;
-  min-width: 0;
-}
 .kprov {
   gap: var(--s-2xs);
   padding-block: var(--s-sm);
@@ -58,16 +46,6 @@
 .kprov__head h4 {
   margin: 0;
   font-size: var(--t-label);
-}
-.kprov__icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 8px;
-  background: var(--surface-secondary);
-  font-weight: 600;
 }
 .kprov__desc,
 .kacc__line,
@@ -83,7 +61,6 @@
   list-style: none;
 }
 .kacc {
-  min-height: 3rem;
   padding: var(--s-2xs) 0;
   font-size: var(--t-label);
 }
@@ -95,7 +72,6 @@
 }
 .kacc__acts {
   gap: var(--s-2xs);
-  margin-inline-start: auto;
 }
 .kacc__badge {
   padding: 1px var(--s-xs);
@@ -108,7 +84,6 @@
   padding-top: var(--s-xs);
   font-size: var(--t-label);
 }
-.kprov__add .settings__label,
 .kprov__btns {
   display: flex;
   gap: var(--s-xs);

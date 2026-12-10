@@ -170,7 +170,7 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
         {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       </section>
       <div className="keeper-set__head">
-        <h3>{t("keeper.h_accounts")}</h3>
+        <h3 className="settings__sub">{t("keeper.h_accounts")}</h3>
         <button type="button" className="chat-link" onClick={() => void refresh.providers()}>
           {t("keeper.refresh")}
         </button>

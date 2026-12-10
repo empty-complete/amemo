@@ -69,7 +69,9 @@ export function BackgroundRows() {
   return (
     <>
       <section className="kcard" aria-labelledby="keeper-memory">
-        <h3 id="keeper-memory">{t("keeper.h_memory")}</h3>
+        <h3 id="keeper-memory" className="settings__sub">
+          {t("keeper.h_memory")}
+        </h3>
         <Row label={t("keeper.writes")} info={t("keeper.writes_info")}>
           <Switch
             label={t("keeper.writes")}
@@ -80,7 +82,9 @@ export function BackgroundRows() {
         </Row>
       </section>
       <section className="kcard" aria-labelledby="keeper-background">
-        <h3 id="keeper-background">{t("keeper.h_background")}</h3>
+        <h3 id="keeper-background" className="settings__sub">
+          {t("keeper.h_background")}
+        </h3>
         <Row label={t("keeper.background")} info={t("keeper.background_info")}>
           <Switch
             label={t("keeper.background")}
