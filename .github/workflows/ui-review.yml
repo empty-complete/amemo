@@ -1,0 +1,112 @@
+name: ui-review
+# Снимки настоящего приложения (служба + собранный интерфейс) на русском образце tools/seed_sample.py для визуальной
+# проверки перед выпуском: web/tools/ui-review.mjs, темы light/dark × окна desktop 1440×900 / phone 390×844.
+# Визуальные различия прогон не роняют: он лишь выкладывает артефакт ui-review (снимки и замеры JSON по папкам
+# ui-review-<тема>-<окно>). Падает, только если служба не поднялась или сцена не нашла свой элемент (failed-<сцена>.png).
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+        viewport: [desktop, phone]
+    services:
+      db:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AMEMO_DSN: postgresql://test:test@127.0.0.1:5432/test
+      AMEMO_DATA: /tmp/sample/objects
+      AMEMO_DOCS: /tmp/sample/docs
+      AMEMO_STATE: /tmp/sample/state
+      AMEMO_AGENT: person:sample
+      AMEMO_PORT: "8770"
+      AMEMO_BACKEND: none
+      AMEMO_PACKS: ${{ github.workspace }}/tools/sample-pack/meteo
+      REVIEW_THEME: ${{ matrix.theme }}
+      REVIEW_VIEWPORT: ${{ matrix.viewport }}
+      REVIEW_OUT: ${{ github.workspace }}/ui-review-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: amemo and amemo-web wheels in a clean venv
+        run: |
+          pip install -q build
+          python -m build -q --wheel -o wheels .
+          python -m build -q --wheel -o wheels web/python
+          python -m venv /tmp/amemo
+          /tmp/amemo/bin/pip install -q wheels/amemo-*.whl wheels/amemo_web-*.whl
+      - name: Seed the sample
+        run: |
+          mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
+          /tmp/amemo/bin/python tools/seed_sample.py
+      - name: Extra folders for a long navigation tree
+        run: |
+          /tmp/amemo/bin/python - <<'PY'
+          from amemo import api, db, settings
+          s = settings.load()
+          with db.connect(s.dsn) as conn:
+              for year in ("2024", "2025", "2026"):
+                  for month in range(1, 9):
+                      api.folder_create(conn, f"Архив/{year}/Обход {month:02d}", agent=s.agent)
+              for name in ("Входящие", "Черновики", "Встречи", "Закупки", "Отчёты", "Фото с площадки"):
+                  api.folder_create(conn, f"Области/{name}", agent=s.agent)
+          PY
+      - name: Start the service
+        run: |
+          nohup /tmp/amemo/bin/python -m amemo.service > /tmp/service.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8770/api/v1/base >/dev/null && exit 0; sleep 1; done
+          cat /tmp/service.log; exit 1
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Screens
+        working-directory: web
+        run: node tools/ui-review.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-review-${{ matrix.theme }}-${{ matrix.viewport }}
+          path: ui-review-out
+          if-no-files-found: warn
+          retention-days: 14
+      - if: failure()
+        run: cat /tmp/service.log || true
+
+  artifact:
+    needs: shots
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: ui-review
+          pattern: ui-review-*
+          separate-directories: true
+          retention-days: 14
