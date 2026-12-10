@@ -27,7 +27,14 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
-import { CORE_PLUGINS, type CorePlugin, setCorePlugin, settingsWindow, useCorePlugin } from "./store";
+import {
+  CORE_PLUGINS,
+  type CorePlugin,
+  MY_KINDS,
+  setCorePlugin,
+  settingsWindow,
+  useCorePlugin,
+} from "./store";
 import "./settings.css";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
@@ -427,11 +434,12 @@ function useSections(onMine: () => void): Section[] {
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
-  // «Мои виды» — a page inside the «Виды атомов» section, with the way back
-  const [mine, setMine] = useState(false);
+  // «Мои виды» — a page inside the «Виды атомов» section, with the way back; MY_KINDS opens straight on it
+  const [mine, setMine] = useState(initial === MY_KINDS);
   const sections = useSections(() => setMine(true));
   const [current, setCurrent] = useState(() => {
-    const start = initial === "agents" || initial === "linking" ? "keeper" : initial; // прежние разделы
+    const start =
+      initial === "agents" || initial === "linking" ? "keeper" : initial === MY_KINDS ? "kinds" : initial; // прежние разделы
     return sections.some((x) => x.id === start) ? start : "profile";
   });
   const [query, setQuery] = useState("");
@@ -487,7 +495,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
             </button>
             <h2 id={titleId ?? "set-mine"}>{t("kinds.title")}</h2>
             <Suspense fallback={<RegionState state="loading" />}>
-              <KindDrawer embedded />
+              <KindDrawer />
             </Suspense>
           </section>
         )}

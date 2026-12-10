@@ -6,7 +6,7 @@ import { q } from "../../api/queries";
 import type { Family } from "../../ui/families";
 import { Icon } from "../../ui/icons";
 import { LANGS, useText } from "../../ui/lang";
-import { kindsStore } from "../kinds/store";
+import { MY_KINDS, settingsWindow } from "../settings/store";
 import type { Template } from "./proposal";
 
 const PACK_ORDER = (p: string) => (p === "core" ? 0 : p === "mine" ? 2 : 1);
@@ -95,7 +95,7 @@ export function KindPicker({
         onClick={() => {
           setOpen(false);
           if (onConfigure) onConfigure();
-          else kindsStore.open();
+          else settingsWindow.open(MY_KINDS);
         }}
       >
         <Icon name="pencil" />

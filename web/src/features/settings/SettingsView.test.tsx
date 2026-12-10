@@ -1,14 +1,12 @@
-import { act, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
-import { kindsStore } from "../kinds/store";
 import { keyChords, SettingsView } from "./SettingsView";
-import { settingsWindow } from "./store";
+import { MY_KINDS, settingsWindow } from "./store";
 
 afterEach(() => {
   vi.restoreAllMocks();
-  act(() => kindsStore.close());
 });
 
 test("Profile holds what General had: name, language, updates and who is signed in", async () => {
@@ -77,17 +75,22 @@ test("a pack kind in use is listed in sentence case with its count", async () =>
 test("«Мои виды» is a page inside Settings with the way back to «Виды атомов»", async () => {
   const user = userEvent.setup();
   const close = vi.spyOn(settingsWindow, "close");
-  const open = vi.spyOn(kindsStore, "open");
   await renderWithApp(<SettingsView initial="kinds" />);
   await user.click(await screen.findByRole("button", { name: "Мои виды" }));
   const page = await screen.findByRole("region", { name: "Мои виды" });
   expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
   expect(close).not.toHaveBeenCalled();
-  expect(open).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(within(page).getByRole("button", { name: "Виды атомов" }));
   expect(await screen.findByRole("region", { name: "Виды атомов" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Мои виды" })).toBeNull();
+});
+
+test("Settings can open straight on «Мои виды», as «Настроить виды» in the kind picker does", async () => {
+  await renderWithApp(<SettingsView initial={MY_KINDS} />);
+  const page = await screen.findByRole("region", { name: "Мои виды" });
+  expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
+  expect(within(page).getByRole("button", { name: "Виды атомов" })).toBeInTheDocument();
 });
 
 test("key chords split into keys, without a doubled plus", () => {

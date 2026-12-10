@@ -1,16 +1,12 @@
-import { act, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithApp } from "../../test/render";
 import { KindDrawer } from "./KindDrawer";
-import { kindsStore } from "./store";
-
-afterEach(() => act(() => kindsStore.close()));
 
 test("новый вид: имя → код транслитом, свойства, превью, сохранение — вид в списке «Мои виды»", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<KindDrawer />);
-  act(() => kindsStore.open());
-  const dlg = await screen.findByRole("dialog", { name: "Мои виды" });
+  await renderWithApp(<KindDrawer page />);
+  const dlg = await screen.findByRole("region", { name: "Мои виды" });
   await user.click(within(dlg).getByRole("button", { name: "Вид" }));
   await user.type(within(dlg).getByRole("textbox", { name: "Имя вида" }), "Обход площадки");
   expect(within(dlg).getByRole("textbox", { name: "Код" })).toHaveValue("obkhod_ploshchadki");
@@ -32,9 +28,8 @@ test("новый вид: имя → код транслитом, свойств�
 
 test("пустое имя свойства — замечание у строки", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<KindDrawer />);
-  act(() => kindsStore.open());
-  const dlg = await screen.findByRole("dialog", { name: "Мои виды" });
+  await renderWithApp(<KindDrawer page />);
+  const dlg = await screen.findByRole("region", { name: "Мои виды" });
   await user.click(within(dlg).getByRole("button", { name: "Вид" }));
   await user.type(within(dlg).getByRole("textbox", { name: "Имя вида" }), "Журнал");
   await user.click(within(dlg).getByRole("button", { name: "Добавить свойство" }));
