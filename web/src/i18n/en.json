@@ -75,7 +75,7 @@
     "models": "Transcription models",
     "privacy": "Transcribed locally, up to 3 minutes at a time",
     "language": "Spoken language",
-    "auto": "Auto-detect Russian or English",
+    "auto": "Automatic",
     "megabytes": "About {{size}} MB",
     "active": "In use",
     "use": "Use model",
@@ -1726,5 +1726,8 @@
     "accept": "Use the title “{{title}}”",
     "reject": "Keep as is",
     "stale": "The note changed after the suggestion; the title stays as it was."
+  },
+  "ui": {
+    "info": "Hint"
   }
 }

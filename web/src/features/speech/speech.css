@@ -79,3 +79,8 @@
 .speech-settings__custom input {
   width: 100%;
 }
+.speech-settings__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}

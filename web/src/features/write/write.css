@@ -433,7 +433,6 @@ textarea.fld {
 }
 .quick__text {
   width: 100%;
-  min-height: 5.5rem;
   padding: var(--s-xs) 0;
   border: 0;
   background: transparent;
@@ -442,6 +441,9 @@ textarea.fld {
   font-size: var(--t-body);
   line-height: 1.5;
   resize: none;
+  overflow-y: hidden;
+  /* the height follows the text (useAutoGrow): short, never on reduced motion (app.css) */
+  transition: height var(--dur-micro) var(--ease);
 }
 .quick__text:focus-visible {
   outline: 0;
@@ -756,4 +758,17 @@ textarea.fld {
   margin: 0;
   color: var(--muted);
   font-size: var(--t-meta);
+}
+/* «Сохранено на устройстве» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая */
+.quick__saved {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.quick__foot .quick__saved + .pillbtn {
+  margin-left: 0;
 }

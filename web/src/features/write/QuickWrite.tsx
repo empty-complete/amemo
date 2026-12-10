@@ -18,6 +18,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
@@ -49,6 +50,7 @@ import {
 import { type Option, useDebounced, useSuggest } from "./Suggest";
 import { titleOf } from "./title";
 import { bracketLabel, parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
+import { useAutoGrow } from "./useAutoGrow";
 import "./write.css";
 
 const DEVICE_DELAY_MS = 250;
@@ -399,6 +401,7 @@ export function QuickWrite({
   // the line under the field names what @ marks by the kind chosen in Settings (person by default)
   const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
   const hintId = useId();
+  useAutoGrow(field, draft?.text, home ? 1 : 3, 12);
   const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
   const [caret, setCaret] = useState(0);
   const typed = draft?.text ?? "";
@@ -717,7 +720,7 @@ export function QuickWrite({
             aria-label={t("quick.text")}
             placeholder={t(home ? "capture.placeholder" : "quick.text")}
             aria-describedby={chips.length || locked ? undefined : hintId}
-            rows={home ? 3 : 4}
+            rows={1}
             value={draft.text}
             readOnly={busy || addingFiles}
             onChange={(e) => {
@@ -731,11 +734,6 @@ export function QuickWrite({
         </div>
         {!locked && suggest.list}
       </div>
-      {chips.length === 0 && !locked && (
-        <p id={hintId} className="quick__hint">
-          {t("quick.hint", { kind: markName.charAt(0).toLocaleLowerCase(i18n.language) + markName.slice(1) })}
-        </p>
-      )}
       {chips.length > 0 && (
         <ul className="quick__found" aria-label={t("quick.found")}>
           <li className="quick__found-head" aria-hidden="true">
@@ -779,19 +777,14 @@ export function QuickWrite({
             void dropCaptureFile(draft.id, id).catch(() => {});
         }}
       />
-      {device?.id === draft.id &&
-        (device.state === "failed" ? (
-          <p role="alert">
-            {t("quick.device_failed")}{" "}
-            <button type="button" onClick={() => void writeDevice(draft)}>
-              {t("quick.retry_device")}
-            </button>
-          </p>
-        ) : (
-          <p role="status" className="quick__saved">
-            {t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")}
-          </p>
-        ))}
+      {device?.id === draft.id && device.state === "failed" && (
+        <p role="alert">
+          {t("quick.device_failed")}{" "}
+          <button type="button" onClick={() => void writeDevice(draft)}>
+            {t("quick.retry_device")}
+          </button>
+        </p>
+      )}
       {storageError && (
         <p role="alert">
           {t(storageError === "read" ? "quick.storage_read_error" : "quick.storage_error")}{" "}
@@ -835,7 +828,18 @@ export function QuickWrite({
               {t(privateDraft ? "quick.keep_local" : "window.close")}
             </button>
           )}
+          <InfoTip id={hintId} place={home ? "below" : "above"}>
+            {t("quick.hint", {
+              kind: markName.charAt(0).toLocaleLowerCase(i18n.language) + markName.slice(1),
+            })}
+          </InfoTip>
         </div>
+        {/* the device status sits in the footer row: it appears and goes without moving anything */}
+        <span role="status" className="quick__saved">
+          {device?.id === draft.id && device.state !== "failed"
+            ? t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")
+            : ""}
+        </span>
         {(!home || Boolean(draft.text.trim()) || files.length > 0) && (
           <button
             type="button"
