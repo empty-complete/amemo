@@ -4,8 +4,8 @@ import bridges from "./fixtures/graph-roles-bridges.json";
 import rolesMap from "./fixtures/graph-roles-map.json";
 
 // Fixtures are computed by the real amemo.graph_roles: web/tools/make-roles-fixtures.py.
-const SCOPES = ["all", "mine", "ai"] as const;
-type Scope = (typeof SCOPES)[number];
+const SCOPES = ["all", "mine", "agents", "keeper", "ai"] as const;
+type Scope = "all" | "mine" | "ai"; // the fixtures: agents and keeper read the «ai» snapshot
 
 const problem = (status: number, code: string, detail: string) =>
   HttpResponse.json(
@@ -15,7 +15,8 @@ const problem = (status: number, code: string, detail: string) =>
 
 const scopeOf = (url: URL): Scope | null => {
   const raw = url.searchParams.get("scope") || "all";
-  return (SCOPES as readonly string[]).includes(raw) ? (raw as Scope) : null;
+  if (!(SCOPES as readonly string[]).includes(raw)) return null;
+  return raw === "agents" || raw === "keeper" ? "ai" : (raw as Scope);
 };
 
 /** Roles of the graph: the «roles» project map, the compact summary and witnesses of one selected bridge. */
@@ -28,7 +29,7 @@ export const handlersRoles = [
   }),
   http.get("/api/v1/graph/roles", ({ request }) => {
     const scope = scopeOf(new URL(request.url));
-    if (!scope) return problem(400, "bad_request", "scope: allowed are all, mine, ai");
+    if (!scope) return problem(400, "bad_request", "scope: allowed are all, mine, agents, keeper, ai");
     return HttpResponse.json(roles[scope]);
   }),
   http.get("/api/v1/graph/roles/bridge", ({ request }) => {

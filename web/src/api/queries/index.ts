@@ -348,14 +348,14 @@ export const q = {
   overview: (scope: { project?: string; tag?: string[]; kind?: string; folder?: string }) =>
     q.graph({ ...scope, limit: "all" }),
   /** Compact roles of the semantic graph in an author scope (rules graph-roles/1). */
-  graphRoles: (scope: "all" | "mine" | "ai" = "all") =>
+  graphRoles: (scope: Scope = "all") =>
     queryOptions({
       queryKey: ["graph-roles", scope],
       queryFn: async () => data(await api.GET("/graph/roles", { params: { query: { scope } } })),
       staleTime: 60_000,
     }),
   /** Witnesses of one selected bridge on the same scope and snapshot as graphRoles. */
-  graphBridge: (p: { ref: string; snapshot: string; scope: "all" | "mine" | "ai" }) =>
+  graphBridge: (p: { ref: string; snapshot: string; scope: Scope }) =>
     queryOptions({
       queryKey: ["graph-bridge", p],
       queryFn: async () => data(await api.GET("/graph/roles/bridge", { params: { query: p } })),

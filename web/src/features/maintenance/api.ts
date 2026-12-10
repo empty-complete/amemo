@@ -15,6 +15,7 @@ export type MaintenanceChange = {
   paused?: boolean;
   allow_clarity?: boolean;
   independent_review?: boolean;
+  keeper_writes?: boolean;
   linker?: string | null;
   reviewer?: string | null;
 };

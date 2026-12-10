@@ -13,7 +13,8 @@ import { kindChoice, kindCode } from "../records/kindChoice";
 import { recordPath } from "../records/RecordList";
 import "../records/records.css";
 import type { SearchParams } from "./params";
-import { SCOPES, type Scope } from "./scope";
+import { ScopeSelect } from "./ScopeSelect";
+import type { Scope } from "./scope";
 import "./search.css";
 
 type Hit = components["schemas"]["SearchHit"];
@@ -29,39 +30,13 @@ const STATUSES = [
   "superseded",
 ];
 
-const SCOPE_LABEL: Record<Scope, string> = {
-  all: "search.scopeAll",
-  mine: "search.scopeMine",
-  ai: "search.scopeAi",
-};
 const AUTHOR_LABEL: Record<string, string> = {
   owner: "search.authorOwner",
   agent: "search.authorAgent",
+  keeper: "search.authorKeeper",
   person: "search.authorPerson",
   unknown: "search.authorUnknown",
 };
-
-/** The only All / Mine / AI switch: native radios (arrows move the choice), the query stays. */
-function ScopeSwitch({ value, onChange }: { value: Scope; onChange: (scope: Scope) => void }) {
-  const { t } = useTranslation();
-  const name = useId();
-  return (
-    <fieldset className="search-scope" aria-label={t("search.scope")} title={t("search.scopeHint")}>
-      {SCOPES.map((scope) => (
-        <label key={scope}>
-          <input
-            type="radio"
-            name={name}
-            value={scope}
-            checked={scope === value}
-            onChange={() => onChange(scope)}
-          />
-          <span>{t(SCOPE_LABEL[scope])}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
-}
 
 function AuthorText({ author }: { author?: string }) {
   const { t } = useTranslation();
@@ -274,7 +249,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
     return (
       <section className="search-results" aria-label={t("nav.search")}>
         <div className="search-tools">
-          <ScopeSwitch value={scope} onChange={chooseScope} />
+          <ScopeSelect value={scope} onChange={chooseScope} />
         </div>
         {scope === "mine" ? (
           <RecentMine />
@@ -292,7 +267,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
         {res.data && <span className="count">{t("search.found", { count: res.data.candidate_count })}</span>}
       </div>
       <div className="search-tools">
-        <ScopeSwitch value={scope} onChange={chooseScope} />
+        <ScopeSelect value={scope} onChange={chooseScope} />
         <details ref={filters} key={params.q}>
           <summary>
             {t("filters.title")}{" "}

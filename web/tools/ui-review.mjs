@@ -584,6 +584,62 @@ const scenes = {
     await openMenu(page);
     await shot(page, "15-phone-menu");
   },
+  // 16. область авторства — выпадающий список на карте и в поиске
+  async "16-author-scope"(page) {
+    const pick = () => page.getByRole("combobox", { name: t("search.scope") }).first();
+    await open(page, "/ui/?view=map");
+    await pick().waitFor();
+    const options = await pick()
+      .locator("option")
+      .evaluateAll((os) => os.map((o) => o.textContent));
+    await shot(page, "16-scope-map-all", { options, select: await box(pick()) });
+    await pick().selectOption("keeper");
+    await page.waitForTimeout(800);
+    await shot(page, "16-scope-map-keeper", { url: page.url() });
+    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
+    await pick().waitFor();
+    await pick().selectOption("agents");
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "16-scope-search-agents", { select: await box(pick()) });
+  },
+  // 17. Хранитель по образцу Orca: карточки провайдеров, добавление ключа, «i», память и фоновая работа
+  async "17-keeper-accounts"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("keeper.title") })
+      .first()
+      .click();
+    await page.locator(".keeper-set .kprov").first().waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(800);
+    const body = page.locator(".setwin .setview__body");
+    const overflow = () =>
+      body.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+    await shot(page, "17-keeper-top", { overflow: await overflow() });
+    const claude = page.locator(".kprov").filter({ hasText: "Claude" }).first();
+    await claude.scrollIntoViewIfNeeded();
+    const tip = claude.locator(".kacc .infotip__btn").first();
+    await tip.hover();
+    await claude.locator(".infotip[data-open] .infotip__text").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-system-info", {
+      tip: await box(claude.locator(".infotip[data-open] .infotip__text")),
+    });
+    await page.mouse.move(0, 0);
+    await claude.getByRole("button", { name: t("keeper.add") }).click();
+    await claude.locator(".kprov__add input").first().fill("Рабочий ключ");
+    await claude.locator(".kprov__add input[type=password]").fill("sk-ant-review-0000");
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-add-key", { form: await box(claude.locator(".kprov__add")) });
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(400);
+    await shot(page, "17-keeper-background", { overflow: await overflow() });
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };

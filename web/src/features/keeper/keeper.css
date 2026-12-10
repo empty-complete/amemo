@@ -1,11 +1,160 @@
-/* «Настройки → Хранитель»: те же строки settings__row, подзаголовки разделов — как у групп настроек */
+/* «Настройки → Хранитель» по образцу Orca: карточки (выбор хранителя, провайдеры с учётными записями, память, фоновая
+   работа), внутри — те же строки settings__row с одной линией между ними */
 .keeper-set {
   display: grid;
+  gap: var(--s-md);
+}
+.kcard,
+.kprov {
+  display: grid;
+  padding: var(--s-2xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--surface);
 }
 .keeper-set h3 {
-  margin: var(--s-md) 0 var(--s-3xs);
+  margin: var(--s-sm) 0 0;
   font-size: var(--t-label);
   font-weight: 600;
+}
+.keeper-set .settings__row {
+  min-height: 3.5rem;
+}
+.kcard > .settings__row + .settings__row {
+  border-top: 1px solid var(--separator);
+}
+.keeper-set__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: var(--s-xs);
+}
+.keeper-set__head h3 {
+  margin: 0;
+}
+/* «Хранитель»: провайдер и модель в одной строке */
+.keeper-set__pick {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+}
+.keeper-set__pick .fld {
+  min-width: 0;
+  flex: 1;
+}
+.kprov {
+  gap: var(--s-2xs);
+  padding-block: var(--s-sm);
+}
+.kprov__head {
+  display: flex;
+  gap: var(--s-sm);
+  align-items: center;
+}
+.kprov__head h4 {
+  margin: 0;
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.kprov__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  font-weight: 600;
+}
+.kprov__desc,
+.kacc__line,
+.kprov__note {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.kprov__list {
+  display: grid;
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.kacc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs) var(--s-sm);
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3rem;
+  padding: var(--s-2xs) 0;
+  border-top: 1px solid var(--separator);
+  font-size: var(--t-label);
+}
+.kacc__main {
+  display: grid;
+  min-width: 0;
+}
+.kacc__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+.kacc__line {
+  overflow-wrap: anywhere;
+}
+.kacc__acts {
+  display: flex;
+  gap: var(--s-2xs);
+  align-items: center;
+  margin-inline-start: auto;
+}
+.kacc__badge {
+  padding: 1px var(--s-xs);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  font-size: var(--t-meta);
+  font-weight: 500;
+}
+.kacc[data-active] .kacc__badge {
+  background: var(--press);
+  color: var(--press-ink);
+}
+.kprov__more {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: var(--s-3xs);
+  padding: var(--s-2xs) var(--s-xs);
+  margin-inline-start: calc(-1 * var(--s-xs));
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  cursor: pointer;
+}
+.kprov__more:hover {
+  background: var(--surface-secondary);
+}
+.kprov__add {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-xs) var(--s-sm);
+  align-items: center;
+  padding-top: var(--s-xs);
+  border-top: 1px solid var(--separator);
+  font-size: var(--t-label);
+}
+.kprov__lbl {
+  display: inline-flex;
+  align-items: center;
+}
+.kprov__btns,
+.kprov__add [role="alert"] {
+  display: flex;
+  grid-column: 1 / -1;
+  gap: var(--s-xs);
+}
+.kprov__note code {
+  user-select: all;
 }
 .keeper-set__why {
   margin: var(--s-3xs) 0;
@@ -19,6 +168,7 @@
 }
 .keeper-set__runs {
   padding: var(--s-sm) 0;
+  border-top: 1px solid var(--separator);
   font-size: var(--t-meta);
 }
 .keeper-set__runs ul {
@@ -32,7 +182,19 @@
   display: grid;
   gap: var(--s-3xs);
 }
-/* строки внутри вкладки разделены одной линией, как в остальных разделах настроек */
-.keeper-set > .settings__row + .settings__row {
-  border-top: 1px solid var(--separator);
+@media (max-width: 40rem) {
+  .keeper-set__pick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .keeper-set__pick .settings__ctl {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  .kcard,
+  .kprov {
+    padding-inline: var(--s-sm);
+  }
+  .kprov__add {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

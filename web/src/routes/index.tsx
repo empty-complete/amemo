@@ -30,7 +30,7 @@ export const Route = createFileRoute("/")({
     tag: list.optional(),
     kind: z.string().optional().catch(undefined),
     folder: z.string().optional().catch(undefined),
-    author: z.enum(["mine", "ai"]).optional().catch(undefined),
+    author: z.enum(["mine", "agents", "keeper", "ai"]).optional().catch(undefined),
     // named group to highlight on the map (features/home/moleculeHighlight.ts); members keep their places
     molecule: z.string().uuid().optional().catch(undefined),
   }),

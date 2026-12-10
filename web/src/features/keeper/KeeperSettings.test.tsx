@@ -50,8 +50,82 @@ test("владелец выбирает агента и модель из спи
     }),
   );
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.getByText("Вход: owner@example.com")).toBeInTheDocument();
-  expect(screen.getByText("Не установлен")).toBeInTheDocument();
+  const claude = screen.getByRole("region", { name: "Claude" });
+  expect(within(claude).getByText("owner@example.com · Max")).toBeInTheDocument();
+  expect(
+    within(screen.getByRole("region", { name: "OpenCode" })).getByText("Не установлен"),
+  ).toBeInTheDocument();
+});
+
+test("карточка провайдера: системный вход первым, ключ API добавляется отдельной учётной записью", async () => {
+  const user = userEvent.setup();
+  serve();
+  await renderWithApp(<KeeperSettings />);
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  expect(
+    within(claude).getByText("Claude Code: по подписке Claude или по ключу API Anthropic."),
+  ).toBeInTheDocument();
+  const system = within(claude).getByText("Системный вход").closest("li") as HTMLElement;
+  expect(within(system).getByText("Активна")).toBeInTheDocument();
+  // у ChatGPT ключей API нет — только системный вход
+  expect(
+    within(screen.getByRole("region", { name: "ChatGPT" })).queryByRole("button", { name: "Добавить" }),
+  ).toBeNull();
+  await user.click(within(claude).getByRole("button", { name: "Добавить" }));
+  await user.type(within(claude).getByLabelText("Название"), "Рабочий");
+  await user.type(within(claude).getByLabelText("Ключ API"), "sk-ant-test-key-1234");
+  await user.click(within(claude).getByRole("button", { name: "Сохранить" }));
+  const added = (await within(claude).findByText("Рабочий")).closest("li") as HTMLElement;
+  expect(within(added).getByText("Ключ API …1234")).toBeInTheDocument();
+  expect(within(added).getByText("Активна")).toBeInTheDocument();
+  expect(screen.queryByText(/sk-ant-test-key/)).toBeNull();
+  // системный вход снова можно выбрать; удаление ключа возвращает его
+  const again = within(claude).getByText("Системный вход").closest("li") as HTMLElement;
+  expect(within(again).getByRole("button", { name: "Выбрать" })).toBeInTheDocument();
+  await user.click(within(claude).getByRole("button", { name: "Удалить «Рабочий»" }));
+  await waitFor(() => expect(within(claude).queryByText("Рабочий")).toBeNull());
+  expect(within(claude).getByText("Активна")).toBeInTheDocument();
+});
+
+test("без входа карточка так и говорит и даёт «Войти»: команда для терминала", async () => {
+  const user = userEvent.setup();
+  serve();
+  server.use(
+    http.get("/api/v1/chat/providers", () =>
+      HttpResponse.json({
+        providers: [
+          {
+            id: "claude",
+            name: "Claude",
+            client: "claude-code",
+            installed: true,
+            account: { state: "signed_out", label: null },
+            accounts: [{ id: "system", kind: "system", label: null, hint: null, active: true }],
+            api_keys: true,
+            login: "claude /login",
+          },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<KeeperSettings />);
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  expect(within(claude).getByText("Вход не выполнен")).toBeInTheDocument();
+  expect(within(claude).queryByText("Активна")).toBeNull();
+  await user.click(within(claude).getByRole("button", { name: "Войти" }));
+  expect(await within(claude).findByText("claude /login")).toBeInTheDocument();
+  // пояснение — за «i», не строкой
+  expect(within(claude).getByRole("tooltip", { hidden: true })).toHaveTextContent("ANTHROPIC_API_KEY");
+});
+
+test("«Хранитель может записывать своё» включено по умолчанию и выключается переключателем", async () => {
+  const user = userEvent.setup();
+  const { calls } = serve();
+  await renderWithApp(<KeeperSettings />);
+  const writes = await screen.findByRole("switch", { name: "Хранитель может записывать своё" });
+  expect(writes).toBeChecked();
+  await user.click(writes);
+  await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
 });
 
 test("Claude предлагает псевдонимы и говорит, что точная версия определится при сохранении", async () => {
@@ -60,7 +134,8 @@ test("Claude предлагает псевдонимы и говорит, что
   await renderWithApp(<KeeperSettings />);
   await user.selectOptions(await screen.findByRole("combobox", { name: "Агент по умолчанию" }), "claude");
   expect(await screen.findByRole("option", { name: "Opus" })).toBeInTheDocument();
-  expect(screen.getByText("Точная версия определится при сохранении.")).toBeInTheDocument();
+  // пояснение за «i»: текст в DOM, связан с кнопкой
+  expect(screen.getByText("Точная версия определится при сохранении.")).toHaveAttribute("role", "tooltip");
 });
 
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {

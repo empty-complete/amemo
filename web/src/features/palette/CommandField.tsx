@@ -157,7 +157,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
             title={t("search.scopeHint")}
             onClick={() => setMine(false)}
           >
-            {t("search.scopeMine")}
+            {t("search.scope_mine")}
           </button>
         )}
         <Input ref={ref} type="search" placeholder={t("nav.search")} onKeyDown={onKeyDown} />

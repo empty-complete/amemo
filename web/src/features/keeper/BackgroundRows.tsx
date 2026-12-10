@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { formatDate } from "../../ui/format";
+import { InfoTip } from "../../ui/InfoTip";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
@@ -68,116 +69,132 @@ export function BackgroundRows() {
   const waiting = Object.values(s.pending).reduce((a, n) => a + n, 0);
   return (
     <>
-      <h3>{t("keeper.h_background")}</h3>
-      <Row label={t("keeper.background")}>
-        <Switch
-          label={t("keeper.background")}
-          checked={s.enabled}
-          disabled={!writer || busy}
-          onChange={(v) => act.change.mutate({ enabled: v })}
-        />
-      </Row>
-      <Row label={t("keeper.pause")}>
-        <Switch
-          label={t("keeper.pause")}
-          checked={s.paused}
-          disabled={!writer || busy || !s.enabled}
-          onChange={(v) => act.change.mutate({ paused: v })}
-        />
-      </Row>
-      <Row label={t("keeper.clarity")}>
-        <Switch
-          label={t("keeper.clarity")}
-          checked={s.allow_clarity ?? false}
-          disabled={!owner || busy}
-          onChange={(v) => act.change.mutate({ allow_clarity: v })}
-        />
-      </Row>
-      <Row label={t("keeper.status")}>
-        <span role="status" data-state={s.state}>
-          {t(`keeper.state.${s.state}`)}
-        </span>
-        {writer && (
-          <Button
-            variant="outline"
-            size="sm"
-            isDisabled={busy || s.state === "running" || s.paused}
-            isPending={act.run.isPending}
-            onPress={() => act.run.mutate()}
-          >
-            {t("keeper.run_now")}
-          </Button>
-        )}
-      </Row>
-      <Row label={t("keeper.last")}>
-        {last ? (
-          <span>
-            {t(`maintenance.result.${last.result}`, { defaultValue: last.label || last.result })}
-            {at && (
-              <>
-                {" · "}
-                <RelativeTime at={at} />
-              </>
-            )}
-          </span>
-        ) : (
-          <span className="muted">{t("keeper.never")}</span>
-        )}
-      </Row>
-      {last && last.reasons.length > 0 && (
-        <ul className="keeper-set__why">
-          {last.reasons.map((r) => (
-            <li key={r}>{reason(r)}</li>
-          ))}
-        </ul>
-      )}
-      {!s.publication.enabled && s.publication.reason && (
-        <p className="keeper-set__why">{reason(s.publication.reason)}</p>
-      )}
-      <Row label={t("keeper.schedule")}>
-        <span>
-          {s.schedule.installed
-            ? t("keeper.schedule_on")
-            : s.enabled
-              ? t("keeper.schedule_missing")
-              : t("keeper.schedule_off")}
-        </span>
-        {s.schedule.error && writer && (
-          <Button
-            variant="outline"
-            size="sm"
-            isDisabled={busy}
-            onPress={() => act.change.mutate({ enabled: true })}
-          >
-            {t("keeper.schedule_retry")}
-          </Button>
-        )}
-      </Row>
-      {s.schedule.error && (
-        <div className="fielderr" role="alert">
-          <p>{t("keeper.schedule_error")}</p>
-          <p className="keeper-set__detail">
-            <code>{s.schedule.error}</code>
-          </p>
-        </div>
-      )}
-      {waiting > 0 && (
-        <Row label={t("keeper.waiting")}>
-          <span>{waiting}</span>
+      <section className="kcard" aria-labelledby="keeper-memory">
+        <h3 id="keeper-memory">{t("keeper.h_memory")}</h3>
+        <Row label={t("keeper.writes")}>
+          <InfoTip align="end">{t("keeper.writes_info")}</InfoTip>
+          <Switch
+            label={t("keeper.writes")}
+            checked={s.keeper_writes ?? true}
+            disabled={!owner || busy}
+            onChange={(v) => act.change.mutate({ keeper_writes: v })}
+          />
         </Row>
-      )}
-      {act.run.isSuccess && !failed && (
-        <p className="muted" role="status">
-          {t("keeper.run_started")}
-        </p>
-      )}
-      {failed && (
-        <div className="fielderr" role="alert">
-          <p>{failed instanceof ApiError && failed.status ? problemText(failed) : t("region.offline")}</p>
-        </div>
-      )}
-      {!writer && <p className="muted">{t("keeper.read_only")}</p>}
-      <Runs runs={s.runs} />
+      </section>
+      <section className="kcard" aria-labelledby="keeper-background">
+        <h3 id="keeper-background">{t("keeper.h_background")}</h3>
+        <Row label={t("keeper.background")}>
+          <InfoTip align="end">{t("keeper.background_info")}</InfoTip>
+          <Switch
+            label={t("keeper.background")}
+            checked={s.enabled}
+            disabled={!writer || busy}
+            onChange={(v) => act.change.mutate({ enabled: v })}
+          />
+        </Row>
+        <Row label={t("keeper.schedule")}>
+          <span>
+            {s.schedule.installed
+              ? t("keeper.schedule_on")
+              : s.enabled
+                ? t("keeper.schedule_missing")
+                : t("keeper.schedule_off")}
+          </span>
+          {s.schedule.error && writer && (
+            <Button
+              variant="outline"
+              size="sm"
+              isDisabled={busy}
+              onPress={() => act.change.mutate({ enabled: true })}
+            >
+              {t("keeper.schedule_retry")}
+            </Button>
+          )}
+        </Row>
+        {s.schedule.error && (
+          <div className="fielderr" role="alert">
+            <p>{t("keeper.schedule_error")}</p>
+            <p className="keeper-set__detail">
+              <code>{s.schedule.error}</code>
+            </p>
+          </div>
+        )}
+        <Row label={t("keeper.last")}>
+          {last ? (
+            <span>
+              {t(`maintenance.result.${last.result}`, { defaultValue: last.label || last.result })}
+              {at && (
+                <>
+                  {" · "}
+                  <RelativeTime at={at} />
+                </>
+              )}
+            </span>
+          ) : (
+            <span className="muted">{t("keeper.never")}</span>
+          )}
+        </Row>
+        {last && last.reasons.length > 0 && (
+          <ul className="keeper-set__why">
+            {last.reasons.map((r) => (
+              <li key={r}>{reason(r)}</li>
+            ))}
+          </ul>
+        )}
+        {!s.publication.enabled && s.publication.reason && (
+          <p className="keeper-set__why">{reason(s.publication.reason)}</p>
+        )}
+        <Row label={t("keeper.pause")}>
+          <Switch
+            label={t("keeper.pause")}
+            checked={s.paused}
+            disabled={!writer || busy || !s.enabled}
+            onChange={(v) => act.change.mutate({ paused: v })}
+          />
+        </Row>
+        <Row label={t("keeper.clarity")}>
+          <InfoTip align="end">{t("keeper.clarity_info")}</InfoTip>
+          <Switch
+            label={t("keeper.clarity")}
+            checked={s.allow_clarity ?? false}
+            disabled={!owner || busy}
+            onChange={(v) => act.change.mutate({ allow_clarity: v })}
+          />
+        </Row>
+        <Row label={t("keeper.status")}>
+          <span role="status" data-state={s.state}>
+            {t(`keeper.state.${s.state}`)}
+          </span>
+          {writer && (
+            <Button
+              variant="outline"
+              size="sm"
+              isDisabled={busy || s.state === "running" || s.paused}
+              isPending={act.run.isPending}
+              onPress={() => act.run.mutate()}
+            >
+              {t("keeper.run_now")}
+            </Button>
+          )}
+        </Row>
+        {waiting > 0 && (
+          <Row label={t("keeper.waiting")}>
+            <span>{waiting}</span>
+          </Row>
+        )}
+        {act.run.isSuccess && !failed && (
+          <p className="muted" role="status">
+            {t("keeper.run_started")}
+          </p>
+        )}
+        {failed && (
+          <div className="fielderr" role="alert">
+            <p>{failed instanceof ApiError && failed.status ? problemText(failed) : t("region.offline")}</p>
+          </div>
+        )}
+        {!writer && <p className="muted">{t("keeper.read_only")}</p>}
+        <Runs runs={s.runs} />
+      </section>
     </>
   );
 }

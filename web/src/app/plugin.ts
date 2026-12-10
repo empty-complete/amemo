@@ -39,8 +39,11 @@ export interface Command {
 export interface DataSource {
   id: string;
   kind: "records" | "files" | "graph";
-  /** author — whose records (all, mine, ai); a source without authorship ignores it. */
-  search: (q: string, opts?: { author?: "all" | "mine" | "ai" }) => Promise<{ items: unknown[] }>;
+  /** author — whose records (all, mine, agents, keeper, ai); a source without authorship ignores it. */
+  search: (
+    q: string,
+    opts?: { author?: "all" | "mine" | "agents" | "keeper" | "ai" },
+  ) => Promise<{ items: unknown[] }>;
 }
 
 /** Плагин регистрирует в оболочке виджеты, команды и источники данных. Ядро amemo — первый плагин. */

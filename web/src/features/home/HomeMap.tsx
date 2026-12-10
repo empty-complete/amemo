@@ -13,8 +13,9 @@ import "../records/records.css";
 import { type MapSummary, MemoryMap } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
-import { AUTHOR_SCOPES, type AuthorScope, vaultStats } from "../map/roles";
+import { type AuthorScope, vaultStats } from "../map/roles";
 import type { MapView } from "../map/view";
+import { ScopeSelect } from "../search/ScopeSelect";
 import { placeStore } from "../write/place";
 import "./home.css";
 import { useAnchoredPanel } from "./anchor";
@@ -69,7 +70,7 @@ export function HomeMap({
   const [summary, setSummary] = useState<MapSummary | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  // All / Mine / AI by original author: ?author=mine|ai in the address (validated by the route), absent — All
+  // author scope: ?author=mine|agents|keeper|ai in the address (validated by the route), absent — All
   const authorScope = useRouterState({
     select: (s) => (s.location.search as { author?: AuthorScope }).author ?? "all",
   });
@@ -221,21 +222,10 @@ export function HomeMap({
               {t("map.all")}
             </button>
           )}
-          {/* biome-ignore lint/a11y/useSemanticElements: a segmented control; native radios inside */}
-          <div className="home__author" role="radiogroup" aria-label={t("roles.author")}>
-            {AUTHOR_SCOPES.map((value) => (
-              <label key={value} data-checked={value === authorScope || undefined}>
-                <input
-                  type="radio"
-                  name={`${filtersId}-author`}
-                  value={value}
-                  checked={value === authorScope}
-                  onChange={() => set({ author: value === "all" ? undefined : value })}
-                />
-                {t(`roles.toggle_${value}`)}
-              </label>
-            ))}
-          </div>
+          <ScopeSelect
+            value={authorScope}
+            onChange={(value) => set({ author: value === "all" ? undefined : value })}
+          />
           <Button
             ref={statsButton}
             size="sm"
