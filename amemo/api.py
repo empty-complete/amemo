@@ -319,7 +319,7 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
 # --- поиск ---
 
 def _author(value) -> str:
-    """Scope all / mine / ai (amemo.authorship); None and an empty string — all."""
+    """Scope all / mine / agents / keeper / ai (amemo.authorship); None and an empty string — all."""
     return _enum(value, "author", authorship.SCOPES, default="all")
 
 
@@ -360,7 +360,7 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
     и полнотекстовый канал отвечают и так.
 
-    author — all / mine / ai: whose records to search, relative to owner (the person of the base); the scope is
+    author — all / mine / agents / keeper / ai: whose records to search, relative to owner (the person of the base); the scope is
     applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
@@ -521,7 +521,7 @@ def folder_tree(conn: psycopg.Connection) -> dict:
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None) -> dict:
     """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
-    author — all / mine / ai relative to owner, in the query itself (recent Mine before a search query); every
+    author — all / mine / agents / keeper / ai relative to owner, in the query itself (recent Mine before a search query); every
     summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
         _str(value, name)
@@ -903,7 +903,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
 
 
 def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str | None, status=None) -> dict:
-    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope all | mine | ai relative to owner,
+    """GraphRoles: compact summary of atom roles (recipes.graph_roles) in the scope all | mine | agents | keeper | ai relative to owner,
     with atom labels. Read in the caller's snapshot; witnesses of a bridge — graph_bridge."""
     scope = _enum(scope, "scope", recipes.ROLE_SCOPES, default="all")
     found = recipes.graph_roles(conn, scope=scope, owner=owner, statuses=_statuses(status))
@@ -1647,6 +1647,18 @@ def link_changes(conn: psycopg.Connection, *, principal, cursor=None, limit=None
 
     limit = _int(limit, "limit", low=1, high=LINK_CHANGES_MAX, default=50)
     return scan.changed(conn, run, cursor=_str(cursor, "cursor"), limit=limit)
+
+
+def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title=None) -> dict:
+    """amemo_keeper_note: the keeper (a linker run) saves one short note of its own — a conclusion, an agreement with
+    the owner or an observation — as a new atom authored by the keeper (agents.memory). Refused (409
+    keeper_writes_off) while the owner turned it off; it never edits a record."""
+    run = _run(principal)
+    if getattr(run, "role", None) != "linker":
+        raise Forbidden("only the keeper's own run saves keeper notes")
+    from .agents import memory
+
+    return memory.write(conn, store, docs, text, title=title)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---

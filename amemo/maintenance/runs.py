@@ -116,7 +116,7 @@ def state(conn) -> dict:
 
 
 def set_flags(conn, **values) -> dict:
-    allowed = {"enabled", "paused", "allow_clarity", "independent_review"}
+    allowed = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"}
     bad = set(values) - allowed
     if bad:
         raise ValueError(f"unknown maintenance switch: {', '.join(sorted(bad))}")

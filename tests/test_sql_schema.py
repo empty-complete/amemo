@@ -67,6 +67,8 @@ NOT_ENUM = {
     ("enrich_review", "reviewer_model_source"),
     ("enrich_review", "verdict"),
     ("enrich_review", "outcome"),
+    # Учётные записи хранителя с ключом API: у каких провайдеров они бывают.
+    ("keeper_account", "provider"),
 }
 
 # поля записей схемы, которых нет в теле ревизии, → где они хранятся

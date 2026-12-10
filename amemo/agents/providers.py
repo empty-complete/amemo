@@ -3,8 +3,10 @@ which CLIs are installed, whether the owner is signed in, and which models the c
 
 Every probe is bounded and sends no prompt, except exact(): saving a Claude alias runs one minimal turn to read the
 exact ID from modelUsage. Model IDs come from the provider, never from free text. Checked 2026-12-08:
-* Claude Code — `claude auth status` (JSON, exit 1 when signed out). There is no model listing command, and
-  `claude models` is taken as a prompt. With ANTHROPIC_API_KEY: GET /v1/models; otherwise the aliases.
+* Claude Code — `claude auth status` (JSON, exit 1 when signed out; email and subscriptionType when signed in), run
+  without ANTHROPIC_API_KEY (agents.accounts.claude_env), so it reports the subscription login. There is no model
+  listing command, and `claude models` is taken as a prompt. With the owner's API-key account: GET /v1/models;
+  otherwise the aliases.
 * Codex — `codex login status` (text on stdout or stderr), `codex debug models` (JSON catalogue of the account).
 * OpenAI API — GET /v1/models with OPENAI_API_KEY (the codex-api client).
 * OpenCode — `opencode models`: one provider/model per line.
@@ -14,6 +16,7 @@ exact ID from modelUsage. Model IDs come from the provider, never from free text
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,6 +27,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from ..maintenance import attest, executors
+from . import accounts
 
 TIMEOUT = 15
 TTL = 600                                     # seconds a model list or an account state is reused
@@ -133,7 +137,9 @@ def _account(p: Provider, env) -> dict:
         if data.get("authMethod") in ("api_key", "api_key_helper"):
             return {"state": "api_key", "label": None}
         label = data.get("email") or data.get("orgName")
-        return {"state": "signed_in", "label": label if isinstance(label, str) else None}
+        plan = data.get("subscriptionType")
+        return {"state": "signed_in", "label": label if isinstance(label, str) else None,
+                "plan": plan if isinstance(plan, str) and plan else None}
     if p.client == "codex":
         code, _, text = _probe(p, ["login", "status"], env)
         if code == 0 and "Logged in using ChatGPT" in text:
@@ -169,7 +175,8 @@ def _exact(model_id: str, client: str) -> bool:
 
 
 def _claude(p: Provider, env) -> dict:
-    key = env.get("ANTHROPIC_API_KEY", "").strip()
+    # only the key of an API-key account the owner chose; an ANTHROPIC_API_KEY of the service is not Claude Code's
+    key = env.get(accounts.CLAUDE_KEY, "").strip()
     if not key:
         return {"source": "aliases", "models": [{"id": a, "label": label, "exact": False} for a, label in ALIASES]}
     data = _http_json("https://api.anthropic.com/v1/models?limit=1000",
@@ -250,3 +257,27 @@ def exact(client: str, model: str, env) -> str:
     if len(names) != 1:
         raise ProviderError(503, "model_unresolved", f"the alias {model} did not name one exact model")
     return names[0]
+
+
+LOGIN = {"claude": ("claude", "/login"), "chatgpt": ("codex", "login"), "opencode": ("opencode", "auth", "login")}
+
+
+def login(provider_id: str, env, *, windows: bool | None = None, popen=None) -> dict:
+    """Open the provider's own sign-in in a terminal of this computer: on Windows `start cmd /k claude /login` (the
+    service runs on the owner's desktop); elsewhere only the command to run. The terminal gets the environment
+    without ANTHROPIC_API_KEY, so Claude Code signs in to the subscription, not to an API key."""
+    p = BY_ID.get(provider_id)
+    if p is None or provider_id not in LOGIN or not _listed(p, env):
+        raise ProviderError(404, "not_found", "this provider has no sign-in command")
+    command = " ".join(LOGIN[provider_id])
+    windows = os.name == "nt" if windows is None else windows
+    if not windows or _which(p, env) is None:
+        return {"opened": False, "command": command}
+    child = accounts.claude_env(env) if p.client == "claude-code" else accounts.drop_private(env)
+    try:
+        (popen or subprocess.Popen)(["cmd", "/c", "start", "", "cmd", "/k", *LOGIN[provider_id]], env=child,
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return {"opened": False, "command": command}
+    _cache.pop(("account", p.id), None)
+    return {"opened": True, "command": command}

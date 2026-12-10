@@ -1211,6 +1211,66 @@ paths:
         "200": { description: Models, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderModels" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/providers/{provider}/accounts:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: addKeeperAccount
+      summary: Add an API-key account for the keeper (it becomes the provider's active account); only the signed-in vault owner.
+      description: The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. 404 not_found — the provider has no API-key accounts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [label, key]
+              properties:
+                label: { type: string, maxLength: 80 }
+                key: { type: string, minLength: 8, maxLength: 400, writeOnly: true }
+      responses:
+        "200": { description: Providers, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProviders" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: chooseKeeperAccount
+      summary: Choose the provider's active account, or the system login; only the signed-in vault owner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [active]
+              properties:
+                active: { type: string, description: "system, or an account UUID" }
+      responses:
+        "200": { description: Providers, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProviders" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/providers/{provider}/accounts/{account}:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+      - { name: account, in: path, required: true, schema: { type: string } }
+    delete:
+      operationId: removeKeeperAccount
+      summary: Remove an API-key account and its key; the system login becomes active if it was. Only the signed-in vault owner.
+      responses:
+        "200": { description: Providers, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProviders" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/providers/{provider}/login:
+    parameters:
+      - { name: provider, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: openProviderLogin
+      summary: Open the provider's own sign-in in a terminal of the service computer (Windows), or return the command to run.
+      description: The terminal runs without ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, so Claude Code signs in to the subscription. Only the signed-in vault owner.
+      responses:
+        "200": { description: Sign-in, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderLogin" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/conversations/{slot}:
     parameters:
       - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
@@ -1307,6 +1367,7 @@ paths:
                 reviewer: { type: [string, "null"] }
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
+                keeper_writes: { type: boolean, description: "«Хранитель может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -1716,13 +1777,13 @@ components:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
-    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
-    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting" }
+    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
@@ -1891,8 +1952,8 @@ components:
 
     AuthorClass:
       type: string
-      enum: [owner, agent, person, unknown]
-      description: "Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model; person — another human; unknown — origin not recorded (migrated or imported without an author)"
+      enum: [owner, agent, keeper, person, unknown]
+      description: "Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)"
 
     SearchHit:
       type: object
@@ -2293,7 +2354,7 @@ components:
       required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, mine, ai] }
+        scope: { type: string, enum: [all, mine, agents, keeper, ai] }
         snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
         rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
         totals:
@@ -2355,7 +2416,7 @@ components:
       required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, mine, ai] }
+        scope: { type: string, enum: [all, mine, agents, keeper, ai] }
         snapshot: { type: string }
         ref: { type: string }
         parts_after_removal: { type: integer }
@@ -2668,7 +2729,7 @@ components:
     ChatSlot: { type: string, enum: [linker, reviewer] }
     AgentProvider:
       type: object
-      required: [id, name, client, installed, account]
+      required: [id, name, client, installed, account, accounts, api_keys, login]
       properties:
         id: { type: string, description: "claude | chatgpt | openai | opencode | antigravity" }
         name: { type: string }
@@ -2676,10 +2737,30 @@ components:
         installed: { type: boolean }
         account:
           type: object
+          description: "The system login: the client's own sign-in on this computer (for Claude, the Claude Code subscription, read without ANTHROPIC_API_KEY)"
           required: [state, label]
           properties:
             state: { type: string, enum: [signed_in, api_key, signed_out, missing, unknown] }
             label: { type: [string, "null"], description: "Account e-mail or organization when the CLI reports it" }
+            plan: { type: [string, "null"], description: "Subscription plan when the CLI reports it (Claude: max, pro, …)" }
+        accounts: { type: array, items: { $ref: "#/components/schemas/KeeperAccount" }, description: "The system login first, then the API-key accounts the owner added" }
+        api_keys: { type: boolean, description: "Whether API-key accounts can be added for this provider" }
+        login: { type: [string, "null"], description: "The provider's own sign-in command, e.g. claude /login" }
+    KeeperAccount:
+      type: object
+      required: [id, kind, label, hint, active]
+      properties:
+        id: { type: string, description: "system, or the account's UUID" }
+        kind: { type: string, enum: [system, api_key] }
+        label: { type: [string, "null"], description: "The owner's name for an API-key account; null for the system login" }
+        hint: { type: [string, "null"], description: "Masked key (its last four characters); the key itself is never returned" }
+        active: { type: boolean, description: "The account the keeper uses for this provider; the system login while no API-key account is active" }
+    ProviderLogin:
+      type: object
+      required: [opened, command]
+      properties:
+        opened: { type: boolean, description: "true — a terminal with the sign-in opened on the service computer (Windows); false — run command yourself" }
+        command: { type: string }
     AgentProviders:
       type: object
       required: [providers]
@@ -2780,6 +2861,7 @@ components:
       properties:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
+        keeper_writes: { type: boolean, default: true, description: "«Хранитель может записывать своё»; on by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }

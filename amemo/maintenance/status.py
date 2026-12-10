@@ -77,10 +77,13 @@ def _state(st: dict) -> str:
 def status(conn, env, *, executors=None, windows: bool | None = None, config: str | None = None) -> dict:
     windows = os.name == "nt" if windows is None else windows
     st = runs.state(conn)
-    roles = runner.configured(conn, env, executors=executors, st=st)
+    from ..agents import accounts
+
+    roles = runner.configured(conn, accounts.effective(conn, env), executors=executors, st=st)
     recent = runs.recent(conn, limit=10)
     return {
         "enabled": st["enabled"], "paused": st["paused"], "allow_clarity": st["allow_clarity"],
+        "keeper_writes": st.get("keeper_writes", True),
         "independent_review": st["independent_review"], "state": _state(st),
         "checkpoint": _iso(st["checkpoint"]), "last_success": _iso(st["last_success"]),
         "last_run": _last_run(st),
@@ -112,7 +115,7 @@ def synthetic(kind: str) -> dict:
                  "reviewer": {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
-    out = {"allow_clarity": False, "independent_review": kind == "waiting", "enabled": kind != "off",
+    out = {"allow_clarity": False, "keeper_writes": True, "independent_review": kind == "waiting", "enabled": kind != "off",
            "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",
            "checkpoint": None, "last_success": None, "last_run": None, "executors": executors, "pending": {},
            "schedule": {"installed": kind != "off", "name": schedule.NAME, "platform": "systemd", "error": None},

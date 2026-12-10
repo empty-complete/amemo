@@ -1,4 +1,4 @@
-"""Original authorship of a record and the All / Mine / AI scope.
+"""Original authorship of a record and the author scope (All / Mine / Agents / Keeper).
 
 The original author is the creator of revision 1, never the latest editor: an agent's edit of a person's note keeps
 the person as its author. Revision 1 written by a bundle import keeps the author recorded by the source base: the
@@ -13,15 +13,20 @@ the authenticated agent of revision 1 (the owner's session — owner; a model cl
 X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never make a model's write the person's.
 Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
 
-Classes are relative to the owner (settings.agent): owner, agent (model:…), person (another human) and unknown.
-Scopes: all — every visible record; mine — class owner; ai — class agent. A scope is a condition inside each
-search channel and list query, so it applies before ranking, the limit and counting."""
+Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
+agent (any other model:…), person (another human) and unknown.
+Scopes: all — every visible record; mine — class owner; agents — class agent (models and agents except the keeper);
+keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility).
+A scope is a condition inside each search channel and list query, so it applies before ranking, the limit and
+counting."""
 from __future__ import annotations
 
 import psycopg
 
-CLASSES = ("owner", "agent", "person", "unknown")
-SCOPES = ("all", "mine", "ai")
+CLASSES = ("owner", "agent", "keeper", "person", "unknown")
+SCOPES = ("all", "mine", "agents", "keeper", "ai")
+# The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
+KEEPER_AGENT = "model:keeper"
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
 _PREFIX = {"atom": "atm"}
 _TARGET = {"atm": "atom", "ent": "atom"}     # ent: — permanent alias of atm: (objects-as-atoms design, 2.4)
@@ -84,6 +89,8 @@ def classify(origin: str | None, owner: str | None) -> str:
         return "unknown"
     if owner is not None and origin == owner:
         return "owner"
+    if origin == KEEPER_AGENT:
+        return "keeper"
     if origin.startswith("model:"):
         return "agent"
     if origin.startswith("person:"):
@@ -92,7 +99,7 @@ def classify(origin: str | None, owner: str | None) -> str:
 
 
 def check_scope(value) -> str:
-    """all, mine or ai; None and an empty string — all."""
+    """all, mine, agents, keeper or ai; None and an empty string — all."""
     if value in (None, ""):
         return "all"
     if value not in SCOPES:
@@ -113,6 +120,12 @@ def scope_condition(table: str, record: str, scope: str | None, owner: str | Non
             return
         params["author_owner"] = owner
         conditions.append(f"{origin} = %(author_owner)s")
+    elif scope == "keeper":
+        params["author_keeper"] = KEEPER_AGENT
+        conditions.append(f"{origin} = %(author_keeper)s")
+    elif scope == "agents":
+        params["author_model"], params["author_keeper"] = "model:%", KEEPER_AGENT
+        conditions.append(f"coalesce({origin} LIKE %(author_model)s AND {origin} <> %(author_keeper)s, false)")
     else:
         params["author_model"] = "model:%"
         conditions.append(f"{origin} LIKE %(author_model)s")

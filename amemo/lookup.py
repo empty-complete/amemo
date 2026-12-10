@@ -287,7 +287,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  owner: str | None = None) -> dict:
     """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
-    author — all / mine / ai relative to owner (amemo.authorship): original author of the record, in the query
+    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): original author of the record, in the query
     itself, so the page and total count only the records of that scope.
 
     Фильтры складываются (И):

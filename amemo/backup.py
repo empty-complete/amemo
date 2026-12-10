@@ -84,7 +84,8 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0025_agent_chat.sql": ("agent_chat_turn",)}
 # Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
 # runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
-NO_DATA = ("run_credential",)
+# keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
+NO_DATA = ("run_credential", "keeper_account")
 RESTORED_REASON = "restored from a backup"
 VERIFY_AGENT = "model:amemo-backup-verify"
 CHUNK = 1 << 20

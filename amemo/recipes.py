@@ -333,7 +333,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                lang: str | None = None, about=None, author=None, owner=None) -> dict:
     """Найти марку или формулировку всеми четырьмя каналами, не выбирая один «лучший» ответ.
 
-    author — scope all / mine / ai relative to owner (amemo.authorship): a condition inside every channel, so it
+    author — scope all / mine / agents / keeper / ai relative to owner (amemo.authorship): a condition inside every channel, so it
     applies before ranking and the limit.
 
     about — id записи: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
@@ -902,7 +902,7 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
 
 
 def graph_roles(conn: psycopg.Connection, *, scope="all", owner: str | None, statuses=None) -> dict:
-    """Compact summary of atom roles in the scope (all | mine | ai relative to owner) on the connection's snapshot:
+    """Compact summary of atom roles in the scope (all | mine | agents | keeper | ai relative to owner) on the connection's snapshot:
     graph_roles.compute plus recipe and scope. No ref or count outside the scope reaches the answer."""
     scope, nodes, accepted, unreviewed = _role_projection(conn, scope, owner, statuses)
     return {"recipe": "graph_roles", "scope": scope, **roles_.compute(nodes, accepted, unreviewed)}

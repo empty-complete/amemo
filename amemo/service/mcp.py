@@ -304,8 +304,9 @@ def build(runtime: Runtime) -> MCPServer:
                 "искать в пределах записи: atm:<UUID или ключ> — записи о ней и о её частях (part_of) / "
                 "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
-                "whose records: all (default), mine (written by the person of the base) or ai (written by a "
-                "model); old records of unknown origin are only in all"))] = None,
+                "whose records: all (default), mine (written by the person of the base), agents (models and "
+                "agents except the keeper), keeper (the vault keeper's own notes) or ai (agents and keeper); old "
+                "records of unknown origin are only in all"))] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
             started = time.monotonic()
@@ -446,7 +447,7 @@ def build(runtime: Runtime) -> MCPServer:
     async def amemo_graph_roles(
             ctx: Context,
             ref: Annotated[str | None, Field(description="atm: — только роль этой мысли и итоги")] = None,
-            scope: Annotated[str | None, Field(description="all (по умолчанию), mine или ai — до расчёта")] = None,
+            scope: Annotated[str | None, Field(description="all (по умолчанию), mine, agents, keeper или ai — до расчёта")] = None,
             status: Annotated[list[str] | None, Field(description="статусы атомов; по умолчанию активные")] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
@@ -713,6 +714,21 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.enrich_review(conn, proposal, principal=caller.run_principal,
                                                                       verdict=verdict, reason=reason))
 
+    # --- the keeper's memory (agents.memory): its own short notes, never an edit of the owner's records ---
+
+    @server.tool(annotations=WRITE, description=(
+        "Save one short note of your own as the vault keeper: a conclusion, an agreement with the owner or an "
+        "observation worth keeping. It becomes a new note authored by the keeper and is your memory in later "
+        "passes; it never changes the owner's notes. Keeper (linker) runs only; refused (keeper_writes_off) when "
+        "the owner turned it off."))
+    async def amemo_keeper_note(
+            text: Annotated[str, Field(description="the note, 1-1000 characters, in the owner's language")],
+            ctx: Context,
+            title: Annotated[str | None, Field(description="a short title; by default the first line")] = None
+    ) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.keeper_note(
+            conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title))
+
     return server
 
 
@@ -722,7 +738,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
-         "amemo_browse", "amemo_explore", "amemo_explorer_view")
+         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note")
 
 
 # --- /mcp службы ---
