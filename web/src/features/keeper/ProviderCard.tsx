@@ -47,7 +47,7 @@ function AddKey({ provider, onDone }: { provider: string; onDone: () => void }) 
         placeholder={t("keeper.key_name_default")}
         onChange={(e) => setName(e.target.value)}
       />
-      <span className="kprov__lbl">
+      <span className="settings__label">
         <label htmlFor={`${id}-key`}>{t("keeper.key")}</label>
         <InfoTip>{t("keeper.key_info")}</InfoTip>
       </span>
@@ -212,10 +212,10 @@ export function ProviderCard({ provider: p }: { provider: Provider }) {
         (adding ? (
           <AddKey provider={p.id} onDone={() => setAdding(false)} />
         ) : (
-          <button type="button" className="kprov__more" onClick={() => setAdding(true)}>
+          <Button size="sm" variant="ghost" onPress={() => setAdding(true)}>
             <Icon name="plus" size={14} />
             {t("keeper.add")}
-          </button>
+          </Button>
         ))}
     </section>
   );

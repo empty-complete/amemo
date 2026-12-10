@@ -114,39 +114,29 @@
 .settings__leave {
   margin-top: var(--s-sm);
 }
-/* a switch, not a checkbox: a track with a knob; the native input keeps keyboard and role=switch */
+/* a switch, not a checkbox: a track with a knob; the native input keeps keyboard, focus ring and role=switch */
 .settings__switch {
   display: inline-flex;
 }
 .settings__switch input {
   appearance: none;
-  position: relative;
   width: 2.25rem;
   height: 1.25rem;
   margin: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle closest-side, var(--surface) 98%, #0000) left / 1rem 100% no-repeat
+    color-mix(in srgb, var(--muted) 45%, transparent);
+  transition: background-position 120ms;
   cursor: pointer;
-  transition: background-color 120ms;
-}
-.settings__switch input::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: calc(1.25rem - 4px);
-  height: calc(1.25rem - 4px);
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px oklch(0% 0 0 / 0.25);
-  transition: translate 120ms;
 }
 .settings__switch input:checked {
-  background: var(--press);
+  background-color: var(--press);
+  background-position: right;
 }
-.settings__switch input:checked::after {
-  translate: 1rem 0;
-  background: var(--press-ink);
+.settings__switch input:disabled {
+  opacity: 0.5;
 }
 /* the label with its «i» on one line */
 .settings__label {
@@ -160,13 +150,6 @@
 }
 .settings__switch input:disabled {
   opacity: 0.5;
-  cursor: default;
-}
-@media (prefers-reduced-motion: reduce) {
-  .settings__switch input,
-  .settings__switch input::after {
-    transition: none;
-  }
 }
 .settings__keys {
   width: 100%;
