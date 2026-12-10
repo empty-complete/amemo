@@ -414,7 +414,7 @@ textarea.fld {
   right: var(--s-md);
   max-width: 520px;
   max-height: calc(100dvh - var(--bar-h) - 2 * var(--s-xs));
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   margin-left: auto;
   border-radius: var(--r-panel);
@@ -687,6 +687,13 @@ textarea.fld {
 .quick__textwrap {
   display: block;
   width: 100%;
+}
+/* in the capture sheet the list flows under the field, so the sheet grows to show it instead of scrolling */
+.quick .suggest {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  margin-top: var(--s-2xs);
 }
 /* почему вид такой: мелко рядом с плашкой вида */
 .quick__why {
