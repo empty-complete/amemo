@@ -77,6 +77,17 @@ async function open(page, path, settle = 1200) {
   await page.waitForTimeout(settle);
 }
 
+const anchor = (b, p) =>
+  b && p
+    ? {
+        button: b,
+        panel: p,
+        gapBelowButton: Math.round((p.y - (b.y + b.height)) * 10) / 10,
+        leftDelta: Math.round((p.x - b.x) * 10) / 10,
+        rightDelta: Math.round((p.x + p.width - (b.x + b.width)) * 10) / 10,
+      }
+    : { button: b, panel: p };
+
 const box = async (locator) => {
   const b = await locator.boundingBox();
   return (
@@ -98,7 +109,11 @@ const probe = (page) =>
     };
     const bg = (selector) => {
       const el = document.querySelector(selector);
-      return el ? getComputedStyle(el).backgroundColor : null;
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return cs.backgroundImage && cs.backgroundImage !== "none"
+        ? `${cs.backgroundColor} ${cs.backgroundImage}`
+        : cs.backgroundColor;
     };
     const r = main?.getBoundingClientRect();
     const first = main?.firstElementChild?.getBoundingClientRect();
@@ -121,6 +136,8 @@ const probe = (page) =>
         mapWindow: bg(".memory-map-window"),
         mapCanvas: bg(".memory-map"),
         homeStage: bg(".home__stage"),
+        home: bg(".home"),
+        homeHead: bg(".home__head"),
       },
     };
   });
@@ -187,6 +204,58 @@ function jumps(samples) {
   return found;
 }
 
+/** Клавиши: высота строк и промежутки между клавишами одного сочетания. */
+const hotkeyMetrics = (page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll(".settings__keys tr")];
+    return rows.map((tr) => {
+      const keys = [...tr.querySelectorAll("kbd")].map((k) => k.getBoundingClientRect());
+      const gaps = keys.slice(1).map((k, i) => Math.round((k.left - keys[i].right) * 10) / 10);
+      return {
+        label: tr.cells[0]?.textContent,
+        keys: [...tr.querySelectorAll("kbd")].map((k) => k.textContent),
+        height: tr.getBoundingClientRect().height,
+        gaps,
+      };
+    });
+  });
+
+/** Настройки → Хранилище: раскрытие «Служебных сведений» не сдвигает раздел (место под полосу зарезервировано). */
+async function storageShift(page) {
+  const body = page.locator(".setwin .setview__body");
+  const measure = () =>
+    body.evaluate((el) => {
+      const section = el.querySelector("section");
+      return {
+        bodyClientWidth: el.clientWidth,
+        bodyScrollHeight: el.scrollHeight,
+        bodyClientHeight: el.clientHeight,
+        horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
+        sectionLeft: section?.getBoundingClientRect().left ?? null,
+        sectionWidth: section?.getBoundingClientRect().width ?? null,
+      };
+    });
+  const summary = body.locator("details > summary").first();
+  if (!(await summary.count())) return;
+  const before = await measure();
+  await summary.click();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(1000);
+  const after = await measure();
+  layoutShift.push({
+    control: "settings-storage-details",
+    label: ((await summary.textContent()) ?? "").trim(),
+    before,
+    after,
+    sectionLeftShift: (after.sectionLeft ?? 0) - (before.sectionLeft ?? 0),
+    sectionWidthChange: (after.sectionWidth ?? 0) - (before.sectionWidth ?? 0),
+    horizontalOverflow: after.horizontalOverflow,
+  });
+  await shot(page, "12-settings-storage-details");
+  await summary.click();
+  await page.waitForTimeout(300);
+}
+
 const scenes = {
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
@@ -208,17 +277,40 @@ const scenes = {
     for (let i = 1; i < lines.length; i++) await typeMeasured(page, field, samples, `\n${lines[i]}`, i + 1);
     await page.waitForTimeout(600);
     await shot(page, "02-capture-six-lines");
+    // up to twelve lines the field grows; past them it scrolls inside
+    for (let i = 0; i < 8; i++) await typeMeasured(page, field, samples, `\nСтрока ${i + 7}`, i + 7);
+    await page.waitForTimeout(600);
+    await shot(page, "02-capture-fourteen-lines", {
+      field: await field.evaluate((el) => ({
+        height: el.getBoundingClientRect().height,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        overflowY: getComputedStyle(el).overflowY,
+        lineHeight: getComputedStyle(el).lineHeight,
+      })),
+    });
     const found = jumps(samples);
     textareaHeights = {
       viewport: device.viewport,
       start,
       end: samples.at(-1),
       heightChanges: found,
+      monotonic: samples.every((x, i) => i === 0 || x.height >= samples[i - 1].height - 0.5),
+      topMoved: samples.some((x) => Math.abs(x.y - start.y) > 0.5),
       samples,
     };
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("Backspace");
     await page.waitForTimeout(800);
+  },
+  // 2b. пояснение под «i» у поля записи
+  async "02-capture-info"(page) {
+    await open(page, "/ui/");
+    const tip = page.locator(".thought-composer .infotip__btn");
+    await tip.hover();
+    await page.locator(".thought-composer .infotip[data-open] .infotip__text").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "02-capture-info", { tip: await box(page.locator(".thought-composer .infotip__text")) });
   },
   // 3. быстрая запись: подсказки @, # и [[
   async "03-quick-suggestions"(page) {
@@ -259,15 +351,7 @@ const scenes = {
     const panel = page.locator(".home__stats");
     await panel.waitFor();
     await page.waitForTimeout(800);
-    const b = await box(button);
-    const p = await box(panel);
-    anchors.stats = {
-      button: b,
-      panel: p,
-      gapBelowButton: b && p ? Math.round((p.y - (b.y + b.height)) * 10) / 10 : null,
-      leftDelta: b && p ? Math.round((p.x - b.x) * 10) / 10 : null,
-      rightDelta: b && p ? Math.round((p.x + p.width - (b.x + b.width)) * 10) / 10 : null,
-    };
+    anchors.stats = anchor(await box(button), await box(panel));
     await shot(page, "05-map-stats");
   },
   // 6. карта с открытыми фильтрами
@@ -278,7 +362,7 @@ const scenes = {
     const panel = page.locator(".home__filter-panel");
     await panel.waitFor();
     await page.waitForTimeout(600);
-    anchors.filters = { button: await box(button), panel: await box(panel) };
+    anchors.filters = anchor(await box(button), await box(panel));
     await shot(page, "06-map-filters");
   },
   // 7. карта во весь экран
@@ -287,7 +371,28 @@ const scenes = {
     await page.getByRole("button", { name: t("map.full"), exact: true }).click();
     await page.locator(".memory-map-window[data-full]").waitFor();
     await page.waitForTimeout(2000);
-    await shot(page, "07-map-fullscreen");
+    anchors.fullscreen = await page.evaluate(() => {
+      const shown = (sel) =>
+        [...document.querySelectorAll(sel)].some((el) => {
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
+        });
+      const map = document.querySelector(".memory-map")?.getBoundingClientRect();
+      return {
+        bar: shown(".bar"),
+        sidebar: shown(".sidebar"),
+        keeperStatus: shown(".keeper-status"),
+        map: map && { x: map.x, y: map.y, width: map.width, height: map.height },
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    });
+    await shot(page, "07-map-fullscreen", anchors.fullscreen);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    anchors.fullscreen.afterEscape = await page.evaluate(
+      () => !document.querySelector(".memory-map-window[data-full]"),
+    );
   },
   // 8. поиск с выпадающим списком; якоря поля и списка
   async "08-search-dropdown"(page) {
@@ -307,7 +412,10 @@ const scenes = {
       dropdown: d,
       gapBelowField: wrap && d ? Math.round((d.y - (wrap.y + wrap.height)) * 10) / 10 : null,
       leftDelta: wrap && d ? Math.round((d.x - wrap.x) * 10) / 10 : null,
+      rightDelta: wrap && d ? Math.round((d.x + d.width - (wrap.x + wrap.width)) * 10) / 10 : null,
       widthDelta: wrap && d ? Math.round((d.width - wrap.width) * 10) / 10 : null,
+      horizontalScroll: await dropdown.evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+      kinds: await dropdown.locator(".kind").allTextContents(),
       overflowsViewport: d ? d.x < 0 || d.x + d.width > device.viewport.width : null,
     };
     await shot(page, "08-search-dropdown");
@@ -369,6 +477,7 @@ const scenes = {
       [t("settings.s_appearance")]: "appearance",
       [t("settings.s_files")]: "files",
       [t("catalogue.title")]: "kinds",
+      [t("settings.s_storage")]: "storage",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",
       [t("settings.s_core")]: "core",
@@ -381,13 +490,20 @@ const scenes = {
       const title = ((await button.textContent()) ?? "").trim();
       await button.click();
       await page.waitForTimeout(700);
-      await shot(page, `12-settings-${String(i + 1).padStart(2, "0")}-${ids[title] ?? "section"}`, { title });
+      const extra = { title };
+      if (ids[title] === "hotkeys") extra.hotkeys = await hotkeyMetrics(page);
+      await shot(page, `12-settings-${String(i + 1).padStart(2, "0")}-${ids[title] ?? "section"}`, extra);
+      if (ids[title] === "storage") await storageShift(page);
     }
     await sections.filter({ hasText: t("catalogue.title") }).click();
     await page.getByRole("button", { name: t("kinds.title"), exact: true }).click();
-    await page.getByRole("dialog", { name: t("kinds.title") }).waitFor();
+    // «Мои виды» is a page inside the settings window, not a dialog of its own
+    await page
+      .locator(".setwin")
+      .getByRole("region", { name: t("kinds.title") })
+      .waitFor();
     await page.waitForTimeout(800);
-    await shot(page, "12-settings-my-kinds");
+    await shot(page, "12-settings-my-kinds", { dialogs: await page.getByRole("dialog").count() });
   },
   // 13. «О хранилище»: каждая вкладка (или раскрываемый раздел); ширина документа и левый край до и после
   async "13-base"(page) {
@@ -446,6 +562,20 @@ const scenes = {
     await page.locator("#agent-chat-panel .agent-chat").waitFor();
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(1200);
+    anchors.keeper = await page.evaluate(() => {
+      const r = (sel) => {
+        const b = document.querySelector(sel)?.getBoundingClientRect();
+        return b && { x: b.x, y: b.y, width: b.width, height: b.height, right: b.right, bottom: b.bottom };
+      };
+      return {
+        panel: r("#agent-chat-panel"),
+        main: r("main"),
+        bar: r(".bar"),
+        status: r(".keeper-status"),
+        viewport: { width: innerWidth, height: innerHeight },
+        position: getComputedStyle(document.getElementById("agent-chat-panel")).position,
+      };
+    });
     await shot(page, "14-keeper-chat");
   },
   // 15. узкое окно с открытым меню (только на телефоне)
