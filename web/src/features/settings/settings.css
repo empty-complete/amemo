@@ -92,8 +92,10 @@
 .setview__sec svg {
   color: var(--muted);
 }
-.setview__sec:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .setview__sec:hover {
+    background: var(--surface-secondary);
+  }
 }
 .setview__sec[aria-current="page"] {
   background: var(--select);
@@ -266,7 +268,7 @@
     display: flex;
     overflow-x: auto;
     scrollbar-width: none;
-    mask-image: linear-gradient(90deg, var(--fs), #000 2rem calc(100% - 2rem), var(--fe));
+    mask-image: linear-gradient(90deg, var(--fs), #000 3.5rem calc(100% - 3.5rem), var(--fe));
   }
   .setwin .setview__nav ul[data-start] {
     --fs: transparent;
