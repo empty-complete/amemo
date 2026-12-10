@@ -10,7 +10,6 @@
   background: var(--surface);
 }
 .chat-header,
-.chat-actions,
 .chat-clear,
 .chat-compose {
   display: flex;

@@ -152,10 +152,6 @@
 .sidebar a:active {
   background: var(--surface-tertiary);
 }
-.sidebar .newf:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
 .iconbtn {
   display: inline-grid;
   place-items: center;
@@ -265,25 +261,6 @@ kbd {
   border-top: 1px solid var(--separator);
   padding-top: var(--s-sm);
 }
-.sidebar .newf {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  padding: var(--s-2xs) var(--s-sm);
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--t-meta);
-  color: var(--muted);
-  cursor: pointer;
-  justify-self: start;
-  border-radius: 6px;
-}
-.sidebar .newf:hover {
-  color: var(--foreground);
-  background: var(--surface-secondary);
-}
-
 .sr-only {
   position: absolute;
   width: 1px;

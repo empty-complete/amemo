@@ -242,28 +242,6 @@ textarea.fld {
   flex-wrap: wrap;
   gap: var(--s-3xs);
 }
-.tb {
-  min-width: 30px;
-  height: 28px;
-  padding: 0 var(--s-xs);
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.tb:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
-}
-.tb:active {
-  background: var(--surface-tertiary);
-}
-.tb:focus-visible {
-  outline: 2px solid var(--focus);
-}
 /* живой предпросмотр: разметка скрыта вне строки с курсором, вид — как у прочитанного текста (.prose) */
 .cm--edit .cm-lp-h {
   font-weight: 600;
@@ -428,9 +406,6 @@ textarea.fld {
   gap: var(--s-sm);
   padding: var(--s-md);
   outline: none;
-}
-.quick__about {
-  justify-self: start;
 }
 .quick__text {
   width: 100%;
@@ -696,15 +671,6 @@ textarea.fld {
   min-width: 0;
   max-width: none;
   margin-top: var(--s-2xs);
-}
-/* почему вид такой: мелко рядом с плашкой вида */
-.quick__why {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--t-meta);
 }
 /* PDF в окне выбора источника листается сам: страницы рисуются только рядом с видимой частью */
 .pick__preview:has(.pdf) {

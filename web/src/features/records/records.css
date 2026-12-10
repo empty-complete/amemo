@@ -84,13 +84,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.row .line2 .snip {
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 60ch;
-}
 /* статус и время — одной строкой справа; класс свой: .side — правая панель записи */
 .row__side {
   display: flex;
