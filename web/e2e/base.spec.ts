@@ -1,8 +1,22 @@
 import { expect, test } from "@playwright/test";
 
 const labels = {
-  ru: { title: "О хранилище", menu: "Меню", scope: "Всё хранилище", details: "Служебные сведения" },
-  en: { title: "About this vault", menu: "Menu", scope: "Entire vault", details: "Technical details" },
+  ru: {
+    title: "О хранилище",
+    menu: "Меню",
+    scope: "Всё хранилище",
+    details: "Служебные сведения",
+    profile: /Профиль$/,
+    storage: "Хранилище",
+  },
+  en: {
+    title: "About this vault",
+    menu: "Menu",
+    scope: "Entire vault",
+    details: "Technical details",
+    profile: /Profile$/,
+    storage: "Storage",
+  },
 };
 
 for (const locale of ["ru", "en"] as const) {
@@ -12,10 +26,11 @@ for (const locale of ["ru", "en"] as const) {
     if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("./");
     if (isMobile) await page.getByRole("button", { name: copy.menu, exact: true }).click();
-    await page.getByRole("link", { name: copy.title, exact: true }).click();
-    await expect(page).toHaveURL(/\/base$/);
-    const main = page.getByRole("main");
-    await expect(main.getByRole("heading", { name: copy.title, level: 1 })).toBeVisible();
+    // the vault lives in Settings → Storage, no longer in the column
+    await page.getByRole("button", { name: copy.profile }).click();
+    const settings = page.getByRole("dialog");
+    await settings.getByRole("button", { name: copy.storage, exact: true }).click();
+    const main = settings.getByRole("region", { name: copy.storage });
     await expect(main.getByText(copy.scope, { exact: true })).toBeVisible();
     await expect(main.getByText("Метеоплощадка (образец)", { exact: true })).toBeVisible();
     const metricNames =
@@ -26,21 +41,26 @@ for (const locale of ["ru", "en"] as const) {
       await expect(main.getByRole("term").nth(i)).toContainText(name);
     }
     await expect(main.getByRole("definition")).toHaveCount(3);
-    await expect(main.getByRole("link")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => innerWidth),
     );
+    const body = settings.locator(".setview__body");
+    const left = () => main.evaluate((el) => el.getBoundingClientRect().left);
+    const before = await left();
     await main.getByText(copy.details, { exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(main.getByRole("table", { name: locale === "ru" ? "Пакеты" : "Packs" })).toContainText(
       "meteo",
     );
-    expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // the scrollbar gutter is reserved: the section does not move when the details make it scroll
+    expect(await left()).toBe(before);
+    expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
     await page.goto("./records");
     const search = page.getByRole("search").getByRole("combobox");
     await search.fill(copy.title);
     await search.press("ArrowDown");
     await page.getByRole("option", { name: copy.title, exact: true }).click();
-    await expect(main.getByRole("heading", { name: copy.title })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("heading", { name: copy.title })).toBeVisible();
   });
 }

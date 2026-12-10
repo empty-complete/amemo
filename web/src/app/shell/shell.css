@@ -184,6 +184,7 @@ kbd {
 }
 .main {
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .main__in {
   max-width: 960px;
@@ -457,13 +458,16 @@ kbd {
 }
 /* пустое место панели — тоже цель: правая кнопка (новая заметка, папка) и перенос в корень */
 .ftree {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
   display: grid;
   align-content: start;
   gap: var(--s-3xs);
   border-radius: 8px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
-/* разделы колонки, библиотека и ссылки под ней прокручиваются одним блоком над закреплённым профилем */
+/* разделы колонки и библиотека над закреплённым профилем; прокрутка целиком — только в очень низком окне */
 .sidebar__content {
   display: flex;
   flex: 1 1 auto;
@@ -491,7 +495,7 @@ kbd {
   top: 0;
   z-index: 1;
   padding: var(--s-3xs) var(--s-xs);
-  background: var(--surface);
+  background: var(--sidebar);
   color: var(--muted);
   font-size: var(--t-meta);
 }
@@ -577,20 +581,28 @@ kbd {
   outline-offset: 1px;
 }
 
+/* Keeper panel: pinned to the right edge for the full height under the bar; its width is dragged and remembered
+   (--keeper-w). The content on the left keeps its own layout. In a narrow window it is a sheet over the screen. */
 .agent-chat-panel {
+  position: relative;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
-  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--separator);
   background: var(--surface);
 }
+.agent-chat-panel > .keepergrip {
+  left: -5px;
+}
 @media (max-width: 60rem) {
-  .body[data-chat] > .main,
+  .body[data-chat] > .agent-chat-panel {
+    position: fixed;
+    z-index: 40;
+    inset: var(--bar-h) 0 var(--status-height, 0px);
+    border-left: 0;
+    overscroll-behavior: contain;
+    box-shadow: var(--overlay-shadow);
+  }
   .body[data-chat] > .sidebar {
     display: none;
-  }
-  .body[data-chat] > .agent-chat-panel {
-    display: block;
-    min-height: calc(100dvh - var(--bar-h));
   }
 }

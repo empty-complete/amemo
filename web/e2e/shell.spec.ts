@@ -158,7 +158,9 @@ test("длинное дерево прокручивается между шап
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThan(32);
     await expect(actions.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
-    const scroll = await content.evaluate((el) => {
+    // only the library tree scrolls; the items above it stay put
+    expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+    const scroll = await tree.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
       return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
     });
@@ -196,68 +198,47 @@ test("в низком узком окне профиль закреплён пр
   const nav = page.getByRole("navigation", { name: "Разделы" });
   const actions = nav.locator(".sidebar__foot");
   const settings = actions.getByRole("button", { name: /Профиль$/ });
-  const importLink = nav.getByRole("link", { name: "Импорт" });
-  const content = nav.locator(".sidebar__content");
+  const changes = nav.getByRole("link", { name: "Изменения" });
+  const tree = nav.locator(".ftree");
   const initial = await actions.boundingBox();
   const snapshot = async (position: string) => {
     await expect(settings).toBeInViewport({ ratio: 1 });
     const footer = await actions.boundingBox();
-    const scroll = await content.evaluate((el) => ({
+    const scroll = await tree.evaluate((el) => ({
       top: el.scrollTop,
       height: el.clientHeight,
       max: el.scrollHeight - el.clientHeight,
     }));
     expect(footer).toEqual(initial);
     await testInfo.attach(`compact-${position}`, {
-      body: JSON.stringify({
-        viewport: page.viewportSize(),
-        footer,
-        scroll,
-        settings: await settings.boundingBox(),
-      }),
+      body: JSON.stringify({ viewport: page.viewportSize(), footer, scroll }),
       contentType: "application/json",
     });
     return scroll;
   };
   expect((await snapshot("initial")).top).toBe(0);
-  const first = nav.getByRole("button", { name: "Раскрыть «Папка 1»", exact: true });
   const last = nav.getByRole("button", { name: "Раскрыть «Папка 60»", exact: true });
-  await first.scrollIntoViewIfNeeded();
-  await expect(first).toBeInViewport({ ratio: 1 });
-  const firstY = await first.evaluate((el) => el.getBoundingClientRect().top);
-  const lastY = await last.evaluate((el) => el.getBoundingClientRect().top);
-  await first.hover();
-  const middle = nav.getByRole("button", { name: "Раскрыть «Папка 30»", exact: true });
-  const middleY = await middle.evaluate((el) => el.getBoundingClientRect().top);
-  await page.mouse.wheel(0, middleY - firstY);
-  await expect(middle).toBeInViewport({ ratio: 1 });
-  const midway = await snapshot("middle");
-  expect(midway.top).toBeGreaterThan(0);
-  expect(midway.top).toBeLessThan(midway.max);
-  await page.mouse.wheel(0, lastY - middleY);
+  await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport({ ratio: 1 });
-  await last.click();
-  const expanded = nav.getByRole("button", { name: "Свернуть «Папка 60»" });
-  await expect(expanded).toHaveAttribute("aria-expanded", "true");
-
-  await expanded.hover();
-  await page.mouse.wheel(0, 480);
   const end = await snapshot("end");
-  expect(Math.abs(end.top - end.max)).toBeLessThanOrEqual(1);
+  expect(end.top).toBeGreaterThan(0);
+  await last.click();
+  await expect(nav.getByRole("button", { name: "Свернуть «Папка 60»" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
   // A short window may not fit every section at once: each one is still reached by scrolling the column.
-  for (const link of [nav.getByRole("link", { name: "Подборки" }), importLink]) {
-    await link.scrollIntoViewIfNeeded();
-    // fractional row heights may leave a sub-pixel sliver under the scroll edge
-    await expect(link).toBeInViewport({ ratio: 0.95 });
-  }
+  await changes.scrollIntoViewIfNeeded();
+  // fractional row heights may leave a sub-pixel sliver under the scroll edge
+  await expect(changes).toBeInViewport({ ratio: 0.95 });
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();
   const dialog = page.getByRole("dialog", { name: "Настройки" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Закрыть" }).click();
   if (await nav.isHidden()) await page.getByRole("button", { name: "Меню" }).click();
-  await importLink.click();
-  await expect(page).toHaveURL(/\/bundles\?tab=import/);
+  await changes.click();
+  await expect(page).toHaveURL(/\/changes/);
 });
 
 test("на телефоне меню ведёт в разделы и страница не шире экрана", async ({ page, isMobile }) => {

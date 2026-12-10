@@ -18,6 +18,8 @@ import { Icon, type IconName } from "../../ui/icons";
 import { useText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
+import { VaultOverview } from "../base/BasePage";
+import { BundleTabs } from "../bundles/BundlesPage";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { kindsStore } from "../kinds/store";
@@ -290,6 +292,8 @@ type Item = {
   label: string;
   hint?: string;
   wide?: boolean;
+  /** a wide item with its label as a subheading */
+  titled?: boolean;
   bare?: boolean;
   render: () => ReactNode;
 };
@@ -339,6 +343,29 @@ function useSections(): Section[] {
       icon: "stack",
       title: t("catalogue.title"),
       items: [{ id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows /> }],
+    },
+    {
+      id: "storage",
+      icon: "archive",
+      title: t("settings.s_storage"),
+      items: [
+        {
+          id: "vault",
+          label: t("nav.base"),
+          hint: t("basepage.details"),
+          wide: true,
+          titled: true,
+          render: () => <VaultOverview />,
+        },
+        {
+          id: "bundles",
+          label: t("settings.s_bundles"),
+          hint: `${t("bundles.title")} ${t("bundles.tab_export")} ${t("bundles.tab_import")}`,
+          wide: true,
+          titled: true,
+          render: () => <BundleTabs />,
+        },
+      ],
     },
     {
       id: "keeper",
@@ -436,6 +463,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
                 <div key={it.id}>{it.render()}</div>
               ) : it.wide ? (
                 <div key={it.id} className="settings__wide">
+                  {it.titled && <h3 className="settings__sub">{it.label}</h3>}
                   {it.render()}
                 </div>
               ) : (

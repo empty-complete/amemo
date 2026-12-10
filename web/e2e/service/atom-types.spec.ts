@@ -33,7 +33,7 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
   await expect(catalogue.locator("ul a").first()).toBeFocused();
 });
 
-test("the English menu opens the catalogue on a narrow screen, and every tile agrees with its public list", async ({
+test("the English catalogue on a narrow screen: and every tile agrees with its public list", async ({
   page,
 }, testInfo) => {
   await page.addInitScript(() => {
@@ -57,12 +57,8 @@ test("the English menu opens the catalogue on a narrow screen, and every tile ag
     },
   });
   expect(created.ok()).toBe(true);
-  // On a narrow screen the navigation column opens from «Menu».
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  await page
-    .getByRole("navigation", { name: "Sections" })
-    .getByRole("link", { name: "Atom types", exact: true })
-    .click();
+  // the catalogue left the column for Settings; its full table stays at /kinds
+  await page.goto("./kinds");
   const region = page.getByRole("region", { name: "Atom types" });
   const vocab = (await (await page.request.get("/api/v1/vocab/kind")).json()) as { code: string }[];
   const tiles = region.locator("ul a");

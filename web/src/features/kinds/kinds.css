@@ -35,6 +35,7 @@
   padding: var(--s-md) var(--s-lg) var(--s-xl);
   /* только вертикальная прокрутка: длинные подписи видов и свойств переносятся, а не раздвигают панель */
   overflow: hidden auto;
+  scrollbar-gutter: stable;
   overflow-wrap: anywhere;
 }
 .drawer__body > * {

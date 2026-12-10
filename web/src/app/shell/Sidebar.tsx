@@ -18,7 +18,7 @@ import "./sidebar.css";
 
 const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "light" : "dark");
 
-/** Левая колонка на всех экранах: запись, карта, хранитель, библиотека, профиль. На компьютере сворачивается
+/** Левая колонка на всех экранах: запись, карта, хранитель, библиотека, профиль; прокручивается только дерево. На компьютере сворачивается
  * до полосы иконок (подсказка — data-tip), в узком окне открывается кнопкой «Меню» над содержимым. */
 export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () => void }) {
   const { t } = useTranslation();
@@ -105,45 +105,22 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
           </li>
         </ul>
         <Library />
-        <ul className="sep sidebar__sections">
+        {/* narrow windows only: what the desktop keeps in the bar and on hotkeys */}
+        <ul className="sep sidebar__sections show-s">
           <li>
-            <Link to="/kinds">
-              <Icon name="stack" />
-              <span>{t("catalogue.title")}</span>
-            </Link>
-          </li>
-          <li className="show-s">
             <Link to="/review">
               <Icon name="check" />
               <span>{t("nav.review")}</span>
               <span className="n">{base.data?.review_open || ""}</span>
             </Link>
           </li>
-          <li className="show-s">
+          <li>
             <Link to="/changes">
               <Icon name="history" />
               <span>{t("nav.changes")}</span>
             </Link>
           </li>
           <li>
-            <Link to="/base">
-              <Icon name="archive" />
-              <span>{t("nav.base")}</span>
-            </Link>
-          </li>
-          <li className="show-s">
-            <Link to="/bundles">
-              <Icon name="archive" />
-              <span>{t("nav.bundles")}</span>
-            </Link>
-          </li>
-          <li>
-            <Link to="/bundles" search={{ tab: "import" } as never}>
-              <Icon name="inbox" />
-              <span>{t("tree.import")}</span>
-            </Link>
-          </li>
-          <li className="show-s">
             <button type="button" className="frow-btn" onClick={toggleTheme}>
               <Icon name="theme" />
               <span>{t("nav.theme")}</span>

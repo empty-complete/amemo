@@ -30,11 +30,14 @@
 .sidebar__library-rail {
   display: none;
 }
+/* only the library tree scrolls; the items above it and the profile below stay put. In a very low window the
+   library keeps a few rows and the whole column content scrolls instead. */
 .library {
-  flex: 1 0 auto;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: var(--s-3xs);
+  min-height: 11rem;
 }
 .library__title {
   margin: 0 var(--s-sm) var(--s-2xs);
@@ -104,7 +107,7 @@
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   }
   .body[data-chat] {
-    grid-template-columns: var(--sidebar-w) minmax(280px, min(32vw, 405px)) minmax(0, 1fr);
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
   }
   .bar__menu {
     display: none;

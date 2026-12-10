@@ -16,26 +16,34 @@ export function BundlesPage({ tab = "export" }: { tab?: "export" | "import" } = 
         <h1 id="bundles-title">{t("bundles.title")}</h1>
       </div>
       <p className="muted">{t("bundles.intro")}</p>
-      <Tabs defaultSelectedKey={tab}>
-        <Tabs.ListContainer>
-          <Tabs.List aria-label={t("bundles.title")}>
-            <Tabs.Tab id="export">
-              {t("bundles.tab_export")}
-              <Tabs.Indicator />
-            </Tabs.Tab>
-            <Tabs.Tab id="import">
-              {t("bundles.tab_import")}
-              <Tabs.Indicator />
-            </Tabs.Tab>
-          </Tabs.List>
-        </Tabs.ListContainer>
-        <Tabs.Panel id="export">
-          <ExportForm />
-        </Tabs.Panel>
-        <Tabs.Panel id="import">
-          <ImportFlow />
-        </Tabs.Panel>
-      </Tabs>
+      <BundleTabs tab={tab} />
     </section>
+  );
+}
+
+/** Экспорт и импорт вкладками: страница /bundles и раздел настроек «Хранилище». */
+export function BundleTabs({ tab = "export" }: { tab?: "export" | "import" }) {
+  const { t } = useTranslation();
+  return (
+    <Tabs defaultSelectedKey={tab} className="bundles__tabs">
+      <Tabs.ListContainer>
+        <Tabs.List aria-label={t("bundles.title")}>
+          <Tabs.Tab id="export">
+            {t("bundles.tab_export")}
+            <Tabs.Indicator />
+          </Tabs.Tab>
+          <Tabs.Tab id="import">
+            {t("bundles.tab_import")}
+            <Tabs.Indicator />
+          </Tabs.Tab>
+        </Tabs.List>
+      </Tabs.ListContainer>
+      <Tabs.Panel id="export">
+        <ExportForm />
+      </Tabs.Panel>
+      <Tabs.Panel id="import">
+        <ImportFlow />
+      </Tabs.Panel>
+    </Tabs>
   );
 }

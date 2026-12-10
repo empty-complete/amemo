@@ -28,6 +28,7 @@
   flex: 1;
   min-height: 4rem;
   overflow: auto;
+  scrollbar-gutter: stable;
   overflow-wrap: anywhere;
 }
 .chat-turns {

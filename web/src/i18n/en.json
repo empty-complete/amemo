@@ -67,7 +67,8 @@
     },
     "runPass": "Run a vault pass",
     "passHelp": "Looks for links between notes and checks them in a separate run.",
-    "passRequested": "Pass requested."
+    "passRequested": "Pass requested.",
+    "width": "Keeper panel width"
   },
   "speech": {
     "title": "Dictation",
@@ -324,7 +325,9 @@
       "map.home": "Memory Map",
       "map.record": "Neighbourhood on a record",
       "map.entity": "Map on the object page"
-    }
+    },
+    "s_storage": "Storage",
+    "s_bundles": "Import and export"
   },
   "theme": {
     "system": "Match system",

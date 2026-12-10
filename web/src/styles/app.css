@@ -36,6 +36,23 @@ mark {
   border-radius: 3px;
   padding: 0 var(--s-3xs);
 }
+/* Scrollbars: thin, no arrow buttons, in the theme's colours; the thumb shows on hover and while scrolling
+   (app/scrollbars.ts). Scrolling areas reserve the gutter (scrollbar-gutter: stable), so a bar appearing moves
+   nothing. */
+:root {
+  --scroll-thumb: color-mix(in oklab, var(--foreground) 26%, transparent);
+  --scroll-thumb-hover: color-mix(in oklab, var(--foreground) 42%, transparent);
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+:is(:hover, [data-scrolling]) {
+  scrollbar-color: var(--scroll-thumb) transparent;
+}
+html {
+  scrollbar-gutter: stable;
+}
 /* reduced motion must win over every component transition, hence !important */
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -191,6 +191,7 @@
 }
 .setwin .setview__body {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--s-lg);
 }
 .setwin .settings__group {
@@ -256,4 +257,10 @@
 .settings__item:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* подзаголовок внутри раздела (Хранилище: «О хранилище», «Импорт и экспорт») */
+.settings__sub {
+  margin: 0 0 var(--s-sm);
+  font-size: var(--t-label);
+  font-weight: 600;
 }
