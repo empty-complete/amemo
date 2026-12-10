@@ -259,9 +259,20 @@
     border-block-end: 1px solid var(--separator);
     padding: var(--s-sm);
   }
+  /* a strip that scrolls: fades only on the sides with more sections (data-start, data-end from SettingsView) */
   .setwin .setview__nav ul {
+    --fs: #000;
+    --fe: #000;
     display: flex;
     overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, var(--fs), #000 2rem calc(100% - 2rem), var(--fe));
+  }
+  .setwin .setview__nav ul[data-start] {
+    --fs: transparent;
+  }
+  .setwin .setview__nav ul[data-end] {
+    --fe: transparent;
   }
   .setwin .setview__sec {
     white-space: nowrap;

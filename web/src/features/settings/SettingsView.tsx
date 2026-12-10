@@ -3,7 +3,7 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useId, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthToken } from "../../api/auth";
 import { errorText } from "../../api/errors";
@@ -431,6 +431,35 @@ function useSections(onMine: () => void): Section[] {
   ];
 }
 
+/** The phone section strip: the active section centred in view, fades on the sides that scroll further. */
+function useStrip(current: string) {
+  const ref = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = ref.current;
+    if (!ul) return;
+    const edges = () => {
+      const end = ul.scrollWidth - ul.clientWidth;
+      ul.toggleAttribute("data-start", ul.scrollLeft > 1);
+      ul.toggleAttribute("data-end", ul.scrollLeft < end - 1);
+    };
+    const on = ul.querySelector<HTMLElement>('[aria-current="page"]');
+    if (on && ul.scrollWidth > ul.clientWidth) {
+      const a = on.getBoundingClientRect();
+      const b = ul.getBoundingClientRect();
+      ul.scrollLeft += a.left + a.width / 2 - (b.left + b.width / 2);
+    }
+    edges();
+    ul.addEventListener("scroll", edges, { passive: true });
+    const ro = new ResizeObserver(edges);
+    ro.observe(ul);
+    return () => {
+      ul.removeEventListener("scroll", edges);
+      ro.disconnect();
+    };
+  }, [current]);
+  return ref;
+}
+
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
@@ -443,6 +472,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
     return sections.some((x) => x.id === start) ? start : "profile";
   });
   const [query, setQuery] = useState("");
+  const strip = useStrip(current);
   const minePage = mine && !query && current === "kinds";
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
@@ -465,7 +495,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <ul>
+        <ul ref={strip}>
           {sections.map((x) => (
             <li key={x.id}>
               <button
