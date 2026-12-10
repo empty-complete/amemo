@@ -79,12 +79,6 @@
   font-size: var(--t-label);
 }
 
-/* the author scope: one dropdown, the same as above the map */
-.scopesel {
-  flex-shrink: 0;
-  height: 36px;
-}
-
 .search-author {
   font-size: var(--t-meta);
   color: var(--muted);

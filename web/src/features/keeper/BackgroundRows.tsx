@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { formatDate } from "../../ui/format";
-import { InfoTip } from "../../ui/InfoTip";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
@@ -71,8 +70,7 @@ export function BackgroundRows() {
     <>
       <section className="kcard" aria-labelledby="keeper-memory">
         <h3 id="keeper-memory">{t("keeper.h_memory")}</h3>
-        <Row label={t("keeper.writes")}>
-          <InfoTip align="end">{t("keeper.writes_info")}</InfoTip>
+        <Row label={t("keeper.writes")} info={t("keeper.writes_info")}>
           <Switch
             label={t("keeper.writes")}
             checked={s.keeper_writes ?? true}
@@ -83,8 +81,7 @@ export function BackgroundRows() {
       </section>
       <section className="kcard" aria-labelledby="keeper-background">
         <h3 id="keeper-background">{t("keeper.h_background")}</h3>
-        <Row label={t("keeper.background")}>
-          <InfoTip align="end">{t("keeper.background_info")}</InfoTip>
+        <Row label={t("keeper.background")} info={t("keeper.background_info")}>
           <Switch
             label={t("keeper.background")}
             checked={s.enabled}
@@ -152,8 +149,7 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ paused: v })}
           />
         </Row>
-        <Row label={t("keeper.clarity")}>
-          <InfoTip align="end">{t("keeper.clarity_info")}</InfoTip>
+        <Row label={t("keeper.clarity")} info={t("keeper.clarity_info")}>
           <Switch
             label={t("keeper.clarity")}
             checked={s.allow_clarity ?? false}

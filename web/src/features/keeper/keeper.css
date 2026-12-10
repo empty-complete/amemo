@@ -20,6 +20,10 @@
 .keeper-set .settings__row {
   min-height: 3.5rem;
 }
+.keeper-set .settings__ctl {
+  display: flex;
+  flex-wrap: wrap;
+}
 .kcard > .settings__row + .settings__row {
   border-top: 1px solid var(--separator);
 }

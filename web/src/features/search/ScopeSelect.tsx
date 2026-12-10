@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 import { PillSelect } from "../../ui/PillSelect";
 import { SCOPE_CHOICES, type Scope } from "./scope";
+import "./scope.css";
 
 export function ScopeSelect({
   value,

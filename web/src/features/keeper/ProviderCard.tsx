@@ -10,6 +10,8 @@ import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { type Account, type Provider, useAccounts } from "./api";
 
+// a neutral monogram instead of a brand logo; ChatGPT and Claude must not look alike
+const MONOGRAM: Record<string, string> = { claude: "C", chatgpt: "G", openai: "AI", opencode: "OC" };
 const plan = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
 
 function systemLine(t: TFunction, p: Provider) {
@@ -153,7 +155,7 @@ export function ProviderCard({ provider: p }: { provider: Provider }) {
     <section className="kprov" aria-labelledby={head}>
       <header className="kprov__head">
         <span className="kprov__icon" aria-hidden="true">
-          {p.name.charAt(0)}
+          {MONOGRAM[p.id] ?? p.name.charAt(0)}
         </span>
         <span>
           <h4 id={head}>{p.name}</h4>

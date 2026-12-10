@@ -102,11 +102,12 @@ test.describe("English memory map", () => {
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
   });
 
-  test("the author dropdown is as tall as the capture home's controls", async ({ page, isMobile }) => {
+  test("the author dropdown is as tall as the map header buttons", async ({ page, isMobile }) => {
     test.skip(isMobile, "touch screens use 44 px targets");
     await page.goto("./?view=map");
     const select = await page.getByRole("combobox", { name: "Whose records" }).boundingBox();
-    expect(select?.height ?? 0).toBeGreaterThanOrEqual(36);
+    const stats = await page.getByRole("button", { name: "Graph statistics" }).boundingBox();
+    expect(Math.abs((select?.height ?? 0) - (stats?.height ?? 0))).toBeLessThanOrEqual(1);
   });
 
   test("filters open under their button without moving the map", async ({ page, isMobile }) => {

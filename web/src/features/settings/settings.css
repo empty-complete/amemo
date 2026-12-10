@@ -125,8 +125,7 @@
   height: 1.25rem;
   margin: 0;
   border-radius: 999px;
-  background: var(--surface-tertiary);
-  box-shadow: inset 0 0 0 1px var(--separator);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
   cursor: pointer;
   transition: background-color 120ms;
 }
@@ -138,7 +137,7 @@
   width: calc(1.25rem - 4px);
   height: calc(1.25rem - 4px);
   border-radius: 50%;
-  background: var(--surface);
+  background: #fff;
   box-shadow: 0 1px 2px oklch(0% 0 0 / 0.25);
   transition: translate 120ms;
 }
@@ -147,6 +146,13 @@
 }
 .settings__switch input:checked::after {
   translate: 1rem 0;
+  background: var(--press-ink);
+}
+/* the label with its «i» on one line */
+.settings__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
 }
 .settings__switch input:focus-visible {
   outline: 2px solid var(--focus);

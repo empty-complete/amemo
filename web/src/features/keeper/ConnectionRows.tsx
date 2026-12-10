@@ -140,8 +140,7 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
               onSave={(profile) => save.mutate({ slot: "linker", profile })}
             />
           ))}
-        <Row label={t("keeper.independent")}>
-          <InfoTip align="end">{t("keeper.independent_info")}</InfoTip>
+        <Row label={t("keeper.independent")} info={t("keeper.independent_info")}>
           <Switch
             label={t("keeper.independent")}
             checked={connections.independent_review}
