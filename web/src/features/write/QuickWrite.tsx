@@ -401,7 +401,7 @@ export function QuickWrite({
   // the line under the field names what @ marks by the kind chosen in Settings (person by default)
   const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
   const hintId = useId();
-  useAutoGrow(field, draft?.text, home ? 1 : 3, 12);
+  useAutoGrow(field, draft?.text, home ? 1 : 4, 12);
   const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;
   const [caret, setCaret] = useState(0);
   const typed = draft?.text ?? "";
