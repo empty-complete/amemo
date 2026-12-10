@@ -196,6 +196,10 @@ kbd {
   overflow: auto;
   scrollbar-gutter: stable;
 }
+/* the map fills the main area and never scrolls it: no gutter strip at its right edge */
+.main:has(.home) {
+  scrollbar-gutter: auto;
+}
 .main__in {
   max-width: 960px;
   margin: 0 auto;

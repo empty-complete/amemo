@@ -200,3 +200,11 @@
 .keeper-status[data-state="background_error"] .keeper-status__light {
   background: var(--danger);
 }
+.chat-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-sm);
+}
+.chat-empty p {
+  margin: 0;
+}

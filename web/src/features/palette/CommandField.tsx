@@ -176,7 +176,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
                     key={it.id}
                     id={it.id}
                     textValue={it.hit.label ?? it.hit.snippet}
-                    className="palette__opt"
+                    className="palette__opt palette__opt--record"
                   >
                     {it.hit.kind && (
                       <KindChip

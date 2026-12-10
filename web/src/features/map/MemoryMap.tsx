@@ -102,12 +102,13 @@ export function MemoryMap(props: MemoryMapProps) {
     [props.onSelect],
   );
   const [full, setFull] = useState(false);
-  // Esc leaves full screen wherever the focus is; the map's own Esc (clear the selection) runs only outside it
+  // Esc leaves full screen wherever the focus is (its own buttons included)
   useEffect(() => {
     if (!full) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (host.current?.contains(e.target as Node)) return;
+      // the map itself (focused) handles its own Esc in onKey
+      if (e.target === host.current) return;
       e.preventDefault();
       setFull(false);
     };

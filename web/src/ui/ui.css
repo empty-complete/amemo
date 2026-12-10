@@ -204,7 +204,7 @@
   top: calc(100% + 6px);
   left: 0;
   width: max-content;
-  max-width: min(20rem, calc(100vw - 2 * var(--s-md)));
+  max-width: min(24rem, calc(100vw - 2 * var(--s-md)));
   padding: var(--s-xs) var(--s-sm);
   border-radius: var(--radius);
   background: var(--overlay);

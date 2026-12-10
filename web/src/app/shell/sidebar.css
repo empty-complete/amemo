@@ -106,10 +106,12 @@
   .body:has(.main :is(.home, .capture-home)) {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   }
-  .body[data-chat] {
+  .body[data-chat],
+  .body[data-chat]:has(.main :is(.home, .capture-home)) {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
   }
-  .bar__menu {
+  .bar__menu,
+  .sidebar .sidebar__sections {
     display: none;
   }
   /* the column continues into the top bar, as on the capture home before */
@@ -223,6 +225,10 @@
   }
   .sidebar:not([data-open]) {
     display: none;
+  }
+  /* open, the column takes the screen under the bar, so the library tree has room to scroll */
+  .sidebar[data-open] {
+    height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
   }
   .sidebar__top,
   .sidebargrip {

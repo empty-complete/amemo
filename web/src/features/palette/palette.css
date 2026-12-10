@@ -60,8 +60,19 @@
   border-bottom: 0;
   border-radius: var(--radius) var(--radius) 0 0;
 }
-.palette--search .palette__opt {
-  grid-template-columns: fit-content(45%) minmax(0, 1fr) fit-content(35%);
+/* a record: kind on the left, its label with what it is about under it */
+.palette--search .palette__opt--record {
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  row-gap: 0;
+}
+.palette--search .palette__opt--record > .kind {
+  grid-row: span 2;
+}
+.palette--search .palette__opt--record > .palette__meta {
+  grid-column: 2;
+}
+.palette--search .palette__opt--record > .palette__meta:empty {
+  display: none;
 }
 .palette--search .palette__label,
 .palette--search .palette__meta {
