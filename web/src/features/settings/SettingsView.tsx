@@ -442,7 +442,7 @@ function useStrip(current: string) {
       ul.toggleAttribute("data-start", ul.scrollLeft > 1);
       ul.toggleAttribute("data-end", ul.scrollLeft < end - 1);
     };
-    const on = ul.querySelector<HTMLElement>('[aria-current="page"]');
+    const on = ul.querySelector<HTMLElement>(`[data-sec="${current}"]`);
     if (on && ul.scrollWidth > ul.clientWidth) {
       const a = on.getBoundingClientRect();
       const b = ul.getBoundingClientRect();
@@ -501,6 +501,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
               <button
                 type="button"
                 className="setview__sec"
+                data-sec={x.id}
                 aria-current={!query && x.id === current ? "page" : undefined}
                 onClick={() => {
                   setQuery("");
