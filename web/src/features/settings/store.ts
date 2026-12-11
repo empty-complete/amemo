@@ -24,6 +24,9 @@ export const settingsWindow = {
   },
 };
 
+/** The page «Мои виды» inside «Виды атомов»: settingsWindow.open(MY_KINDS). */
+export const MY_KINDS = "kinds/mine";
+
 export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => open);
 
 /** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */

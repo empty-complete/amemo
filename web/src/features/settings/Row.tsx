@@ -1,12 +1,31 @@
 // Строка настройки по образцу настроек Orca: подпись слева, значение справа. hint — только короткая заметка о
-// состоянии (например, «Задано в окружении службы»), не пояснение.
+// состоянии (например, «Задано в окружении службы»); пояснение — info, за «i» рядом с подписью.
 import type { ReactNode } from "react";
+import { InfoTip } from "../../ui/InfoTip";
 
-export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** info — an explanation behind «i» next to the label (not a line under it). */
+export function Row({
+  label,
+  hint,
+  info,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  info?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="settings__row">
       <span>
-        {label}
+        {info ? (
+          <span className="settings__label">
+            {label}
+            <InfoTip>{info}</InfoTip>
+          </span>
+        ) : (
+          label
+        )}
         {hint && <small className="muted">{hint}</small>}
       </span>
       <span className="settings__ctl">{children}</span>

@@ -45,15 +45,18 @@ export function filterSummaries<
 }
 
 /** Original-author class of a sample record, as the service gives it: the sample person is the owner. */
-export function mockAuthor(agent: string | undefined): "owner" | "agent" | "unknown" {
+export function mockAuthor(agent: string | undefined): "owner" | "agent" | "keeper" | "unknown" {
+  if (agent === "model:keeper") return "keeper";
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
 
-/** The All / Mine / AI scope of a request (author=…), applied before the limit like the service does. */
+/** The author scope of a request (author=…), applied before the limit like the service does. */
 function byScope<T extends { author: string }>(items: T[], url: URL): T[] {
   const scope = url.searchParams.get("author");
   if (scope === "mine") return items.filter((i) => i.author === "owner");
-  if (scope === "ai") return items.filter((i) => i.author === "agent");
+  if (scope === "agents") return items.filter((i) => i.author === "agent");
+  if (scope === "keeper") return items.filter((i) => i.author === "keeper");
+  if (scope === "ai") return items.filter((i) => i.author === "agent" || i.author === "keeper");
   return items;
 }
 

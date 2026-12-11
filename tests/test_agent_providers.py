@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from amemo.agents import providers
+from amemo.agents import accounts, providers
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
 
@@ -43,7 +43,7 @@ def test_claude_account_comes_from_auth_status(tmp_path):
                              "'email': 'ann@example.com'}))\n")
     claude = listed(tmp_path)["claude"]
     assert claude["installed"] and claude["client"] == "claude-code"
-    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com"}
+    assert claude["account"] == {"state": "signed_in", "label": "ann@example.com", "plan": None}
 
 
 def test_claude_signed_out_and_api_key_states(tmp_path):
@@ -61,7 +61,7 @@ def test_claude_models_are_aliases_without_an_api_key_and_no_prompt_is_sent(tmp_
     assert not any(m["exact"] for m in out["models"])
 
 
-def test_claude_models_come_from_the_api_with_a_key(tmp_path, monkeypatch):
+def test_claude_models_come_from_the_api_with_an_account_key(tmp_path, monkeypatch):
     tool(tmp_path, "claude", "sys.exit(3)\n")
     seen = {}
 
@@ -70,7 +70,10 @@ def test_claude_models_come_from_the_api_with_a_key(tmp_path, monkeypatch):
         return {"data": [{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5"},
                          {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5"}], "has_more": False}
     monkeypatch.setattr(providers, "_http_json", fake)
-    out = providers.models("claude", env_for(tmp_path, ANTHROPIC_API_KEY="k"))
+    # an ANTHROPIC_API_KEY of the service is not the owner's account: Claude Code stays on the subscription
+    assert providers.models("claude", env_for(tmp_path, ANTHROPIC_API_KEY="ambient"))["source"] == "aliases"
+    providers.reset()
+    out = providers.models("claude", env_for(tmp_path, **{accounts.CLAUDE_KEY: "k"}))
     assert out["source"] == "api"
     assert out["models"][0] == {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "exact": True}
     assert seen["url"].startswith("https://api.anthropic.com/v1/models") and seen["headers"]["x-api-key"] == "k"

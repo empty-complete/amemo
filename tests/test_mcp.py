@@ -61,7 +61,7 @@ def test_tools_list_matches_spec(env, kb, mode):
         async with connect(env, mode=mode) as client:
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
-        assert len(mcp.TOOLS) == 32
+        assert len(mcp.TOOLS) == 33
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}

@@ -1,4 +1,5 @@
-.basepage {
+.basepage,
+.vault-overview {
   display: grid;
   max-width: 64rem;
   gap: var(--s-lg);

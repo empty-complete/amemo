@@ -50,7 +50,7 @@
 .thought-composer {
   display: flex;
   flex-direction: column;
-  min-height: 8.3rem;
+  gap: var(--s-xs);
   padding: 17px 18px 12px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -64,7 +64,6 @@
   width: 100%;
   margin: 0;
   padding: 0 2px;
-  min-height: 4.5rem;
   resize: none;
   color: var(--foreground);
   font: inherit;
@@ -137,7 +136,7 @@
   }
 }
 .capture-loading {
-  min-height: 8.3rem;
+  min-height: 5.75rem;
   border: 1px solid var(--border);
   border-radius: 18px;
 }
@@ -148,7 +147,7 @@
   .shell:has(.capture-home) .bar__search {
     margin-inline: auto 8px;
     height: 32px;
-    width: min(15.5rem, 25vw);
+    width: 22.5rem;
     background: transparent;
     border-color: var(--separator);
     box-shadow: none;

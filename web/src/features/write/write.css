@@ -242,28 +242,6 @@ textarea.fld {
   flex-wrap: wrap;
   gap: var(--s-3xs);
 }
-.tb {
-  min-width: 30px;
-  height: 28px;
-  padding: 0 var(--s-xs);
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.tb:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
-}
-.tb:active {
-  background: var(--surface-tertiary);
-}
-.tb:focus-visible {
-  outline: 2px solid var(--focus);
-}
 /* живой предпросмотр: разметка скрыта вне строки с курсором, вид — как у прочитанного текста (.prose) */
 .cm--edit .cm-lp-h {
   font-weight: 600;
@@ -414,7 +392,7 @@ textarea.fld {
   right: var(--s-md);
   max-width: 520px;
   max-height: calc(100dvh - var(--bar-h) - 2 * var(--s-xs));
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   margin-left: auto;
   border-radius: var(--r-panel);
@@ -424,16 +402,13 @@ textarea.fld {
 }
 .quick__in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
   padding: var(--s-md);
   outline: none;
 }
-.quick__about {
-  justify-self: start;
-}
 .quick__text {
   width: 100%;
-  min-height: 5.5rem;
   padding: var(--s-xs) 0;
   border: 0;
   background: transparent;
@@ -442,6 +417,9 @@ textarea.fld {
   font-size: var(--t-body);
   line-height: 1.5;
   resize: none;
+  overflow-y: hidden;
+  /* the height follows the text (useAutoGrow): short, never on reduced motion (app.css) */
+  transition: height var(--dur-micro) var(--ease);
 }
 .quick__text:focus-visible {
   outline: 0;
@@ -530,6 +508,7 @@ textarea.fld {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
+  min-width: 0;
 }
 .quick__foot .pillbtn {
   margin-left: auto;
@@ -686,14 +665,12 @@ textarea.fld {
   display: block;
   width: 100%;
 }
-/* почему вид такой: мелко рядом с плашкой вида */
-.quick__why {
+/* in the capture sheet the list flows under the field, so the sheet grows to show it instead of scrolling */
+.quick .suggest {
+  position: static;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: var(--t-meta);
+  max-width: none;
+  margin-top: var(--s-2xs);
 }
 /* PDF в окне выбора источника листается сам: страницы рисуются только рядом с видимой частью */
 .pick__preview:has(.pdf) {
@@ -752,8 +729,30 @@ textarea.fld {
   border-color: var(--separator);
   background: var(--field-background);
 }
-.quick__hint {
-  margin: 0;
+/* «Сохранено на устройстве» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая */
+.quick__saved {
+  align-self: center;
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
   color: var(--muted);
   font-size: var(--t-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.quick__foot .quick__saved + .pillbtn {
+  margin-left: 0;
+}
+/* a phone has no room for the words beside the buttons: the status stays for screen readers */
+@media (max-width: 30rem) {
+  .quick__saved {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .quick__foot .quick__saved + .pillbtn {
+    margin-left: auto;
+  }
 }

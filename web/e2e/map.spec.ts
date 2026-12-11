@@ -102,20 +102,15 @@ test.describe("English memory map", () => {
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
   });
 
-  test("All / Mine / AI is as tall as the capture home's controls", async ({ page, isMobile }) => {
+  test("the author dropdown is as tall as the map header buttons", async ({ page, isMobile }) => {
     test.skip(isMobile, "touch screens use 44 px targets");
     await page.goto("./?view=map");
-    const group = await page.getByRole("radiogroup", { name: "Author" }).boundingBox();
-    expect(group?.height ?? 0).toBeGreaterThanOrEqual(36);
-    const label = await page
-      .getByRole("radiogroup", { name: "Author" })
-      .locator("label")
-      .first()
-      .boundingBox();
-    expect(label?.height ?? 0).toBeGreaterThanOrEqual(30);
+    const select = await page.getByRole("combobox", { name: "Whose records" }).boundingBox();
+    const stats = await page.getByRole("button", { name: "Graph statistics" }).boundingBox();
+    expect(Math.abs((select?.height ?? 0) - (stats?.height ?? 0))).toBeLessThanOrEqual(1);
   });
 
-  test("filters open in a panel on the right without moving the map", async ({ page }) => {
+  test("filters open under their button without moving the map", async ({ page, isMobile }) => {
     await page.goto("./?view=map");
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
@@ -126,12 +121,16 @@ test.describe("English memory map", () => {
     const filters = page.getByRole("region", { name: "Memory Map filters" });
     await expect(filters).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(before);
-    // the panel slides in from the right; measure where it rests
+    // measure where the panel rests after its short fade
     await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    // it opens under its button, right edges aligned (on a phone it spans the stage under the button)
     const panel = await filters.boundingBox();
-    const stage = await page.locator(".home__stage").boundingBox();
-    if (!panel || !stage) throw new Error("no layout");
-    expect(Math.abs(panel.x + panel.width - (stage.x + stage.width))).toBeLessThan(1);
+    const button = await page.getByRole("button", { name: "Filters", exact: true }).boundingBox();
+    if (!panel || !button) throw new Error("no layout");
+    expect(panel.y).toBeGreaterThanOrEqual(button.y + button.height);
+    expect(panel.y - (button.y + button.height)).toBeLessThanOrEqual(8);
+    if (isMobile) return;
+    expect(Math.abs(panel.x + panel.width - (button.x + button.width))).toBeLessThanOrEqual(2);
   });
 });
 

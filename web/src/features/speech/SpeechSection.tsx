@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { InfoTip } from "../../ui/InfoTip";
 import { errorCode, installSpeech, type SpeechSettings, setSpeech, speechSettings } from "./api";
 import "./speech.css";
 
@@ -12,6 +13,7 @@ export function SpeechSection() {
     refetchInterval: (query) => (query.state.data?.downloading ? 1200 : false),
   });
   const [custom, setCustom] = useState("");
+  const languageId = useId();
   const update = (state: SpeechSettings) => {
     client.setQueryData(speechSettings.queryKey, state);
   };
@@ -25,10 +27,13 @@ export function SpeechSection() {
   const blocked = working || !!s.downloading || !s.runtime;
   return (
     <div className="speech-settings">
-      <p className="muted">{t("speech.privacy")}</p>
-      <label className="speech-settings__language">
-        {t("speech.language")}{" "}
+      <div className="speech-settings__language">
+        <span className="speech-settings__name">
+          <label htmlFor={languageId}>{t("speech.language")}</label>
+          <InfoTip>{t("speech.privacy")}</InfoTip>
+        </span>
         <select
+          id={languageId}
           className="fld"
           value={s.language}
           disabled={working}
@@ -38,7 +43,7 @@ export function SpeechSection() {
           <option value="ru">Русский</option>
           <option value="en">English</option>
         </select>
-      </label>
+      </div>
       {!s.runtime && <p role="status">{t("speech.errors.speech_runtime_missing")}</p>}
       <ul className="speech-settings__models">
         {s.models.map((m) => (

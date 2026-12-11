@@ -90,11 +90,11 @@
     opacity 160ms ease-out,
     translate 160ms ease-out;
 }
+/* both panels open under their button, right edges aligned (anchor.ts sets top, right and the limits) */
 .home__stats:not([hidden]) {
-  top: var(--s-sm);
-  left: var(--s-md);
-  width: min(34rem, calc(100% - 2 * var(--s-md)));
-  max-height: calc(100% - 2 * var(--s-sm));
+  top: var(--s-xs);
+  right: var(--s-md);
+  width: 34rem;
 }
 @starting-style {
   .home__overlay:not([hidden]) {
@@ -110,16 +110,13 @@
   }
 }
 .home__filter-panel:not([hidden]) {
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(20rem, 100%);
-  border-width: 0 0 0 1px;
-  border-radius: 0;
+  top: var(--s-xs);
+  right: var(--s-md);
+  width: 20rem;
 }
 @starting-style {
   .home__filter-panel:not([hidden]) {
-    translate: 12px 0;
+    translate: 0 -6px;
   }
 }
 .home__label {
@@ -142,7 +139,12 @@
   color: var(--map-muted);
   font-size: var(--t-label);
 }
+/* wrapped chips read as separate pills: no separator lines at the start of a row */
+.home__filters .toggle-button-group__separator {
+  display: none;
+}
 .home__filters {
+  gap: var(--s-3xs);
   flex-wrap: wrap;
   background: color-mix(in oklab, var(--map-bg) 70%, transparent);
   border-radius: var(--radius);
@@ -273,7 +275,7 @@
 }
 @media (pointer: coarse) {
   .home__actions button,
-  .home__author,
+  .home__actions .scopesel,
   .home__reset,
   .home__chip,
   .home__scope .pillsel,
@@ -294,40 +296,6 @@
   }
 }
 
-/* All / Mine / AI: one segmented control above the shared map */
-.home__author {
-  display: inline-flex;
-  align-items: stretch;
-  min-height: 36px;
-  border: 1px solid var(--line, currentColor);
-  border-radius: 999px;
-  padding: 2px;
-  gap: 2px;
-}
-.home__author label {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 16px;
-  border-radius: 999px;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.home__author label[data-checked] {
-  background: var(--accent-soft, color-mix(in srgb, currentColor 14%, transparent));
-  font-weight: 600;
-}
-.home__author input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  margin: 0;
-  cursor: pointer;
-}
-.home__author label:has(input:focus-visible) {
-  outline: 2px solid var(--focus, Highlight);
-  outline-offset: 1px;
-}
 .home__stats dl {
   justify-self: stretch;
   display: grid;

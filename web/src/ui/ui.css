@@ -171,3 +171,68 @@
   color: var(--muted);
   pointer-events: none;
 }
+
+/* кружок «i» с пояснением (InfoTip): всплывает по наведению, фокусу и нажатию */
+.infotip {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
+.infotip__btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: help;
+  transition:
+    background-color var(--dur-micro) var(--ease),
+    color var(--dur-micro) var(--ease);
+}
+.infotip__btn:hover,
+.infotip[data-open] .infotip__btn {
+  background: var(--surface-secondary);
+  color: var(--foreground);
+}
+/* closed, the bubble takes no room at all (a hidden absolute box would still widen a scrolling sheet); the text
+   stays in the DOM for aria-describedby */
+.infotip__text {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 6px);
+  left: 0;
+  display: none;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 2 * var(--s-md)));
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  box-shadow: var(--overlay-shadow);
+  font-size: var(--t-meta);
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: start;
+  white-space: normal;
+  transition: opacity var(--dur-micro) var(--ease);
+}
+.infotip[data-place="above"] .infotip__text {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.infotip[data-align="end"] .infotip__text {
+  left: auto;
+  right: 0;
+}
+.infotip[data-open] .infotip__text {
+  display: block;
+}
+@starting-style {
+  .infotip[data-open] .infotip__text {
+    opacity: 0;
+  }
+}

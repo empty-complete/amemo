@@ -106,6 +106,12 @@ const paths = {
       <path d="M2 9.5h3.4l.8 1.5h3.6l.8-1.5H14" />
     </>
   ),
+  refresh: (
+    <>
+      <path d="M13.2 8a5.2 5.2 0 1 1-1.5-3.7" />
+      <path d="M12.4 1.8v2.8H9.6" />
+    </>
+  ),
   history: (
     <>
       <path d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8" />
@@ -150,6 +156,12 @@ const paths = {
   ),
   ruler: <path d="m2.4 10.6 8.2-8.2 3 3-8.2 8.2Zm2.6-2.6 1.4 1.4M7 6l1.4 1.4M9 4l1.4 1.4" />,
   text: <path d="M3 4.5h10M3 8h10M3 11.5h6" />,
+  info: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M8 7.2v3.6M8 5.1v.1" />
+    </>
+  ),
   shield: <path d="M8 2 3 4v4c0 3 2.2 5 5 6 2.8-1 5-3 5-6V4Z" />,
 } as const;
 

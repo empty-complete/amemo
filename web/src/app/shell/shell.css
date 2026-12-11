@@ -61,6 +61,7 @@
   text-decoration: none;
 }
 .bar__searchwrap,
+.bar__combo,
 .bar__system {
   display: contents;
 }
@@ -69,7 +70,7 @@
   align-items: center;
   gap: var(--s-xs);
   height: 36px;
-  width: min(330px, 40vw);
+  width: 22.5rem;
   min-width: 0;
   margin-inline: auto;
   padding: 0 var(--s-sm);
@@ -87,6 +88,15 @@
   outline: 2px solid var(--focus);
   outline-offset: 0;
   background: var(--surface);
+}
+/* open: the field and its list are one frame; the field's lower corners give way to the list */
+.bar .bar__combo[data-open] .bar__search,
+.bar .bar__combo[data-open] .bar__search:hover {
+  outline: 0;
+  border-color: var(--border);
+  border-bottom-color: var(--separator);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--overlay);
 }
 .bar__search input {
   all: unset;
@@ -142,10 +152,6 @@
 .sidebar a:active {
   background: var(--surface-tertiary);
 }
-.sidebar .newf:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
 .iconbtn {
   display: inline-grid;
   place-items: center;
@@ -184,6 +190,11 @@ kbd {
 }
 .main {
   overflow: auto;
+  scrollbar-gutter: stable;
+}
+/* the map fills the main area and never scrolls it: no gutter strip at its right edge */
+.main:has(.home) {
+  scrollbar-gutter: auto;
 }
 .main__in {
   max-width: 960px;
@@ -250,25 +261,6 @@ kbd {
   border-top: 1px solid var(--separator);
   padding-top: var(--s-sm);
 }
-.sidebar .newf {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  padding: var(--s-2xs) var(--s-sm);
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--t-meta);
-  color: var(--muted);
-  cursor: pointer;
-  justify-self: start;
-  border-radius: 6px;
-}
-.sidebar .newf:hover {
-  color: var(--foreground);
-  background: var(--surface-secondary);
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -457,13 +449,16 @@ kbd {
 }
 /* пустое место панели — тоже цель: правая кнопка (новая заметка, папка) и перенос в корень */
 .ftree {
-  flex: 1 0 auto;
+  flex: 1 1 0;
+  min-height: 0;
   display: grid;
   align-content: start;
   gap: var(--s-3xs);
   border-radius: 8px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
-/* разделы колонки, библиотека и ссылки под ней прокручиваются одним блоком над закреплённым профилем */
+/* разделы колонки и библиотека над закреплённым профилем; прокрутка целиком — только в очень низком окне */
 .sidebar__content {
   display: flex;
   flex: 1 1 auto;
@@ -491,7 +486,7 @@ kbd {
   top: 0;
   z-index: 1;
   padding: var(--s-3xs) var(--s-xs);
-  background: var(--surface);
+  background: var(--sidebar);
   color: var(--muted);
   font-size: var(--t-meta);
 }
@@ -577,20 +572,25 @@ kbd {
   outline-offset: 1px;
 }
 
+/* Keeper panel: pinned to the right edge for the full height under the bar; its width is dragged and remembered
+   (--keeper-w). The content on the left keeps its own layout. In a narrow window it is a sheet over the screen. */
 .agent-chat-panel {
+  position: relative;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
-  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--separator);
   background: var(--surface);
 }
 @media (max-width: 60rem) {
-  .body[data-chat] > .main,
+  .body[data-chat] > .agent-chat-panel {
+    position: fixed;
+    z-index: 40;
+    inset: var(--bar-h) 0 var(--status-height, 0px);
+    border-left: 0;
+    overscroll-behavior: contain;
+    box-shadow: var(--overlay-shadow);
+  }
   .body[data-chat] > .sidebar {
     display: none;
-  }
-  .body[data-chat] > .agent-chat-panel {
-    display: block;
-    min-height: calc(100dvh - var(--bar-h));
   }
 }

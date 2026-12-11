@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import search from "../../mocks/fixtures/search.json";
@@ -16,31 +16,22 @@ const hit = (i: number, author: string) => ({
   author,
 });
 
-test("one visible All / Mine / AI switch; changing it keeps the query", async () => {
+test("one author dropdown «Все / Мои / Агентов / Хранителя»; changing it keeps the query", async () => {
   const { router } = await renderWithApp(
     <SearchResults params={p("погрешность")} />,
     "/search?q=погрешность",
   );
-  const scope = await screen.findByRole("group", { name: "Чьи записи" });
-  const options = screen.getAllByRole("radio");
-  expect(options.map((o) => o.closest("label")?.textContent)).toEqual(["Все", "Мои", "ИИ"]);
-  expect(screen.getByRole("radio", { name: "Все" })).toBeChecked();
-  expect(scope).toBeVisible();
-  await userEvent.click(screen.getByRole("radio", { name: "Мои" }));
+  const scope = await screen.findByRole("combobox", { name: "Чьи записи" });
+  expect(screen.queryAllByRole("radio")).toEqual([]);
+  expect(
+    within(scope)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Все", "Мои", "Агентов", "Хранителя"]);
+  expect(scope).toHaveValue("");
+  await userEvent.selectOptions(scope, "keeper");
   await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ q: "погрешность", author: "mine" }),
-  );
-});
-
-test("arrow keys move the scope without a mouse", async () => {
-  const { router } = await renderWithApp(
-    <SearchResults params={p("погрешность")} />,
-    "/search?q=погрешность",
-  );
-  screen.getByRole("radio", { name: "Все" }).focus();
-  await userEvent.keyboard("{ArrowRight}");
-  await waitFor(() =>
-    expect(router.state.location.search).toMatchObject({ q: "погрешность", author: "mine" }),
+    expect(router.state.location.search).toMatchObject({ q: "погрешность", author: "keeper" }),
   );
 });
 
@@ -49,7 +40,7 @@ test("the scope goes to the service, and each row names its author", async () =>
   server.use(
     http.get("/api/v1/search", ({ request }) => {
       asked.push(new URL(request.url).searchParams.get("author"));
-      const items = [hit(1, "owner"), hit(2, "agent"), hit(3, "person"), hit(4, "unknown")];
+      const items = [hit(1, "owner"), hit(2, "agent"), hit(3, "keeper"), hit(4, "person"), hit(5, "unknown")];
       return HttpResponse.json({ ...search, candidate_count: items.length, items });
     }),
   );
@@ -58,11 +49,12 @@ test("the scope goes to the service, and each row names its author", async () =>
   expect(asked).toEqual(["mine"]);
   expect(rows.map((r) => r.querySelector(".search-author")?.textContent)).toEqual([
     "Моя",
-    "ИИ",
+    "Агент",
+    "Хранитель",
     "Другой человек",
     "Автор неизвестен",
   ]);
-  expect(screen.getByRole("radio", { name: "Мои" })).toBeChecked();
+  expect(screen.getByRole("combobox", { name: "Чьи записи" })).toHaveValue("mine");
 });
 
 test("Mine shows recent personal records before a query", async () => {
@@ -102,4 +94,12 @@ test("empty Mine offers to search the whole base with the same query", async () 
   await userEvent.click(await screen.findByRole("button", { name: "Искать во всей базе" }));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ q: "редкое" }));
   expect(router.state.location.search).not.toHaveProperty("author", "mine");
+});
+
+// last in the file: its own search may still be answering when the test ends
+test("an older «ИИ» address stays readable in the dropdown", async () => {
+  await renderWithApp(<SearchResults params={p("погрешность", "ai")} />, "/search?q=погрешность&author=ai");
+  const scope = await screen.findByRole("combobox", { name: "Чьи записи" });
+  expect(scope).toHaveValue("ai");
+  expect(within(scope).getByRole("option", { name: "ИИ" })).toBeInTheDocument();
 });

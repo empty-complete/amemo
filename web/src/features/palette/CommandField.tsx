@@ -1,8 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { forwardRef, type KeyboardEvent, useContext, useEffect, useMemo, useState } from "react";
 import {
   ComboBox,
   ComboBoxStateContext,
+  Group,
   Header,
   Input,
   type Key,
@@ -12,13 +14,14 @@ import {
   Popover,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import type { Command } from "../../app/plugin";
 import { registry } from "../../app/registry-instance";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { MOD_KEY } from "../../ui/platform";
-import { recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordList";
 import { readScope } from "../search/scope";
 import "./palette.css";
 
@@ -52,6 +55,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
   const navigate = useNavigate();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   const [text, setText] = useState("");
+  const kinds = useQuery({ ...q.vocab("kind"), staleTime: Number.POSITIVE_INFINITY, retry: false });
   // a leading ! switches the field to Mine; the mark stays visible until removed or Backspace on an empty field
   const [mine, setMine] = useState(false);
   const [hits, setHits] = useState<Hit[]>([]);
@@ -131,7 +135,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
 
   return (
     <ComboBox
-      className="bar__search"
+      className="bar__combo"
       aria-label={t("nav.search")}
       inputValue={text}
       onInputChange={type}
@@ -143,22 +147,25 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
       items={sections}
     >
       <OpenOnHits hits={hits} settled={settled === text} />
-      <Icon name="search" />
-      {mine && (
-        <button
-          type="button"
-          className="bar__scope"
-          aria-label={t("palette.mineRemove")}
-          title={t("search.scopeHint")}
-          onClick={() => setMine(false)}
-        >
-          {t("search.scopeMine")}
-        </button>
-      )}
-      <Input ref={ref} type="search" placeholder={t("nav.search")} onKeyDown={onKeyDown} />
-      <kbd>{MOD_KEY}</kbd>
-      <kbd>K</kbd>
-      <Popover className="palette" placement="bottom start" offset={6}>
+      <Group className="bar__search">
+        <Icon name="search" />
+        {mine && (
+          <button
+            type="button"
+            className="bar__scope"
+            aria-label={t("palette.mineRemove")}
+            title={t("search.scopeHint")}
+            onClick={() => setMine(false)}
+          >
+            {t("search.scope_mine")}
+          </button>
+        )}
+        <Input ref={ref} type="search" placeholder={t("nav.search")} onKeyDown={onKeyDown} />
+        <kbd>{MOD_KEY}</kbd>
+        <kbd>K</kbd>
+      </Group>
+      {/* the list grows out of the field: same width and left edge, no gap, one frame */}
+      <Popover className="palette palette--search" placement="bottom start" offset={-1} containerPadding={8}>
         <ListBox<{ name: string; items: Item[] }> className="palette__list">
           {(section) => (
             <ListBoxSection id={section.name}>
@@ -169,11 +176,22 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
                     key={it.id}
                     id={it.id}
                     textValue={it.hit.label ?? it.hit.snippet}
-                    className="palette__opt"
+                    className="palette__opt palette__opt--record"
                   >
-                    {it.hit.kind && <KindChip kind={it.hit.kind} />}
                     <span className="palette__label">{it.hit.label ?? it.hit.snippet}</span>
-                    <span className="palette__meta">{it.hit.about?.[0]?.label}</span>
+                    {(it.hit.kind || it.hit.about?.[0]?.label) && (
+                      <span className="palette__sub">
+                        {it.hit.kind && (
+                          <KindChip
+                            kind={it.hit.kind}
+                            label={kindLabel(kinds.data, it.hit.kind, i18n.language)}
+                          />
+                        )}
+                        {it.hit.about?.[0]?.label && (
+                          <span className="palette__meta">{it.hit.about[0].label}</span>
+                        )}
+                      </span>
+                    )}
                   </ListBoxItem>
                 ) : (
                   <ListBoxItem key={it.id} id={it.id} textValue={it.cmd.title[lang]} className="palette__opt">

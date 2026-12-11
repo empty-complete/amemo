@@ -10,21 +10,29 @@ import "./base.css";
 const categories = ["atoms", "objects", "links"] as const;
 
 export function BasePage() {
+  const { t } = useTranslation();
+  return (
+    <section className="basepage" aria-labelledby="base-title">
+      <div className="page-head">
+        <h1 id="base-title">{t("nav.base")}</h1>
+      </div>
+      <VaultOverview />
+    </section>
+  );
+}
+
+/** Состав хранилища и служебные сведения: страница /base и раздел настроек «Хранилище». */
+export function VaultOverview() {
   const { t, i18n } = useTranslation();
   const base = useQuery(q.base());
   const counts: Record<string, unknown> | undefined = base.data?.counts;
   const [expanded, setExpanded] = useState(false);
   return (
-    <section className="basepage" aria-labelledby="base-title">
-      <header>
-        <div className="page-head">
-          <h1 id="base-title">{t("nav.base")}</h1>
-        </div>
-        <p className="vault-scope">
-          <span>{t("basepage.scope")}</span>
-          {base.data?.name && <bdi>{base.data.name}</bdi>}
-        </p>
-      </header>
+    <div className="vault-overview">
+      <p className="vault-scope">
+        <span>{t("basepage.scope")}</span>
+        {base.data?.name && <bdi>{base.data.name}</bdi>}
+      </p>
       {base.isError && (
         <RegionState
           state="error"
@@ -56,6 +64,6 @@ export function BasePage() {
         <summary>{t("basepage.details")}</summary>
         {expanded && <VaultDetails base={base.data} />}
       </details>
-    </section>
+    </div>
   );
 }

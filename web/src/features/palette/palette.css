@@ -47,3 +47,66 @@
   font-size: var(--t-meta);
   white-space: nowrap;
 }
+
+/* the search list grows out of the field (CommandField): same width, no gap, square upper corners, one frame */
+.palette--search {
+  overflow-x: hidden;
+  border: 1px solid var(--border);
+  border-top: 0;
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+.palette--search[data-placement="top"] {
+  border-top: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+/* a record: its label on the first line, so every title starts at one edge; the kind and what it is about under it */
+.palette--search .palette__opt--record {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 2px;
+}
+.palette__sub {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.palette--search .palette__label,
+.palette--search .palette__meta {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.palette--search .palette__meta {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* the kind reads as a quiet tag in the second line: its dot carries the family, no wash */
+.palette--search .palette__sub > .kind {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: block;
+  height: auto;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* beside what the record is about the kind keeps at most half the line; alone it takes all of it */
+.palette--search .palette__sub > .kind:not(:only-child) {
+  max-width: 50%;
+}
+.palette--search .palette__sub > .kind::before {
+  display: inline-block;
+  margin-inline-end: 6px;
+  vertical-align: 1px;
+}
+.palette--search .palette__sub > .kind + .palette__meta::before {
+  content: "·";
+  margin-inline-end: var(--s-xs);
+}

@@ -1,17 +1,102 @@
-/* «Настройки → Хранитель»: те же строки settings__row, подзаголовки разделов — как у групп настроек */
+/* «Настройки → Хранитель» по образцу Orca: карточки с теми же строками settings__row */
 .keeper-set {
   display: grid;
+  gap: var(--s-md);
 }
-.keeper-set h3 {
-  margin: var(--s-md) 0 var(--s-3xs);
+.kcard,
+.kprov {
+  display: grid;
+  padding: var(--s-sm) var(--s-md) var(--s-2xs);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.keeper-set .settings__ctl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.kcard > .settings__row + .settings__row,
+.kacc,
+.kprov__add,
+.keeper-set__runs {
+  border-top: 1px solid var(--separator);
+}
+.keeper-set__head,
+.kprov__head,
+.kacc,
+.kacc__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs) var(--s-sm);
+  align-items: center;
+  justify-content: space-between;
+}
+.keeper-set__pick {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+}
+.kprov {
+  gap: var(--s-2xs);
+  padding-block: var(--s-sm);
+}
+.kprov__head {
+  justify-content: start;
+  flex-wrap: nowrap;
+}
+.kprov__head h4 {
+  margin: 0;
   font-size: var(--t-label);
   font-weight: 600;
 }
-.keeper-set__why {
-  margin: var(--s-3xs) 0;
+.keeper-set__head > h3 {
+  margin: 0;
+}
+.keeper-set__head > span {
+  display: flex;
+}
+.kprov__desc,
+.kacc__line,
+.kprov__note {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  overflow-wrap: anywhere;
+}
+.kprov__list {
+  display: grid;
+  margin: var(--s-xs) 0 0;
   padding: 0;
   list-style: none;
+}
+.kacc {
+  padding: var(--s-2xs) 0;
+  font-size: var(--t-label);
+}
+.kacc__main,
+.kprov__add {
+  display: grid;
+  gap: var(--s-2xs);
+  min-width: 0;
+}
+.kacc__acts {
+  gap: var(--s-2xs);
+}
+.kacc__badge {
+  padding: 1px var(--s-xs);
+  border-radius: 999px;
+  background: var(--press);
+  color: var(--press-ink);
   font-size: var(--t-meta);
+}
+.kprov__add {
+  padding-top: var(--s-xs);
+  font-size: var(--t-label);
+}
+.kprov__btns {
+  display: flex;
+  gap: var(--s-xs);
+}
+.kprov > button {
+  justify-self: start;
 }
 .keeper-set__detail code {
   white-space: pre-wrap;
@@ -31,8 +116,4 @@
 .keeper-set__runs li {
   display: grid;
   gap: var(--s-3xs);
-}
-/* строки внутри вкладки разделены одной линией, как в остальных разделах настроек */
-.keeper-set > .settings__row + .settings__row {
-  border-top: 1px solid var(--separator);
 }

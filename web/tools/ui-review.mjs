@@ -1,0 +1,674 @@
+// Снимки настоящего приложения для визуальной проверки перед выпуском (человеком или моделью): служба и собранный
+// интерфейс на русском образце (tools/seed_sample.py). Снимаются состояния, а не только страницы: ввод в поле
+// записи, подсказки @ # [[, панели карты, выпадающий поиск, настройки по разделам, колонка, меню в узком окне.
+// Рядом с PNG — замеры в JSON: высота поля по нажатиям, якоря панелей, сдвиги разметки, полосы прокрутки, фоны.
+// Запуск из web/: node tools/ui-review.mjs <адрес службы> <light|dark> <desktop|phone> [папка]
+// Визуальные различия не роняют прогон; падает он, только если сцена не нашла свой элемент (тогда рядом
+// failed-<сцена>.png, а остальные сцены всё равно снимаются).
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "@playwright/test";
+
+const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
+const theme = process.argv[3] ?? "light";
+const viewportName = process.argv[4] ?? "desktop";
+const out = process.argv[5] ?? join(tmpdir(), "ui-review");
+const here = dirname(fileURLToPath(import.meta.url));
+const VIEWPORTS = {
+  desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
+  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 },
+};
+const device = VIEWPORTS[viewportName];
+if (!device) throw new Error(`нет размера окна ${viewportName}: ${Object.keys(VIEWPORTS).join(", ")}`);
+if (!["light", "dark"].includes(theme)) throw new Error(`нет темы ${theme}: light, dark`);
+const phone = viewportName === "phone";
+const TIMEOUT = 15_000;
+
+const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
+const t = (key) => {
+  const s = key.split(".").reduce((o, k) => o?.[k], dict);
+  if (typeof s !== "string") throw new Error(`нет перевода ${key}`);
+  return s;
+};
+
+mkdirSync(out, { recursive: true });
+// Playwright прячет полосы прокрутки в безголовом Chromium; здесь они нужны — их видимость и сдвиг меряем
+const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+const api = await browser.newContext();
+const find = async (q) => {
+  const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
+  const hit = (await r.json()).items.find((x) => (x.label ?? "").startsWith(q));
+  if (!hit) throw new Error(`образец: нет записи «${q}»`);
+  return hit.ref;
+};
+
+const report = { theme, viewport: viewportName, size: device.viewport, scenes: [], failed: [], skipped: [] };
+const backgrounds = [];
+const anchors = {};
+const layoutShift = [];
+let textareaHeights = null;
+let counter = 0;
+
+async function newPage(storage = {}) {
+  const ctx = await browser.newContext({ ...device, colorScheme: theme, locale: "ru-RU" });
+  await ctx.addInitScript(
+    ([th, extra]) => {
+      try {
+        localStorage.setItem("amemo.locale", "ru");
+        localStorage.setItem("amemo.theme", th);
+        for (const [k, v] of Object.entries(extra)) localStorage.setItem(k, v);
+      } catch {
+        // без хранилища тема и язык — по умолчанию
+      }
+    },
+    [theme, storage],
+  );
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(TIMEOUT);
+  return page;
+}
+
+async function open(page, path, settle = 1200) {
+  await page.goto(base + path);
+  await page.locator(".shell").waitFor();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(settle);
+}
+
+const anchor = (b, p) =>
+  b && p
+    ? {
+        button: b,
+        panel: p,
+        gapBelowButton: Math.round((p.y - (b.y + b.height)) * 10) / 10,
+        leftDelta: Math.round((p.x - b.x) * 10) / 10,
+        rightDelta: Math.round((p.x + p.width - (b.x + b.width)) * 10) / 10,
+      }
+    : { button: b, panel: p };
+
+const box = async (locator) => {
+  const b = await locator.boundingBox();
+  return (
+    b && { x: Math.round(b.x * 10) / 10, y: Math.round(b.y * 10) / 10, width: b.width, height: b.height }
+  );
+};
+
+// общие замеры каждой сцены: полоса прокрутки, левый край main, ширина документа, фоны
+const probe = (page) =>
+  page.evaluate(() => {
+    const se = document.scrollingElement ?? document.documentElement;
+    const main = document.querySelector("main");
+    const bar = (el) => {
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const width =
+        el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+      return { width, overflowY: cs.overflowY, scrollable: el.scrollHeight > el.clientHeight + 1 };
+    };
+    const bg = (selector) => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return cs.backgroundImage && cs.backgroundImage !== "none"
+        ? `${cs.backgroundColor} ${cs.backgroundImage}`
+        : cs.backgroundColor;
+    };
+    const r = main?.getBoundingClientRect();
+    const first = main?.firstElementChild?.getBoundingClientRect();
+    const docBar = window.innerWidth - document.documentElement.clientWidth;
+    const mainBar = bar(main);
+    return {
+      verticalScrollbar: docBar > 0 || (mainBar?.width ?? 0) > 0,
+      documentScrollbarWidth: docBar,
+      mainScrollbar: mainBar,
+      mainLeft: r ? Math.round(r.left * 10) / 10 : null,
+      mainWidth: r ? Math.round(r.width * 10) / 10 : null,
+      mainContentLeft: first ? Math.round(first.left * 10) / 10 : null,
+      scrollWidth: se.scrollWidth,
+      clientWidth: se.clientWidth,
+      backgrounds: {
+        html: getComputedStyle(document.documentElement).backgroundColor,
+        body: getComputedStyle(document.body).backgroundColor,
+        shell: bg(".shell"),
+        main: bg("main"),
+        mapWindow: bg(".memory-map-window"),
+        mapCanvas: bg(".memory-map"),
+        homeStage: bg(".home__stage"),
+        home: bg(".home"),
+        homeHead: bg(".home__head"),
+      },
+    };
+  });
+
+/** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
+async function shot(page, scene, extra = {}) {
+  counter++;
+  const file = `${scene}-${theme}-${viewportName}.png`;
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: join(out, file) });
+  const measured = await probe(page);
+  const { backgrounds: bgs, ...layout } = measured;
+  report.scenes.push({ scene, file, url: page.url().replace(base, ""), ...layout, ...extra });
+  backgrounds.push({ scene, ...bgs });
+  console.log(file);
+  return measured;
+}
+
+async function openMenu(page) {
+  await page.locator(".bar__menu").click();
+  await page.locator("#sidebar[data-open]").waitFor();
+  await page.waitForTimeout(400);
+}
+
+async function openSettings(page) {
+  if (phone) await openMenu(page);
+  await page.locator(".profile-link").click();
+  await page.locator(".setwin .setview").waitFor();
+  await page.waitForTimeout(500);
+}
+
+const lines = [
+  "Проверить В-2 после ночи с инеем",
+  "Сравнить с психрометром в 8:00",
+  "Записать расхождение в журнал",
+  "Если больше 10 % — снять датчик",
+  "Обсудить обогрев корпуса",
+  "Вернуться к мачте после ветра",
+];
+
+async function typeMeasured(page, field, samples, text, line) {
+  for (const ch of text) {
+    if (ch === "\n") await page.keyboard.press("Enter");
+    else await page.keyboard.type(ch);
+    const b = await box(field);
+    const inner = await field.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    samples.push({ step: samples.length + 1, key: ch === "\n" ? "Enter" : ch, line, ...b, ...inner });
+  }
+}
+
+function jumps(samples) {
+  const found = [];
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1];
+    const b = samples[i];
+    const dh = b.height - a.height;
+    const dy = b.y - a.y;
+    if (Math.abs(dh) > 0.5 || Math.abs(dy) > 0.5)
+      found.push({ step: b.step, key: b.key, line: b.line, dHeight: dh, dY: dy, height: b.height, y: b.y });
+  }
+  return found;
+}
+
+/** Клавиши: высота строк и промежутки между клавишами одного сочетания. */
+const hotkeyMetrics = (page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll(".settings__keys tr")];
+    return rows.map((tr) => {
+      const keys = [...tr.querySelectorAll("kbd")].map((k) => k.getBoundingClientRect());
+      const gaps = keys.slice(1).map((k, i) => Math.round((k.left - keys[i].right) * 10) / 10);
+      return {
+        label: tr.cells[0]?.textContent,
+        keys: [...tr.querySelectorAll("kbd")].map((k) => k.textContent),
+        height: tr.getBoundingClientRect().height,
+        gaps,
+      };
+    });
+  });
+
+/** Настройки → Хранилище: раскрытие «Служебных сведений» не сдвигает раздел (место под полосу зарезервировано). */
+async function storageShift(page) {
+  const body = page.locator(".setwin .setview__body");
+  const measure = () =>
+    body.evaluate((el) => {
+      const section = el.querySelector("section");
+      return {
+        bodyClientWidth: el.clientWidth,
+        bodyScrollHeight: el.scrollHeight,
+        bodyClientHeight: el.clientHeight,
+        horizontalOverflow: el.scrollWidth > el.clientWidth + 1,
+        sectionLeft: section?.getBoundingClientRect().left ?? null,
+        sectionWidth: section?.getBoundingClientRect().width ?? null,
+      };
+    });
+  const summary = body.locator("details > summary").first();
+  if (!(await summary.count())) return;
+  const before = await measure();
+  await summary.click();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(1000);
+  const after = await measure();
+  layoutShift.push({
+    control: "settings-storage-details",
+    label: ((await summary.textContent()) ?? "").trim(),
+    before,
+    after,
+    sectionLeftShift: (after.sectionLeft ?? 0) - (before.sectionLeft ?? 0),
+    sectionWidthChange: (after.sectionWidth ?? 0) - (before.sectionWidth ?? 0),
+    horizontalOverflow: after.horizontalOverflow,
+  });
+  await shot(page, "12-settings-storage-details");
+  await summary.click();
+  await page.waitForTimeout(300);
+}
+
+const scenes = {
+  // 1. главная — пустое поле записи
+  async "01-capture-empty"(page) {
+    await open(page, "/ui/");
+    await page.locator("textarea[data-home-input]").waitFor();
+    await shot(page, "01-capture-empty");
+  },
+  // 2. ввод мысли: одна строка, затем шесть; высота поля по каждому нажатию
+  async "02-capture-typing"(page) {
+    await open(page, "/ui/");
+    const field = page.locator("textarea[data-home-input]");
+    await field.click();
+    const samples = [];
+    const start = await box(field);
+    samples.push({ step: 0, key: null, line: 0, ...start });
+    await typeMeasured(page, field, samples, lines[0], 1);
+    await page.waitForTimeout(600);
+    await shot(page, "02-capture-one-line");
+    for (let i = 1; i < lines.length; i++) await typeMeasured(page, field, samples, `\n${lines[i]}`, i + 1);
+    await page.waitForTimeout(600);
+    await shot(page, "02-capture-six-lines");
+    // up to twelve lines the field grows; past them it scrolls inside
+    for (let i = 0; i < 8; i++) await typeMeasured(page, field, samples, `\nСтрока ${i + 7}`, i + 7);
+    await page.waitForTimeout(600);
+    await shot(page, "02-capture-fourteen-lines", {
+      field: await field.evaluate((el) => ({
+        height: el.getBoundingClientRect().height,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        overflowY: getComputedStyle(el).overflowY,
+        lineHeight: getComputedStyle(el).lineHeight,
+      })),
+    });
+    const found = jumps(samples);
+    textareaHeights = {
+      viewport: device.viewport,
+      start,
+      end: samples.at(-1),
+      heightChanges: found,
+      monotonic: samples.every((x, i) => i === 0 || x.height >= samples[i - 1].height - 0.5),
+      topMoved: samples.some((x) => Math.abs(x.y - start.y) > 0.5),
+      samples,
+    };
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.press("Backspace");
+    await page.waitForTimeout(800);
+  },
+  // 2b. пояснение под «i» у поля записи
+  async "02-capture-info"(page) {
+    await open(page, "/ui/");
+    const tip = page.locator(".thought-composer .infotip__btn");
+    await tip.hover();
+    await page.locator(".thought-composer .infotip[data-open] .infotip__text").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "02-capture-info", { tip: await box(page.locator(".thought-composer .infotip__text")) });
+  },
+  // 3. быстрая запись: подсказки @, # и [[
+  async "03-quick-suggestions"(page) {
+    // в образце нет людей — @ отмечает датчики, чтобы список подсказок было что показать
+    const quick = page.locator(".quick textarea");
+    const list = page.locator(".quick [role=listbox].suggest");
+    const cases = [
+      ["03-quick-mention", "Проверить @"],
+      ["03-quick-tag", "Иней на корпусе #"],
+      ["03-quick-link", "См. [[Дат"],
+    ];
+    for (const [name, text] of cases) {
+      await open(page, "/ui/?view=map", 800);
+      await page.locator(".bar__write").click();
+      await quick.waitFor();
+      await quick.click();
+      await page.keyboard.type(text, { delay: 40 });
+      await list.locator("[role=option]").first().waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, name, { options: await list.locator("[role=option]").count() });
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(600);
+    }
+  },
+  // 4. карта памяти по умолчанию
+  async "04-map"(page) {
+    await open(page, "/ui/?view=map", 4500);
+    await page.locator(".memory-map").waitFor();
+    await shot(page, "04-map");
+  },
+  // 5. карта со «Статистикой графа»; якоря кнопки и панели
+  async "05-map-stats"(page) {
+    await open(page, "/ui/?view=map", 3000);
+    const button = page.getByRole("button", { name: t("roles.stats"), exact: true });
+    await button.click();
+    const panel = page.locator(".home__stats");
+    await panel.waitFor();
+    await page.waitForTimeout(800);
+    anchors.stats = anchor(await box(button), await box(panel));
+    await shot(page, "05-map-stats");
+  },
+  // 6. карта с открытыми фильтрами
+  async "06-map-filters"(page) {
+    await open(page, "/ui/?view=map", 3000);
+    const button = page.getByRole("button", { name: t("filters.title"), exact: true });
+    await button.click();
+    const panel = page.locator(".home__filter-panel");
+    await panel.waitFor();
+    await page.waitForTimeout(600);
+    anchors.filters = anchor(await box(button), await box(panel));
+    await shot(page, "06-map-filters");
+  },
+  // 7. карта во весь экран
+  async "07-map-fullscreen"(page) {
+    await open(page, "/ui/?view=map", 3000);
+    await page.getByRole("button", { name: t("map.full"), exact: true }).click();
+    await page.locator(".memory-map-window[data-full]").waitFor();
+    await page.waitForTimeout(2000);
+    anchors.fullscreen = await page.evaluate(() => {
+      const shown = (sel) =>
+        [...document.querySelectorAll(sel)].some((el) => {
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 0 && r.height > 0;
+        });
+      const map = document.querySelector(".memory-map")?.getBoundingClientRect();
+      return {
+        bar: shown(".bar"),
+        sidebar: shown(".sidebar"),
+        keeperStatus: shown(".keeper-status"),
+        map: map && { x: map.x, y: map.y, width: map.width, height: map.height },
+        viewport: { width: innerWidth, height: innerHeight },
+      };
+    });
+    await shot(page, "07-map-fullscreen", anchors.fullscreen);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+    anchors.fullscreen.afterEscape = await page.evaluate(
+      () => !document.querySelector(".memory-map-window[data-full]"),
+    );
+  },
+  // 8. поиск с выпадающим списком; якоря поля и списка
+  async "08-search-dropdown"(page) {
+    await open(page, "/ui/");
+    const input = page.getByRole("combobox", { name: t("nav.search") });
+    await input.click();
+    await page.keyboard.type("влажности", { delay: 50 });
+    const dropdown = page.locator(".palette:has([role=listbox])").last();
+    await dropdown.locator("[role=option]").first().waitFor();
+    await page.waitForTimeout(500);
+    const i = await box(input);
+    const wrap = await box(page.locator(".bar__search"));
+    const d = await box(dropdown);
+    anchors.search = {
+      input: i,
+      field: wrap,
+      dropdown: d,
+      gapBelowField: wrap && d ? Math.round((d.y - (wrap.y + wrap.height)) * 10) / 10 : null,
+      leftDelta: wrap && d ? Math.round((d.x - wrap.x) * 10) / 10 : null,
+      rightDelta: wrap && d ? Math.round((d.x + d.width - (wrap.x + wrap.width)) * 10) / 10 : null,
+      widthDelta: wrap && d ? Math.round((d.width - wrap.width) * 10) / 10 : null,
+      horizontalScroll: await dropdown.evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+      kinds: await dropdown.locator(".kind").allTextContents(),
+      overflowsViewport: d ? d.x < 0 || d.x + d.width > device.viewport.width : null,
+    };
+    await shot(page, "08-search-dropdown");
+  },
+  // 9. страница записи (заметка человека)
+  async "09-record-note"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await open(page, `/ui/atom/${ref}`, 2500);
+    await page.locator("main h1").first().waitFor();
+    await shot(page, "09-record-note");
+  },
+  // 10. левая колонка с длинным деревом папок, пролистанная
+  async "10-nav-tree"(page) {
+    await open(page, "/ui/records");
+    if (phone) await openMenu(page);
+    const closed = page.locator("#sidebar .ftoggle[aria-expanded=false]");
+    await page.locator("#sidebar .ftoggle").first().waitFor();
+    for (let i = 0; i < 80 && (await closed.count()); i++) {
+      await closed.first().click();
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(500);
+    const scroll = await page.evaluate(() => {
+      const el = [
+        document.querySelector("#sidebar .sidebar__content"),
+        document.getElementById("sidebar"),
+      ].find((e) => e && e.scrollHeight > e.clientHeight + 1);
+      if (!el) return { scrollable: false };
+      el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) / 2);
+      return {
+        scrollable: true,
+        element: el.className || el.id,
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      };
+    });
+    await page.waitForTimeout(300);
+    await shot(page, "10-nav-tree", {
+      sidebarScroll: scroll,
+      folders: await page.locator("#sidebar .ftoggle").count(),
+    });
+  },
+  // 11. колонка свёрнута в полосу (только на компьютере)
+  async "11-nav-rail"(page) {
+    await open(page, "/ui/records");
+    await page.locator(".sidebar__toggle").click();
+    await page.locator("#sidebar[data-rail]").waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "11-nav-rail", { sidebarWidth: (await box(page.locator("#sidebar")))?.width });
+  },
+  // 12. настройки: каждый раздел, затем «Мои виды»
+  async "12-settings"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const ids = {
+      [t("settings.profile")]: "profile",
+      [t("speech.title")]: "speech",
+      [t("settings.s_appearance")]: "appearance",
+      [t("settings.s_files")]: "files",
+      [t("catalogue.title")]: "kinds",
+      [t("settings.s_storage")]: "storage",
+      [t("keeper.title")]: "keeper",
+      [t("settings.s_hotkeys")]: "hotkeys",
+      [t("settings.s_core")]: "core",
+    };
+    const sections = page.locator(".setview__sec");
+    const n = await sections.count();
+    if (!n) throw new Error("нет разделов настроек");
+    for (let i = 0; i < n; i++) {
+      const button = sections.nth(i);
+      const title = ((await button.textContent()) ?? "").trim();
+      await button.click();
+      await page.waitForTimeout(700);
+      const extra = { title };
+      if (ids[title] === "hotkeys") extra.hotkeys = await hotkeyMetrics(page);
+      await shot(page, `12-settings-${String(i + 1).padStart(2, "0")}-${ids[title] ?? "section"}`, extra);
+      if (ids[title] === "storage") await storageShift(page);
+    }
+    await sections.filter({ hasText: t("catalogue.title") }).click();
+    await page.getByRole("button", { name: t("kinds.title"), exact: true }).click();
+    // «Мои виды» is a page inside the settings window, not a dialog of its own
+    await page
+      .locator(".setwin")
+      .getByRole("region", { name: t("kinds.title") })
+      .waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "12-settings-my-kinds", { dialogs: await page.getByRole("dialog").count() });
+  },
+  // 13. «О хранилище»: каждая вкладка (или раскрываемый раздел); ширина документа и левый край до и после
+  async "13-base"(page) {
+    await open(page, "/ui/base", 1500);
+    await page.locator("main h1").first().waitFor();
+    const measure = () =>
+      page.evaluate(() => {
+        const se = document.scrollingElement ?? document.documentElement;
+        const main = document.querySelector("main");
+        const content = main?.firstElementChild;
+        return {
+          scrollWidth: se.scrollWidth,
+          clientWidth: se.clientWidth,
+          scrollHeight: se.scrollHeight,
+          clientHeight: se.clientHeight,
+          mainLeft: main?.getBoundingClientRect().left ?? null,
+          mainClientWidth: main?.clientWidth ?? null,
+          mainScrollHeight: main?.scrollHeight ?? null,
+          contentLeft: content?.getBoundingClientRect().left ?? null,
+          contentWidth: content?.getBoundingClientRect().width ?? null,
+        };
+      });
+    await shot(page, "13-base-overview");
+    const tabs = page.locator("main [role=tab]");
+    const summaries = page.locator("main details > summary");
+    const useTabs = (await tabs.count()) > 0;
+    const toggles = useTabs ? tabs : summaries;
+    const n = await toggles.count();
+    if (!n) throw new Error("на странице «О хранилище» нет ни вкладок, ни раскрываемых разделов");
+    for (let i = 0; i < n; i++) {
+      const toggle = toggles.nth(i);
+      const label = ((await toggle.textContent()) ?? "").trim();
+      const before = await measure();
+      await toggle.click();
+      await page.waitForLoadState("networkidle").catch(() => {});
+      await page.waitForTimeout(1000);
+      const after = await measure();
+      layoutShift.push({
+        control: useTabs ? "tab" : "details",
+        label,
+        before,
+        after,
+        mainLeftShift: (after.mainLeft ?? 0) - (before.mainLeft ?? 0),
+        contentLeftShift: (after.contentLeft ?? 0) - (before.contentLeft ?? 0),
+        clientWidthChange: after.clientWidth - before.clientWidth,
+        horizontalOverflow: after.scrollWidth > after.clientWidth,
+      });
+      await shot(page, `13-base-${String(i + 1).padStart(2, "0")}-${useTabs ? "tab" : "details"}`, { label });
+    }
+  },
+  // 14. панель Хранителя
+  async "14-keeper-chat"(page) {
+    await open(page, "/ui/");
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await page.locator("#agent-chat-panel .agent-chat").waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(1200);
+    anchors.keeper = await page.evaluate(() => {
+      const r = (sel) => {
+        const b = document.querySelector(sel)?.getBoundingClientRect();
+        return b && { x: b.x, y: b.y, width: b.width, height: b.height, right: b.right, bottom: b.bottom };
+      };
+      return {
+        panel: r("#agent-chat-panel"),
+        main: r("main"),
+        bar: r(".bar"),
+        status: r(".keeper-status"),
+        viewport: { width: innerWidth, height: innerHeight },
+        position: getComputedStyle(document.getElementById("agent-chat-panel")).position,
+      };
+    });
+    await shot(page, "14-keeper-chat");
+  },
+  // 15. узкое окно с открытым меню (только на телефоне)
+  async "15-phone-menu"(page) {
+    await open(page, "/ui/");
+    await openMenu(page);
+    await shot(page, "15-phone-menu");
+  },
+  // 16. область авторства — выпадающий список на карте и в поиске
+  async "16-author-scope"(page) {
+    const pick = () => page.getByRole("combobox", { name: t("search.scope") }).first();
+    await open(page, "/ui/?view=map");
+    await pick().waitFor();
+    const options = await pick()
+      .locator("option")
+      .evaluateAll((os) => os.map((o) => o.textContent));
+    await shot(page, "16-scope-map-all", { options, select: await box(pick()) });
+    await pick().selectOption("keeper");
+    await page.waitForTimeout(800);
+    await shot(page, "16-scope-map-keeper", { url: page.url() });
+    await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
+    await pick().waitFor();
+    await pick().selectOption("agents");
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "16-scope-search-agents", { select: await box(pick()) });
+  },
+  // 17. Хранитель по образцу Orca: карточки провайдеров, добавление ключа, «i», память и фоновая работа
+  async "17-keeper-accounts"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("keeper.title") })
+      .first()
+      .click();
+    await page.locator(".keeper-set .kprov").first().waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(800);
+    const body = page.locator(".setwin .setview__body");
+    const overflow = () =>
+      body.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+    await shot(page, "17-keeper-top", { overflow: await overflow() });
+    const claude = page.locator(".kprov").filter({ hasText: "Claude" }).first();
+    await claude.scrollIntoViewIfNeeded();
+    const tip = claude.locator(".kacc .infotip__btn").first();
+    await tip.hover();
+    await claude.locator(".infotip[data-open] .infotip__text").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-system-info", {
+      tip: await box(claude.locator(".infotip[data-open] .infotip__text")),
+    });
+    await page.mouse.move(0, 0);
+    await claude.getByRole("button", { name: t("keeper.add") }).click();
+    await claude.locator(".kprov__add input").first().fill("Рабочий ключ");
+    await claude.locator(".kprov__add input[type=password]").fill("sk-ant-review-0000");
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-add-key", { form: await box(claude.locator(".kprov__add")) });
+    await body.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(400);
+    await shot(page, "17-keeper-background", { overflow: await overflow() });
+  },
+};
+const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
+const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };
+
+for (const [name, scene] of Object.entries(scenes)) {
+  if (ONLY[name] && ONLY[name] !== viewportName) {
+    report.skipped.push({ scene: name, reason: `only ${ONLY[name]}` });
+    continue;
+  }
+  const page = await newPage(STORAGE[name]);
+  try {
+    await scene(page);
+  } catch (e) {
+    await page.screenshot({ path: join(out, `failed-${name}.png`) }).catch(() => {});
+    console.error(`сцена ${name}: ${e.message}`);
+    report.failed.push({ scene: name, error: String(e.message).split("\n")[0] });
+  }
+  await page.context().close();
+}
+await browser.close();
+
+const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(data, null, 2)}\n`);
+report.shots = counter;
+write("scenes.json", report);
+write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
+write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
+write("layout-shift.json", { theme, viewport: viewportName, size: device.viewport, steps: layoutShift });
+if (textareaHeights) write("textarea-heights.json", { theme, viewport: viewportName, ...textareaHeights });
+if (report.failed.length) {
+  console.error(`не вышли сцены: ${report.failed.map((f) => f.scene).join(", ")}`);
+  process.exitCode = 1;
+}

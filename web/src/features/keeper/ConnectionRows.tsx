@@ -1,20 +1,25 @@
-// Подключение Хранителя по образцу настроек Orca: агент по умолчанию, модель из списка провайдера, провайдеры с
-// состоянием входа. Выбор сохраняется сразу. Вторая модель — только при «Проверять другой моделью».
+// Подключение Хранителя по образцу настроек Orca: вверху одна строка «Хранитель» — провайдер и модель из его списка,
+// ниже карточки провайдеров с учётными записями. Выбор сохраняется сразу. Вторая модель — только при «Проверять
+// другой моделью».
+import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { InfoTip } from "../../ui/InfoTip";
+import { Icon } from "../../ui/icons";
 import { type Agent, type Connections, useConnections } from "../chat/api";
 import { MAINTENANCE_KEY, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
-import { type Provider, providerOf, ready, useModels, useProviders, useRefresh } from "./api";
+import { type Provider, providerOf, usable, useModels, useProviders, useRefresh } from "./api";
+import { ProviderCard } from "./ProviderCard";
 
-function AgentRows({
+function AgentRow({
   agent,
   providers,
   label,
+  agentLabel,
   modelLabel,
   busy,
   onSave,
@@ -22,6 +27,7 @@ function AgentRows({
   agent: Agent;
   providers: Provider[];
   label: string;
+  agentLabel: string;
   modelLabel: string;
   busy: boolean;
   onSave: (profile: string | null) => void;
@@ -39,11 +45,15 @@ function AgentRows({
       ? [{ id: current, label: current }, ...options]
       : options;
   return (
-    <>
-      <Row label={label} hint={locked ? t("keeper.env_locked") : undefined}>
+    <div className="settings__row keeper-set__pick">
+      <span>
+        {label}
+        {locked && <small className="muted">{t("keeper.env_locked")}</small>}
+      </span>
+      <span className="settings__ctl">
         <select
           className="fld"
-          aria-label={label}
+          aria-label={agentLabel}
           value={id}
           disabled={busy || locked}
           onChange={(e) => {
@@ -52,16 +62,14 @@ function AgentRows({
           }}
         >
           <option value="">{t("keeper.agent_none")}</option>
-          {providers.filter(ready).map((p) => (
+          {providers.filter(usable).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
             </option>
           ))}
         </select>
-      </Row>
-      {provider && (
-        <Row label={modelLabel} hint={models.data?.source === "aliases" ? t("keeper.alias_hint") : undefined}>
-          {models.isError ? (
+        {provider &&
+          (models.isError ? (
             <span role="alert">{errorText(models.error, t("keeper.models_failed"))}</span>
           ) : (
             <select
@@ -80,27 +88,25 @@ function AgentRows({
                 </option>
               ))}
             </select>
-          )}
-          <button
-            type="button"
-            className="chat-link"
-            disabled={busy}
-            onClick={() => void refresh.models(provider.id)}
-          >
-            {t("keeper.refresh")}
-          </button>
-        </Row>
-      )}
-    </>
+          ))}
+        {models.data?.source === "aliases" && <InfoTip align="end">{t("keeper.alias_hint")}</InfoTip>}
+        {provider && (
+          <span title={t("keeper.refresh_models")}>
+            <Button
+              isIconOnly
+              size="sm"
+              variant="ghost"
+              aria-label={t("keeper.refresh_models")}
+              isDisabled={busy}
+              onPress={() => void refresh.models(provider.id)}
+            >
+              <Icon name="refresh" size={16} />
+            </Button>
+          </span>
+        )}
+      </span>
+    </div>
   );
-}
-
-function account(t: TFunction, p: Provider) {
-  const a = p.account;
-  if (a.state === "signed_in")
-    return a.label ? t("keeper.account.signed_in_as", { who: a.label }) : t("keeper.account.signed_in");
-  if (a.state === "signed_out") return t("keeper.account.signed_out", { name: p.name });
-  return t(`keeper.account.${a.state}`);
 }
 
 export function ConnectionRows({ connections }: { connections: Connections }) {
@@ -126,56 +132,65 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
   const loading = providers.isPending && <p className="muted">{t("chat.loading")}</p>;
   return (
     <>
-      <h3>{t("keeper.h_connection")}</h3>
-      {keeper &&
-        (loading || (
-          <AgentRows
-            key={`linker/${keeper.client}:${keeper.model}/${list.length}`}
-            agent={keeper}
-            providers={list}
-            label={t("keeper.agent")}
-            modelLabel={t("keeper.model")}
-            busy={save.isPending}
-            onSave={(profile) => save.mutate({ slot: "linker", profile })}
+      <section className="kcard" aria-label={t("keeper.h_connection")}>
+        {keeper &&
+          (loading || (
+            <AgentRow
+              key={`linker/${keeper.client}:${keeper.model}/${list.length}`}
+              agent={keeper}
+              providers={list}
+              label={t("keeper.pick")}
+              agentLabel={t("keeper.agent")}
+              modelLabel={t("keeper.model")}
+              busy={save.isPending}
+              onSave={(profile) => save.mutate({ slot: "linker", profile })}
+            />
+          ))}
+        <Row label={t("keeper.independent")} info={t("keeper.independent_info")}>
+          <Switch
+            label={t("keeper.independent")}
+            checked={connections.independent_review}
+            disabled={act.change.isPending}
+            onChange={(v) =>
+              act.change.mutate(
+                { independent_review: v },
+                { onSuccess: () => qc.invalidateQueries({ queryKey: key }) },
+              )
+            }
           />
-        ))}
-      <Row label={t("keeper.independent")}>
-        <Switch
-          label={t("keeper.independent")}
-          checked={connections.independent_review}
-          disabled={act.change.isPending}
-          onChange={(v) =>
-            act.change.mutate(
-              { independent_review: v },
-              { onSuccess: () => qc.invalidateQueries({ queryKey: key }) },
-            )
-          }
-        />
-      </Row>
-      {connections.independent_review &&
-        reviewer &&
-        (loading || (
-          <AgentRows
-            key={`reviewer/${reviewer.client}:${reviewer.model}/${list.length}`}
-            agent={reviewer}
-            providers={list}
-            label={t("keeper.reviewer_agent")}
-            modelLabel={t("keeper.reviewer_model")}
-            busy={save.isPending}
-            onSave={(profile) => save.mutate({ slot: "reviewer", profile })}
-          />
-        ))}
-      {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-      <h3>
-        {t("keeper.h_providers")}{" "}
-        <button type="button" className="chat-link" onClick={() => void refresh.providers()}>
-          {t("keeper.refresh")}
-        </button>
-      </h3>
-      {list.map((p) => (
-        <Row key={p.id} label={p.name}>
-          <span className="muted">{account(t, p)}</span>
         </Row>
+        {connections.independent_review &&
+          reviewer &&
+          (loading || (
+            <AgentRow
+              key={`reviewer/${reviewer.client}:${reviewer.model}/${list.length}`}
+              agent={reviewer}
+              providers={list}
+              label={t("keeper.reviewer_agent")}
+              agentLabel={t("keeper.reviewer_agent")}
+              modelLabel={t("keeper.reviewer_model")}
+              busy={save.isPending}
+              onSave={(profile) => save.mutate({ slot: "reviewer", profile })}
+            />
+          ))}
+        {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+      </section>
+      <div className="keeper-set__head">
+        <h3 className="settings__sub">{t("keeper.h_accounts")}</h3>
+        <span title={t("keeper.refresh")}>
+          <Button
+            isIconOnly
+            size="sm"
+            variant="ghost"
+            aria-label={t("keeper.refresh")}
+            onPress={() => void refresh.providers()}
+          >
+            <Icon name="refresh" size={16} />
+          </Button>
+        </span>
+      </div>
+      {list.map((p) => (
+        <ProviderCard key={p.id} provider={p} />
       ))}
     </>
   );

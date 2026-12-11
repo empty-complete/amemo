@@ -166,3 +166,17 @@ test("опрос: часто, пока идёт установка; раз в 10
   expect(pollEvery({ ...base, state: "ready" })).toBe(5_000);
   expect(pollEvery({ ...base, state: "idle" })).toBe(600_000);
 });
+
+test.each([
+  ["ru", "Обновлений нет", "Сведения службы"],
+  ["en", "No updates available", "Service details"],
+] as const)(
+  "a known service message in %s is translated, with no raw details",
+  async (locale, text, details) => {
+    await changeLocale(locale);
+    resetUpdates({ state: "idle", latest: null, message: "No updates available." });
+    await renderWithApp(<UpdatesSection />);
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByText(details)).toBeNull();
+  },
+);

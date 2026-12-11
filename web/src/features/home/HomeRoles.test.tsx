@@ -59,7 +59,7 @@ test("a selected bridge shows its stage, confirmed links, scope and the real pat
   expect(role).toHaveTextContent("Linked to 2 thoughts");
   expect(role).toHaveTextContent("Connects 2 loops");
   expect(role).toHaveTextContent("All authors · only confirmed links count");
-  expect(within(card).getByText("Author: AI")).toBeVisible();
+  expect(within(card).getByText("Author: an agent")).toBeVisible();
   await user.click(within(role).getByRole("button", { name: "Show loops and paths" }));
   const groups = await within(role).findAllByRole("listitem");
   expect(groups).toHaveLength(2);
@@ -83,15 +83,20 @@ test("a member of a loop and an isolated seed", async () => {
   expect(role).toHaveTextContent("No confirmed links yet");
 });
 
-test("All / Mine / AI hides other authors' records on the same layout and scopes the role", async () => {
+test("the author dropdown hides other authors' records on the same layout and scopes the role", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
-  const author = await screen.findByRole("radiogroup", { name: "Author" });
-  expect(within(author).getByRole("radio", { name: "All" })).toBeChecked();
+  const author = await screen.findByRole("combobox", { name: "Whose records" });
+  expect(author).toHaveValue("");
+  expect(
+    within(author)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["All", "Mine", "Agents", "Keeper"]);
   expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
   expect(screen.getByRole("region", { name: "Selected atom" })).toBeVisible();
-  await user.click(within(author).getByRole("radio", { name: "Mine" }));
+  await user.selectOptions(author, "mine");
   expect((router.state.location.search as { author?: string }).author).toBe("mine");
   // the selected AI thought is hidden: neither drawn, nor pickable, nor selected
   expect(screen.queryByRole("button", { name: X })).toBeNull();
@@ -107,10 +112,15 @@ test("All / Mine / AI hides other authors' records on the same layout and scopes
   const role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Linked to 2 thoughts");
   expect(role).toHaveTextContent("Mine · only confirmed links count");
-  await user.click(within(author).getByRole("radio", { name: "AI" }));
+  await user.selectOptions(author, "agents");
+  expect((router.state.location.search as { author?: string }).author).toBe("agents");
   expect(screen.getByRole("button", { name: X })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Нагрев корпуса днём" })).toBeNull();
-  await user.click(within(author).getByRole("radio", { name: "All" }));
+  // the keeper wrote nothing on this map: every thought is hidden
+  await user.selectOptions(author, "keeper");
+  expect(screen.queryByRole("button", { name: X })).toBeNull();
+  expect(screen.getByText("The keeper has no notes yet")).toBeVisible();
+  await user.selectOptions(author, "");
   expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
 });
 

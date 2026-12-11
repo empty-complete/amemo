@@ -17,7 +17,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0017_derived.sql", "0018_verbatim.sql", "0019_enrichment.sql", "0020_schedule_registration.sql",
               "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
-              "0028_keeper_review.sql", "0029_objects_as_atoms.sql"]
+              "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql"]
 
 
 def test_migration_files_are_listed():

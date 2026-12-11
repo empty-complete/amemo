@@ -50,31 +50,6 @@
   flex-wrap: wrap;
   gap: var(--s-xs);
 }
-.seg {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--surface-secondary);
-}
-.seg__opt {
-  height: 26px;
-  padding: 0 var(--s-sm);
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.seg__opt[aria-checked="true"] {
-  background: var(--surface);
-  color: var(--foreground);
-  box-shadow: var(--surface-shadow);
-}
-.seg__opt:focus-visible {
-  outline: 2px solid var(--focus);
-}
 .queue {
   min-height: 0;
   overflow: auto;
@@ -334,16 +309,6 @@
 .qrow__doc {
   max-width: 14rem;
 }
-.rfilters--more {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: var(--s-xs);
-}
-.review__cap {
-  margin: 0 var(--s-md) var(--s-xs);
-  font-size: var(--t-meta);
-}
-
 /* вкладки «Ждут вас» / «Разбирает модель» и пояснения к решению */
 .rtabs {
   display: flex;

@@ -33,7 +33,7 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
   await expect(catalogue.locator("ul a").first()).toBeFocused();
 });
 
-test("the English menu opens the catalogue on a narrow screen, and every tile agrees with its public list", async ({
+test("the English catalogue on a narrow screen: and every tile agrees with its public list", async ({
   page,
 }, testInfo) => {
   await page.addInitScript(() => {
@@ -57,12 +57,8 @@ test("the English menu opens the catalogue on a narrow screen, and every tile ag
     },
   });
   expect(created.ok()).toBe(true);
-  // On a narrow screen the navigation column opens from «Menu».
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
-  await page
-    .getByRole("navigation", { name: "Sections" })
-    .getByRole("link", { name: "Atom types", exact: true })
-    .click();
+  // the catalogue left the column for Settings; its full table stays at /kinds
+  await page.goto("./kinds");
   const region = page.getByRole("region", { name: "Atom types" });
   const vocab = (await (await page.request.get("/api/v1/vocab/kind")).json()) as { code: string }[];
   const tiles = region.locator("ul a");
@@ -103,15 +99,18 @@ test("the English menu opens the catalogue on a narrow screen, and every tile ag
   expect((await page.request.delete(path)).ok()).toBe(true);
 });
 
-test("the command palette opens atom types and the full editor still opens the template drawer directly", async ({
+test("the command palette opens atom types and the full editor opens «Мои виды» in Settings", async ({
   page,
 }) => {
   await page.goto("./new?kind=question");
   const kind = page.getByRole("button", { name: /Вид: вопрос/i });
   await kind.click();
   await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Мои виды" })).toBeVisible();
+  const settings = page.getByRole("dialog", { name: "Настройки" });
+  await expect(settings.getByRole("region", { name: "Мои виды" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Виды атомов" }).first()).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByRole("search").getByRole("combobox");

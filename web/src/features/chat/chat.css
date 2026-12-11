@@ -10,7 +10,6 @@
   background: var(--surface);
 }
 .chat-header,
-.chat-actions,
 .chat-clear,
 .chat-compose {
   display: flex;
@@ -28,6 +27,7 @@
   flex: 1;
   min-height: 4rem;
   overflow: auto;
+  scrollbar-gutter: stable;
   overflow-wrap: anywhere;
 }
 .chat-turns {
@@ -198,4 +198,12 @@
 }
 .keeper-status[data-state="background_error"] .keeper-status__light {
   background: var(--danger);
+}
+.chat-empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-sm);
+}
+.chat-empty p {
+  margin: 0;
 }

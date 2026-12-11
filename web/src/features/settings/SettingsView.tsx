@@ -3,7 +3,7 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthToken } from "../../api/auth";
 import { errorText } from "../../api/errors";
@@ -18,16 +18,26 @@ import { Icon, type IconName } from "../../ui/icons";
 import { useText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
+import { VaultOverview } from "../base/BasePage";
+import { BundleTabs } from "../bundles/BundlesPage";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
-import { kindsStore } from "../kinds/store";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
-import { CORE_PLUGINS, type CorePlugin, setCorePlugin, settingsWindow, useCorePlugin } from "./store";
+import {
+  CORE_PLUGINS,
+  type CorePlugin,
+  MY_KINDS,
+  setCorePlugin,
+  settingsWindow,
+  useCorePlugin,
+} from "./store";
 import "./settings.css";
+
+const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
 
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
@@ -193,7 +203,7 @@ function CoreToggle({ id }: { id: CorePlugin }) {
 
 /** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
  * скрыты (kinds/shown.ts); свои виды правятся в «Мои виды». */
-function KindRows() {
+function KindRows({ onMine }: { onMine: () => void }) {
   const { t } = useTranslation();
   const { lang, text } = useText();
   const types = useQuery({ ...q.templates("atom"), staleTime: 0 });
@@ -235,13 +245,7 @@ function KindRows() {
         ))}
       </ul>
       {session.data?.can_write && session.data.agent.startsWith("person:") && (
-        <Button
-          variant="outline"
-          onPress={() => {
-            settingsWindow.close();
-            kindsStore.open();
-          }}
-        >
+        <Button variant="outline" onPress={onMine}>
           {t("kinds.title")}
         </Button>
       )}
@@ -249,14 +253,33 @@ function KindRows() {
   );
 }
 
+/** «Ctrl+Shift+K», «⌘K», «G R» → шаги последовательности, в каждом — клавиши сочетания. */
+export function keyChords(keys: string): string[][] {
+  return keys
+    .split(" ")
+    .filter(Boolean)
+    .map((chord) => {
+      const parts: string[] = [];
+      let rest = chord;
+      for (;;) {
+        const m = rest.match(/^(⌘|⇧|⌥|⌃|(?:Ctrl|Shift|Alt|Meta|Cmd)\+)(?=.)/);
+        if (!m?.[1]) break;
+        parts.push(m[1].replace(/\+$/, ""));
+        rest = rest.slice(m[1].length);
+      }
+      parts.push(rest);
+      return parts;
+    });
+}
+
 /** Клавиши: команды плагинов и клавиши редактора — справкой (переназначение — позже, как в Obsidian). */
 function Hotkeys() {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   const editor: [string, string][] = [
-    [`${MOD}+E`, t("settings.key_edit")],
-    [`${MOD}+Enter`, t("settings.key_save")],
-    [`${MOD}+K`, t("settings.key_search")],
+    [`${MOD}E`, t("settings.key_edit")],
+    [`${MOD}Enter`, t("settings.key_save")],
+    [`${MOD}K`, t("settings.key_search")],
     ["Shift+C", t("settings.key_collapse")],
   ];
   const rows: [string, string][] = [
@@ -272,9 +295,17 @@ function Hotkeys() {
           <tr key={`${keys}-${what}`}>
             <td>{what}</td>
             <td>
-              {keys.split(" ").map((k) => (
-                <kbd key={k}>{k}</kbd>
-              ))}
+              <span className="settings__chords" role="img" aria-label={keys}>
+                {keyChords(keys).map((chord, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed sequence of steps
+                  <span key={i} className="settings__chord">
+                    {chord.map((k, j) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: keys of one chord, in order
+                      <kbd key={j}>{k}</kbd>
+                    ))}
+                  </span>
+                ))}
+              </span>
             </td>
           </tr>
         ))}
@@ -290,12 +321,14 @@ type Item = {
   label: string;
   hint?: string;
   wide?: boolean;
+  /** a wide item with its label as a subheading */
+  titled?: boolean;
   bare?: boolean;
   render: () => ReactNode;
 };
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
 
-function useSections(): Section[] {
+function useSections(onMine: () => void): Section[] {
   const { t } = useTranslation();
   return [
     {
@@ -338,7 +371,32 @@ function useSections(): Section[] {
       id: "kinds",
       icon: "stack",
       title: t("catalogue.title"),
-      items: [{ id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows /> }],
+      items: [
+        { id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows onMine={onMine} /> },
+      ],
+    },
+    {
+      id: "storage",
+      icon: "archive",
+      title: t("settings.s_storage"),
+      items: [
+        {
+          id: "vault",
+          label: t("nav.base"),
+          hint: t("basepage.details"),
+          wide: true,
+          titled: true,
+          render: () => <VaultOverview />,
+        },
+        {
+          id: "bundles",
+          label: t("settings.s_bundles"),
+          hint: `${t("bundles.title")} ${t("bundles.tab_export")} ${t("bundles.tab_import")}`,
+          wide: true,
+          titled: true,
+          render: () => <BundleTabs />,
+        },
+      ],
     },
     {
       id: "keeper",
@@ -373,15 +431,49 @@ function useSections(): Section[] {
   ];
 }
 
+/** The phone section strip: the active section centred in view, fades on the sides that scroll further. */
+function useStrip(current: string) {
+  const ref = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const ul = ref.current;
+    if (!ul) return;
+    const edges = () => {
+      const end = ul.scrollWidth - ul.clientWidth;
+      ul.toggleAttribute("data-start", ul.scrollLeft > 1);
+      ul.toggleAttribute("data-end", ul.scrollLeft < end - 1);
+    };
+    const on = ul.querySelector<HTMLElement>(`[data-sec="${current}"]`);
+    if (on && ul.scrollWidth > ul.clientWidth) {
+      const a = on.getBoundingClientRect();
+      const b = ul.getBoundingClientRect();
+      ul.scrollLeft += a.left + a.width / 2 - (b.left + b.width / 2);
+    }
+    edges();
+    ul.addEventListener("scroll", edges, { passive: true });
+    const ro = new ResizeObserver(edges);
+    ro.observe(ul);
+    return () => {
+      ul.removeEventListener("scroll", edges);
+      ro.disconnect();
+    };
+  }, [current]);
+  return ref;
+}
+
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
-  const sections = useSections();
+  // «Мои виды» — a page inside the «Виды атомов» section, with the way back; MY_KINDS opens straight on it
+  const [mine, setMine] = useState(initial === MY_KINDS);
+  const sections = useSections(() => setMine(true));
   const [current, setCurrent] = useState(() => {
-    const start = initial === "agents" || initial === "linking" ? "keeper" : initial; // прежние разделы
+    const start =
+      initial === "agents" || initial === "linking" ? "keeper" : initial === MY_KINDS ? "kinds" : initial; // прежние разделы
     return sections.some((x) => x.id === start) ? start : "profile";
   });
   const [query, setQuery] = useState("");
+  const strip = useStrip(current);
+  const minePage = mine && !query && current === "kinds";
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
     if (!s) return sections.filter((x) => x.id === current);
@@ -403,16 +495,18 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <ul>
+        <ul ref={strip}>
           {sections.map((x) => (
             <li key={x.id}>
               <button
                 type="button"
                 className="setview__sec"
+                data-sec={x.id}
                 aria-current={!query && x.id === current ? "page" : undefined}
                 onClick={() => {
                   setQuery("");
                   setCurrent(x.id);
+                  setMine(false);
                 }}
               >
                 <Icon name={x.icon} />
@@ -424,28 +518,42 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
       </nav>
       <div className="setview__body">
         {!shown.length && <p className="muted">{t("settings.nothing")}</p>}
-        {shown.map((x, i) => (
-          <section
-            key={x.id}
-            className="settings__group"
-            aria-labelledby={i === 0 && titleId ? titleId : `set-${x.id}`}
-          >
-            <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
-            {x.items.map((it) =>
-              it.bare ? (
-                <div key={it.id}>{it.render()}</div>
-              ) : it.wide ? (
-                <div key={it.id} className="settings__wide">
-                  {it.render()}
-                </div>
-              ) : (
-                <Row key={it.id} label={it.label}>
-                  {it.render()}
-                </Row>
-              ),
-            )}
+        {minePage && (
+          <section className="settings__group setpage" aria-labelledby={titleId ?? "set-mine"}>
+            <button type="button" className="setpage__back" onClick={() => setMine(false)}>
+              <Icon name="chev" size={14} style={{ rotate: "180deg" }} />
+              {t("catalogue.title")}
+            </button>
+            <h2 id={titleId ?? "set-mine"}>{t("kinds.title")}</h2>
+            <Suspense fallback={<RegionState state="loading" />}>
+              <KindDrawer />
+            </Suspense>
           </section>
-        ))}
+        )}
+        {!minePage &&
+          shown.map((x, i) => (
+            <section
+              key={x.id}
+              className="settings__group"
+              aria-labelledby={i === 0 && titleId ? titleId : `set-${x.id}`}
+            >
+              <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
+              {x.items.map((it) =>
+                it.bare ? (
+                  <div key={it.id}>{it.render()}</div>
+                ) : it.wide ? (
+                  <div key={it.id} className="settings__wide">
+                    {it.titled && <h3 className="settings__sub">{it.label}</h3>}
+                    {it.render()}
+                  </div>
+                ) : (
+                  <Row key={it.id} label={it.label}>
+                    {it.render()}
+                  </Row>
+                ),
+              )}
+            </section>
+          ))}
       </div>
     </div>
   );

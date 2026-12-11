@@ -1,40 +1,8 @@
-.drawer-overlay {
-  place-items: stretch end;
-}
-.drawer {
-  width: min(480px, 100%);
-  /* высота окна, а не 100% строки сетки подложки: та растёт по содержимому, и длинная форма вида уходила
-     за край экрана без прокрутки — «Сохранить вид» и «Удалить вид» становились недостижимы */
-  height: 100dvh;
-  max-height: 100dvh;
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
-}
-.drawer__in {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 100%;
-  outline: none;
-}
-.drawer__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--s-md) var(--s-lg);
-  border-bottom: 1px solid var(--separator);
-}
-.drawer__head h2 {
-  margin: 0;
-  font-size: var(--t-section);
-}
 .drawer__body {
   display: grid;
   align-content: start;
   gap: var(--s-sm);
-  padding: var(--s-md) var(--s-lg) var(--s-xl);
-  /* только вертикальная прокрутка: длинные подписи видов и свойств переносятся, а не раздвигают панель */
-  overflow: hidden auto;
+  /* длинные подписи видов и свойств переносятся, а не раздвигают страницу */
   overflow-wrap: anywhere;
 }
 .drawer__body > * {
@@ -119,12 +87,9 @@
   color: var(--danger);
 }
 
-/* «Мои виды» страницей: та же форма, что в панели, шириной страницы настроек */
+/* «Мои виды» страницей: форма шириной страницы настроек */
 .kindspage {
   display: grid;
   gap: var(--s-md);
   max-width: 720px;
-}
-.kindspage .drawer__body {
-  padding: 0;
 }

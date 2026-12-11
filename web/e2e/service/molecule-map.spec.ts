@@ -135,7 +135,7 @@ test("the group on the ordinary map: only visible members and real links, stable
   await page.screenshot({ path: info.outputPath("group-2d.png") });
 
   // author scope «Mine»: the model's record and its link leave the highlight, the rest stay in place
-  await page.getByRole("radiogroup", { name: "Автор" }).getByText("Мои").click();
+  await page.getByRole("combobox", { name: "Чьи записи" }).selectOption("mine");
   await expect(page).toHaveURL(/author=mine/);
   await expect(page).toHaveURL(/molecule=/);
   await expect.poll(() => members(page)).toEqual([s.question, s.answer].sort());
@@ -154,7 +154,7 @@ test("the group on the ordinary map: only visible members and real links, stable
   await expect(map.locator("canvas[data-engine]")).toHaveCount(0);
 
   // a selection survives Clear; Clear replaces the entry, so Back returns to the card
-  await page.getByRole("radiogroup", { name: "Автор" }).getByText("Все").click();
+  await page.getByRole("combobox", { name: "Чьи записи" }).selectOption("");
   await expect.poll(async () => (await members(page)).length).toBe(3);
   await map.focus();
   await map.press("ArrowRight");

@@ -8,7 +8,7 @@ for (const ui of [
     available: "Доступна 0.1.0a2",
     install: "Обновить сейчас",
     ready: "Обновление установлено",
-    details: "Сведения службы",
+    installed: "Версия 0.1.0a2 установлена, служба перезапустится, когда освободится",
   },
   {
     locale: "en",
@@ -17,7 +17,7 @@ for (const ui of [
     available: "0.1.0a2 is available",
     install: "Update now",
     ready: "Update installed",
-    details: "Service details",
+    installed: "Version 0.1.0a2 is installed, the service will restart when idle",
   },
 ]) {
   test(`Settings and badge show the installed update in ${ui.locale}`, async ({ page, isMobile }) => {
@@ -29,10 +29,8 @@ for (const ui of [
     await expect(section.getByRole("link", { name: ui.available })).toBeVisible();
     await section.getByRole("button", { name: ui.install }).click();
     await expect(section.getByRole("status")).toHaveText(ui.ready);
-    await expect(section.getByText(ui.details)).toBeVisible();
-    await expect(
-      section.getByText("Update 0.1.0a2 installed. The service will restart when idle."),
-    ).toBeVisible();
+    // the service's English message is shown translated, not raw
+    await expect(section.getByText(ui.installed)).toBeVisible();
     if (!isMobile) {
       const badge = page.getByRole("link", { name: ui.ready });
       await expect(badge).toBeVisible();

@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api, derived
-from ..agents import chat, providers
+from ..agents import accounts, chat, providers
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -58,7 +58,7 @@ async def agents(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "process_new must be boolean")
 
     def change(conn):
-        profile = chat.resolve(body["profile"], env)
+        profile = chat.resolve(body["profile"], accounts.effective(conn, env))
         with conn.transaction():
             chat.configure(conn, body["slot"], profile, env)
             if "process_new" in body and runs.state(conn)["enabled"] != body["process_new"]:
@@ -84,7 +84,8 @@ async def conversation(request: Request) -> JSONResponse:
         return await _operate(request, lambda c: chat.respond(
             c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
-            search_provider=lambda: provider(request)))
+            search_provider=lambda: provider(request), store=request.app.state.store,
+            docs=request.app.state.settings.docs))
     operation = chat.clear if request.method == "DELETE" else chat.history
     return await _operate(request, lambda c: operation(c, login, slot, request.query_params.get("profile"), os.environ))
 
@@ -99,10 +100,31 @@ async def apply_grouping(request: Request) -> JSONResponse:
         turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ))
 
 
+def _providers(conn, refresh=False):
+    """Providers with the system login read from the service environment (for Claude without ANTHROPIC_API_KEY) and
+    every provider's accounts from the vault; never a key, only its masked hint."""
+    out = providers.listing(accounts.drop_private(os.environ), refresh=refresh)
+    mine = accounts.listing(conn)
+    for p in out["providers"]:
+        key = p["id"] if p["id"] in accounts.KEY_PROVIDERS else None
+        p["accounts"] = mine[key] if key else [{"id": accounts.SYSTEM, "kind": "system", "label": None,
+                                                 "hint": None, "active": True}]
+        p["api_keys"] = key is not None
+        p["login"] = providers.LOGIN.get(p["id"]) and " ".join(providers.LOGIN[p["id"]])
+    return out
+
+
+async def _accounts(request, operation):
+    try:
+        return JSONResponse(await _call(request, operation))
+    except accounts.AccountError as e:
+        raise problems.Problem(e.status, e.code, str(e)) from None
+
+
 async def provider_list(request: Request) -> JSONResponse:
     _owner(request)
     refresh = request.query_params.get("refresh") == "true"
-    return JSONResponse(await run_in_threadpool(lambda: providers.listing(os.environ, refresh=refresh)))
+    return await _accounts(request, lambda c: _providers(c, refresh))
 
 
 async def provider_models(request: Request) -> JSONResponse:
@@ -110,7 +132,50 @@ async def provider_models(request: Request) -> JSONResponse:
     refresh = request.query_params.get("refresh") == "true"
     name = request.path_params["provider"]
     try:
-        out = await run_in_threadpool(lambda: providers.models(name, os.environ, refresh=refresh))
+        out = await _call(request, lambda c: providers.models(name, accounts.effective(c, os.environ),
+                                                              refresh=refresh))
+    except providers.ProviderError as e:
+        raise problems.Problem(e.status, e.code, str(e)) from None
+    return JSONResponse(out)
+
+
+async def provider_accounts(request: Request) -> JSONResponse:
+    """POST — add an API-key account {label, key} (it becomes active); PUT — choose the active account {active}."""
+    _owner(request)
+    name = request.path_params["provider"]
+    body = await _body(request)
+    if request.method == "POST":
+        if set(body) != {"label", "key"}:
+            raise problems.Problem(400, "bad_request", "expected label and key")
+    elif set(body) != {"active"} or not isinstance(body["active"], str):
+        raise problems.Problem(400, "bad_request", "expected active: an account id or \"system\"")
+
+    def change(conn):
+        if request.method == "POST":
+            accounts.add(conn, name, body["label"], body["key"])
+        else:
+            accounts.activate(conn, name, body["active"])
+        providers.reset()                   # model lists and sign-in states follow the chosen account
+        return _providers(conn)
+    return await _accounts(request, change)
+
+
+async def provider_account(request: Request) -> JSONResponse:
+    _owner(request)
+
+    def change(conn):
+        accounts.remove(conn, request.path_params["provider"], request.path_params["account"])
+        providers.reset()
+        return _providers(conn)
+    return await _accounts(request, change)
+
+
+async def provider_login(request: Request) -> JSONResponse:
+    """Open the provider's own sign-in in a terminal of the service computer (Windows), or return the command."""
+    _owner(request)
+    name = request.path_params["provider"]
+    try:
+        out = await run_in_threadpool(lambda: providers.login(name, accounts.drop_private(os.environ)))
     except providers.ProviderError as e:
         raise problems.Problem(e.status, e.code, str(e)) from None
     return JSONResponse(out)
@@ -119,5 +184,8 @@ async def provider_models(request: Request) -> JSONResponse:
 ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers", provider_list, methods=["GET"]),
           Route(API + "/chat/providers/{provider}/models", provider_models, methods=["GET"]),
+          Route(API + "/chat/providers/{provider}/accounts", provider_accounts, methods=["POST", "PUT"]),
+          Route(API + "/chat/providers/{provider}/accounts/{account}", provider_account, methods=["DELETE"]),
+          Route(API + "/chat/providers/{provider}/login", provider_login, methods=["POST"]),
           Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST", "DELETE"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

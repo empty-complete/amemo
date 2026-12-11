@@ -36,9 +36,22 @@
 .settings__about dd {
   margin: 0;
 }
+/* phone: label and a short control (switch, select) share a line; a long control wraps under the label, full width */
 @media (max-width: 40rem) {
   .settings__row {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .settings__row > span:first-child {
+    flex: 999 1 8rem;
+  }
+  .settings__row > .settings__ctl {
+    flex: 1 1 auto;
     grid-template-columns: minmax(0, 1fr);
+    justify-items: end;
+  }
+  .settings__row > .settings__ctl:has(input.fld) {
+    flex-basis: 100%;
   }
 }
 
@@ -79,8 +92,10 @@
 .setview__sec svg {
   color: var(--muted);
 }
-.setview__sec:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .setview__sec:hover {
+    background: var(--surface-secondary);
+  }
 }
 .setview__sec[aria-current="page"] {
   background: var(--select);
@@ -114,12 +129,32 @@
 .settings__leave {
   margin-top: var(--s-sm);
 }
+/* a switch, not a checkbox: a track with a knob; the native input keeps keyboard, focus ring and role=switch */
+.settings__switch {
+  display: inline-flex;
+}
 .settings__switch input {
+  appearance: none;
   width: 2.25rem;
   height: 1.25rem;
   margin: 0;
-  accent-color: var(--press);
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle closest-side, var(--surface) 98%, #0000) left / 1rem 100% no-repeat
+    color-mix(in srgb, var(--muted) 45%, transparent);
   cursor: pointer;
+}
+.settings__switch input:checked {
+  background-color: var(--press);
+  background-position: right;
+}
+.settings__switch input:disabled {
+  opacity: 0.5;
+}
+.settings__switch input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .settings__keys {
   width: 100%;
@@ -128,7 +163,7 @@
   font-size: var(--t-label);
 }
 .settings__keys td {
-  padding: var(--s-2xs) 0;
+  padding: var(--s-xs) 0;
 }
 .settings__keys tr + tr td {
   border-top: 1px solid var(--separator);
@@ -137,17 +172,30 @@
   text-align: right;
   white-space: nowrap;
 }
+/* steps of a sequence apart, keys of one chord close together */
+.settings__chords {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-sm);
+}
+.settings__chord {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
 .settings__keys kbd {
   display: inline-block;
-  min-width: 1.5em;
-  margin-left: var(--s-3xs);
+  min-width: 1.75em;
   padding: 1px 6px;
   border: 1px solid var(--separator);
   border-bottom-width: 2px;
   border-radius: 5px;
   background: var(--surface);
+  color: var(--ink-2);
+  box-shadow: none;
   font-family: var(--mono);
   font-size: var(--t-meta);
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -191,6 +239,7 @@
 }
 .setwin .setview__body {
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: var(--s-lg);
 }
 .setwin .settings__group {
@@ -212,9 +261,20 @@
     border-block-end: 1px solid var(--separator);
     padding: var(--s-sm);
   }
+  /* a strip that scrolls: fades only on the sides with more sections (data-start, data-end from SettingsView) */
   .setwin .setview__nav ul {
+    --fs: #000;
+    --fe: #000;
     display: flex;
     overflow-x: auto;
+    scrollbar-width: none;
+    mask-image: linear-gradient(90deg, var(--fs), #000 3.5rem calc(100% - 3.5rem), var(--fe));
+  }
+  .setwin .setview__nav ul[data-start] {
+    --fs: transparent;
+  }
+  .setwin .setview__nav ul[data-end] {
+    --fe: transparent;
   }
   .setwin .setview__sec {
     white-space: nowrap;
@@ -256,4 +316,33 @@
 .settings__item:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* подзаголовок внутри раздела (Хранилище: «О хранилище», «Импорт и экспорт») */
+.settings__sub {
+  margin: 0 0 var(--s-sm);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+/* страница внутри раздела («Мои виды» в «Видах атомов»): возврат над заголовком */
+.setpage__back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--s-2xs);
+  margin: 0 0 var(--s-xs) calc(-1 * var(--s-xs));
+  padding: var(--s-2xs) var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-label);
+  cursor: pointer;
+}
+.setpage__back:hover {
+  background: var(--surface-secondary);
+  color: var(--foreground);
+}
+.setpage .kindspage {
+  max-width: none;
 }

@@ -102,6 +102,19 @@ export function MemoryMap(props: MemoryMapProps) {
     [props.onSelect],
   );
   const [full, setFull] = useState(false);
+  // Esc leaves full screen wherever the focus is (its own buttons included)
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // the map itself (focused) handles its own Esc in onKey
+      if (e.target === host.current) return;
+      e.preventDefault();
+      setFull(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [full]);
   const [view, setView] = useState<MapView>(() =>
     props.initialView?.mode === "3d" && !webgl() ? { mode: "2d" } : (props.initialView ?? { mode: "2d" }),
   );
@@ -367,6 +380,18 @@ export function MemoryMap(props: MemoryMapProps) {
         onKeyDown={onKey}
       >
         {body}
+        {/* an author scope with no records of its own: say so over the kept layout, not an empty canvas */}
+        {!!model?.nodes.length && shown && !shown.nodes.length && (
+          <p className="memory-map__msg" role="status">
+            {t(
+              props.author === "keeper"
+                ? "map.empty_keeper"
+                : props.author === "agents"
+                  ? "map.empty_agents"
+                  : "map.empty_scope",
+            )}
+          </p>
+        )}
         <div className="memory-map__bar">
           {(props.centerRef || props.showDepth) && (
             <ToggleButtonGroup

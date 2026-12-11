@@ -74,3 +74,36 @@ export function useUpdateActions() {
     }),
   };
 }
+
+// Known lines of the service's English status message (amemo/updates.py) → i18n keys; "" — the line repeats
+// the state already shown above it. Any other line stays as is, under «Service details», for diagnostics.
+const KNOWN: [RegExp, string][] = [
+  [/^No updates available\.$/, "updates.msg.none"],
+  [/^Updates have not been checked yet\.$/, "updates.never"],
+  [
+    /^(Checking for releases|Installing the update|Update installed|Restarting the service|Update failed)\.$/,
+    "",
+  ],
+  [/^Installing (\S+)\.$/, "updates.msg.installing"],
+  [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
+  [/^Version (\S+) is available and the service will install it automatically\.$/, "updates.msg.auto"],
+  [/^Version (\S+) is available\. Select Update now or run amemo update install\.$/, "updates.msg.manual"],
+  [/^Update (\S+) installed\. The service will restart when idle\.$/, "updates.msg.installed"],
+  [/^Update (\S+) installed\. Restart the service\.$/, "updates.msg.installed_restart"],
+  [/^amemo was updated to (\S+)$/, "updates.msg.updated"],
+  [/^Restarting into (\S+)\.$/, "updates.msg.restarting"],
+];
+
+/** Splits the service message into translatable lines ({key, v}) and the rest, shown raw. */
+export function readMessage(message: string | null | undefined) {
+  const known: { key: string; v?: string }[] = [];
+  const raw: string[] = [];
+  for (const line of (message ?? "").split("\n")) {
+    const text = line.trim();
+    if (!text) continue;
+    const hit = KNOWN.find(([re]) => re.test(text));
+    if (!hit) raw.push(text);
+    else if (hit[1]) known.push({ key: hit[1], v: text.match(hit[0])?.[1] });
+  }
+  return { known, raw: raw.join("\n") };
+}

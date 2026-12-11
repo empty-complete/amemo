@@ -79,52 +79,6 @@
   font-size: var(--t-label);
 }
 
-/* The only All / Mine / AI switch: a compact segmented group of native radios with a visible checked state. */
-.search-scope {
-  display: inline-flex;
-  flex-shrink: 0;
-  gap: var(--s-3xs);
-  margin: 0;
-  padding: var(--s-3xs);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.search-scope label {
-  position: relative;
-  display: inline-flex;
-}
-
-.search-scope input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.search-scope span {
-  display: inline-flex;
-  align-items: center;
-  min-height: 30px;
-  padding: 0 var(--s-sm);
-  border-radius: calc(var(--radius) - 2px);
-  color: var(--muted);
-  font-size: var(--t-label);
-}
-
-.search-scope input:checked + span {
-  background: var(--select);
-  color: var(--foreground);
-  font-weight: 650;
-}
-
-.search-scope input:focus-visible + span {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
 .search-author {
   font-size: var(--t-meta);
   color: var(--muted);

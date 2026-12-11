@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
 
-// All / Mine / AI on the real service and sample: a separate visibility filter by original author. Hidden records and
+// The author scope (All / Mine / Agents / Keeper) on the real service and sample: a separate visibility filter by original author. Hidden records and
 // their links are neither drawn, picked nor reached from the keyboard; visible nodes keep their exact All positions.
 // Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoMap: screen geometry of the real canvas.
 
@@ -46,7 +46,7 @@ async function settle(page: Page, ids: string[]) {
 }
 
 for (const scheme of ["light", "dark"] as const) {
-  test(`${scheme}: Mine and AI hide other authors on the same layout, pointer and keyboard skip them`, async ({
+  test(`${scheme}: Mine and Agents hide other authors on the same layout, pointer and keyboard skip them`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -73,8 +73,8 @@ for (const scheme of ["light", "dark"] as const) {
       (e) => own.has(e.src) && own.has(e.dst),
     ).length;
 
-    const author = page.getByRole("radiogroup", { name: "Автор" });
-    await author.getByText("Мои").click();
+    const author = page.getByRole("combobox", { name: "Чьи записи" });
+    await author.selectOption("mine");
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
     await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
@@ -140,14 +140,15 @@ for (const scheme of ["light", "dark"] as const) {
       page,
       nodes.map((n) => n.ref),
     );
-    await author.getByText("ИИ").click();
+    await author.selectOption("agents");
+    await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
       nodes
         .filter((n) => n.author !== "agent")
         .map((n) => n.ref)
         .sort(),
     );
-    await author.getByText("Все").click();
+    await author.selectOption("");
     expect(await hidden(page)).toEqual([]);
     const back = await screens(
       page,
@@ -176,7 +177,7 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
     page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(ids), ownerIds);
   const all = await read();
   expect(Object.keys(all).length).toBeGreaterThan(0);
-  await page.getByRole("radiogroup", { name: "Автор" }).getByText("Мои").click();
+  await page.getByRole("combobox", { name: "Чьи записи" }).selectOption("mine");
   expect((await hidden(page)).length).toBe(nodes.length - ownerIds.length);
   const mine = await read();
   for (const id of Object.keys(all)) {
@@ -192,7 +193,7 @@ for (const width of [390, 412]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("./?author=mine");
     const name = page.locator(".home__intro h1");
-    const author = page.getByRole("radiogroup", { name: "Автор" });
+    const author = page.getByRole("combobox", { name: "Чьи записи" });
     await expect(author).toBeVisible();
     const n = await name.boundingBox();
     const a = await author.boundingBox();

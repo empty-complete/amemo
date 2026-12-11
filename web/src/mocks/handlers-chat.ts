@@ -6,13 +6,24 @@ type Slot = components["schemas"]["ChatSlot"];
 type Turn = components["schemas"]["ChatTurn"];
 
 export function chatHandlers() {
-  const providers = [
+  type Account = components["schemas"]["KeeperAccount"];
+  const system = (active = true): Account => ({
+    id: "system",
+    kind: "system",
+    label: null,
+    hint: null,
+    active,
+  });
+  const providers: components["schemas"]["AgentProvider"][] = [
     {
       id: "claude",
       name: "Claude",
       client: "claude-code",
       installed: true,
-      account: { state: "signed_in", label: "owner@example.com" },
+      account: { state: "signed_in", label: "owner@example.com", plan: "max" },
+      accounts: [system()],
+      api_keys: true,
+      login: "claude /login",
     },
     {
       id: "chatgpt",
@@ -20,6 +31,9 @@ export function chatHandlers() {
       client: "codex",
       installed: true,
       account: { state: "signed_in", label: null },
+      accounts: [system()],
+      api_keys: false,
+      login: "codex login",
     },
     {
       id: "openai",
@@ -27,6 +41,9 @@ export function chatHandlers() {
       client: "codex-api",
       installed: true,
       account: { state: "signed_out", label: null },
+      accounts: [system()],
+      api_keys: true,
+      login: null,
     },
     {
       id: "opencode",
@@ -34,8 +51,15 @@ export function chatHandlers() {
       client: "opencode",
       installed: false,
       account: { state: "missing", label: null },
+      accounts: [system()],
+      api_keys: false,
+      login: "opencode auth login",
     },
-  ] satisfies components["schemas"]["AgentProvider"][];
+  ];
+  let added = 0;
+  const choose = (p: (typeof providers)[number], id: string) => {
+    p.accounts = p.accounts.map((a) => ({ ...a, active: a.id === id }));
+  };
   const models: Record<string, components["schemas"]["ProviderModels"]> = {
     claude: {
       provider: "claude",
@@ -72,6 +96,38 @@ export function chatHandlers() {
   return [
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
+    http.post("/api/v1/chat/providers/:provider/accounts", async ({ params, request }) => {
+      const p = providers.find((x) => x.id === params.provider && x.api_keys);
+      if (!p) return HttpResponse.json({ code: "not_found", status: 404 }, { status: 404 });
+      const body = (await request.json()) as { label: string; key: string };
+      added += 1;
+      const id = `00000000-0000-4000-8000-${String(added).padStart(12, "0")}`;
+      p.accounts = [
+        ...p.accounts.map((a) => ({ ...a, active: false })),
+        { id, kind: "api_key", label: body.label, hint: `…${body.key.slice(-4)}`, active: true },
+      ];
+      return HttpResponse.json({ providers });
+    }),
+    http.put("/api/v1/chat/providers/:provider/accounts", async ({ params, request }) => {
+      const p = providers.find((x) => x.id === params.provider);
+      if (p) choose(p, ((await request.json()) as { active: string }).active);
+      return HttpResponse.json({ providers });
+    }),
+    http.delete("/api/v1/chat/providers/:provider/accounts/:account", ({ params }) => {
+      const p = providers.find((x) => x.id === params.provider);
+      if (p) {
+        const was = p.accounts.find((a) => a.id === params.account)?.active;
+        p.accounts = p.accounts.filter((a) => a.id !== params.account);
+        if (was) choose(p, "system");
+      }
+      return HttpResponse.json({ providers });
+    }),
+    http.post("/api/v1/chat/providers/:provider/login", ({ params }) =>
+      HttpResponse.json({
+        opened: false,
+        command: providers.find((x) => x.id === params.provider)?.login ?? "",
+      }),
+    ),
     http.get("/api/v1/chat/providers/:provider/models", ({ params }) => {
       const found = models[String(params.provider)];
       return found

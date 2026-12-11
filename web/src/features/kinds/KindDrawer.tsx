@@ -1,7 +1,6 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { type ApiError, problemText } from "../../api/errors";
@@ -13,7 +12,6 @@ import { LANGS, type LangString, pickText, withText } from "../../ui/lang";
 import { PropertyEditor } from "../write/fields";
 import { emptyDraft, type FormField, type Template } from "../write/proposal";
 import { slug } from "./slug";
-import { kindsStore, useKindsEdit, useKindsOpen } from "./store";
 import "./kinds.css";
 
 type Draft = components["schemas"]["TemplateDraft"];
@@ -251,14 +249,12 @@ function FieldRow({
 }
 
 /** Конструктор вида (разд. 5.9): свои виды и свойства в пакете «Мои виды»; ничего не зашито. */
-/** Конструктор видов: page — отдельной страницей «Мои виды» (/kinds), иначе — панелью поверх экрана
- * (из выбора вида в правке). */
+/** Конструктор видов: page — отдельной страницей «Мои виды» (/kinds), иначе — внутри окна настроек
+ * (Настройки → Виды атомов → Мои виды; туда же ведёт «Настроить виды» в выборе вида). */
 export function KindDrawer({ page = false }: { page?: boolean } = {}) {
   const { t, i18n } = useTranslation();
-  const open = useKindsOpen();
-  const editCode = useKindsEdit();
   const qc = useQueryClient();
-  const list = useQuery({ ...q.templates("atom"), enabled: open || page });
+  const list = useQuery(q.templates("atom"));
   const mine = (list.data ?? []).filter((x) => x.editable);
   const [code, setCode] = useState<string | null>(null);
   const [codeTouched, setCodeTouched] = useState(false);
@@ -298,15 +294,6 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     setIssues({});
     setMsg(null);
   };
-  // открываем по коду один раз за открытие
-  // biome-ignore lint/correctness/useExhaustiveDependencies: список и startEdit не должны переоткрывать форму
-  useEffect(() => {
-    if (!open) return;
-    const x = editCode ? mine.find((m) => m.code === editCode) : null;
-    if (x) startEdit(x);
-    else if (!editCode) setD(null);
-  }, [open, editCode]);
-
   const preview: Template | undefined = useMemo(
     () =>
       d
@@ -520,36 +507,14 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     </>
   );
 
-  return page ? (
+  // inside Settings: the section draws its own heading and the way back to «Виды атомов»
+  if (!page) return <div className="kindspage">{content}</div>;
+  return (
     <section className="kindspage" aria-labelledby="kinds-title">
       <div className="page-head">
         <h1 id="kinds-title">{t("kinds.title")}</h1>
       </div>
       {content}
     </section>
-  ) : (
-    <ModalOverlay
-      isOpen={open}
-      onOpenChange={(o) => !o && kindsStore.close()}
-      isDismissable
-      className="modal-overlay drawer-overlay"
-    >
-      <Modal className="drawer">
-        <Dialog className="drawer__in" aria-label={t("kinds.title")}>
-          <header className="drawer__head">
-            <Heading slot="title">{t("kinds.title")}</Heading>
-            <button
-              type="button"
-              className="iconbtn"
-              aria-label={t("map.close")}
-              onClick={() => kindsStore.close()}
-            >
-              <Icon name="cross" />
-            </button>
-          </header>
-          {content}
-        </Dialog>
-      </Modal>
-    </ModalOverlay>
   );
 }

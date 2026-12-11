@@ -129,14 +129,14 @@ for (const scheme of ["light", "dark"] as const) {
       contentType: "image/png",
     });
 
-    // Home: All / Mine / AI dims the same full map; the sample's model facts are «AI»
+    // Home: the author dropdown dims the same full map; the sample's model facts are «Агентов»
     await page.goto("./?view=map");
     const app = page.getByRole("application");
     await expect(app.locator("canvas").first()).toBeVisible();
     const name = await app.getAttribute("aria-label");
-    const author = page.getByRole("radiogroup", { name: "Автор" });
-    await expect(author.getByRole("radio", { name: "Все" })).toBeChecked();
-    await author.getByText("Мои").click();
+    const author = page.getByRole("combobox", { name: "Чьи записи" });
+    await expect(author).toHaveValue("");
+    await author.selectOption("mine");
     await expect(page).toHaveURL(/author=mine/);
     await expect(app).not.toHaveAttribute("aria-label", name ?? ""); // counts of the visible induced graph
 

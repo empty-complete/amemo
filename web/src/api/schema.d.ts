@@ -1042,6 +1042,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/providers/{provider}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose the provider's active account, or the system login; only the signed-in vault owner. */
+        put: operations["chooseKeeperAccount"];
+        /**
+         * Add an API-key account for the keeper (it becomes the provider's active account); only the signed-in vault owner.
+         * @description The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. 404 not_found — the provider has no API-key accounts.
+         */
+        post: operations["addKeeperAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/providers/{provider}/accounts/{account}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+                account: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove an API-key account and its key; the system login becomes active if it was. Only the signed-in vault owner. */
+        delete: operations["removeKeeperAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/providers/{provider}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the provider's own sign-in in a terminal of the service computer (Windows), or return the command to run.
+         * @description The terminal runs without ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, so Claude Code signs in to the subscription. Only the signed-in vault owner.
+         */
+        post: operations["openProviderLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/conversations/{slot}": {
         parameters: {
             query?: never;
@@ -1638,10 +1703,10 @@ export interface components {
             entity_class?: string;
         };
         /**
-         * @description Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model; person — another human; unknown — origin not recorded (migrated or imported without an author)
+         * @description Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)
          * @enum {string}
          */
-        AuthorClass: "owner" | "agent" | "person" | "unknown";
+        AuthorClass: "owner" | "agent" | "keeper" | "person" | "unknown";
         SearchHit: {
             ref: string;
             revision: number;
@@ -2060,7 +2125,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "mine" | "ai";
+            scope: "all" | "mine" | "agents" | "keeper" | "ai";
             /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
             snapshot: string;
             /** @description Semantic link types that make pairs */
@@ -2113,7 +2178,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "mine" | "ai";
+            scope: "all" | "mine" | "agents" | "keeper" | "ai";
             snapshot: string;
             ref: string;
             parts_after_removal: number;
@@ -2482,12 +2547,38 @@ export interface components {
             /** @description Executor client: claude-code | codex | codex-api | opencode */
             client: string;
             installed: boolean;
+            /** @description The system login: the client's own sign-in on this computer (for Claude, the Claude Code subscription, read without ANTHROPIC_API_KEY) */
             account: {
                 /** @enum {string} */
                 state: "signed_in" | "api_key" | "signed_out" | "missing" | "unknown";
                 /** @description Account e-mail or organization when the CLI reports it */
                 label: string | null;
+                /** @description Subscription plan when the CLI reports it (Claude: max, pro, …) */
+                plan?: string | null;
             };
+            /** @description The system login first, then the API-key accounts the owner added */
+            accounts: components["schemas"]["KeeperAccount"][];
+            /** @description Whether API-key accounts can be added for this provider */
+            api_keys: boolean;
+            /** @description The provider's own sign-in command, e.g. claude /login */
+            login: string | null;
+        };
+        KeeperAccount: {
+            /** @description system, or the account's UUID */
+            id: string;
+            /** @enum {string} */
+            kind: "system" | "api_key";
+            /** @description The owner's name for an API-key account; null for the system login */
+            label: string | null;
+            /** @description Masked key (its last four characters); the key itself is never returned */
+            hint: string | null;
+            /** @description The account the keeper uses for this provider; the system login while no API-key account is active */
+            active: boolean;
+        };
+        ProviderLogin: {
+            /** @description true — a terminal with the sign-in opened on the service computer (Windows); false — run command yourself */
+            opened: boolean;
+            command: string;
         };
         AgentProviders: {
             providers: components["schemas"]["AgentProvider"][];
@@ -2558,6 +2649,11 @@ export interface components {
             enabled: boolean;
             /** @default false */
             allow_clarity: boolean;
+            /**
+             * @description «Хранитель может записывать своё»; on by default
+             * @default true
+             */
+            keeper_writes: boolean;
             /** @description «Проверять другой моделью»; off by default */
             independent_review: boolean;
             paused: boolean;
@@ -2954,16 +3050,16 @@ export interface components {
     };
     parameters: {
         Ref: string;
-        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
-        AuthorScope: "all" | "mine" | "ai";
+        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        AuthorScope: "all" | "mine" | "agents" | "keeper" | "ai";
         ObjectId: string;
         VersionN: number;
         ItemId: string;
         /** @description Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F */
         FolderPath: string;
         Kind: string[];
-        /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
-        RoleScope: "all" | "mine" | "ai";
+        /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
+        RoleScope: "all" | "mine" | "agents" | "keeper" | "ai";
         StatusFilter: components["schemas"]["Status"][];
         /**
          * @deprecated
@@ -3150,7 +3246,7 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
@@ -3210,7 +3306,7 @@ export interface operations {
                 ref?: string;
                 q?: string;
                 limit?: number;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
@@ -3462,7 +3558,7 @@ export interface operations {
                 about?: string;
                 limit?: number;
                 cursor?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; ai — written by a model. Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
@@ -4009,7 +4105,7 @@ export interface operations {
     getGraphRoles: {
         parameters: {
             query?: {
-                /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
+                /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
                 scope?: components["parameters"]["RoleScope"];
                 status?: components["parameters"]["StatusFilter"];
             };
@@ -4038,7 +4134,7 @@ export interface operations {
                 ref: string;
                 /** @description snapshot of the summary; another current snapshot — 409 snapshot_stale */
                 snapshot?: string;
-                /** @description all — every visible atom; mine — the original author is the owner of this base; ai — the original author is a model. Applied before counting */
+                /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
                 scope?: components["parameters"]["RoleScope"];
                 status?: components["parameters"]["StatusFilter"];
             };
@@ -5050,6 +5146,113 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    chooseKeeperAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description system, or an account UUID */
+                    active: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProviders"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addKeeperAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label: string;
+                    key: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProviders"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeKeeperAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProviders"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    openProviderLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sign-in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderLogin"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getAgentConversation: {
         parameters: {
             query: {
@@ -5215,6 +5418,8 @@ export interface operations {
                     allow_clarity?: boolean;
                     /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
                     independent_review?: boolean;
+                    /** @description «Хранитель может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
+                    keeper_writes?: boolean;
                 };
             };
         };

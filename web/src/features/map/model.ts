@@ -16,7 +16,7 @@ export interface MapNode {
   depth: number;
   r: number;
   /** Original author relative to the owner of the base; unknown when the origin is not recorded. */
-  author?: "owner" | "agent" | "person" | "unknown";
+  author?: "owner" | "agent" | "keeper" | "person" | "unknown";
 }
 export interface Link {
   source: string;

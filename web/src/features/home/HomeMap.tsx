@@ -13,10 +13,12 @@ import "../records/records.css";
 import { type MapSummary, MemoryMap } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
-import { AUTHOR_SCOPES, type AuthorScope, vaultStats } from "../map/roles";
+import { type AuthorScope, vaultStats } from "../map/roles";
 import type { MapView } from "../map/view";
+import { ScopeSelect } from "../search/ScopeSelect";
 import { placeStore } from "../write/place";
 import "./home.css";
+import { useAnchoredPanel } from "./anchor";
 import { useMoleculeHighlight } from "./moleculeHighlight";
 
 const FAM: Family[] = ["source", "work", "object"];
@@ -68,7 +70,7 @@ export function HomeMap({
   const [summary, setSummary] = useState<MapSummary | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
-  // All / Mine / AI by original author: ?author=mine|ai in the address (validated by the route), absent — All
+  // author scope: ?author=mine|agents|keeper|ai in the address (validated by the route), absent — All
   const authorScope = useRouterState({
     select: (s) => (s.location.search as { author?: AuthorScope }).author ?? "all",
   });
@@ -77,6 +79,10 @@ export function HomeMap({
   const group = useMoleculeHighlight();
   const filtersId = useId();
   const filtersButton = useRef<HTMLButtonElement>(null);
+  const statsButton = useRef<HTMLButtonElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const statsPlace = useAnchoredPanel(statsOpen, statsButton, stage, 288);
+  const filtersPlace = useAnchoredPanel(filtersOpen, filtersButton, stage, 288);
   const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
   const kinds = useQuery(q.vocab("kind"));
@@ -216,22 +222,12 @@ export function HomeMap({
               {t("map.all")}
             </button>
           )}
-          {/* biome-ignore lint/a11y/useSemanticElements: a segmented control; native radios inside */}
-          <div className="home__author" role="radiogroup" aria-label={t("roles.author")}>
-            {AUTHOR_SCOPES.map((value) => (
-              <label key={value} data-checked={value === authorScope || undefined}>
-                <input
-                  type="radio"
-                  name={`${filtersId}-author`}
-                  value={value}
-                  checked={value === authorScope}
-                  onChange={() => set({ author: value === "all" ? undefined : value })}
-                />
-                {t(`roles.toggle_${value}`)}
-              </label>
-            ))}
-          </div>
+          <ScopeSelect
+            value={authorScope}
+            onChange={(value) => set({ author: value === "all" ? undefined : value })}
+          />
           <Button
+            ref={statsButton}
             size="sm"
             variant="tertiary"
             className="home__disclosure"
@@ -271,7 +267,7 @@ export function HomeMap({
           </div>
         )}
       </header>
-      <div className="home__stage">
+      <div ref={stage} className="home__stage">
         <MemoryMap
           viewRef={readView}
           initialView={visit?.key === router.state.location.state.__TSR_key ? visit?.view : undefined}
@@ -294,6 +290,7 @@ export function HomeMap({
           id={`${filtersId}-stats`}
           hidden={!statsOpen}
           className="home__overlay home__stats"
+          style={statsPlace}
           aria-label={t("roles.stats")}
         >
           {roles.data ? (
@@ -318,6 +315,7 @@ export function HomeMap({
           id={filtersId}
           hidden={!filtersOpen}
           className="home__overlay home__filter-panel"
+          style={filtersPlace}
           aria-label={t("home.scope")}
           onKeyDown={(e) => {
             if (e.key === "Escape") {
