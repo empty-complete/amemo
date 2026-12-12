@@ -5,30 +5,29 @@
 этой машине и в аккаунт не попадает. Поэтому установщик собирает zip и говорит, куда его загрузить.
 
 Что в плагине (https://claude.com/docs/plugins/build, …/platform-support, https://code.claude.com/docs/en/plugins-
-reference; сверено 11.11.2026, FORMAT) — тот же набор, что ставит `amemo install claude-code`:
+reference, …/hooks, …/mcp; сверено 13.12.2026, FORMAT) — почти тот же набор, что ставит `amemo install claude-code`:
 - .claude-plugin/plugin.json — name, displayName, version, description, author, license, homepage;
-- .mcp.json — сервер MCP `amemo`: полный путь к команде amemo этой машины, `mcp --agent model:cowork` и
-  AMEMO_AS_MODEL=cowork, как у Claude Code. Локальный сервер Cowork запускает только в сессии на этом компьютере
-  (приложение Claude); в облачной сессии и в чате на claude.ai его нет — там amemo не виден;
-- hooks/hooks.json — хуки SessionStart, UserPromptSubmit, PreCompact (`amemo hook СОБЫТИЕ`) в форме exec: команда и
-  аргументы без оболочки — одинаково в Windows и в других системах, пути с пробелами не нужно заключать в кавычки.
-  Хуки только читают базу, поэтому AMEMO_AS_MODEL им не нужна;
+- .mcp.json — сервер MCP `amemo` по адресу: `${AMEMO_URL:-http://127.0.0.1:8767}/mcp` с заголовком
+  X-Amemo-Agent: model:cowork. Плагин не запускает программу и не хранит путей машины: он синхронизируется через
+  аккаунт на все машины человека (Windows и WSL), и путь одной из них на другой не существует. Служба amemo
+  должна работать на этой машине (приложение или `amemo serve`); в облачной сессии и в чате на claude.ai её нет;
+- hooks/hooks.json — хуки SessionStart, UserPromptSubmit и Stop вида mcp_tool: вызов инструмента amemo_hook
+  сервера `plugin:amemo:amemo` (amemo/agents/hook_tool.py). SessionStart при запуске сессии Claude Code у таких
+  хуков пропускает — текст начала сессии приходит с первым запросом. PreCompact плагин не передаёт: указания к
+  сводке сжатия берутся только из stdout хука-команды;
 - skills/ИМЯ/SKILL.md — навыки ядра;
 - commands/ИМЯ.md — команды /amemo:ИМЯ (status, remember, search, verify), agents/ИМЯ.md — помощники
   (verifier); тексты — amemo/agents/plugin.
 
-Команда amemo — запускатель приложения для Windows (`%LOCALAPPDATA%\\amemo\\bin\\amemo.exe`, AMEMO_LAUNCHER) или
-amemo из PATH (install.amemo_command): у запускателя путь не меняется с обновлением, и плагин не устаревает.
-
-Облачные сессии Cowork тоже загружают хуки плагина, а команды amemo там нет. Как Cowork показывает такой отказ,
+Облачные сессии Cowork тоже загружают хуки плагина, а службы amemo там нет. Как Cowork показывает такой отказ,
 документация не говорит — это проверяется вручную (спецификация приложения для Windows, п. 10).
 
 Zip собирается одинаково при одинаковом содержимом (порядок и время файлов фиксированы), пишется атомарно. Повторная
 сборка без изменений ничего не пишет. Чужой файл по тому же пути не перезаписывается. `amemo uninstall cowork`
 удаляет только свой zip; из аккаунта плагин убирает человек (Customize → Plugins).
 
-Плагин сохраняется в аккаунте и после загрузки синхронизируется в Claude Code на любой машине. Путь к amemo в нём —
-этой машины, поэтому загружать стоит с той машины, где идут сессии Cowork. Где amemo уже поставлен в Claude Code
+Плагин сохраняется в аккаунте и после загрузки синхронизируется в Claude Code на любой машине; путей машины в нём
+нет, поэтому он годится везде, где работает служба amemo. Где amemo уже поставлен в Claude Code
 прямо (`amemo install claude-code`), сервер и хуки получались бы дважды: `amemo install claude-code --unless-synced`
 (его запускает приложение для Windows) снимает прямую установку, когда плагин загружен (install.prefer_plugin).
 """
@@ -37,7 +36,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import sys
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
@@ -47,17 +45,27 @@ from typing import Mapping
 
 from .. import __version__
 from ..portable import home
-from .install import ALL_EVENTS, InstallError, action_label, amemo_command, hook_handler, mcp_entry, show, skill_text
-from .platforms import SERVER, SKILLS
+from ..settings import DEFAULT_PORT
+from .install import InstallError, action_label, show, skill_text
+from .platforms import HOOK_TIMEOUT, SERVER, SKILLS
 
-FORMAT = "claude-plugin/2026-11-11"
+FORMAT = "claude-plugin/2026-12-13"
 DOCS = ("https://claude.com/docs/plugins/build", "https://claude.com/docs/plugins/platform-support",
-        "https://code.claude.com/docs/en/plugins-reference")
+        "https://code.claude.com/docs/en/plugins-reference", "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/mcp")
 NAME = "amemo"
 MODEL = "cowork"
 FILENAME = "amemo-plugin.zip"
 UPLOAD = "Customize → Plugins → Add → Upload plugin"
 HOMEPAGE = "https://github.com/empty-complete/amemo"
+URL_VAR = "AMEMO_URL"
+SERVER_URL = "${%s:-http://127.0.0.1:%d}/mcp" % (URL_VAR, DEFAULT_PORT)
+PLUGIN_SERVER = f"plugin:{NAME}:{SERVER}"       # имя сервера плагина для хуков mcp_tool
+HOOK_TOOL = "amemo_hook"
+# поля события, которые хук передаёт инструменту (подстановка ${поле} из входа события)
+HOOK_INPUTS = {"SessionStart": {"source": "${source}"},
+               "UserPromptSubmit": {"prompt": "${prompt}"},
+               "Stop": {"transcript_path": "${transcript_path}", "stop_hook_active": "${stop_hook_active}"}}
 _STAMP = (2026, 1, 1, 0, 0, 0)                  # время файлов в zip: одинаковое содержимое — одинаковые байты
 
 
@@ -93,31 +101,39 @@ def manifest() -> dict:
             "author": {"name": "amemo"}, "license": "MIT", "homepage": HOMEPAGE}
 
 
-def plugin_files(command: list[str]) -> dict[str, str]:
-    """Файлы плагина: путь в zip → текст."""
-    entry = mcp_entry(command, MODEL)
-    server = {"command": entry["command"], "args": entry["args"], "env": entry["env"]}
-    hooks = {event: [{"hooks": [hook_handler(command, MODEL, event, "exec")]}] for event in ALL_EVENTS}
+def server_entry() -> dict:
+    return {"type": "http", "url": SERVER_URL, "headers": {"X-Amemo-Agent": f"model:{MODEL}"}}
+
+
+def hook_entry(event: str) -> dict:
+    return {"type": "mcp_tool", "server": PLUGIN_SERVER, "tool": HOOK_TOOL,
+            "input": {"event": event, "session_id": "${session_id}", "cwd": "${cwd}", **HOOK_INPUTS[event]},
+            "timeout": HOOK_TIMEOUT}
+
+
+def plugin_files() -> dict[str, str]:
+    """Файлы плагина: путь в zip → текст. От машины сборки не зависят."""
+    hooks = {event: [{"hooks": [hook_entry(event)]}] for event in HOOK_INPUTS}
     files = {".claude-plugin/plugin.json": _json(manifest()),
-             ".mcp.json": _json({"mcpServers": {SERVER: server}}),
+             ".mcp.json": _json({"mcpServers": {SERVER: server_entry()}}),
              "hooks/hooks.json": _json({"hooks": hooks})}
     for name in SKILLS:
         files[f"skills/{name}/SKILL.md"] = skill_text(name)
-    files.update(plugin_texts(command))
+    files.update(plugin_texts())
     return files
 
 
 PLUGIN_PARTS = ("commands", "agents")       # commands/ИМЯ.md — команда /amemo:ИМЯ; agents/ИМЯ.md — помощник amemo:ИМЯ
 
 
-def plugin_texts(command: list[str]) -> dict[str, str]:
-    """Команды и помощники плагина (amemo/agents/plugin): путь в zip → текст; {amemo} — команда amemo этой машины."""
+def plugin_texts() -> dict[str, str]:
+    """Команды и помощники плагина (amemo/agents/plugin): путь в zip → текст."""
     root = resources.files("amemo") / "agents" / "plugin"
     files = {}
     for part in PLUGIN_PARTS:
         for item in sorted((root / part).iterdir(), key=lambda entry: entry.name):
             if item.name.endswith(".md"):
-                files[f"{part}/{item.name}"] = item.read_text(encoding="utf-8").replace("{amemo}", show(command))
+                files[f"{part}/{item.name}"] = item.read_text(encoding="utf-8")
     return files
 
 
@@ -145,28 +161,6 @@ def is_ours(path: Path) -> bool:
         return False
 
 
-def _uv_cache(env: Mapping[str, str]) -> Path:
-    if env.get("UV_CACHE_DIR"):
-        return Path(env["UV_CACHE_DIR"])
-    if sys.platform == "win32":
-        return Path(env.get("LOCALAPPDATA") or home(env) / "AppData" / "Local") / "uv" / "cache"
-    return Path(env.get("XDG_CACHE_HOME") or home(env) / ".cache") / "uv"
-
-
-def ephemeral(command: list[str], env: Mapping[str, str]) -> str | None:
-    """Команда amemo — из временного окружения `uvx` или `uv tool run` (оно лежит в кэше uv и чистится): такой путь
-    исчезнет, а плагин живёт в аккаунте. Возвращает причину или None."""
-    exe = Path(command[0]).absolute()
-    try:
-        exe.relative_to(_uv_cache(env).absolute())
-        return f"{exe} is in the uv cache"
-    except ValueError:
-        pass
-    if any(part.startswith("archive-v") for part in exe.parts):
-        return f"{exe} is in the uv cache"
-    return None
-
-
 def default_path(env: Mapping[str, str]) -> Path:
     return home(env) / FILENAME
 
@@ -190,17 +184,9 @@ def build(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = Fa
     path = Path(out).expanduser().absolute() if out is not None else default_path(env)
     if path.is_dir():
         raise InstallError(f"--out {path}: this is a folder, a path to a .zip file is required")
-    command, note = amemo_command(env)
-    temporary = ephemeral(command, env)
-    if temporary:
-        raise InstallError(f"amemo is run from a temporary environment ({temporary}): the plugin would keep a path that "
-                           f"will soon be gone. Install amemo permanently — uv tool install \"amemo[web]\" or pipx "
-                           f"install \"amemo[web]\" — and repeat amemo install cowork")
-    files = plugin_files(command)
+    files = plugin_files()
     data = zip_bytes(files)
-    report = PluginReport(path, dry_run, files=sorted(files), command=command)
-    if note:
-        report.notes.append(note)
+    report = PluginReport(path, dry_run, files=sorted(files))
     if path.exists():
         if not is_ours(path):
             raise InstallError(f"{path}: the file exists and is not an amemo plugin — give another path (--out)")
@@ -212,7 +198,8 @@ def build(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = Fa
         _write(path, data)
     report.notes += [f"Upload {path} in the Claude app or on claude.ai via {UPLOAD}. "
                      "This step requires a person using the interface.",
-                     "The local amemo server runs in Cowork sessions on this computer in the Claude app. "
+                     f"The plugin reaches the amemo service on this computer at http://127.0.0.1:{DEFAULT_PORT}. "
+                     f"Keep the amemo app running. Set {URL_VAR} if the service listens elsewhere. "
                      "Cloud sessions and claude.ai chat cannot reach it.",
                      "The account plugin also syncs to Claude Code. Run amemo install claude-code --unless-synced "
                      "to remove the direct installation once the plugin syncs."]
