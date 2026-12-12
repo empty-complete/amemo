@@ -42,3 +42,43 @@
 4. Code Connect.
 5. Прототип основных путей.
 После каждого шага — версия в истории файла и снимок экрана для проверки.
+
+## Состояние
+
+На 12 декабря 2026 года в файле сделаны шаги 1 и 2.
+
+**Страница «Основа»** (`0:1`): рамки «Основа · Светлая» и «Основа · Тёмная» — образцы цветов, шкала шрифтов,
+отступы, радиусы, высоты, тени; всё привязано к переменным.
+
+- Коллекция «Цвета», режимы «Светлая» и «Тёмная»: переменные с именами CSS-переменных из `theme.css` в группах
+  `shell`, `surface`, `control`, `line`, `status`, `highlight`, `family`, `map`; ссылки (`surface-foreground` →
+  `foreground` и др.) сохранены как ссылки. Группа `shadow/*` — цвета слоёв теней по темам, группа `mix/*` —
+  полупрозрачные смеси из CSS (`color-mix`), например `mix/switch-off`, `mix/map-chip-selected`, `mix/scroll-thumb`.
+  У переменных из CSS задан code syntax `var(--имя)`.
+- Коллекция «Размеры»: `spacing/s-3xs` … `spacing/s-xl`, `radius/*` (`radius`, `field-radius`, `r-panel` и радиусы
+  компонентов), `size/*` (`bar-h`, высоты контролов, ширина колонки, толщина линии и кольца фокуса).
+- Коллекция «Типографика»: семейства (Inter вместо system-ui, Roboto Mono вместо ui-monospace, Noto Serif вместо
+  Georgia), размеры `t-meta` … `t-title`, начертания, высоты строк.
+- Стили текста: `display`, `wordmark`, `title`, `section`, `section-medium`, `body`, `label`, `label-medium`,
+  `label-strong`, `meta`, `meta-medium`, `mono`. Стили эффектов: `surface-shadow`, `overlay-shadow`,
+  `composer-shadow`.
+
+**Страница «Компоненты»** (`3:2`): рамка «Библиотека» с разделами и рамки «Обзор · Светлая» и «Обзор · Тёмная» —
+экземпляры компонентов в обоих режимах. В описании каждого компонента — файл в `web/src`.
+
+- `Icon/*` — 39 значков из `web/src/ui/icons.tsx`, подставляются через свойство Icon.
+- Кнопки и поля: `Button` (primary, secondary, tertiary, ghost × sm, md × default, hover, focus, pressed,
+  disabled), `IconButton`, `Input`, `SearchField`, `Select`, `SelectMenuItem`, `SelectMenu`.
+- Контролы: `Switch`, `Checkbox`, `InfoTip`, `InfoTipPopover`, `Tooltip`.
+- Чипы: `KindChip`, `TagPill`, `CaptureChip`, `MapFilterChip`.
+- Навигация и настройки: `SectionNavItem`, `SidebarNavItem`, `FolderRow`, `SettingsRow`, `SettingsCard`.
+- Оболочка: `TopBar` (desktop, phone), `KeeperStatusBar`, `KeeperPanel`.
+- Запись и поиск: `CaptureComposer` (empty, typing, suggestions, recognised), `SearchResultRow`, `SearchDropdown`.
+- Карта: `MapHeader`, `StatsPanel`, `FiltersPanel`. Запись: `PropertyRow`. Окна: `Modal`, `SettingsWindow`,
+  `EmptyState`.
+
+Версии в истории файла: «Основа: переменные, стили текста и теней, документация» и «Компоненты: библиотека amemo
+с вариантами и обзором в двух темах».
+
+Не сделано: обложка, экраны (шаг 3), Code Connect (шаг 4), прототип (шаг 5); телефонные варианты есть только у
+`TopBar`; стили текста привязаны к переменным семейства, размера и высоты строки, начертание задано стилем.
