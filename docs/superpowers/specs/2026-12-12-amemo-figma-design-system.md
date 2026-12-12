@@ -45,7 +45,9 @@
 
 ## Состояние
 
-На 12 декабря 2026 года в файле сделаны шаги 1 и 2.
+На 12 декабря 2026 года в файле сделаны шаги 1–3. Все строки интерфейса взяты из `web/src/i18n/ru.json`, списки
+разделов и пунктов — из кода, данные — из образца `tools/seed_sample.py` (метеоплощадка: Датчик влажности В-2,
+Метеостанция МС-1 …).
 
 **Страница «Основа»** (`0:1`): рамки «Основа · Светлая» и «Основа · Тёмная» — образцы цветов, шкала шрифтов,
 отступы, радиусы, высоты, тени; всё привязано к переменным.
@@ -55,30 +57,54 @@
   `foreground` и др.) сохранены как ссылки. Группа `shadow/*` — цвета слоёв теней по темам, группа `mix/*` —
   полупрозрачные смеси из CSS (`color-mix`), например `mix/switch-off`, `mix/map-chip-selected`, `mix/scroll-thumb`.
   У переменных из CSS задан code syntax `var(--имя)`.
-- Коллекция «Размеры»: `spacing/s-3xs` … `spacing/s-xl`, `radius/*` (`radius`, `field-radius`, `r-panel` и радиусы
-  компонентов), `size/*` (`bar-h`, высоты контролов, ширина колонки, толщина линии и кольца фокуса).
-- Коллекция «Типографика»: семейства (Inter вместо system-ui, Roboto Mono вместо ui-monospace, Noto Serif вместо
-  Georgia), размеры `t-meta` … `t-title`, начертания, высоты строк.
+- Коллекция «Размеры»: `spacing/s-3xs` … `spacing/s-xl`, `radius/*`, `size/*` (`bar-h`, высоты контролов, ширина
+  колонки, толщина линии и кольца фокуса).
+- Коллекция «Типографика»: семейства, размеры `t-meta` … `t-title`, начертания, высоты строк. Шрифт `system-ui`
+  в Figma — Noto Sans (назван в стеке `--font`, им же отрисовывают Linux и CI); `ui-monospace` — Roboto Mono
+  (назван в стеке `--mono`); Georgia (знак amemo, приветствие) — Noto Serif, Georgia в Figma нет.
 - Стили текста: `display`, `wordmark`, `title`, `section`, `section-medium`, `body`, `label`, `label-medium`,
   `label-strong`, `meta`, `meta-medium`, `mono`. Стили эффектов: `surface-shadow`, `overlay-shadow`,
   `composer-shadow`.
 
-**Страница «Компоненты»** (`3:2`): рамка «Библиотека» с разделами и рамки «Обзор · Светлая» и «Обзор · Тёмная» —
-экземпляры компонентов в обоих режимах. В описании каждого компонента — файл в `web/src`.
+**Страница «Компоненты»** (`3:2`): рамка «Библиотека» по разделам и рамки «Обзор · Светлая» / «Обзор · Тёмная».
+В описании каждого компонента — файл в `web/src`. Подписи, значения выпадающих списков и полей заданы свойствами
+(TEXT, BOOLEAN, INSTANCE_SWAP); вложенные контролы в `SettingsRow`, `Sidebar`, `SettingsCard`, `ProviderCard`
+открыты наружу (exposed instances).
 
-- `Icon/*` — 39 значков из `web/src/ui/icons.tsx`, подставляются через свойство Icon.
+- `Icon/*` — значки из `web/src/ui/icons.tsx` (плюс `chevLeft`).
 - Кнопки и поля: `Button` (primary, secondary, tertiary, ghost × sm, md × default, hover, focus, pressed,
-  disabled), `IconButton`, `Input`, `SearchField`, `Select`, `SelectMenuItem`, `SelectMenu`.
+  disabled), `IconButton`, `Input`, `SearchField`, `Select`, `SelectMenuItem`, `SelectMenu` (Все, Мои, Агентов,
+  Хранителя).
 - Контролы: `Switch`, `Checkbox`, `InfoTip`, `InfoTipPopover`, `Tooltip`.
 - Чипы: `KindChip`, `TagPill`, `CaptureChip`, `MapFilterChip`.
-- Навигация и настройки: `SectionNavItem`, `SidebarNavItem`, `FolderRow`, `SettingsRow`, `SettingsCard`.
-- Оболочка: `TopBar` (desktop, phone), `KeeperStatusBar`, `KeeperPanel`.
+- Колонка: `Sidebar` (развёрнута / полоса иконок: Запись, Карта памяти, Хранитель; Библиотека, Все записи, Корень
+  папок, папки образца; профиль), `SidebarNavItem`, `FolderRow`, `ProfileLink`, `SectionNavItem`.
+- Настройки: `SettingsRow` (без строки пояснения, пояснение — за «i»), `SettingsCard`, `SettingsWindow` (разделы из
+  `SettingsView.tsx`: Профиль, Диктовка, Оформление, Файлы и ссылки, Виды атомов, Хранилище, Хранитель, Клавиши,
+  Плагины ядра), `AccountRow`, `ProviderCard`.
+- Оболочка: `TopBar` (desktop, phone; главная кнопка «Запомнить»), `KeeperStatusBar`, `KeeperPanel`.
 - Запись и поиск: `CaptureComposer` (empty, typing, suggestions, recognised), `SearchResultRow`, `SearchDropdown`.
-- Карта: `MapHeader`, `StatsPanel`, `FiltersPanel`. Запись: `PropertyRow`. Окна: `Modal`, `SettingsWindow`,
-  `EmptyState`.
+- Карта: `MapHeader`, `MemoryMap` (граф образца), `StatsPanel`, `FiltersPanel`. Запись: `PropertyRow`. Окна:
+  `Modal` (перенос папки), `EmptyState`.
 
-Версии в истории файла: «Основа: переменные, стили текста и теней, документация» и «Компоненты: библиотека amemo
-с вариантами и обзором в двух темах».
+**Страница «Экраны»** (`20:2`): сцены `web/tools/ui-review.mjs`, 1440×900, светлая тема; под каждой строкой —
+тёмные копии, переключённые режимом переменных. Разделы (sections):
 
-Не сделано: обложка, экраны (шаг 3), Code Connect (шаг 4), прототип (шаг 5); телефонные варианты есть только у
-`TopBar`; стили текста привязаны к переменным семейства, размера и высоты строки, начертание задано стилем.
+- «Запись»: 01-capture-empty, 02-capture-one-line, 02-capture-six-lines, 02-capture-fourteen-lines,
+  02-capture-info, 03-quick-mention, 03-quick-tag, 03-quick-link; телефон 01.
+- «Карта»: 04-map, 05-map-stats, 06-map-filters, 07-map-fullscreen, 16-scope-map-all, 16-scope-map-keeper;
+  телефон 04.
+- «Поиск»: 08-search-dropdown, 16-scope-search-agents; телефон 08.
+- «Страница записи»: 09-record-note; телефон 09.
+- «Колонка и меню»: 10-nav-tree, 11-nav-rail; телефон 15-phone-menu.
+- «Настройки»: 12-settings-01…09 (кроме 07), 12-settings-my-kinds; телефон 12-03.
+- «Хранитель»: 12-settings-07-keeper (17-keeper-top), 17-keeper-system-info, 17-keeper-add-key,
+  17-keeper-background, 14-keeper-chat.
+- «О хранилище»: 13-base-overview.
+
+Версии в истории файла сохранены после основы, компонентов и каждого раздела экранов.
+
+Не сделано: обложка; сцены 13-base-NN (вкладки служебных сведений); телефонные версии карты и записи используют
+настольные компоненты (заголовок карты на телефоне собран отдельно, строка свойства не переносит длинное значение);
+числа в «Статистике графа», кроме «Мыслей», не посчитаны по образцу; граф карты нарисован вручную по старому снимку
+README; Code Connect (шаг 4) и прототип (шаг 5).
