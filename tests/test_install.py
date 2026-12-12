@@ -616,6 +616,13 @@ def synced(tmp_path: Path, command: str, *, enabled: bool = True, name: str = "a
                         "installPath": str(root)}])
 
 
+def test_synced_plugin_server_by_url_fits_any_machine(env):
+    assert install._reachable({"type": "http", "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp"}, env)
+    assert not install._reachable({"type": "http", "url": "  "}, env)
+    assert not install._reachable({"command": "/nowhere/amemo", "args": ["mcp"]}, env)
+    assert not install._reachable(None, env) and not install._reachable({}, env)
+
+
 @posix_stub
 def test_unless_synced_installs_until_the_plugin_arrives_then_removes_the_direct_install(home, env, claude,
                                                                                          tmp_path):
