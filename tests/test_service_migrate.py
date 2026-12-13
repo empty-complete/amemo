@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 
 import contract
+from test_cli import js
 from test_service_core import tokens_file
 from test_service_write import ORIGIN, PERSON, V1, problem
 
-pytest_plugins = ["test_service_write"]     # фикстуры kb, start
+pytest_plugins = ["test_service_write", "test_cli"]     # фикстуры kb, start, run
 
 VAULT = Path(__file__).parent / "fixtures" / "obsidian-vault"
 
@@ -90,3 +91,19 @@ def test_a_zip_goes_through_the_upload(start, kb, vault, tmp_path):
                                        "/migrations", "post")["id"])
     assert done["state"] == "done" and done["report"]["counts"]["atoms"] == 7
 
+
+def test_amemo_migrate_obsidian(run, kb, vault):
+    code, out, err = run("migrate", "obsidian", str(vault), "--dry-run")
+    assert code == 0, err
+    assert "notes 8, records to make 7" in out and "Not moved: canvas — 1" in out
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 0
+    code, out, err = run("migrate", "obsidian", str(vault), "--name", "Из Obsidian", "--json")
+    assert code == 0, err
+    done = js(out)
+    assert done["crystal"]["name"] == "Из Obsidian" and done["counts"]["atoms"] == 7
+    code, out, err = run("migrate", "obsidian", str(vault), "--into", done["crystal"]["id"])
+    assert code == 0 and "unchanged 7" in out, err
+    code, _, err = run("migrate", "obsidian", str(vault))
+    assert code == 2 and "--name" in err
+    code, _, err = run("migrate", "obsidian", str(vault), "--name", "Модель", "--agent", "model:x")
+    assert code == 2 and "only a person" in err
