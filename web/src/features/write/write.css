@@ -353,7 +353,8 @@ textarea.fld {
   inset: 0;
   display: grid;
   place-items: center;
-  background: color-mix(in oklab, var(--foreground) 30%, transparent);
+  /* a dimming of the page in both themes (a mix with --foreground would lighten a dark page) */
+  background: rgb(0 0 0 / 52%);
 }
 .modal {
   width: min(420px, calc(100% - 2 * var(--s-md)));
