@@ -234,6 +234,10 @@ def _revision_filters(t: Target, tag, about_id, source_id) -> list[str]:
     return where
 
 
+# человек пакета cs (amemo.identity) — {uid, name} или NULL: человек показанной ревизии в сводке
+_PERSON = "(SELECT jsonb_build_object('uid', pp.uid, 'name', pp.name) FROM person pp WHERE pp.uid = cs.person)"
+
+
 def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> str:
     """Страница записей вида t: показанные ревизии под фильтром, по индексу (recorded_at, id записи) с конца;
     подпись — на языке lang с заменой (amemo.lang.sql)."""
@@ -243,7 +247,7 @@ def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> s
         where = [*where, f"(r.recorded_at, r.{t}_id) < (%(after_at)s::timestamptz, %(after_id)s::uuid)"]
     label = lang_.sql("r.payload->'label'", lang)
     return (f"(SELECT '{t}' AS target, r.{t}_id AS id, rec.{kind} AS kind_or_class, rec.status, rec.folder, "
-            f"{label} AS label, {lists}, r.recorded_at, cs.agent "
+            f"{label} AS label, {lists}, r.recorded_at, cs.agent, {_PERSON} AS person "
             f"FROM {t}_revision r JOIN {t} rec ON rec.id = r.{t}_id JOIN changeset cs ON cs.id = r.changeset_id "
             f"WHERE {' AND '.join([_shown(t), *where])} "
             f"ORDER BY r.recorded_at DESC, r.{t}_id DESC LIMIT %(take)s)")
@@ -377,7 +381,8 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
 def _summary(r: dict) -> dict:
     return {"ref": f"{PREFIX[r['target']]}:{r['id']}", "target": r["target"], "label": r["label"],
             "kind_or_class": r["kind_or_class"], "status": r["status"], "folder": r["folder"], "about": r["about"],
-            "tags": r["tags"], "recorded_at": r["recorded_at"].isoformat(), "agent": r["agent"]}
+            "tags": r["tags"], "recorded_at": r["recorded_at"].isoformat(), "agent": r["agent"],
+            "person": r["person"]}
 
 
 def summary(conn: psycopg.Connection, ref: str, *, lang: str | None = None) -> dict:

@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, link_review, notes_md, verbatim
+from . import attachments, identity, link_review, notes_md, verbatim
 from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
@@ -308,12 +308,13 @@ def _kind_or_class(label: dict | None) -> str | None:
 
 # --- сессия ---
 
-def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=None) -> dict:
-    """Session: кто вошёл, какая база, есть ли смысловой поиск."""
+def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=None, owner: str | None = None) -> dict:
+    """Session: кто вошёл, какая база, есть ли смысловой поиск; person — человек базы owner (amemo.identity), None —
+    он здесь ещё не писал."""
     base = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     return {"agent": agent, "base": base[0] if base else None, "base_name": db.base_name(conn),
             "amem_version": __version__, "semantic": recipes.availability(conn, provider)["semantic"],
-            "can_write": can_write}
+            "can_write": can_write, "person": identity.find(conn, owner)}
 
 
 # --- поиск ---
@@ -563,16 +564,19 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
                 raise records.RecordNotFound(f"{ref}: no revision {n}")
             shown = found[0] | cur.execute(f"SELECT status, folder FROM {t} WHERE id = %s", (record_id,)).fetchone()
             shown["recorded_at"] = shown["recorded_at"].isoformat()
+            changeset = shown["changeset_id"]
         elif current is not None:
             shown = cur.execute(f"SELECT id, n, payload FROM {t}_revision WHERE {t}_id = %s AND n = %s",
                                 (record_id, current["revision"])).fetchone()
             shown |= {"review_state": current["review_state"], "recorded_at": current["recorded_at"],
                       "agent": current["agent"], "status": current["status"], "folder": current["folder"]}
+            changeset = current["changeset"]
         else:
             # текущей ревизии нет (все отклонены): список записей и подписи показывают последнюю — и здесь она
             shown = lookup.history(conn, target, record_id)[-1]
             shown |= cur.execute(f"SELECT status, folder FROM {t} WHERE id = %s", (record_id,)).fetchone()
             shown["recorded_at"] = shown["recorded_at"].isoformat()
+            changeset = shown["changeset_id"]
     # the author's exact code points (amemo.verbatim): the editor gets them back and the next revision keeps them
     payload = verbatim.overlay(conn, target, shown["id"], shown["payload"])
     canonical = f"atm:{record_id}"
@@ -587,6 +591,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
     return {
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
+        "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
         "attachments": attachments.views(conn, payload.get("attachments") or []),

@@ -1924,6 +1924,15 @@ components:
         semantic: { type: string, enum: [used, unavailable] }
         can_write: { type: boolean }
         owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
+        person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+
+    PersonRef:
+      type: object
+      description: "Человек (amemo.identity): постоянный uid, один во всех кристаллах, и имя для показа. У ревизии и события — кто сделал изменение или для кого его сделала модель; у Session — человек этой базы (null — он здесь ещё не писал)"
+      required: [uid, name]
+      properties:
+        uid: { type: string, format: uuid }
+        name: { type: [string, "null"] }
 
     Status:
       type: string
@@ -2006,6 +2015,7 @@ components:
         tags: { type: array, items: { type: string } }
         recorded_at: { type: string, format: date-time }
         agent: { type: string, description: "Author of the shown revision" }
+        person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         author: { $ref: "#/components/schemas/AuthorClass" }
 
     RecordList:
@@ -2082,6 +2092,7 @@ components:
         review_state: { $ref: "#/components/schemas/ReviewState" }
         recorded_at: { type: string, format: date-time }
         agent: { type: string }
+        person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         folder: { type: [string, "null"] }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "payload.about с подписями и классами — для строки пути и свойств" }
         ancestors: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "Цепочка part_of первой сущности about, от корня" }
@@ -2210,6 +2221,7 @@ components:
         ref: { type: string }
         label: { type: string }
         agent: { type: string }
+        person: { $ref: "#/components/schemas/PersonRef" }
         revision: { type: integer }
         status: { $ref: "#/components/schemas/Status" }
         review_state: { $ref: "#/components/schemas/ReviewState" }

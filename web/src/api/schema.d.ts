@@ -1687,6 +1687,13 @@ export interface components {
             can_write: boolean;
             /** @description the authenticated owner with write access: may withdraw and restore links */
             owner?: boolean;
+            person?: components["schemas"]["PersonRef"] | null;
+        };
+        /** @description Человек (amemo.identity): постоянный uid, один во всех кристаллах, и имя для показа. У ревизии и события — кто сделал изменение или для кого его сделала модель; у Session — человек этой базы (null — он здесь ещё не писал) */
+        PersonRef: {
+            /** Format: uuid */
+            uid: string;
+            name: string | null;
         };
         /** @enum {string} */
         Status: "draft" | "needs_review" | "auto_verified" | "verified" | "rejected" | "deprecated" | "superseded";
@@ -1759,6 +1766,7 @@ export interface components {
             recorded_at: string;
             /** @description Author of the shown revision */
             agent: string;
+            person?: components["schemas"]["PersonRef"] | null;
             author?: components["schemas"]["AuthorClass"];
         };
         RecordList: {
@@ -1829,6 +1837,7 @@ export interface components {
             /** Format: date-time */
             recorded_at: string;
             agent: string;
+            person?: components["schemas"]["PersonRef"] | null;
             folder?: string | null;
             /** @description payload.about с подписями и классами — для строки пути и свойств */
             about?: components["schemas"]["RefLabel"][];
@@ -1956,6 +1965,7 @@ export interface components {
             ref?: string;
             label?: string;
             agent?: string;
+            person?: components["schemas"]["PersonRef"];
             revision?: number;
             status?: components["schemas"]["Status"];
             review_state?: components["schemas"]["ReviewState"];

@@ -5,12 +5,13 @@ import uuid
 
 import anyio
 
+import contract
 from amemo import cli, identity, ids, records
 from amemo.records import Item
 from test_cli import js
 from test_mcp import _open, _tool, call, connect, http  # noqa: F401 — http — фикстура
 from test_service_core import tokens_file
-from test_service_write import batch, fact, post_submit
+from test_service_write import MODEL, V1, batch, fact, post_submit
 
 pytest_plugins = ["test_service_write", "test_cli"]     # фикстуры kb, start, env, run
 
@@ -97,3 +98,18 @@ def test_amemo_identity_help_is_english(capsys, tmp_path):
     assert cli.main(["identity", "--help"], env={"HOME": str(tmp_path), "AMEMO_LANG": "ru"}) == 0
     out, err = capsys.readouterr()
     assert err == "" and "adopt" in out and "--name" in out and "--json" in out
+
+
+def test_api_shows_the_person_of_revisions_and_the_session(start, kb):
+    client = start()
+    assert contract.check(client.get(f"{V1}/session"), "/session", "get")["person"] is None   # ещё не писал
+    done = post_submit(client, batch(fact())).json()
+    ann = identity.find(kb, PERSON)
+    ref = done["records"][0]["ref"]
+    assert contract.check(client.get(f"{V1}/session"), "/session", "get")["person"] == ann
+    view = contract.check(client.get(f"{V1}/records/{ref}"), "/records/{ref}", "get")
+    assert view["person"] == ann and view["agent"] == MODEL
+    listed = contract.check(client.get(f"{V1}/records"), "/records", "get")
+    assert {item["ref"]: item["person"] for item in listed["items"]}[ref] == ann
+    events = contract.check(client.get(f"{V1}/changes"), "/changes", "get")["events"]
+    assert [e["person"] for e in events if e["type"] == "revision" and e["ref"] == ref] == [ann]
