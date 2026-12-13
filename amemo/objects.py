@@ -5,6 +5,8 @@
     - путь известен, содержимое новое — следующая версия объекта этого пути; ревизии со ссылкой на прежние
       версии получают пункт source_changed (review.on_new_version) в той же транзакции;
     - иначе — новый объект. Файл копируется в хранилище один раз.
+  store_file(conn, store, file, name, agent=…) — файл не из папки документов (вложение перенесённой заметки) →
+    объект и версия по тем же правилам содержимого, но без пути в object_path.
   web(conn, url) / message(conn, title) — объект без файла: одна версия без digest.
   upload(conn, store, docs, part, path, agent=…) — загруженный файл: в папку документов по пути (не затирая
     другой файл: ObjectError path_taken) и ingest; docs_root — папка документов или ObjectError docs_unavailable.
@@ -209,6 +211,37 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
             review.on_new_version(conn, object_id, n, agent=agent, at=at)
         store.add_version(object_id, n, file, name, digest, user=agent, message=f"amemo: {key}")
     return Version(object_id, n, digest, "file", created=True)
+
+
+def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, agent: str) -> Version:
+    """Файл не из папки документов (вложение перенесённой заметки, amemo.migrate) → объект и версия, без пути
+    в object_path: путь чужой папки не должен стать ключом пути документов. Такое содержимое (digest) уже есть — та
+    же версия (created False); иначе новый объект с одной версией и копией в хранилище. Блокировка и порядок — как у
+    ingest."""
+    _require_autocommit(conn)
+    _check_agent(agent)
+    name = _nfc(PurePosixPath(_clean(name)).name) or "file"
+    try:
+        with open(file, "rb") as f:
+            digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
+            size = os.fstat(f.fileno()).st_size
+    except OSError as e:
+        raise ObjectError(f"{name}: the file is not readable ({e.strerror or e})") from e
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        at = _lock(conn)
+        has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
+        store.init(create=not has_files)
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        if row is not None:
+            return Version(row[0], row[1], digest, "file", created=False)
+        object_id = uuid7()
+        conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) "
+                     "VALUES (%s, 'file', %s, %s, %s)", (object_id, name, mimetypes.guess_type(name)[0], at))
+        conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                     "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, size, at))
+        store.add_version(object_id, 1, Path(file), name, digest, user=agent, message=f"amemo: {name}")
+    return Version(object_id, 1, digest, "file", created=True)
 
 
 UPLOADS = "Загрузки"                     # папка загрузок в папке документов: путь по умолчанию — Загрузки/<имя>
