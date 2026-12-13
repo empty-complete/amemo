@@ -13,7 +13,7 @@ from amemo.migrate import obsidian, writer
 
 VAULT = Path(__file__).parent / "fixtures" / "obsidian-vault"
 PERSON = "person:alice"
-COUNTS = {"notes": 8, "atoms": 7, "folders": 4, "tags": 6, "links": 5, "dangling": 1, "files": 3, "unused": 1,
+COUNTS = {"notes": 8, "atoms": 7, "folders": 4, "tags": 6, "links": 7, "dangling": 2, "files": 3, "unused": 1,
           "rejected": 1}
 KEPT = ("atom", "atom_revision", "link", "object", "object_version", "crystal", "folder_log")
 
@@ -62,7 +62,8 @@ def test_preview_gives_exact_numbers_and_writes_nothing(kb, vault, tmp_path):
     size = sum(f.stat().st_size for f in (vault / "Вложения").iterdir())
     assert report["counts"] == {**COUNTS, "files_size": size}
     assert report["source"] == "obsidian" and report["name"] == "Хранилище"
-    assert report["dangling"] == [{"path": "Входящие/Идея.md", "text": "[[Несуществующая заметка]]"}]
+    assert report["dangling"] == [{"path": "Входящие/Идея.md", "text": "[[Несуществующая заметка]]"},
+                                  {"path": "Проекты/Кампус/Расчёты/Сводка.md", "text": "[в никуда](../Нет%20такой.md)"}]
     assert report["unused"] == ["Вложения/лишний.txt"]
     assert report["unsupported"] == [{"kind": k, "count": 1}
                                      for k in ("block_ref", "canvas", "dataview", "settings", "templater")]
@@ -82,7 +83,10 @@ def test_import_into_a_new_crystal_matches_the_preview(kb, store, docs, vault):
     assert len(found) == plan["atoms"] == done["counts"]["atoms"] == 7
     ids = {path: rid for path, (rid, *_) in found.items()}
     made = links(kb, ids.values())
-    assert len(made) == plan["links"] == done["counts"]["links"] == 5
+    assert len(made) == plan["links"] == done["counts"]["links"] == 7
+    summary = ids["Проекты/Кампус/Расчёты/Сводка.md"]                # ссылки Markdown — те же связи
+    assert {frozenset((summary, ids[p])) for p in ("Глубоко/1/2/3/4/5/6/7/8/Дно.md", "Проекты/Кампус/Снег.md",
+                                                    "Проекты/Кампус/Нагрузка ветра.md", "Справочник.md")} <= made
     assert len({t for _, p, *_ in found.values() for t in p.get("tags", [])}) == plan["tags"] == done["counts"]["tags"]
     assert kb.execute("SELECT count(*) FROM object").fetchone()[0] == plan["files"] == done["counts"]["files"] == 3
     assert [r["path"] for r in done["rejected"]] == ["Ошибка.md"] and "Ошибка.md" not in found
@@ -147,7 +151,7 @@ def test_an_interrupted_import_continues(kb, store, docs, vault, monkeypatch):
         writer.write(kb, store, docs, source, crystal=target["id"], agent=PERSON, progress=progress, cancel=stop)
     assert len(atoms(kb, target["id"])) == 2
     done = writer.write(kb, store, docs, obsidian.read(vault), crystal=target["id"], agent=PERSON)
-    assert done["counts"]["same"] == 2 and done["counts"]["atoms"] == 5 and done["counts"]["links"] == 5
+    assert done["counts"]["same"] == 2 and done["counts"]["atoms"] == 5 and done["counts"]["links"] == 7
     assert len(atoms(kb, target["id"])) == 7
 
 

@@ -33,7 +33,8 @@ def test_the_sample_vault_is_read_whole(vault):
     assert [(a.path, a.size) for a in source.attachments] == [
         (p, (vault / p).stat().st_size) for p in ("Вложения/лишний.txt", "Вложения/отчёт.pdf", "Вложения/схема.png")]
     assert source.unused == ["Вложения/лишний.txt"]
-    assert source.dangling == [("Входящие/Идея.md", "[[Несуществующая заметка]]")]
+    assert source.dangling == [("Входящие/Идея.md", "[[Несуществующая заметка]]"),
+                               ("Проекты/Кампус/Расчёты/Сводка.md", "[в никуда](../Нет%20такой.md)")]
     assert source.unsupported == {"settings": 1, "canvas": 1, "block_ref": 1, "dataview": 1, "templater": 1}
     assert source.warnings == []
 
@@ -67,6 +68,21 @@ def test_three_link_forms_the_closest_target_and_attachments(vault):
     assert wind.attachments == ["Вложения/схема.png", "Вложения/отчёт.pdf"]      # ![[файл]] и ![](../../файл)
     assert [lk.target for lk in found["Проекты/Кампус/Снег.md"].links] == ["Проекты/Кампус/Нагрузка ветра.md"] * 2
 
+
+
+def test_markdown_links_to_notes_are_links(vault):
+    """Ссылки Markdown (настройка Obsidian вместо [[ ]]): от корня и от заметки, с .md и без, с разделом,
+    %-кодировка с пробелом и кириллицей; адреса со схемой и якорь — не заметки, код не читается, файл — вложение."""
+    summary = notes(obsidian.read(vault))["Проекты/Кампус/Расчёты/Сводка.md"]
+    assert [(lk.target, lk.label) for lk in summary.links] == [
+        ("Справочник.md", None),                                   # [[Справочник]]
+        ("Глубоко/1/2/3/4/5/6/7/8/Дно.md", "дно"),                 # от корня, без .md, %D0%94%D0%BD%D0%BE
+        ("Проекты/Кампус/Снег.md", "снег"),                        # ../Снег.md#раздел в %-кодировке
+        ("Проекты/Кампус/Нагрузка ветра.md", "ветер"),             # %20
+        (None, "в никуда")]                                        # https:, mailto:, #Итог, код — не ссылки
+    assert summary.links[1].text == "[дно](Глубоко/1/2/3/4/5/6/7/8/%D0%94%D0%BD%D0%BE)"
+    assert summary.attachments == ["Вложения/схема.png"]           # [схема](../../../Вложения/схема.png)
+    assert summary.tags == []                                      # #Итог в ссылке — не тег
 
 @pytest.mark.parametrize("text, tags", [
     ("# Заголовок\n\n## Раздел", []),

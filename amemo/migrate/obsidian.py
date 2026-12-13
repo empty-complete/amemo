@@ -1,7 +1,9 @@
 """Источник Obsidian: папка хранилища → Source (amemo/migrate/__init__.py).
 
 Заметка — файл .md (шапка и название — notes_md.parse: title, первый заголовок # или имя файла). Ссылки:
-[[Заметка]], [[Заметка|подпись]], [[Заметка#Раздел]] (и [[Заметка#^блок]]); ![[файл]] и ![подпись](файл) —
+[[Заметка]], [[Заметка|подпись]], [[Заметка#Раздел]] (и [[Заметка#^блок]]) и ссылки Markdown
+[подпись](Папка/Заметка.md#Раздел) — путь от заметки или от корня хранилища, с .md или без, %-кодировка
+раскрывается; адреса со схемой (https:, mailto:) — не заметки. ![[файл]], ![подпись](файл) и [подпись](файл) —
 вложения; ![[Заметка]] — тоже ссылка. Цель ищется как в Obsidian, без учёта регистра: по пути, по имени файла без
 расширения, по псевдониму (aliases); при нескольких совпадениях — ближайшая к заметке по пути (общая папка
 длиннее, затем путь короче). Теги — из шапки (tags, tag) и #теги в тексте; псевдонимы — aliases, alias.
@@ -31,6 +33,8 @@ _FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([\w-]*)[^\n]*\n.*?(?:^[ \t]
 _INLINE_CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1", re.S)
 _WIKI = re.compile(r"(!?)\[\[([^\[\]\n]+?)\]\]")
 _MD_EMBED = re.compile(r"!\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+\"[^\"\n]*\")?\s*\)")
+# [подпись](Папка/Заметка.md#Раздел) — ссылка Markdown (настройка Obsidian «ссылки Markdown» вместо [[ ]])
+_MD_NOTE = re.compile(r"(?<![!\]])\[([^\]\n]*)\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+\"[^\"\n]*\")?\s*\)")
 _MD_LINK = re.compile(r"\[[^\]\n]*\]\([^)\n]*\)")
 _URL = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.I)
 _TAG = re.compile(r"(?:(?<=\s)|^)#([\w/-]+)", re.M)
@@ -176,6 +180,25 @@ def _links(path: str, body: str, index: _Index, unsupported: dict[str, int]) -> 
             continue
         dangling.append(m.group(0))
         links.append(Link(None, m.group(0), label.strip() or None, m.start()))
+    for m in _MD_NOTE.finditer(text):
+        raw = unquote(m.group(2).strip("<>"))
+        if _SCHEME.match(raw):                        # https:, mailto: — не заметка хранилища
+            continue
+        name = raw.partition("#")[0].strip()
+        if not name:                                  # [подпись](#Раздел) — внутри той же заметки
+            continue
+        note = index.note(name, path)
+        if note is not None:
+            links.append(Link(note, m.group(0), m.group(1).strip() or None, m.start()))
+            continue
+        file = index.file(name, path)
+        if file is not None:
+            if file not in files:
+                files.append(file)
+            continue
+        dangling.append(m.group(0))
+        links.append(Link(None, m.group(0), m.group(1).strip() or None, m.start()))
+    links.sort(key=lambda lk: lk.at)
     for m in _MD_EMBED.finditer(text):
         raw = m.group(1).strip("<>")
         if _SCHEME.match(raw):                        # https:, data: — не файл хранилища
