@@ -787,6 +787,35 @@ const scenes = {
     await shot(page, "34-crystals-merge-dialog", { dialog: await box(page.locator(".crymerge")) });
     await page.getByRole("button", { name: t("crystals.cancel") }).click();
   },
+  // 35. перенос в кристалл: меню «Ещё» записи и окно выбора; полоса выбранных в списке и окно для трёх записей
+  async "35-crystal-move"(page) {
+    await ensureCrystals(page);
+    const ref = await find("Проверить крепление мачты");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("crystals.move_menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "35-move-menu");
+    await item.click();
+    await page.locator(".crymove").waitFor();
+    await page.locator(".crymove__opt").filter({ hasText: "Obsidian" }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".crymove")) });
+    await page.keyboard.press("Escape");
+    await open(page, "/ui/records");
+    const boxes = page.locator(".row__chk");
+    await boxes.first().waitFor();
+    for (const i of [1, 2, 3]) await boxes.nth(i).click({ force: true });
+    await page.locator(".selbar").waitFor();
+    await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
+    await page.getByRole("button", { name: t("crystals.move_menu") }).click();
+    await page.locator(".crymove").waitFor();
+    await page.locator(".crymove__opt").filter({ hasText: "Манипулятор" }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".crymove")) });
+    await page.keyboard.press("Escape");
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };
