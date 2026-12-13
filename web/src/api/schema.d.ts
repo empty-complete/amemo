@@ -3763,6 +3763,11 @@ export interface operations {
                     slot: "ru" | "en";
                     /** @description Record the thought is about */
                     about?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal
+                     */
+                    crystal?: string | null;
                 };
             };
         };
