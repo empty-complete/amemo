@@ -58,6 +58,18 @@ def test_provenance_fields():
         model_v1.Provenance.model_validate({"origin_revision_hash": "sha256:" + "0" * 64}, strict=True)
 
 
+def test_import_provenance_fields():
+    """Происхождение перенесённой заметки (amemo.migrate): источник, путь, хэш исходного текста, даты источника."""
+    p = model_v1.Provenance.model_validate({
+        "import_source": "obsidian", "import_path": "Проекты/Кампус/Нагрузка ветра.md",
+        "import_hash": "sha256:" + "a" * 64, "import_created": "2024-03-01", "import_updated": "2024-05-02"},
+        strict=True)
+    assert p.import_source == "obsidian" and p.import_created == "2024-03-01"
+    for bad in ({"import_source": "Obsidian"}, {"import_hash": "sha256-c1:" + "0" * 64}):
+        with pytest.raises(ValueError):
+            model_v1.Provenance.model_validate(bad, strict=True)
+
+
 def test_new_enum_values():
     assert "imported" in {m.value for m in model_v1.ReviewReason}
     assert "low_confidence" in {m.value for m in model_v1.HighRiskRule}

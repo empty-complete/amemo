@@ -294,6 +294,13 @@ def parse(text: str, stem: str) -> dict:
     return {"meta": meta, "title": title or stem, "body": text.strip(), "tags": _tags(meta.get("tags"))}
 
 
+def summary(given: str, body: str, title: str) -> str:
+    """«Простыми словами» — обязательно у атома (шаблон has_label): из шапки, иначе первый абзац текста (до 240
+    знаков), иначе название — как делает и редактор интерфейса."""
+    first = re.split(r"\n\s*\n", body, maxsplit=1)[0].strip() if body else ""
+    return given.strip() or first[:240] or title
+
+
 def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dry_run: bool = True,
             lang: str = "ru", crystal=None) -> dict:
     """Заметки папки root (распакованная загрузка) → записи: с amemo_id существующей записи — её новая ревизия
@@ -339,10 +346,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1
         else:
-            # «простыми словами» обязательно у атома (шаблон has_label): из шапки, иначе первый абзац, иначе
-            # название — как делает и редактор интерфейса
-            first = re.split(r"\n\s*\n", note["body"], maxsplit=1)[0].strip() if note["body"] else ""
-            plain = str(meta.get("summary") or meta.get("description") or "").strip() or first[:240] or note["title"]
+            plain = summary(str(meta.get("summary") or meta.get("description") or ""), note["body"], note["title"])
             payload = {"ref": f"@n{len(proposals)}", "kind": str(meta.get("kind") or "note"),
                        "label": {lang: note["title"]}, "summary_plain": {lang: plain}, "basis": "author"}
             if note["body"]:

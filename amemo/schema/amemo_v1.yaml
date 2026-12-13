@@ -636,6 +636,20 @@ classes:
         pattern: '^sha256-c[1-9][0-9]*:[0-9a-f]{64}$'
       origin_agent:
         pattern: '^(person|model):[a-z0-9_.-]+$'
+      import_source:
+        description: >-
+          Программа, из которой заметка перенесена (amemo.migrate): obsidian. Пишет только перенос; автор записи —
+          тот, кто переносит.
+        pattern: '^[a-z][a-z0-9_]*$'
+      import_path:
+        description: Путь заметки в источнике, устойчивый между запусками — по нему повторный перенос находит запись.
+      import_hash:
+        description: sha256 исходного текста заметки — тот же текст повторный перенос пропускает.
+        pattern: '^sha256:[0-9a-f]{64}$'
+      import_created:
+        description: Дата создания заметки в источнике, как она там записана; системные даты amemo не подделываются.
+      import_updated:
+        description: Дата изменения заметки в источнике, как она там записана.
 
   AtomPayload:
     description: >-

@@ -62,6 +62,26 @@ def test_file_is_copied_once(kb, docs, store):
     assert ok, log
 
 
+def test_store_file_keeps_a_file_from_outside_the_documents_folder(kb, docs, store, tmp_path):
+    """Вложение перенесённой заметки (amemo.migrate): копия в хранилище без пути в object_path; то же содержимое —
+    та же версия, и у файла из папки документов тоже."""
+    outside = tmp_path / "vault" / "схема.png"
+    outside.parent.mkdir()
+    outside.write_bytes(b"\x89PNG fixture")
+    first = objects.store_file(kb, store, outside, "Вложения/схема.png", agent=AGENT)
+    again = objects.store_file(kb, store, outside, "схема.png", agent=AGENT)
+    assert first.created and not again.created and (again.object_id, again.n) == (first.object_id, 1)
+    record = lookup.get_object(kb, first.object_id)
+    assert "logical_paths" not in record and record["kind"] == "file" and record["original_name"] == "схема.png"
+    assert record["media_type"] == "image/png"
+    assert store.content(first.object_id, 1).read_bytes() == outside.read_bytes()
+    shutil.copy(outside, docs / "схема.png")
+    assert objects.ingest(kb, store, docs, "схема.png", agent=AGENT).object_id == first.object_id
+    assert objects.store_file(kb, store, docs / PDF, "СП 99.pdf", agent=AGENT).created
+    ok, log = validate(store.root)
+    assert ok, log
+
+
 def test_same_content_at_another_path_is_the_same_version(kb, docs, store):
     first = objects.ingest(kb, store, docs, PDF, agent=AGENT)
     (docs / "Архив").mkdir()

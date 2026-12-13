@@ -923,6 +923,40 @@ async def import_bundle(request: Request) -> JSONResponse:
         can_write=request.state.can_write, docs=state.settings.docs, crystal=body.get("crystal"))))
 
 
+# --- перенос из других программ (amemo.migrate) ---
+
+def _local_owner(request: Request) -> bool:
+    """Папку на этой машине читает только владелец локальной службы: без файла токенов, без токена, человек службы
+    (как черновики на устройстве)."""
+    settings = request.app.state.settings
+    return settings.tokens is None and getattr(request.state, "token", None) is None \
+        and request.state.agent == settings.agent
+
+
+async def inspect_migration(request: Request) -> JSONResponse:
+    body = await _body(request)
+    state = request.app.state
+    return JSONResponse(await _call(request, lambda conn: api.migration_inspect(
+        conn, state.settings.state, agent=request.state.agent, owner=session.owner(request),
+        local_owner=_local_owner(request), source=body.get("source"), path=body.get("path"),
+        upload_id=body.get("upload_id"))))
+
+
+async def start_migration(request: Request) -> JSONResponse:
+    body = await _body(request)
+    state = request.app.state
+    started = await _call(request, lambda conn: api.migration_start(
+        conn, state.migrations, state.settings.state, agent=request.state.agent, owner=session.owner(request),
+        local_owner=_local_owner(request), can_write=request.state.can_write, source=body.get("source"),
+        path=body.get("path"), upload_id=body.get("upload_id"), name=body.get("name"), crystal=body.get("crystal")))
+    return JSONResponse(started, status_code=202)
+
+
+def get_migration(request: Request) -> JSONResponse:
+    return JSONResponse(api.migration_get(request.app.state.migrations, request.path_params["id"],
+                                          owner=session.owner(request)))
+
+
 # --- обновления (amemo/updates.py) ---
 
 def _person_writer(request: Request, what: str) -> None:
@@ -1037,5 +1071,8 @@ ROUTES = [
     Route(f"{API}/bundles/import", import_bundle, methods=["POST"]),
     Route(f"{API}/bundles/{{id}}/download", download_bundle, methods=["GET"]),
     Route(f"{API}/bundles/{{id}}/report", bundle_report, methods=["GET"]),
+    Route(f"{API}/migrations/inspect", inspect_migration, methods=["POST"]),
+    Route(f"{API}/migrations", start_migration, methods=["POST"]),
+    Route(f"{API}/migrations/{{id}}", get_migration, methods=["GET"]),
     Route(f"{API}/openapi.json", get_openapi, methods=["GET"]),
 ]
