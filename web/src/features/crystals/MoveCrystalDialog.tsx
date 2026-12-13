@@ -109,7 +109,7 @@ export function MoveCrystalDialog({
               {t("crystals.cancel")}
             </Button>
             <Button size="sm" isDisabled={!target} onPress={confirm}>
-              {single ? t("crystals.move_do_one") : t("crystals.move_do", { count })}
+              {single ? t("crystals.move_do_single") : t("crystals.move_do", { count })}
             </Button>
           </div>
         </Dialog>

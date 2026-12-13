@@ -1,6 +1,7 @@
 /* Crystal switcher (CrystalSelect): the pill of the author filter with a crystal icon; 28 px, round */
 .crysel {
   display: inline-flex;
+  align-self: center;
   min-width: 0;
   flex-shrink: 0;
 }
@@ -9,7 +10,8 @@
   align-items: center;
   gap: var(--s-2xs);
   min-width: 0;
-  height: 28px;
+  /* as tall as the author filter beside it (ScopeSelect) */
+  height: 32px;
   padding: 0 var(--s-xs);
   border: 0;
   border-radius: 999px;
@@ -77,9 +79,6 @@
 .crymenu__item[data-hovered] {
   background: var(--surface-secondary);
 }
-.crymenu__item[data-focus-visible] {
-  box-shadow: inset 0 0 0 2px var(--focus);
-}
 .crymenu__name {
   flex: 1;
   min-width: 0;
@@ -91,6 +90,7 @@
 /* Settings «Кристаллы» (CrystalRow): name, «основной», the count, rename and merge; the row edits in place */
 .crystals-set {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
   min-width: 0;
 }
@@ -102,6 +102,7 @@
 }
 .crylist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -257,6 +258,7 @@
 }
 .crymove__list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-height: min(292px, 40dvh);
   overflow-y: auto;
   padding: var(--s-2xs);

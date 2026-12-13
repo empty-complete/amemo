@@ -1,6 +1,7 @@
 /* «Переезд из Obsidian» (M-01…M-07): inline in the settings section, actions in the flow, no footer bar */
 .migr {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
   min-width: 0;
 }
@@ -31,6 +32,7 @@
 }
 .migr__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
   min-width: 0;
   color: var(--foreground);

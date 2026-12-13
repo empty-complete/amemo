@@ -1844,6 +1844,7 @@
     "move_group_first_other": "{{count}} records in “{{name}}”",
     "move_group": "{{count}} in “{{name}}”",
     "move_note": "Records already in the chosen crystal stay where they are.",
+    "move_do_single": "Move",
     "move_do_one": "Move {{count}} record",
     "move_do_few": "Move {{count}} records",
     "move_do_many": "Move {{count}} records",

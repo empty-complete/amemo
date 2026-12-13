@@ -100,11 +100,11 @@ export function RecordRow({
             <span className="ttl">{r.label}</span>
           </span>
           <span className="line2">
+            {crystal && r.crystal && <CrystalLabel name={r.crystal.name} />}
             {r.about?.map((a) => (
               <span key={a.ref}>{a.label}</span>
             ))}
             {r.folder && <span>{r.folder}</span>}
-            {crystal && r.crystal && <CrystalLabel name={r.crystal.name} />}
           </span>
         </span>
         <span className="row__side">
