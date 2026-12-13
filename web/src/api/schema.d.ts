@@ -3553,6 +3553,11 @@ export interface operations {
                 "application/json": {
                     /** @description An empty string selects recent thoughts. */
                     text: string;
+                    /**
+                     * Format: uuid
+                     * @description Only thoughts of this crystal (GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found
+                     */
+                    crystal?: string | null;
                 };
             };
         };
@@ -3568,6 +3573,7 @@ export interface operations {
                         title: string;
                         /** Format: date-time */
                         recorded_at: string;
+                        crystal: components["schemas"]["CrystalRef"];
                     }[];
                 };
             };

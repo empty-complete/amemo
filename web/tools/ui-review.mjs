@@ -256,6 +256,60 @@ async function storageShift(page) {
   await page.waitForTimeout(300);
 }
 
+// Кристаллы образца, как в макете: «Obsidian» и «Манипулятор» рядом с основным. Создаются один раз через API со
+// страницы (cookie человека), записи переносятся по точному названию.
+const CRYSTALS = {
+  Obsidian: [
+    "Руководство МС-1",
+    "Точка росы",
+    "Точка росы по формуле Магнуса",
+    "В-2 и психрометр: наблюдения с инеем",
+  ],
+  Манипулятор: [
+    "Проверить крепление мачты после ветра",
+    "Ставим мачту на 2 м",
+    "Нужен ли обогрев В-2 зимой?",
+  ],
+};
+async function ensureCrystals(page) {
+  await open(page, "/ui/", 400);
+  return page.evaluate(async (plan) => {
+    const call = async (method, path, body) => {
+      const r = await fetch(`/api/v1${path}`, {
+        method,
+        headers: body ? { "content-type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
+      return r.json();
+    };
+    const { crystals } = await call("GET", "/crystals");
+    const out = {};
+    for (const [name, labels] of Object.entries(plan)) {
+      let c = crystals.find((x) => x.name === name);
+      if (!c) c = await call("POST", "/crystals", { name });
+      const refs = [];
+      for (const label of labels) {
+        const found = await call("GET", `/search?limit=20&q=${encodeURIComponent(label)}`);
+        const hit = found.items.find((x) => x.label === label);
+        if (hit) refs.push(hit.ref);
+      }
+      if (refs.length) await call("POST", `/crystals/${c.id}/atoms`, { refs });
+      out[name] = { id: c.id, moved: refs.length };
+    }
+    return out;
+  }, CRYSTALS);
+}
+
+/** Открыть переключатель кристалла (первый на странице). */
+async function openCrystalMenu(page) {
+  const trigger = page.locator(".crysel__btn").first();
+  await trigger.click();
+  await page.locator(".crymenu").waitFor();
+  await page.waitForTimeout(300);
+  return trigger;
+}
+
 const scenes = {
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
@@ -639,6 +693,48 @@ const scenes = {
     });
     await page.waitForTimeout(400);
     await shot(page, "17-keeper-background", { overflow: await overflow() });
+  },
+  // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
+  async "30-crystal-search"(page) {
+    const made = await ensureCrystals(page);
+    await open(page, `/ui/search?q=${encodeURIComponent("влажности")}`);
+    await page.locator(".crysel__btn").first().waitFor();
+    await shot(page, "30-crystal-search-all", { made });
+    const trigger = await openCrystalMenu(page);
+    anchors.crystalMenu = anchor(await box(trigger), await box(page.locator(".crymenu")));
+    await shot(page, "30-crystal-search-menu", {
+      options: await page.locator(".crymenu [role=option]").allTextContents(),
+    });
+    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "30-crystal-search-one", { url: page.url() });
+  },
+  // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами
+  async "31-crystal-records-home"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/records");
+    await page.locator(".crysel__btn").first().waitFor();
+    await shot(page, "31-crystal-records-all");
+    await open(page, "/ui/");
+    await page.locator(".thought-suggestions .crysel__btn").waitFor();
+    await shot(page, "31-crystal-home-all");
+    await openCrystalMenu(page);
+    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "31-crystal-home-one");
+    await open(page, "/ui/records");
+    await shot(page, "31-crystal-records-remembered", {
+      switcher: await page.locator(".crysel__btn").first().textContent(),
+    });
+  },
+  // 32. карта памяти: переключатель рядом с фильтром автора
+  async "32-crystal-map"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/?view=map", 4500);
+    await page.locator(".memory-map").waitFor();
+    await shot(page, "32-crystal-map-all");
   },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };

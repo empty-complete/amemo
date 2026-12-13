@@ -37,6 +37,7 @@ import { setupI18n } from "../app/i18n";
 if (typeof document !== "undefined") await setupI18n("ru");
 
 import { checkResponse } from "../mocks/contract";
+import { resetRuns } from "../mocks/crystals";
 import { db } from "../mocks/db";
 import { writeLog } from "../mocks/handlers-d";
 import { server } from "../mocks/node";
@@ -52,6 +53,7 @@ afterEach(async () => {
   const errors = (await Promise.all(offContract.splice(0))).flat();
   server.resetHandlers();
   db.reset();
+  resetRuns();
   writeLog.length = 0;
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });

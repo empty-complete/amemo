@@ -165,7 +165,8 @@ def similar(request: Request) -> JSONResponse:
 
 async def thought_suggestions(request: Request) -> JSONResponse:
     body = await _body(request)
-    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text")))
+    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text"),
+                                                                     body.get("crystal")))
     return JSONResponse(rows, headers={"Cache-Control": "no-store"})
 
 

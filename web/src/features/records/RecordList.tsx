@@ -15,6 +15,8 @@ import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { StatusText } from "../../ui/StatusText";
 import { ExportForm } from "../bundles/ExportForm";
+import { CrystalSelect } from "../crystals/CrystalSelect";
+import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../record/ref";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
@@ -111,7 +113,7 @@ export function RecordRow({
 export function RecordList({
   folder,
   title,
-  filter = {},
+  filter: given = {},
   onFilter,
 }: {
   folder: string | null;
@@ -121,6 +123,9 @@ export function RecordList({
   onFilter?: (f: RecordFilter) => void;
 }) {
   const { t } = useTranslation();
+  // the crystal switcher narrows the list like the other filters
+  const { id: crystal } = useCrystal();
+  const filter: RecordFilter = crystal ? { ...given, crystal } : given;
   const list = useInfiniteQuery(q.recordPages(folder, filter));
   const vocab = useQuery(q.vocab("kind"));
   const end = useRef<HTMLDivElement>(null);
@@ -184,7 +189,13 @@ export function RecordList({
         <h1 id="records-title">{title}</h1>
         {list.data && <span className="count">{t("records.count", { count: total })}</span>}
       </div>
-      {onFilter && <RecordFilters value={filter} onChange={onFilter} />}
+      {onFilter ? (
+        <RecordFilters value={given} onChange={onFilter} lead={<CrystalSelect />} />
+      ) : (
+        <div className="filters recfilters">
+          <CrystalSelect />
+        </div>
+      )}
       {onFilter && chosen > 0 && (
         <div className="selbar" role="toolbar" aria-label={t("select.bar")}>
           <span className="selbar__n" aria-live="polite">

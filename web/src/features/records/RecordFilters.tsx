@@ -1,6 +1,6 @@
 // Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter } from "../../api/queries";
@@ -137,9 +137,12 @@ function ObjectFilter({ value, onChange }: { value?: string; onChange: (v?: stri
 export function RecordFilters({
   value,
   onChange,
+  lead,
 }: {
   value: RecordFilter;
   onChange: (f: RecordFilter) => void;
+  /** A control before the filters (the crystal switcher). */
+  lead?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const kinds = useQuery(q.vocab("kind"));
@@ -149,6 +152,7 @@ export function RecordFilters({
   return (
     // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
     <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
+      {lead}
       <TagFilter value={value.tag ?? []} onChange={(tag) => set({ tag })} />
       <select
         className="fld recfilters__sel"

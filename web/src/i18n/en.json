@@ -1778,5 +1778,11 @@
   },
   "ui": {
     "info": "Hint"
+  },
+  "crystals": {
+    "switcher": "Crystal",
+    "all": "All crystals",
+    "count_one": "{{count}} crystal",
+    "count_other": "{{count}} crystals"
   }
 }

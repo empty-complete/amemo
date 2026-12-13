@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { CrystalSelect } from "../crystals/CrystalSelect";
+import { useCrystal } from "../crystals/choice";
 import { publicText } from "../write/quickDrafts";
 import "./thought-suggestions.css";
 
@@ -23,15 +25,19 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
     const timer = setTimeout(() => setSettled(query), 350);
     return () => clearTimeout(timer);
   }, [query]);
+  const { id: crystal } = useCrystal();
   const results = useQuery({
-    ...q.thoughtSuggestions(query, scope, i18n.language),
+    ...q.thoughtSuggestions(query, scope, i18n.language, crystal),
     enabled: !query || settled === query,
   });
   return (
     <section className="thought-suggestions" aria-labelledby={heading}>
-      <h2 id={heading} tabIndex={-1}>
-        {t(query ? "thoughtSuggestions.related" : "thoughtSuggestions.recent")}
-      </h2>
+      <div className="thought-suggestions__head">
+        <h2 id={heading} tabIndex={-1}>
+          {t(query ? "thoughtSuggestions.related" : "thoughtSuggestions.recent")}
+        </h2>
+        <CrystalSelect />
+      </div>
       <div aria-live="polite" aria-busy={results.isPending}>
         {results.isPending ? (
           <p>{t("thoughtSuggestions.loading")}</p>

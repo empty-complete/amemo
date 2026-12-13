@@ -1,4 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
+import { byCrystal } from "./crystals";
 import { db } from "./db";
 import graphA3 from "./fixtures/graph-a3.json";
 import baseFx from "./fixtures/graph-base.json";
@@ -35,6 +36,17 @@ export function limitOverview(graph: typeof baseFx, limit?: number, candidates =
   return { ...graph, nodes, edges, truncated: nodes.length < candidates.length, total: candidates.length };
 }
 
+/** Nodes with their crystal; with ?crystal= only that crystal's nodes and the edges between them. */
+function placeGraph<G extends { nodes: { ref: string }[]; edges: { src: string; dst: string }[] }>(
+  g: G,
+  crystal: string | null,
+): G {
+  const nodes = byCrystal(g.nodes, crystal);
+  if (!crystal) return { ...g, nodes };
+  const keep = new Set(nodes.map((n) => n.ref));
+  return { ...g, nodes, edges: g.edges.filter((e) => keep.has(e.src) && keep.has(e.dst)) };
+}
+
 /** Карта (часть C): обзор базы, окрестности объекта и записи, большая и пустая база. */
 export const handlersC = [
   http.get("/api/v1/graph", async ({ request }) => {
@@ -67,7 +79,7 @@ export const handlersC = [
       const tags = url.searchParams.getAll("tag").filter(Boolean);
       const kinds = url.searchParams.getAll("kind").filter(Boolean);
       const folder = url.searchParams.get("folder");
-      const g = project === "big" ? big : baseNow();
+      const g = placeGraph(project === "big" ? big : baseNow(), url.searchParams.get("crystal"));
       if (!tags.length && !kinds.length && !folder) return HttpResponse.json(limitOverview(g, limit));
       const rec = new Map(db.records.map((r) => [r.ref, r]));
       const inFolder = (f: string | null | undefined) =>

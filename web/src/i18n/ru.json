@@ -1778,5 +1778,13 @@
   },
   "ui": {
     "info": "Подсказка"
+  },
+  "crystals": {
+    "switcher": "Кристалл",
+    "all": "Все кристаллы",
+    "count_one": "{{count}} кристалл",
+    "count_few": "{{count}} кристалла",
+    "count_many": "{{count}} кристаллов",
+    "count_other": "{{count}} кристалла"
   }
 }

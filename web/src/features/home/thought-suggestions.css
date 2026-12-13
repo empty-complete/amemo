@@ -3,8 +3,16 @@
   margin-block-start: 1.65rem;
   color: var(--ink-2);
 }
-.thought-suggestions h2 {
+.thought-suggestions__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  min-height: 28px;
   margin: 0 0 0.4rem;
+}
+.thought-suggestions h2 {
+  margin: 0;
   font-size: 0.84rem;
   font-weight: 600;
   line-height: 1.5;

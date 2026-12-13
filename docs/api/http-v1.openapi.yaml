@@ -124,6 +124,7 @@ paths:
               required: [text]
               properties:
                 text: { type: string, maxLength: 512, description: "An empty string selects recent thoughts." }
+                crystal: { type: [string, "null"], format: uuid, description: "Only thoughts of this crystal (GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found" }
       responses:
         "200":
           description: "Current, active thoughts ordered by relevance, then recency. Private notes are excluded."
@@ -134,11 +135,12 @@ paths:
                 maxItems: 3
                 items:
                   type: object
-                  required: [ref, title, recorded_at]
+                  required: [ref, title, recorded_at, crystal]
                   properties:
                     ref: { type: string }
                     title: { type: string }
                     recorded_at: { type: string, format: date-time }
+                    crystal: { $ref: "#/components/schemas/CrystalRef" }
         default: { $ref: "#/components/responses/Problem" }
 
   /similar:

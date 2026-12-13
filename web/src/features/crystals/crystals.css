@@ -1,0 +1,89 @@
+/* Crystal switcher (CrystalSelect): the pill of the author filter with a crystal icon; 28 px, round */
+.crysel {
+  display: inline-flex;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.crysel__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-meta);
+  line-height: 18px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.crysel__btn[data-hovered] {
+  background: var(--surface-tertiary);
+}
+.crysel__btn[data-pressed],
+.crysel[data-open] .crysel__btn {
+  background: var(--select);
+  color: var(--foreground);
+}
+.crysel__btn[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.crysel__value {
+  min-width: 0;
+  max-width: 176px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crysel__chev {
+  color: var(--muted);
+}
+
+/* its list (CrystalMenu): the panel of SelectMenu, 228 wide, scrolls after seven entries */
+.crymenu {
+  width: 228px;
+  max-width: calc(100vw - 16px);
+  padding: var(--s-2xs);
+  border-radius: 14px;
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  box-shadow: var(--overlay-shadow);
+  outline: none;
+}
+.crymenu__list {
+  max-height: 266px;
+  overflow-y: auto;
+  outline: none;
+}
+.crymenu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 36px;
+  padding: var(--s-2xs) var(--s-xs);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+  cursor: pointer;
+  outline: none;
+}
+.crymenu__item[data-focused],
+.crymenu__item[data-hovered] {
+  background: var(--surface-secondary);
+}
+.crymenu__item[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.crymenu__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
