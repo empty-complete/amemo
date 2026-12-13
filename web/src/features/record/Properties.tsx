@@ -164,7 +164,7 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
-        {agentName(view.agent, lang)}
+        {agentName(view.agent, lang, view.person)}
         {p.confidence != null && view.agent.startsWith("model:") && (
           <span className="muted">
             {" · "}

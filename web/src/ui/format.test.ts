@@ -26,3 +26,12 @@ test("размер и агент", () => {
   expect(agentName("model:extractor")).toBe("extractor (модель)");
   expect(agentName("person:anna")).toBe("anna");
 });
+
+test("агент и человек ревизии", () => {
+  const anna = { uid: "0190b5a0-0000-7000-8000-000000000001", name: "Анна" };
+  expect(agentName("person:anna", "ru", anna)).toBe("Анна");
+  expect(agentName("model:claude", "ru", anna)).toBe("claude · для Анна");
+  expect(agentName("model:claude", "en", anna)).toBe("claude · for Анна");
+  expect(agentName("model:claude", "ru", null)).toBe("claude (модель)");
+  expect(agentName("person:anna", "ru", { uid: anna.uid, name: null })).toBe("anna");
+});
