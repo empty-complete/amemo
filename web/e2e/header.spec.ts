@@ -45,9 +45,9 @@ for (const locale of ["en", "ru"] as const) {
       await expect(write).toHaveText(copy.write);
       await expect(write).toBeInViewport({ ratio: 1 });
       await expect(search).toBeInViewport({ ratio: 1 });
-      await expect(
-        bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Катализ" }),
-      ).toHaveCount(0);
+      await expect(bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Катализ" })).toHaveCount(
+        0,
+      );
       expect(
         await search.evaluate((el: HTMLInputElement) => {
           const ctx = document.createElement("canvas").getContext("2d");
