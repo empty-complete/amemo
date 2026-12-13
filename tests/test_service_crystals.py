@@ -106,3 +106,15 @@ def test_amemo_crystal(run, kb):
     assert code == 0 and js(out)["atoms"] == 1
     code, _, err = run("crystal", "create", "Модель", "--agent", "model:x")
     assert code == 2 and "only a person" in err
+
+
+def test_base_and_main_crystal_share_one_name_in_the_cli(run, kb):
+    code, _, err = run("base", "name", "Мастерская")
+    assert code == 0, err
+    code, out, _ = run("crystal", "list", "--json")
+    assert js(out)["crystals"][0] == {**js(out)["crystals"][0], "name": "Мастерская", "main": True}
+    main = str(crystals.main_id(kb))
+    code, _, err = run("crystal", "rename", main, "Площадка")
+    assert code == 0, err
+    code, out, _ = run("base", "name")
+    assert code == 0 and out.strip() == "Площадка"

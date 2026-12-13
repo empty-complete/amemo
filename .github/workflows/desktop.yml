@@ -279,7 +279,8 @@ jobs:
             if ($done[$stage] -ne $expected[$stage]) { throw "шаг ${stage}: $($done[$stage]), ожидалось $($expected[$stage])" }
           }
           if (Test-Path "$env:APP_DIR\downloads") { throw "загрузки не убраны после установки" }
-          # агентам — постоянный путь запускателя, а не python этой версии комплекта: в плагине и в Claude Code
+          # Claude Code — постоянный путь запускателя, а не python этой версии комплекта; плагин — без путей машины:
+          # сервер MCP по адресу службы, хуки — вызовы инструмента amemo_hook
           $launcher = "$env:APP_DIR\bin\amemo.exe"
           $zip = "$env:USERPROFILE\Downloads\amemo-plugin.zip"
           if (-not (Test-Path $zip)) { throw "нет плагина $zip" }
@@ -291,10 +292,11 @@ jobs:
           $hooks = (& $read "hooks/hooks.json").hooks
           $archive.Dispose()
           Write-Output "плагин: $($names -join ', ')"
-          if ($server.command -ne $launcher) { throw "сервер MCP плагина: $($server.command), ожидался $launcher" }
-          foreach ($event in "SessionStart", "UserPromptSubmit", "PreCompact") {
+          if ($server.type -ne "http" -or $server.url -ne '${AMEMO_URL:-http://127.0.0.1:8767}/mcp' -or $server.command) { throw "сервер MCP плагина: $($server | ConvertTo-Json)" }
+          if ((($hooks.PSObject.Properties.Name | Sort-Object) -join ",") -ne "SessionStart,Stop,UserPromptSubmit") { throw "события хуков плагина: $($hooks | ConvertTo-Json -Depth 6)" }
+          foreach ($event in "SessionStart", "UserPromptSubmit", "Stop") {
             $hook = $hooks.$event[0].hooks[0]
-            if ($hook.command -ne $launcher -or ($hook.args -join " ") -ne "hook $event") { throw "хук ${event} плагина: $($hook | ConvertTo-Json)" }
+            if ($hook.type -ne "mcp_tool" -or $hook.tool -ne "amemo_hook" -or $hook.input.event -ne $event -or $hook.command) { throw "хук ${event} плагина: $($hook | ConvertTo-Json -Depth 6)" }
           }
           $settings = Get-Content "$env:USERPROFILE\.claude\settings.json" -Raw | ConvertFrom-Json
           if ($settings.hooks.SessionStart[0].hooks[0].command -ne $launcher) { throw "хук Claude Code: $($settings.hooks.SessionStart | ConvertTo-Json -Depth 6)" }

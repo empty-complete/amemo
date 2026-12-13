@@ -61,9 +61,9 @@ test("фильтр «Объекты» из адреса приглушает з�
   expect(screen.getByRole("button", { name: "Объекты" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("пустая база — строка и «Записать заметку»", async () => {
+test("пустой кристалл — строка и «Записать заметку»", async () => {
   await renderWithApp(<HomeMap pending={false} project="empty" />, "/");
-  expect(await screen.findByText(/В базе пока ничего нет/)).toBeInTheDocument();
+  expect(await screen.findByText(/В кристалле пока ничего нет/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Записать заметку" })).toBeInTheDocument();
 });
 

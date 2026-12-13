@@ -118,11 +118,11 @@ test("без входа карточка так и говорит и даёт «
   expect(within(claude).getByRole("tooltip", { hidden: true })).toHaveTextContent("ANTHROPIC_API_KEY");
 });
 
-test("«Хранитель может записывать своё» включено по умолчанию и выключается переключателем", async () => {
+test("«Катализ может записывать своё» включено по умолчанию и выключается переключателем", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
-  const writes = await screen.findByRole("switch", { name: "Хранитель может записывать своё" });
+  const writes = await screen.findByRole("switch", { name: "Катализ может записывать своё" });
   expect(writes).toBeChecked();
   await user.click(writes);
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
@@ -172,12 +172,12 @@ test("фоновая работа, пауза и опечатки — перек
   expect(screen.queryByText(/Cowork|облачн/)).toBeNull();
 });
 
-test("в настройках один раздел «Хранитель», раздела «Фоновое связывание» нет", async () => {
+test("в настройках один раздел «Катализ», раздела «Фоновое связывание» нет", async () => {
   serve();
   await renderWithApp(<SettingsView initial="keeper" />);
-  expect(await screen.findByRole("heading", { name: "Хранитель", level: 2 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Катализ", level: 2 })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Фоновое связывание" })).toBeNull();
-  expect(screen.getAllByRole("button", { name: "Хранитель" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Катализ" })).toHaveLength(1);
 });
 
 test("опрос чаще во время прохода, подпись причины — по основе кода", () => {

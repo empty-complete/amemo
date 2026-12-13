@@ -14,7 +14,7 @@ STATE_TEXT = {"off": "off", "idle": "on, waiting for the next pass", "running": 
 
 
 def register(sub, shared) -> None:
-    _, inner = group(sub, shared, "maintain", "Background linking and review of the vault.")
+    _, inner = group(sub, shared, "maintain", "Background linking and review of the crystal.")
     add(inner, shared, "enable", "Turn background maintenance on (a paused schedule stays paused).", run_enable)
     add(inner, shared, "disable", "Turn background maintenance off.", run_disable)
     add(inner, shared, "pause", "Pause background maintenance until resumed.", run_pause)
@@ -24,7 +24,7 @@ def register(sub, shared) -> None:
     p = add(inner, shared, "run", "Run one pass (the OS schedule calls this).", run_run)
     p.add_argument("--once", action="store_true", required=True, help="run a single pass and exit")
     p.add_argument("--scheduled", action="store_true", help="started by the OS schedule: skip while turned off")
-    p.add_argument("--vault", metavar="UUID", help="expected identity of the scheduled vault")
+    p.add_argument("--vault", metavar="UUID", help="expected identity of the scheduled crystal")
     p = add(inner, shared, "configure", "Choose the linker and reviewer clients and exact models.", run_configure)
     p.add_argument("--linker", metavar="CLIENT:MODEL", help="for example claude-code:claude-opus-5-5, or default")
     p.add_argument("--reviewer", metavar="CLIENT:MODEL", help="for example claude-code:claude-sonnet-5-5, or default")
@@ -59,7 +59,7 @@ def _text(s: dict) -> str:
         lines += [f"  - {text}" for text in lr["reason_labels"]]
     else:
         lines.append("Last pass: never.")
-    lines.append(f"Checkpoint: {s['checkpoint'] or 'none (the next pass reads the whole vault)'}")
+    lines.append(f"Checkpoint: {s['checkpoint'] or 'none (the next pass reads the whole crystal)'}")
     for role in ("linker", "reviewer"):
         e = s["executors"][role]
         lines.append(f"{role.capitalize()}: {e['client']} {e['model']} ({e['source']})"
@@ -131,7 +131,7 @@ def _pass(ctx, *, scheduled: bool, vault: str | None = None) -> int:
 
     conn = ctx.connect()
     if vault is not None and activation.vault_id(conn) != vault:
-        raise CliError("The scheduled vault differs from this configuration.", exit=USAGE, code="vault_mismatch")
+        raise CliError("The scheduled crystal differs from this configuration.", exit=USAGE, code="vault_mismatch")
     out = runner.run_once(conn, ctx.env, amemo=amemo_command(ctx.env)[0], scheduled=scheduled,
                           semantic_ok=ctx.provider() is not None)
     ctx.emit(out, lambda o: "\n".join([o["label"], *(f"  - {runner.reason_label(r)}" for r in o["reasons"])]))

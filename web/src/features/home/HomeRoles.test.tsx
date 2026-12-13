@@ -92,7 +92,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
     within(author)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["All", "Mine", "Agents", "Keeper"]);
+  ).toEqual(["All", "Mine", "Agents", "Catalyst"]);
   expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
   expect(screen.getByRole("region", { name: "Selected atom" })).toBeVisible();
@@ -119,7 +119,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   // the keeper wrote nothing on this map: every thought is hidden
   await user.selectOptions(author, "keeper");
   expect(screen.queryByRole("button", { name: X })).toBeNull();
-  expect(screen.getByText("The keeper has no notes yet")).toBeVisible();
+  expect(screen.getByText("Catalyst has no notes yet")).toBeVisible();
   await user.selectOptions(author, "");
   expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
 });

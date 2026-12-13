@@ -154,7 +154,7 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
       complete: true,
       counts: { new: 4, same: 2, changed: 1, entities_new: 1 },
       queued: review ? [{ reason: "imported", count: 5 }] : [{ reason: "imported", count: 1 }],
-      warnings: ["Пакет meteo 1.0.0 — тот же, что в базе"],
+      warnings: ["Пакет meteo 1.0.0 — тот же, что в кристалле"],
       collisions: [],
       report: { dry_run: b.dry_run !== false },
       changeset_id: b.dry_run !== false ? null : newId("task"),

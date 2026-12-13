@@ -4,7 +4,7 @@
   кристалл новой базы → поисковая проекция, если её версия в базе старее кода (search.ensure_projection) → счётчик id → люди, которые уже писали,
   и человек их пакетов (identity.upgrade).
   set_base_name(conn, name), base_name(conn) — имя базы для людей (ключ base_name в meta); base_id от него
-  не зависит.
+  не зависит. Это и имя основного кристалла (amemo.crystals): set_base_name переименовывает и его.
   rehearse(conn) — пробный прогон новых миграций в одной транзакции с откатом под замком миграций: проверка новой
   версии перед обновлением (amemo/updates.py), в базе ничего не остаётся.
 
@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -40,7 +39,7 @@ REHEARSE_LOCK_TIMEOUT_MS = 5000              # rehearse: ждать замков
 REHEARSE_STATEMENT_TIMEOUT_MS = 60_000       # rehearse: один оператор миграции — не дольше
 
 
-BASE_NAME_MAX = 200
+BASE_NAME_MAX = crystals.NAME_MAX    # имя базы — имя основного кристалла: одно правило (0032)
 
 
 class MigrationError(RuntimeError):
@@ -326,23 +325,17 @@ def prepare(conn: psycopg.Connection) -> list[str]:
 
 
 def set_base_name(conn: psycopg.Connection, name: str) -> str:
-    """Задать имя базы — ключ base_name в meta; вернуть сохранённое имя. Имя — в NFC, без пробелов по краям,
-    1–BASE_NAME_MAX знаков, без управляющих и невидимых знаков (правило то же, что у сегмента папки)."""
+    """Задать имя базы — ключ base_name в meta — и то же имя основному кристаллу (crystals.set_main_name: у них одно
+    имя); вернуть сохранённое имя. Правило — общее с именем кристалла (crystals.clean_name): NFC, без пробелов по
+    краям, 1–BASE_NAME_MAX знаков, без управляющих и невидимых знаков. Неверное — BaseNameError; имя другого
+    действующего кристалла — CrystalError exists."""
     require_autocommit(conn)
-    if not isinstance(name, str):
-        raise BaseNameError(f"base name {name!r}: a string is required")
-    value = unicodedata.normalize("NFC", name).strip()
-    if not value:
-        raise BaseNameError("base name: empty")
-    if len(value) > BASE_NAME_MAX:
-        raise BaseNameError(f"base name: {len(value)} characters, up to {BASE_NAME_MAX} are allowed")
-    bad = next((ch for ch in value if ch not in folders._ALLOWED and unicodedata.category(ch) in folders._FORBIDDEN),
-               None)
-    if bad is not None:
-        raise BaseNameError(f"base name: an invisible or control character U+{ord(bad):04X}")
+    try:
+        value = crystals.clean_name(name, "crystal name")
+    except ValueError as e:
+        raise BaseNameError(str(e)) from None
     with conn.transaction():
-        conn.execute("INSERT INTO meta (key, value) VALUES ('base_name', %s) "
-                     "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (Jsonb(value),))
+        crystals.set_main_name(conn, value)
     return value
 
 

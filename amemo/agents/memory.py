@@ -76,7 +76,7 @@ def write(conn, store, docs, text, *, title=None) -> dict:
     """Save one short note of the keeper as a new atom (kind note, author KEEPER_AGENT). Refused with
     api.Conflict(keeper_writes_off) when the owner turned it off. Returns {ref, revision, label}."""
     if not allowed(conn):
-        raise api.Conflict("the owner turned off the keeper's own notes (Settings → Keeper)", code=OFF)
+        raise api.Conflict("the owner turned off Catalyst's own notes (Settings → Catalyst)", code=OFF)
     if not isinstance(text, str) or private.marked(text):
         raise api.BadRequest("text: the note without private spans")
     text = text.strip()
@@ -93,5 +93,5 @@ def write(conn, store, docs, text, *, title=None) -> dict:
     payload = {"kind": "note", "label": {code: label}, "summary_plain": {code: label}, "body": {code: text},
                "basis": "assumed"}
     result = api.submit(conn, store, docs, agent=authorship.KEEPER_AGENT,
-                        proposals=[{"target": "atom", "payload": payload}], reason="keeper note")
+                        proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
     return {"ref": result["records"][0]["ref"], "revision": 1, "label": label}

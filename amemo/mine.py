@@ -511,7 +511,7 @@ def write_pack(conn: psycopg.Connection, folder: Path) -> packs.Pack:
         path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
 
     dump(folder / "pack.yaml", {"name": NAME, "version": pack.version,
-                                "title": "Мои виды", "description": "Свои виды, собранные из базы."})
+                                "title": "Мои виды", "description": "Свои виды, собранные из кристалла."})
     for scheme in sorted({c.scheme for c in pack.concepts}):
         dump(folder / "vocab" / f"{scheme}.yaml",
              {"scheme": scheme, "concepts": [{k: v for k, v in c.model_dump(mode="json", exclude_none=True).items()
@@ -542,7 +542,7 @@ def compare(conn: psycopg.Connection, kinds: list[tuple[Concept, Template]]) -> 
         body = t.model_dump(mode="json", exclude_none=True)
         if (concepts[c.code].model_dump(mode="json", exclude_none=True) != c.model_dump(mode="json", exclude_none=True)
                 or {**active.get(c.code, {}), "version": ""} != {**body, "version": ""}):
-            collisions.append(f"packs/mine: the own kind {c.code} differs in the base — rename one of them")
+            collisions.append(f"packs/mine: the own kind {c.code} differs in the crystal — rename one of them")
     return new, collisions
 
 

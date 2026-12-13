@@ -68,7 +68,7 @@ export const corePlugin: Plugin = {
     },
     {
       id: "amemo.base",
-      title: { ru: "О хранилище", en: "About this vault" },
+      title: { ru: "О кристалле", en: "About this crystal" },
       run: ({ navigate }) => navigate("/base"),
     },
     {

@@ -50,7 +50,7 @@ def _writer(request: Request) -> str:
     """The owner with a writable login, or 403. The agent is never read from the request body or headers."""
     me = _owner(request)
     if me is None:
-        raise problems.Problem(403, "forbidden", f"only the owner of this vault ({request.app.state.settings.agent}) "
+        raise problems.Problem(403, "forbidden", f"only the owner of this crystal ({request.app.state.settings.agent}) "
                                                  f"splits records and edits groups, not {request.state.agent}")
     if not request.state.can_write:
         raise problems.Problem(403, "read_only", f"the login {me} is read-only")

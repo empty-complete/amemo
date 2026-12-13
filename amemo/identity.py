@@ -159,7 +159,7 @@ def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
         if mine != new:
             row = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (new,)).fetchone()
             if row is not None and row[0] is not None:
-                raise IdentityError(f"the id {new} already belongs to {row[0]} in this base", code="identity_taken")
+                raise IdentityError(f"the id {new} already belongs to {row[0]} in this crystal", code="identity_taken")
             if row is not None:
                 conn.execute("DELETE FROM person WHERE uid = %s", (new,))
             conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))

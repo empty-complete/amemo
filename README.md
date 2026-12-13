@@ -37,20 +37,20 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/en/map-dark.png">
-    <img alt="The memory map: records and objects from the sample base, with folders and family filters" src="docs/assets/readme/en/map-light.png" width="100%">
+    <img alt="The memory map: records and objects from the sample crystal, with folders and family filters" src="docs/assets/readme/en/map-light.png" width="100%">
   </picture>
 </p>
 
 > [!IMPORTANT]
 > **amemo is young.** The core, the HTTP service with the web UI, the CLI, the MCP server and agent memory for
 > Claude Code and Codex work today and are tested in CI on PostgreSQL 18. The schema and the HTTP
-> contract may still change. The screenshots on this page come from the real service on a sample base
+> contract may still change. The screenshots on this page come from the real service on a sample crystal
 > (`tools/seed_sample_en.py`, a fictional network of weather stations).
 > On Home, type or dictate a thought, check the text, and save with Ctrl+Enter.
 > Use **+** beside the microphone to attach files. Choose **Source** to cite a file. You can also save a file on its own.
 > Recent thoughts appear below the composer. As you type, related notes take their place. Open **Memory Map** to explore its links. Ctrl+N opens a new thought from the map. [Home on a phone](docs/assets/readme/en/capture-home-phone.png)
-> Set your greeting name in Profile and connect your own agent under **Vault keeper**.
-> The keeper finds notes, reports vault statistics and suggests groups of related records. Choose **Review group** to inspect the excerpts, then **Create group** to save it. Open the group on the Memory Map from the conversation. The status bar shows its current activity. A separate reviewer can check automated changes.
+> Set your greeting name in Profile and connect your own agent under **Catalyst**.
+> Catalyst finds notes, reports crystal statistics and suggests groups of related records. Choose **Review group** to inspect the excerpts, then **Create group** to save it. Open the group on the Memory Map from the conversation. The status bar shows its current activity. A separate reviewer can check automated changes.
 > A note’s history lets you compare revisions and restore an earlier one. Small AI wording edits have a separate permission.
 > A saved draft can be retried after a lost response and returns the same record.
 > Background linking publishes a proposed edge after a separate run on a different, identifiable model
@@ -61,7 +61,7 @@
 
 **Windows 10 and 11:** [amemo-setup-windows-x64.exe](https://github.com/empty-complete/amemo/releases/download/updates/amemo-setup-windows-x64.exe) — one installer for the current user, no
 administrator rights and no terminal. The wizard downloads PostgreSQL, Python and the semantic search model (about
-450 MB), creates the base in a folder you choose, connects the Claude app, Claude Code and Codex, and keeps amemo up
+450 MB), creates the crystal in a folder you choose, connects the Claude app, Claude Code and Codex, and keeps amemo up
 to date. The installer is not code-signed yet: if SmartScreen says "Windows protected your PC", choose **More info →
 Run anyway**. Every version is on the [releases page](https://github.com/empty-complete/amemo/releases).
 
@@ -152,12 +152,12 @@ return to its earlier revisions and follow its links to other records.
 - **Hybrid search.** Exact codes, full text and local vectors are merged with RRF. An exact code always
   comes first, and an ambiguous query returns every candidate instead of a guess.
 - **History you can query.** Bodies are stored as canonical JSON (JCS) with a `sha256-c1:` hash, and
-  `what_changed` answers "what changed since Monday" for one record or the whole base.
+  `what_changed` answers "what changed since Monday" for one record or the whole crystal.
 - **Files that stay put.** Sources live in an OCFL object store by content digest. When a new version
   of a file arrives, every record that cites an older version gets a review item.
 - **Domain packs.** Vocabularies, templates and kind profiles are plug-in packages with versions
   and dependencies. The core itself is a pack.
-- **Bundles.** You can share a branch of knowledge between bases as a folder or a zip, with or without
+- **Bundles.** You can share a branch of knowledge between crystals as a folder or a zip, with or without
   the files. Ids survive the trip, and anything that differs from the local copy goes to review.
 - **Backups with proof.** A backup is a `pg_dump` plus a snapshot of the object store. It is verified
   by a real trial restore into a temporary database.
@@ -171,7 +171,7 @@ press <kbd>Ctrl</kbd>+<kbd>N</kbd>. Type “Compare the two rain gauges after th
 With the service running, choose **Done** to save. Later, press <kbd>Ctrl</kbd>+<kbd>K</kbd> and search
 for “rain gauges” to find the note again.
 
-The recordings below show the real service on a sample base. The first shows an earlier quick-entry
+The recordings below show the real service on a sample crystal. The first shows an earlier quick-entry
 editor that inferred a kind from a value and unit.
 
 <img alt="Quick write: N opens a one-line field, the text ends with a value and a unit, the kind turns into a parameter, Enter saves it with an Undo toast" src="docs/assets/readme/en/demo-write.gif" width="100%">
@@ -191,7 +191,7 @@ the undo window passes, completeness goes up.
 
 <img alt="The WS-100 station card: Needed on power consumption, 2.4 W typed in, the value lands and completeness grows" src="docs/assets/readme/en/demo-card.gif" width="100%">
 
-**The memory map.** Explore the records of the sample base and their links. Arrow keys pick a record and <kbd>Enter</kbd> opens it.
+**The memory map.** Explore the records of the sample crystal and their links. Arrow keys pick a record and <kbd>Enter</kbd> opens it.
 
 <img alt="The memory map lays itself out, arrow keys select records, and Enter opens a record with its quoted source" src="docs/assets/readme/en/demo-map.gif" width="100%">
 
@@ -294,13 +294,13 @@ The web UI runs on the service, or on mock data of the same HTTP contract. What 
 - **Writing.** Quick capture (`Ctrl+N`), a full editor with Markdown, formulas and sources, folders
   with drag and drop, and a kind constructor.
 - **Review.** The queue in two panes with `J` `K` `Y` `N` `S`: the claim, its source, the reviewer's notes,
-  a word diff for edits and both versions when a source changed. **Base** shows the queue, statuses and
+  a word diff for edits and both versions when a source changed. **About this crystal** shows the queue, statuses and
   backups; **Bundles** exports and imports `amem.bundle/1` and anthologies.
 
 Light and dark themes, Russian and English, phone layouts. The design system is described in
 [`web/DESIGN.md`](web/DESIGN.md).
 
-On the service, with a sample base (a weather station: sensors, a PDF manual with quotes, notes and an
+On the service, with a sample crystal (a weather station: sensors, a PDF manual with quotes, notes and an
 open review queue), in an empty database:
 
 ```bash
@@ -514,6 +514,7 @@ amemo backup create|list|restore|verify
 amemo tasks list|cancel              tasks for agents
 amemo token create|list|revoke         tokens of a shared service
 amemo base [name [NAME]]               database summary and name
+amemo crystal [list]|create|rename|move|merge   crystals inside the database (person only, except list)
 amemo ocr install|list|remove          languages for recognising scans (OCR)
 amemo embed enable|status              semantic search: download the model, embed, switch on
 amemo doctor [--project DIR]          database, store, model, documents, OCR, agents, service
@@ -530,6 +531,13 @@ amemo doctor [--project DIR]          database, store, model, documents, OCR, ag
   explicitly, but never `person:` inside an agent's environment.
 - **Tokens.** `amemo token create person:ann` (or `model:…`, `--read-only`) prints the token once and stores only
   its hash in `AMEMO_TOKENS`. Only a person issues and revokes tokens.
+- **Crystals.** One database holds several local crystals; every record belongs to one of them, and a record
+  created without a crystal goes to the main one. `amemo crystal list` shows the active crystals with record
+  counts, `create NAME` adds one, `rename ID NAME` renames it, `move ID REF...` moves records into it (no new
+  revision), `merge ID --into ID` moves all its records into another crystal and closes it. There is no delete:
+  an empty crystal is merged away, and the main crystal cannot be merged. The main crystal and the database have
+  one name: `amemo base name NAME` renames the main crystal, and renaming the main crystal renames the database.
+  Search, the record list, the graph and the change feed take `crystal=<id>` in the HTTP API.
 - **Backups.** A model may run `amemo backup create`, but without rotation: `--keep` and `restore` are for people.
 - **Debugging.** `AMEMO_DEBUG=1` adds the traceback of an internal error to stderr.
 
@@ -624,7 +632,7 @@ Search goes in three steps so the agent reads only what it needs: `amemo_search`
 `amemo_timeline` shows what is around a hit, and `amemo_get` returns the full records it picked. Text that matches
 several records without a clear leader comes back as `ambiguous: true` with candidates, not as the first match.
 
-**Over stdio.** `amemo mcp` runs one session per process. When the service of the same base is running on this
+**Over stdio.** `amemo mcp` runs one session per process. When the service of the same crystal is running on this
 machine (it answers `/health` and `/api/v1/base` without a token), `amemo mcp` is a thin bridge to its `/mcp`: one
 process keeps the connection pool and the semantic search model for every agent window, and after the service
 restarts (an update) the bridge opens a new session by itself. Otherwise `amemo mcp` works on its own with a small
@@ -695,7 +703,7 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
   reminder to ask amemo first, before the web or files; `UserPromptSubmit` adds confident hits for the prompt («amemo first»): at most three, a bare
   number is not taken for a code, and without a code a record is added only when it holds at least 60 % of the
   prompt's distinctive words and at least three of them (a match by words, not by meaning); a prompt on
-  the subject of the base with no confident hit gets one line — start with `amemo_search` — once per session;
+  the subject of the crystal with no confident hit gets one line — start with `amemo_search` — once per session;
   `PreCompact` asks the summary to list findings
   worth saving; `Stop` reminds once per session to record findings — only when the session did work and wrote
   nothing to amemo. At the start the
@@ -799,7 +807,7 @@ WantedBy=timers.target
 
 `systemctl --user enable --now amemo-verify.timer`. The agent needs the amemo MCP server (`amemo install …`).
 
-**Background linking (`amemo maintain`).** amemo can run one linking pass per vault itself: a linker agent proposes
+**Background linking (`amemo maintain`).** amemo can run one linking pass per crystal itself: a linker agent proposes
 typed links between notes changed since the last pass, and a reviewer agent with a *different exact model* accepts or
 rejects them. A link is published only when amemo observed both models in the clients' own output. Each run gets a
 short-lived credential in its environment only; it is never written to config, logs or backups.
@@ -812,7 +820,7 @@ amemo maintain now                         # one pass right away
 amemo maintain status                      # last pass, executors, why publication is off, pending proposals
 ```
 
-In Settings → Agents, OpenCode 2 can serve as the keeper. Enter the provider and model as shown by OpenCode,
+In Settings → Agents, OpenCode 2 can serve as Catalyst. Enter the provider and model as shown by OpenCode,
 for example `openai/gpt-5.4`. Chat runs in an archived, standalone OpenCode session with tools disabled.
 Background proposals use only the amemo MCP tools. To connect an interactive OpenCode installation, run
 `amemo install opencode` globally or with `--project DIR`. [OpenCode CLI](https://opencode.ai/docs/cli)
@@ -824,13 +832,13 @@ amemo checks the serving model on every completed HTTPS response before it seals
 connection uses the CLI sign-in and OpenCode uses its configured provider. Their CLI streams omit serving model
 evidence, so proposals from those connections wait. [Codex custom provider](https://github.com/openai/codex/tree/rust-v0.174.0/codex-rs/responses-api-proxy)
 
-Settings → Keeper lists each provider's accounts. **System login** is the client's own sign-in on this computer;
+Settings → Catalyst lists each provider's accounts. **System login** is the client's own sign-in on this computer;
 for Claude it is the Claude Code subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from
-every Claude Code process it starts, so a key set for other tools never moves the keeper off the subscription.
+every Claude Code process it starts, so a key set for other tools never moves Catalyst off the subscription.
 If Claude Code is signed out, **Sign in** opens `claude /login` in a terminal (Windows) or shows the command. An API
-key is a separate account added with **Add**: it is stored in the vault, shown only by its last four characters and
-left out of backups. Notes the keeper writes itself are its memory; they appear under the **Keeper** author scope,
-and **The keeper may write its own notes** turns writing them off.
+key is a separate account added with **Add**: it is stored in the crystal, shown only by its last four characters and
+left out of backups. Notes Catalyst writes itself are its memory; they appear under the **Catalyst** author scope,
+and **Catalyst may write its own notes** turns writing them off.
 
 A pass
 that is skipped, interrupted or does not read every changed note keeps its checkpoint, and the next pass reads the
@@ -860,7 +868,7 @@ Every write goes through `check.submit`. It checks the whole batch, then writes 
    eng` or a system Tesseract, see [scanned PDFs](#scanned-pdfs-ocr)). A quote matched against OCR
    text gets an `info` finding `quote_ocr` and a softer fuzzy threshold; without OCR such pages are
    reported as having no text layer.
-3. **Common sense:** value ranges, units, and contradictions with atoms already in the base.
+3. **Common sense:** value ranges, units, and contradictions with atoms already in the crystal.
 4. **Duplicates:** by text and by vector.
 
 An error at level 1 or 2 rejects the batch with a report. Otherwise each record gets a status:
@@ -917,7 +925,7 @@ The agent never sets the status; the checks and people do.
 | `similar` | *What else is like this?* Semantic neighbours of a text or a record |
 | `what_changed` | *What changed since Monday?* Revisions, decisions, statuses, moves and links |
 | `around_entity` | *What do we know around X?* Shortest paths over links, rated by the weakest link; stops at `limit` (300 by default, was unlimited before), `total` counts nodes without it |
-| `overview` | *What does the whole base look like?* Hubs by number of links (`degree`), their neighbours, the edges between them; filter by `project` |
+| `overview` | *What does the whole crystal look like?* Hubs by number of links (`degree`), their neighbours, the edges between them; filter by `project` |
 
 Agents mark the atoms that helped them. These marks decay over time and give a small, capped boost in
 ranking. They never change a status or skip a check.
@@ -947,7 +955,7 @@ ranking. They never change a status or skip a check.
 
 **Good to know**
 
-- Text has two slots, `ru` and `en`; a record needs at least one, so a base can be kept in English only, as
+- Text has two slots, `ru` and `en`; a record needs at least one, so a crystal can be kept in English only, as
   the sample is. Labels and snippets come in the language asked for — the UI language (`Accept-Language`),
   `--lang` in the CLI, `lang` in MCP tools, otherwise `AMEMO_LANG` — and fall back to the other slot. Full-text
   search indexes `ru` with the Russian configuration and `en` with the English one; the optional local vector

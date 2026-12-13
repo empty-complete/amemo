@@ -1476,7 +1476,7 @@ paths:
                 reviewer: { type: [string, "null"] }
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
-                keeper_writes: { type: boolean, description: "«Хранитель может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
+                keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -3094,7 +3094,7 @@ components:
       properties:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
-        keeper_writes: { type: boolean, default: true, description: "«Хранитель может записывать своё»; on by default" }
+        keeper_writes: { type: boolean, default: true, description: "«Катализ может записывать своё»; on by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }
