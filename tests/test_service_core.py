@@ -398,7 +398,8 @@ def test_session_without_cookie_is_the_model(serve, pg):
     assert response.status_code == 200
     assert "set-cookie" not in response.headers
     assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
-                               "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False}
+                               "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False,
+                               "person": None}
 
 
 def test_session_cookie_from_own_page_makes_the_person(serve):

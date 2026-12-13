@@ -116,6 +116,8 @@ def of_changesets(conn: psycopg.Connection, ids: Iterable) -> dict[str, dict | N
 def upgrade(conn: psycopg.Connection) -> None:
     """Данные до 0031 (db.prepare): строка person каждому агенту-человеку без неё и changeset.person пакетам людей,
     где он пуст. Пакеты моделей не трогаются. Повтор ничего не меняет."""
+    if conn.execute("SELECT to_regclass('person')").fetchone()[0] is None:
+        return                         # база до 0031 (подготовка частью миграций — тесты миграций): людей ещё нет
     with conn.transaction():
         for (agent,) in conn.execute("SELECT a.id FROM agent a WHERE starts_with(a.id, 'person:') AND NOT EXISTS "
                                      "(SELECT 1 FROM person p WHERE p.agent = a.id) ORDER BY a.id").fetchall():
