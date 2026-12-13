@@ -33,7 +33,7 @@ async function reopenDraft(name: string) {
 const original = "  <\u0085PRİVATE>paper kite</prıvate>Garden  \n\n  Path<\u001cprivate>blue paint";
 const visible = "  Garden  \n\n  Path";
 const publish = "Записать без скрытого текста";
-const saved = "Открытая часть сохранена в базе. Исходник остался в локальных черновиках.";
+const saved = "Открытая часть сохранена в кристалле. Исходник остался в локальных черновиках.";
 const accepted = {
   changeset_id: "fixture",
   complete: true,

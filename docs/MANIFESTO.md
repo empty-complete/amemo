@@ -30,7 +30,7 @@ We believe that:
   Until then you can keep writing. You should be able to correct or withdraw
   a link yourself.
 - **Memory should be portable.** Your knowledge is yours: open formats,
-  plain PostgreSQL, files by content hash. A base can be forked from a hub
+  plain PostgreSQL, files by content hash. A crystal can be forked from a hub
   into a project, and its atoms remember where they came from.
 
 amemo is built in the open, calmly and without promises of a new life.

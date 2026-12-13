@@ -136,7 +136,7 @@ def save(state: Path | str, draft: dict, *, vault: str | None) -> dict:
         raise PrivateDraft("the draft has a <private> part: it stays in the editor and is not saved by the service")
     path = folder(state) / f"{data['id']}.json"
     if path.exists() and not _owned(_read(path), vault):
-        raise NotYours("no such draft of this vault")
+        raise NotYours("no such draft of this crystal")
     data["updated"] = _now()
     _write(path, data)
     return data
@@ -240,7 +240,7 @@ def remove_owned(state: Path | str, id_: str, *, vault: str | None, file: str | 
     if not path.exists():
         return
     if not _owned(_read(path), vault):
-        raise NotYours("no such draft of this vault")
+        raise NotYours("no such draft of this crystal")
     if match.group(1) == "held":
         _drop(path)
         return

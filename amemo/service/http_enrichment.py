@@ -36,7 +36,7 @@ async def _arun(request: Request, operation):
 def _owner_only(request: Request) -> str:
     me = _owner(request)
     if me is None:
-        raise problems.Problem(403, "forbidden", "only the owner of this vault reads and withdraws enrichment "
+        raise problems.Problem(403, "forbidden", "only the owner of this crystal reads and withdraws enrichment "
                                                  "proposals")
     return me
 

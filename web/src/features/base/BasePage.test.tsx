@@ -60,7 +60,7 @@ test("a failed base read offers a retry without displaying zero counts", async (
   await renderWithApp(<BasePage />, "/base");
   expect(await screen.findByRole("alert")).toHaveTextContent("Сбой");
   expect(screen.queryByRole("definition")).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "О хранилище" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "О кристалле" })).toBeVisible();
   server.resetHandlers();
   fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
   expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("31");

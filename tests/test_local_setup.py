@@ -222,15 +222,15 @@ def test_init_and_base_labels_preserve_names(run, tmp_path, monkeypatch):
     base = {"base_id": "test-id", "name": "Личная база", "amem_version": "1", "counts": {"atoms": 2}, "review_open": 3}
     monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: (["001"], base, root))
     code, out, err = run("init", "--dsn", "postgresql://localhost/test", extra=extra)
-    assert code == 0 and "Base ready: test-id (Личная база)" in out and f"File store: {root}" in out
+    assert code == 0 and "Crystal ready: test-id (Личная база)" in out and f"File store: {root}" in out
     assert "--dsn was not saved" in err and str(config) in err
     monkeypatch.setattr(Context, "connect", lambda self: object())
     monkeypatch.setattr(api, "base", lambda conn: base)
     code, out, err = run("base", extra=extra)
-    assert code == 0 and "Base test-id" in out and "Личная база" in out and "open for review: 3" in out, out + err
+    assert code == 0 and "Crystal test-id" in out and "Личная база" in out and "open for review: 3" in out, out + err
     assert run("base", "name", extra=extra)[:2] == (0, "Личная база\n")
     base["name"] = None
-    assert run("base", "name", extra=extra)[:2] == (0, "No base name set.\n")
+    assert run("base", "name", extra=extra)[:2] == (0, "No crystal name set.\n")
 
 
 def test_init_first_run_ocr_prompt(run, tmp_path, monkeypatch):

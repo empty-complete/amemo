@@ -52,9 +52,9 @@ test("the English mobile home keeps a draft while switching between the keeper a
   await field.fill("A thought to finish here");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const column = page.getByRole("navigation", { name: "Sections" });
-  await expect(page.getByRole("banner").getByRole("button", { name: "Vault keeper" })).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("button", { name: "Catalyst" })).toHaveCount(0);
   await menu.click();
-  const keeper = column.getByRole("button", { name: "Vault keeper", exact: true });
+  const keeper = column.getByRole("button", { name: "Catalyst", exact: true });
   await keeper.click();
   const panel = page.locator("#agent-chat-panel");
   await expect(panel).toBeVisible();

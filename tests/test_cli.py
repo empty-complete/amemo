@@ -1048,7 +1048,7 @@ def test_ambiguous_at_channel_limit_says_at_least(run, kb, store, docs):
 
 def test_base_rename_refusal_has_its_own_message(run, kb):
     code, _, err = run("base", "name", "Чужое", extra={"CLAUDECODE": "1"})
-    assert code == 2 and "changes the name of the base" in err and "folder" not in err
+    assert code == 2 and "changes the name of the crystal" in err and "folder" not in err
 
 
 def test_anthology_report_does_not_overwrite_html_zip(run, base, tmp_path):

@@ -744,9 +744,9 @@ PLUGIN_ID = "amemo@synced"
 
 def synced_plugin(env: Mapping[str, str]) -> dict | None:
     """Плагин amemo из аккаунта claude.ai (amemo/agents/cowork.py), который Claude Code этой машины загрузил и
-    включил: `claude plugin list --json`, id `amemo@synced`. Годится, только если его сервер MCP запускает команду,
-    которая есть на этой машине: плагин, собранный на другом компьютере, ведёт к чужому пути. Нет команды claude,
-    плагина или его команды — None."""
+    включил: `claude plugin list --json`, id `amemo@synced`. Годится, если его сервер MCP задан адресом или запускает
+    команду, которая есть на этой машине: старый плагин, собранный на другом компьютере, ведёт к чужому пути. Нет
+    команды claude, плагина или его сервера — None."""
     claude = _claude(env)
     if not claude:
         return None
@@ -765,7 +765,7 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
             manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         except (OSError, ValueError, KeyError, TypeError):
             return None
-        if manifest.get("name") != "amemo" or not _runnable([str(server.get("command") or "")], env):
+        if manifest.get("name") != "amemo" or not _reachable(server, env):
             return None
         return item
     return None
@@ -798,6 +798,17 @@ class Found:
     project: Path | None
     status: str
     detail: str
+
+
+def _reachable(server, env: Mapping[str, str]) -> bool:
+    """Сервер MCP плагина годится этой машине: по адресу (url) — всегда (плагин без путей машины, служба отвечает
+    или нет — видно в агенте), по команде — только если команда здесь есть."""
+    if not isinstance(server, dict):
+        return False
+    url = server.get("url")
+    if isinstance(url, str):
+        return bool(url.strip())
+    return _runnable([str(server.get("command") or "")], env)
 
 
 def _runnable(command: list[str], env: Mapping[str, str]) -> bool:

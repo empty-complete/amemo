@@ -332,7 +332,7 @@ def set_base_name(conn: psycopg.Connection, name: str) -> str:
         raise BaseNameError(f"base name {name!r}: a string is required")
     value = unicodedata.normalize("NFC", name).strip()
     if not value:
-        raise BaseNameError("base name: empty")
+        raise BaseNameError("crystal name: empty")
     if len(value) > BASE_NAME_MAX:
         raise BaseNameError(f"base name: {len(value)} characters, up to {BASE_NAME_MAX} are allowed")
     bad = next((ch for ch in value if ch not in folders._ALLOWED and unicodedata.category(ch) in folders._FORBIDDEN),
