@@ -295,7 +295,7 @@ def parse(text: str, stem: str) -> dict:
 
 
 def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dry_run: bool = True,
-            lang: str = "ru") -> dict:
+            lang: str = "ru", crystal=None) -> dict:
     """Заметки папки root (распакованная загрузка) → записи: с amemo_id существующей записи — её новая ревизия
     (если поменялись название, текст или теги), иначе — новая заметка (вид из шапки kind, иначе note) в папке по
     пути файла. Объекты выгрузок до 0.1.0a14 (шапка class) не трогаются; объект с шапкой kind — обычная запись. dry_run — только план. Ответ — как у bundle.import_:
@@ -356,7 +356,9 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
            "complete": True}
     if dry_run or not proposals:
         return out
-    made = check.submit(conn, store, docs, proposals, agent=agent, reason="загрузка заметок Markdown")
+    # crystal — кристалл новых заметок (amemo.crystals), None — основной; правка заметки её не переносит
+    made = check.submit(conn, store, docs, proposals, agent=agent, reason="загрузка заметок Markdown",
+                        crystal=crystal)
     if made.state != "approved":
         raise bundle.BundleError("the notes are not written: " + "; ".join(
             f"{i.get('where', '')}: {i.get('message', i.get('code', ''))}"

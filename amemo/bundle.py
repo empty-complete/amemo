@@ -56,7 +56,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import (__version__, authorship, canon, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
+from . import (__version__, authorship, canon, crystals, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
                records, review, verbatim, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
@@ -1567,7 +1567,7 @@ def _stale_sources(conn, rec: _Rec) -> dict | None:
 
 
 def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust: str = "keep",
-            dry_run: bool = False, tmp_dir: Path | None = None) -> Imported:
+            dry_run: bool = False, tmp_dir: Path | None = None, crystal=None) -> Imported:
     """Влить подборку (папку или zip): id сохраняются, ничего не затирается (спецификация 3c, разд. 4.3).
 
     Порядок: манифест и sha256 частей → пакеты (bundle_pack_missing) → строки и хэши тел (и истории) → объекты
@@ -1605,12 +1605,19 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
     basis author и записи человека — они needs_review с пунктом imported. review — все новые записи needs_review
     с пунктом imported. Расхождение с локальной записью — ревизия pending с пунктом imported, текущая не
     меняется. dry_run — план без записи: счётчики, предупреждения, коллизии (вместо отказа) и отчёт уровня 1.
-    zip распаковывается во временную папку в tmp_dir (opened)."""
+    zip распаковывается во временную папку в tmp_dir (opened).
+
+    crystal — кристалл новых записей (amemo.crystals); None — основной. Кристалл в подборку не входит, а запись,
+    которая уже есть в базе, остаётся в своём кристалле (как с папкой). Нет такого кристалла или он влит —
+    CrystalError до любого чтения подборки."""
     if not conn.autocommit:
         raise BundleError("import_: a connection with autocommit=True is required (db.connect): otherwise taking objects in and the write "
                           "are not committed")
     if trust not in TRUST:
         raise BundleError(f"trust: {trust!r} — keep or review is expected")
+    if crystal is not None:
+        crystal = crystals.as_id(crystal)
+        crystals.require_active(conn, crystal)
     folder = Path(folder)
     with opened(folder, tmp_dir=tmp_dir) as root:
         manifest = _manifest(root, folder)
@@ -1706,7 +1713,8 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                     _adopt_kinds(conn, kinds, agent=agent)
                 reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
-                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine)
+                                    agent=agent, origin_base=origin_base, reason=reason, machine=machine,
+                                    crystal=crystal)
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -1775,7 +1783,7 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
 def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID], object_rows: list[dict],
            concepts: list[dict], history: list[tuple], vmap: dict[SourceKey, SourceKey], warnings: list[str], *,
            agent: str, origin_base: str, reason: str,
-           machine: dict[str, str | None] | None = None) -> tuple[uuid.UUID | None, list[dict]]:
+           machine: dict[str, str | None] | None = None, crystal=None) -> tuple[uuid.UUID | None, list[dict]]:
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -1830,7 +1838,7 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         persons = {f"{PREFIX[r.target]}:{r.record_id}":
                    (_person_ref(r.row.get("author_person"), r.ref) or {}).get("uid") for r in created}
         done = records.commit(conn, items, new_links, agent=agent, reason=reason, keep_ids=True,
-                              check_report=authorship.import_report(origin_base, authors, persons))
+                              check_report=authorship.import_report(origin_base, authors, persons), crystal=crystal)
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):
             r.revision = rev

@@ -5913,6 +5913,11 @@ export interface operations {
                     trust?: "keep" | "review";
                     /** @default true */
                     dry_run?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description Crystal of the new records (GET /crystals); without it — the main crystal. A record already in the base stays in its crystal; a bundle carries no crystal
+                     */
+                    crystal?: string | null;
                 };
             };
         };

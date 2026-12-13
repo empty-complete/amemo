@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from psycopg.pq import TransactionStatus
 
-from amemo import authorship, bundle, canon, check, db, folders, identity, lookup, objects, packs, records, review
+from amemo import authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs, records, review
 from amemo.check import Proposal, level2
 from amemo.ocfl_store import ObjectStore, StoreError
 from check_support import atom, entity, source_md, value
@@ -189,6 +189,40 @@ def test_folders_travel_with_new_records(pg, pg2, monkeypatch, store, store2, do
     folders.move(pg2, f"atm:{refs['@n']}", None, agent=OTHER)
     bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert folder() is None
+
+
+def test_crystal_does_not_travel_and_import_places_new_records(pg, pg2, monkeypatch, store, store2, docs,
+                                                               tmp_path):
+    """Кристалл записи в подборку не входит; импорт кладёт новые записи в указанный кристалл, а бывшую запись не
+    переносит (спецификация 2026-12-13-amemo-crystals-design, «Проверка»)."""
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    away = crystals.create(pg, "Чужой", agent=PERSON)["id"]
+    crystals.move(pg, away, [f"atm:{refs['@n']}"], agent=PERSON)
+    _export(pg, store, tmp_path / "b")
+    text = (tmp_path / "b" / "atoms.jsonl").read_text(encoding="utf-8")
+    assert "crystal" not in text and away not in text
+    work = crystals.create(pg2, "Работа", agent=OTHER)["id"]
+    with pytest.raises(crystals.CrystalError):
+        bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, crystal=str(uuid.uuid4()))
+    bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, crystal=work)
+    placed = dict(pg2.execute("SELECT id::text, crystal::text FROM atom").fetchall())
+    assert {placed[rid] for rid in refs.values()} == {work}
+    main = crystals.main_id(pg2)
+    crystals.move(pg2, main, [f"atm:{refs['@n']}"], agent=OTHER)
+    _edit(pg, store, docs, refs["@n"], "Общая, вторая редакция.", PERSON)
+    _export(pg, store, tmp_path / "c")
+    bundle.import_(pg2, store2, tmp_path / "c", agent=OTHER, crystal=work)          # бывшая запись не едет
+    assert pg2.execute("SELECT crystal FROM atom WHERE id = %s", (refs["@n"],)).fetchone()[0] == main
+
+
+def test_import_without_crystal_goes_to_the_main_one(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "b")
+    bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    assert {pg2.execute("SELECT crystal FROM atom WHERE id = %s", (rid,)).fetchone()[0]
+            for rid in refs.values()} == {crystals.main_id(pg2)}
 
 
 def test_key_collision_refuses(pg, pg2, monkeypatch, store, store2, docs, tmp_path):

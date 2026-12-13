@@ -2412,11 +2412,15 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
 
 
 def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upload_id, *, agent: str, owner: str,
-                  trust=None, dry_run=None, can_write: bool = True, docs: Path | None = None) -> dict:
+                  trust=None, dry_run=None, can_write: bool = True, docs: Path | None = None, crystal=None) -> dict:
     """Imported: bundle.import_ своей загрузки. dry_run по умолчанию — да (план без записи). Настоящий импорт
     вливает только человек: он решает, чему из чужой базы верить; модель смотрит план (dry_run) — Forbidden (403).
-    Вход только для чтения (can_write=False) смотрит план, настоящий импорт — ReadOnly (403 read_only)."""
+    Вход только для чтения (can_write=False) смотрит план, настоящий импорт — ReadOnly (403 read_only).
+    crystal — кристалл новых записей (и заметок Markdown); None — основной."""
     dry = _bool(dry_run, "dry_run", default=True)
+    crystal = _crystal(conn, crystal)
+    if crystal is not None:
+        crystals.require_active(conn, crystal)
     trust = _enum(trust, "trust", bundle.TRUST, default="keep")
     if not dry and not can_write:
         raise ReadOnly(f"the login {agent} is read-only: a trial import is available (dry_run: true)")
@@ -2425,8 +2429,9 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
                         f"a trial import (dry_run: true)")
     folder, _ = _stored(state, UPLOADS, upload_id, owner)
     if notes_md.is_notes(folder / UPLOAD_DIR):
-        return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry))
-    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry)
+        return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
+                                          crystal=crystal))
+    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry, crystal=crystal)
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}

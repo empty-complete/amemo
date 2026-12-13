@@ -26,7 +26,7 @@
 10. **Фильтр.** `crystal=<uuid>` у `/search`, `/similar`, `/records`, `/graph`, `/changes`; пусто — все кристаллы; не UUID — 400; нет такого кристалла — 404 `crystal_not_found`; влитый кристалл — пустой ответ (в нём нет записей). В поиске и похожих — условие внутри каждого канала, до ранжирования и предела (как `author`). Карта: обзор отбирает узлы кристалла; окрестность записи не заходит в соседей другого кристалла (сама запись из `ref` показывается всегда — её попросили); рёбра — только между вернувшимися узлами, поэтому с фильтром ребро к атому другого кристалла не видно, без фильтра видно; `degree` по-прежнему считает все связи узла в базе. Лента: событие записи — если запись в кристалле; событие связи — если оба её конца в кристалле (то же правило, что на карте). История одной записи (`/records/{ref}/history`) фильтр не принимает.
 11. **Поле `crystal: {id, name}`** — в `RecordSummary` (и в ответе переноса в папку, который отдаёт `RecordSummary`), `RecordView`, `SearchHit`, `GraphNode`. В контракте поле необязательное, служба отдаёт его всегда: обязательное поле поменяло бы типы веба, а интерфейс — отдельная часть. `amemo_get` в MCP отдаёт `RecordView` как есть, поэтому поле появится и там; параметры и описания инструментов MCP не меняются.
 12. **Создание записи.** `POST /submit` принимает необязательный `crystal`; кристалл получают только новые записи пакета, правка существующей записи её не переносит. Повтор с `client_key` сравнивает и кристалл (он входит в отпечаток тела, только если задан: отпечатки прежних квитанций не меняются). Нет кристалла — 404, влитый — 409 `crystal_retired`, до проверки пакета.
-13. **Подборки.** Экспорт кристалл не несёт (строки собирает `lookup.get`, колонки `crystal` в нём нет — тест это закрепляет). `POST /bundles/import` и `bundle.import_` принимают необязательный `crystal`: новые записи подборки ложатся в него, без него — в основной; запись, которая уже есть, остаётся в своём кристалле (как с папкой: импорт не двигает бывшую запись). Импорт заметок Markdown (`notes_md`) кристалл не принимает: с ним — 400.
+13. **Подборки.** Экспорт кристалл не несёт (строки собирает `lookup.get`, колонки `crystal` в нём нет — тест это закрепляет). `POST /bundles/import` и `bundle.import_` принимают необязательный `crystal`: новые записи подборки ложатся в него, без него — в основной; запись, которая уже есть, остаётся в своём кристалле (как с папкой: импорт не двигает бывшую запись). Импорт заметок Markdown (`notes_md.import_`) идёт через `check.submit` и принимает тот же `crystal`.
 14. **CLI:** `amemo crystal [list]`, `create NAME`, `rename ID NAME`, `move ID REF...` (ссылка или текст, как у `amemo folders move`), `merge ID --into ID`. Ошибки — через общую таблицу кодов (`CrystalError` → Problem → код выхода: 409 — 6, 404 — 4, 403 и 422 — 2).
 15. **События переноса в ленте** (`crystal_log`) в `what_changed` не появляются: спецификация их не требует, а новый вид события поменял бы контракт `ChangeEvent` и веб.
 16. **Имя основного кристалла и `base_name`** независимы после миграции: переименование основного кристалла `meta.base_name` не трогает, `amemo base --name` не трогает кристалл. Связать их или нет — вопрос раздела «Интерфейс».
@@ -43,7 +43,7 @@
 | `amemo/check/__init__.py` | `submit(crystal=…)` → `_write` → `records.commit` |
 | `amemo/search.py`, `amemo/recipes.py`, `amemo/lookup.py` | фильтр `crystal`, поле `crystal` у сводки и узлов |
 | `amemo/api.py` | `_crystal`, фильтр и поле в ответах, `submit`, `bundle_import`, действия `crystal_*` |
-| `amemo/bundle.py` | `import_(crystal=…)` |
+| `amemo/bundle.py`, `amemo/notes_md.py` | `import_(crystal=…)` |
 | `amemo/service/http_v1.py`, `amemo/service/problems.py` | параметр, тела, маршруты `/crystals…`, коды ошибок |
 | `amemo/cli/commands/crystals.py` (новый), `amemo/cli/commands/__init__.py` | `amemo crystal` |
 | `docs/api/http-v1.openapi.yaml`, `amemo/service/http-v1.openapi.yaml` | `Crystal`, `CrystalRef`, параметр `Crystal`, пути `/crystals…`, поля |
@@ -508,7 +508,7 @@ def of_records(conn, refs) -> dict[str, dict]:
 ### Task 3: Новая запись — в указанном кристалле
 
 **Files:**
-- Modify: `amemo/records.py` (`commit`, `_lock_crystal`, `_insert_record`), `amemo/check/__init__.py` (`submit`, `_write`), `amemo/api.py` (`_crystal`, `submit`, `_submit`), `amemo/service/http_v1.py` (`submit`), `docs/api/http-v1.openapi.yaml` + копия в `amemo/service/`, `web/src/api/schema.d.ts`
+- Modify: `amemo/records.py` (`commit`, `_lock_crystal`, `_insert_record`), `amemo/check/__init__.py` (`submit`, `_write`), `amemo/api.py` (`_crystal`, `submit`, `_submit`), `amemo/service/http_v1.py` (`submit`), `amemo/service/problems.py` (`CRYSTAL`: `CrystalError` в Problem — здесь, а не в задаче 6: `api.submit` уже отвечает этими кодами), `docs/api/http-v1.openapi.yaml` + копия в `amemo/service/`, `web/src/api/schema.d.ts`
 - Modify: `tests/test_crystals.py`
 
 - [ ] **Step 1: Тесты** (`tests/test_crystals.py`):
@@ -871,7 +871,7 @@ def test_amemo_crystal(run, kb):
 ### Task 8: Подборки и кристалл
 
 **Files:**
-- Modify: `amemo/bundle.py` (`import_`), `amemo/api.py` (`bundle_import`), `amemo/service/http_v1.py` (`import_bundle`), контракт и копия, `web/src/api/schema.d.ts`
+- Modify: `amemo/bundle.py` (`import_`, `_write`), `amemo/notes_md.py` (`import_`), `amemo/api.py` (`bundle_import`), `amemo/service/http_v1.py` (`import_bundle`), контракт и копия, `web/src/api/schema.d.ts`
 - Modify: `tests/test_bundle_import.py`
 
 - [ ] **Step 1: Тест** (`tests/test_bundle_import.py`):
@@ -906,6 +906,6 @@ def test_import_without_crystal_goes_to_the_main_one(pg, pg2, monkeypatch, store
             for rid in refs.values()} == {crystals.main_id(pg2)}
 ```
 
-- [ ] **Step 2: Код.** `bundle.import_(..., crystal=None)`: у заданного — `crystals.require_active` до любого чтения подборки (отказ — `CrystalError`), дальше — `records.commit(..., crystal=crystal)` в транзакции записи (новые записи; бывшие не переносятся — решение 13). `api.bundle_import(..., crystal=None)` — `_crystal`; для заметок Markdown с кристаллом — `BadRequest`. `http_v1.import_bundle` — `crystal=body.get("crystal")`; в теле `/bundles/import` контракта — `crystal`; копия; `npm run api:types`.
+- [ ] **Step 2: Код.** `bundle.import_(..., crystal=None)`: у заданного — `crystals.require_active` до любого чтения подборки (отказ — `CrystalError`), дальше — `records.commit(..., crystal=crystal)` в транзакции записи (новые записи; бывшие не переносятся — решение 13). `api.bundle_import(..., crystal=None)` — `_crystal` и `crystals.require_active`; заметки Markdown — `notes_md.import_(..., crystal=…)` → `check.submit(..., crystal=…)`. `http_v1.import_bundle` — `crystal=body.get("crystal")`; в теле `/bundles/import` контракта — `crystal`; копия; `npm run api:types`.
 
 - [ ] **Step 3: Коммит и CI** — `feat(bundle): import new records into a given crystal`.

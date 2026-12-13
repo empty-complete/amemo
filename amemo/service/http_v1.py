@@ -920,7 +920,7 @@ async def import_bundle(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.bundle_import(
         conn, state.store, state.settings.state, body.get("upload_id"), agent=request.state.agent,
         owner=session.owner(request), trust=body.get("trust"), dry_run=body.get("dry_run"),
-        can_write=request.state.can_write, docs=state.settings.docs)))
+        can_write=request.state.can_write, docs=state.settings.docs, crystal=body.get("crystal"))))
 
 
 # --- обновления (amemo/updates.py) ---
