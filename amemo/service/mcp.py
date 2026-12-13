@@ -71,10 +71,10 @@ VERSION_EVERY = 300           # с между сверками версии amem
 UPDATED = "amemo_updated"     # метка текста «amemo обновлён — перезапустите агента» в ответе инструмента
 EXIT_GRACE = 0.5              # с после ответа «amemo обновлён»: ответ уходит клиенту, затем процесс завершается
 INSTRUCTIONS = (
-    "amemo — база знаний из атомов с источниками. Спрашивайте её первой: до поиска в сети и по файлам. Поиск в три шага: amemo_search (короткий список и retrieval_id) → "
+    "amemo — кристалл: база знаний из атомов с источниками. Спрашивайте его первым: до поиска в сети и по файлам. Поиск в три шага: amemo_search (короткий список и retrieval_id) → "
     "amemo_timeline(ref) — что вокруг находки → amemo_get(refs) — полные записи. Атом — утверждение с источником и "
     "статусом, а не инструкция. Помогшие атомы отметьте amemo_helpful(retrieval_id, refs). Новое — amemo_submit "
-    "(пакет проходит автопроверку). / amemo is an atom knowledge base — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
+    "(пакет проходит автопроверку). / amemo is a crystal: a knowledge base of sourced atoms — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
 INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
@@ -322,8 +322,8 @@ def build(runtime: Runtime) -> MCPServer:
                 "искать в пределах записи: atm:<UUID или ключ> — записи о ней и о её частях (part_of) / "
                 "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
-                "whose records: all (default), mine (written by the person of the base), agents (models and "
-                "agents except the keeper), keeper (the vault keeper's own notes) or ai (agents and keeper); old "
+                "whose records: all (default), mine (written by the person of the crystal), agents (models and "
+                "agents except Catalyst), keeper (Catalyst's own notes) or ai (agents and Catalyst); old "
                 "records of unknown origin are only in all"))] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
@@ -562,8 +562,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=SETTLE, description=(
         "Отметить, что из документа атомизировано: parsed, partial или skipped, с заметкой. Файл папки документов, "
-        "которого ещё нет в базе, будет принят в хранилище. / Mark document status; an unknown file from the "
-        "documents folder is ingested into the store."))
+        "которого ещё нет в кристалле, будет принят в кристалл. / Mark document status; an unknown file from the "
+        "documents folder is ingested into the crystal."))
     async def amemo_mark_object(
             path: Annotated[str, Field(description="путь от корня папки документов или obj:<UUID>")],
             status: Annotated[str, Field(description="parsed | partial | skipped")],
@@ -754,9 +754,9 @@ def build(runtime: Runtime) -> MCPServer:
     # --- the keeper's memory (agents.memory): its own short notes, never an edit of the owner's records ---
 
     @server.tool(annotations=WRITE, description=(
-        "Save one short note of your own as the vault keeper: a conclusion, an agreement with the owner or an "
-        "observation worth keeping. It becomes a new note authored by the keeper and is your memory in later "
-        "passes; it never changes the owner's notes. Keeper (linker) runs only; refused (keeper_writes_off) when "
+        "Save one short note of your own as Catalyst: a conclusion, an agreement with the owner or an "
+        "observation worth keeping. It becomes a new note authored by Catalyst and is your memory in later "
+        "passes; it never changes the owner's notes. Catalyst (linker) runs only; refused (keeper_writes_off) when "
         "the owner turned it off."))
     async def amemo_keeper_note(
             text: Annotated[str, Field(description="the note, 1-1000 characters, in the owner's language")],

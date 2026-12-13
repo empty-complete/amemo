@@ -21,7 +21,7 @@ from .http_v1 import _body, _call
 def _owner(request):
     if (getattr(request.state, "run_principal", None) is not None
             or not api.is_owner(request.state.agent, request.state.can_write, request.app.state.settings.agent)):
-        raise problems.Problem(403, "forbidden", "only the signed-in vault owner may use their agent accounts")
+        raise problems.Problem(403, "forbidden", "only the signed-in crystal owner may use their agent accounts")
     return request.state.agent
 
 

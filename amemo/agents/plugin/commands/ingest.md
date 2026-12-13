@@ -8,7 +8,7 @@ Take the document $ARGUMENTS apart into amemo records.
 If agents are available, hand the work to the `ingester` agent of this plugin, so the text of the document stays
 out of this conversation; pass it the path and the part to cover. Otherwise do the same yourself, following the
 rules of the `ingester` agent and the `amemo-remember` skill. If a skill named `amemo-atomize` is installed, it
-holds the rules of this base for documents — follow it first.
+holds the rules of this crystal for documents — follow it first.
 
 Without a path: ask `amemo_tasks` for an open task and take it (`amemo_task_claim`).
 

@@ -869,7 +869,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
                 continue
             if digest in {d for (n, _), d in have.items() if n == mine.NAME}:
                 continue
-            missing.append(f"{name} {version} (own kinds of the source base: export the bundle with packs — "
+            missing.append(f"{name} {version} (own kinds of the source crystal: export the bundle with packs — "
                            f"with_packs)")
             continue
         why = ("loaded with another digest" if got is not None else
@@ -1054,16 +1054,16 @@ def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], fil
         if len(targets) > 1 or lost:
             why = (f"versions lead to different local objects {', '.join(f'obj:{t}' for t in targets)}"
                    if len(targets) > 1 else f"no local versions {lost} that sources refer to")
-            raise BundleError(f"{ref}: the object of the bundle matched the base only in part — {why}",
+            raise BundleError(f"{ref}: the object of the bundle matched the crystal only in part — {why}",
                               code="bundle_object_conflict", object=ref, local=[f"obj:{t}" for t in targets], lost=lost)
         for n, (oid, m) in found.items():
             vmap[(ref, n)] = (f"obj:{oid}", m)
         what = o.get("url") or o.get("original_name") or ""
         others = sorted(n for n in (v.get("n") for v in o.get("versions") or [] if isinstance(v, dict))
                         if n not in found)
-        warnings.append(f"{ref}: {o.get('kind')} {what!r} is already in the base as obj:{targets[0]} — sources of the bundle "
+        warnings.append(f"{ref}: {o.get('kind')} {what!r} is already in the crystal as obj:{targets[0]} — sources of the bundle "
                         "refer to it" + (f"; versions {others}, which sources do not refer to and the "
-                                               "base does not have, are not carried over" if others else ""))
+                                               "crystal does not have, are not carried over" if others else ""))
     return adopt, vmap, new
 
 
@@ -1630,7 +1630,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             return Imported(None, counts, warnings=warnings, collisions=collisions, report=_report_json(report, names),
                             complete=not collisions and not report.has_violations(), kinds=new_kinds)
         if pack_collisions:
-            raise BundleError("own kinds of the bundle differ from the base: " + "; ".join(pack_collisions),
+            raise BundleError("own kinds of the bundle differ from the crystal: " + "; ".join(pack_collisions),
                               code=PACK_CONFLICT, collisions=pack_collisions)
         if kinds and not person:
             raise mine.MineError(f"only a person (person:) adds own kinds from a bundle ({', '.join(new_kinds)}), "
@@ -1712,7 +1712,7 @@ def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, dry_run: bool = False)
     except mine.MineError as e:
         if e.code == "forbidden":
             raise
-        raise BundleError(f"own kinds of the bundle do not go into the base: {e}", code=PACK_CONFLICT,
+        raise BundleError(f"own kinds of the bundle do not go into the crystal: {e}", code=PACK_CONFLICT,
                           collisions=[str(e)]) from e
 
 
@@ -1812,10 +1812,10 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         report = {**authorship.import_report(origin_base, {}),
                   "link_agents": {link["id"]: machine[link["id"]] for link in machine_links}}
         written = records.commit(conn, [], machine_links, agent=IMPORTED_MACHINE_LINK, keep_ids=True,
-                                 reason=f"{reason}: machine links, not reviewed in this base", check_report=report)
+                                 reason=f"{reason}: machine links, not reviewed in this crystal", check_report=report)
         cs = cs or written.changeset_id
     for link_id in retire:
-        records.retire_link(conn, link_id, agent=agent, reason="импорт: связь выведена из оборота в базе-источнике")
+        records.retire_link(conn, link_id, agent=agent, reason="импорт: связь выведена из оборота в кристалле-источнике")
     for target, record_id, n, content_hash, payload, recorded_at, by in history:
         conn.execute("INSERT INTO import_history (id, changeset_id, target, record_id, origin_base, n, content_hash, "
                      "payload, recorded_at, agent) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "

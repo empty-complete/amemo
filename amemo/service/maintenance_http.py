@@ -142,8 +142,8 @@ async def put_maintenance(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", f"body: one or more of {', '.join(sorted(KEYS))}")
     if ({"allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer"} & body.keys()
             and request.state.agent != request.app.state.settings.agent):
-        raise api.Forbidden("only the vault owner changes agent connections, checking by another model, the "
-                            "wording-edit permission or the keeper's own notes")
+        raise api.Forbidden("only the crystal owner changes agent connections, checking by another model, the "
+                            "wording-edit permission or Catalyst's own notes")
     for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"):
         if key in body and not isinstance(body[key], bool):
             raise problems.Problem(400, "bad_request", f"{key}: true or false")

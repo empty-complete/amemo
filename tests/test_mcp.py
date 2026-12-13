@@ -72,7 +72,7 @@ def test_tools_list_matches_spec(env, kb, mode):
         assert hints["amemo_tasks"] and not hints["amemo_task_claim"] and not hints["amemo_task_done"]
         assert not hints["amemo_task_cancel"]
         mark = next(t for t in tools if t.name == "amemo_mark_object")
-        assert "хранилище" in mark.description
+        assert "кристалл" in mark.description
         schema = {t.name: t.input_schema for t in tools}
         assert schema["amemo_search"]["required"] == ["query"]
         assert schema["amemo_review_resolve"]["required"] == ["item", "outcome", "confidence"]

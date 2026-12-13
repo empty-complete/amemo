@@ -589,7 +589,7 @@ def _clarify_body(conn, body) -> tuple[dict, list]:
     if _is_title(body):
         return _title_body(conn, body)
     if not _clarity_allowed(conn):
-        raise Denied("clarity_disabled", "automatic wording edits are disabled in this vault")
+        raise Denied("clarity_disabled", "automatic wording edits are disabled in this crystal")
     if not isinstance(body, dict):
         raise Invalid("bad_edit", "a wording edit requires an atom, revision, lang, before, after and reason")
     atom_id = _atom(body.get("atom"))
@@ -792,7 +792,7 @@ def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, r
             if summary.get(slot) == body["before"]:
                 new["summary_plain"] = {**summary, slot: title}
             written = records.commit(conn, [records.Item("atom", new, record_id=atom_id)], agent=agent,
-                                     reason=reason or "title proposed by the keeper",
+                                     reason=reason or "title proposed by Catalyst",
                                      check_report={"clarify": {"proposal": str(proposal_id), "field": "label"}})
             _close(conn, proposal_id, "applied", None,
                    {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id":

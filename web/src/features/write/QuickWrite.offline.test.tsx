@@ -140,7 +140,7 @@ test("a retry after a lost response reuses the delivery key and the base keeps o
   const id = puts[0]?.id;
   expect(keys[0]).toBe(`draft:${id}:${sha16(text)}`);
   await waitFor(() => expect(deletes).toContain(id));
-  expect(await screen.findByText("Сохранено в базе")).toBeVisible();
+  expect(await screen.findByText("Сохранено в кристалле")).toBeVisible();
 });
 
 test("two quick captures are two device drafts with their own IDs", async () => {
