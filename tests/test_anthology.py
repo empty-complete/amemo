@@ -55,7 +55,7 @@ def test_export_writes_bundle_and_report(world, tmp_path):
     res = anthology.export(pg, store=None, folder=out, agent=PERSON, title="Датчики")
     assert out.exists()
     m = res["manifest"]
-    assert m["format"] == "amem.bundle/2"
+    assert m["format"] == "amem.bundle/3"
     assert m["selection"]["statuses"] == ["verified"]
     # объект «о чём» (атом вида sensor) приходит замыканием ссылок, но в отчёт не попадает
     assert m["counts"]["atoms"] == len(res["refs"]) + 1 and len(res["refs"]) >= 2

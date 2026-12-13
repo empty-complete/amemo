@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from psycopg.pq import TransactionStatus
 
-from amemo import bundle, canon, check, db, folders, lookup, objects, packs, records, review
+from amemo import authorship, bundle, canon, check, db, folders, identity, lookup, objects, packs, records, review
 from amemo.check import Proposal, level2
 from amemo.ocfl_store import ObjectStore, StoreError
 from check_support import atom, entity, source_md, value
@@ -1056,3 +1056,55 @@ def test_bundle_v1_objects_import_as_atoms_with_the_same_ids(pg, store):
         uuid.UUID(document_id), uuid.UUID(project_id))
     again = bundle.import_(pg, store, src, agent=PERSON)
     assert again.counts["unchanged"] == 3 and again.counts["created"] == 0
+
+
+# --- люди (amem.bundle/3, спецификация 2026-12-13-amemo-person-identity-design) ---
+
+def _jsonl(path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_person_ids_travel_with_records(pg, pg2, store, store2, docs, tmp_path, monkeypatch):
+    """uid и имя автора — те же в другой базе: в person (без агента), в исходном авторе записей, в import_history
+    и в отчёте пакета импорта; подборка из второй базы несёт того же человека."""
+    _prepare(pg, monkeypatch)
+    _prepare(pg2, monkeypatch)
+    refs = [f"atm:{rid}" for rid in _seed(pg, store, docs).values()]
+    alice = identity.rename(pg, PERSON, "Алиса")
+    alice = {"uid": alice["uid"], "name": alice["name"]}
+    _export(pg, store, tmp_path / "b", with_history=True)
+    rows = _jsonl(tmp_path / "b" / "atoms.jsonl")
+    assert json.loads((tmp_path / "b" / "manifest.json").read_text(encoding="utf-8"))["format"] == "amem.bundle/3"
+    assert all(row["author_person"] == alice and row["revision"]["person"] == alice for row in rows)
+    done = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    assert pg2.execute("SELECT name, agent FROM person WHERE uid = %s", (alice["uid"],)).fetchone() == ("Алиса", None)
+    assert authorship.origin_persons(pg2, refs) == {ref: alice for ref in refs}
+    assert {r[0] for r in pg2.execute("SELECT person FROM import_history")} == {uuid.UUID(alice["uid"])}
+    report, person = pg2.execute("SELECT check_report, person FROM changeset WHERE id = %s",
+                                 (done.changeset_id,)).fetchone()
+    assert set(report["author_persons"].values()) == {alice["uid"]}
+    assert str(person) == identity.find(pg2, OTHER)["uid"]                # пакет импорта — от импортирующего
+    bundle.export(pg2, store=store2, folder=tmp_path / "c", selection=bundle.Selection(tags=("shared",)), agent=OTHER)
+    assert all(row["author_person"] == alice for row in _jsonl(tmp_path / "c" / "atoms.jsonl"))
+
+
+def test_bundle_of_the_previous_format_imports_without_persons(pg, pg2, store, store2, docs, tmp_path, monkeypatch):
+    _prepare(pg, monkeypatch)
+    _prepare(pg2, monkeypatch)
+    refs = [f"atm:{rid}" for rid in _seed(pg, store, docs).values()]
+    folder = tmp_path / "b"
+    _export(pg, store, folder)
+    atoms = folder / "atoms.jsonl"
+    rows = _jsonl(atoms)
+    for row in rows:
+        del row["author_person"]
+        for revision in [row["revision"], *row.get("history", [])]:
+            del revision["person"]
+    atoms.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    manifest["format"] = "amem.bundle/2"
+    manifest["parts"]["atoms.jsonl"] = hashlib.sha256(atoms.read_bytes()).hexdigest()
+    (folder / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    bundle.import_(pg2, store2, folder, agent=OTHER)
+    assert authorship.origin_persons(pg2, refs) == {ref: None for ref in refs}
+    assert pg2.execute("SELECT count(*) FROM person WHERE agent IS NULL").fetchone()[0] == 0
