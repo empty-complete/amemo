@@ -17,7 +17,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0017_derived.sql", "0018_verbatim.sql", "0019_enrichment.sql", "0020_schedule_registration.sql",
               "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
-              "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql"]
+              "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
+              "0031_person.sql"]
 
 
 def test_migration_files_are_listed():
@@ -38,7 +39,8 @@ def test_trigger_functions_are_renamed(pg):
     names = {r[0] for r in pg.execute("SELECT proname FROM pg_proc WHERE proname LIKE 'amem%' "
                                       "AND pronamespace = current_schema()::regnamespace")}
     assert names == {"amemo_forbid_change", "amemo_revision_review", "amemo_link_retire", "amemo_source_check",
-                     "amemo_review_item_check", "amemo_verbatim_revision"}
+                     "amemo_review_item_check", "amemo_verbatim_revision",
+                     "amemo_changeset_person"}
 
 
 def test_migrate_needs_utf8_database():
@@ -233,6 +235,26 @@ def test_every_uuid_id_is_checked_for_uuid7(pg):
     assert {"object", "object_status", "source"} <= set(tables)
     assert set(tables) - checked == set()
 
+
+
+def test_changeset_person_is_the_only_column_that_changes(pg):
+    """0031: у пакета меняется только person (заполнение и ON UPDATE CASCADE из amemo identity adopt);
+    остальное — как прежде, запрещено, и удалить пакет нельзя."""
+    db.migrate(pg)
+    cs, _ = _changeset_and_atom(pg)
+    pg.execute("INSERT INTO agent (id) VALUES ('person:ann')")
+    first, second = ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'ann', 'person:ann')", (first,))
+    pg.execute("UPDATE changeset SET person = %s WHERE id = %s", (first, cs))
+    pg.execute("UPDATE person SET uid = %s WHERE uid = %s", (second, first))         # каскад в changeset
+    assert pg.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()[0] == second
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице changeset запрещено"):
+        pg.execute("UPDATE changeset SET reason = 'задним числом' WHERE id = %s", (cs,))
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице changeset запрещено"):
+        pg.execute("DELETE FROM changeset WHERE id = %s", (cs,))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        pg.execute("INSERT INTO person (uid, agent) VALUES (%s, 'model:claude')", (ids.uuid7(),))
+    pg.execute("INSERT INTO person (uid, name) VALUES (%s, 'гость')", (ids.uuid7(),))     # без агента — можно
 
 DIGEST = "sha256:" + "ab" * 32
 NFD = unicodedata.normalize("NFD", "й.pdf")
