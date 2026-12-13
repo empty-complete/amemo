@@ -58,7 +58,8 @@
 /* разделы настроек, как в Obsidian: слева поиск и разделы, справа строки */
 .setview {
   display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
+  /* wide enough for the search placeholder «Поиск по настройкам» in full */
+  grid-template-columns: 14rem minmax(0, 1fr);
   gap: var(--s-lg);
   min-height: 0;
 }
