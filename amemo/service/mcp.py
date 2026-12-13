@@ -52,6 +52,7 @@ from starlette.types import Receive, Scope, Send
 from .. import __version__, api, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
+from ..agents import hook_tool
 from ..ids import uuid7
 from . import mcp_explorer, problems
 
@@ -60,6 +61,7 @@ log = logging.getLogger("amemo.service")
 AGENT_HEADER = "x-amemo-agent"
 SESSION_HEADER = "mcp-session-id"
 SESSIONS_KEPT = 4096          # задач сессий в памяти процесса; старые вытесняются (задача в базе остаётся)
+OPENED_KEPT = 64              # ссылок на открытые записи на сессию: хук после сжатия называет последние
 GET_MAX = 20                  # записей в одном amemo_get
 # язык подписей и фрагментов у инструментов чтения (amemo.lang): без него — AMEMO_LANG службы, затем ru, затем en
 Lang = Annotated[Literal["ru", "en"] | None, Field(description="язык подписей: ru | en / label language")]
@@ -75,6 +77,8 @@ INSTRUCTIONS = (
     "(пакет проходит автопроверку). / amemo is a crystal: a knowledge base of sourced atoms — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
+INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
+                 "that helped in the summary.")
 HINTS = {
     "not_found": "find the record with amemo_search(query) and pass its atm: reference (ent: still resolves)",
     "check_rejected": "fix what the issues name and send the batch again",
@@ -123,6 +127,7 @@ class Runtime:
     def __init__(self) -> None:
         self._activities: collections.OrderedDict[str, uuid.UUID] = collections.OrderedDict()
         self._lock = threading.Lock()
+        self._opened: collections.OrderedDict[str, list[str]] = collections.OrderedDict()
         self.read_receipts = mcp_explorer.ReadReceipts()
 
     settings: settings_.Settings
@@ -160,6 +165,19 @@ class Runtime:
             while len(self._activities) > SESSIONS_KEPT:
                 self._activities.popitem(last=False)
         return found
+
+    def note_opened(self, session: str, refs: list[str]) -> None:
+        """Запомнить, что сессия открывала записи refs (amemo_get): хук после сжатия назовёт их агенту."""
+        with self._lock:
+            kept = [ref for ref in self._opened.get(session, []) if ref not in refs] + list(refs)
+            self._opened[session] = kept[-OPENED_KEPT:]
+            self._opened.move_to_end(session)
+            while len(self._opened) > SESSIONS_KEPT:
+                self._opened.popitem(last=False)
+
+    def opened(self, session: str) -> list[str]:
+        with self._lock:
+            return list(self._opened.get(session, []))
 
 
 class _Refused(Exception):
@@ -365,9 +383,28 @@ def build(runtime: Runtime) -> MCPServer:
                     e.ref = ref
                     raise
             visits = [(record["ref"], record["revision"]) for record in out if record["target"] == "atom"]
+            runtime.note_opened(caller.session, [ref for ref, _ in visits])
             owner, _ = _read_scope(ctx, caller)
             return {"records": out, **runtime.read_receipts.issue(owner, visits)}
         return await call(ctx, work, lang=lang)
+
+    @server.tool(annotations=READ, description=(
+        "Служебный: ответ хука Claude Code; его вызывает плагин amemo, агенту он не нужен. / Internal: answers the "
+        "Claude Code hooks of the amemo plugin; agents do not call it."))
+    async def amemo_hook(
+            event: Annotated[str, Field(description="SessionStart | UserPromptSubmit | Stop")],
+            ctx: Context,
+            session_id: Annotated[str | None, Field(description="session_id события")] = None,
+            cwd: Annotated[str | None, Field(description="cwd события")] = None,
+            prompt: Annotated[str | None, Field(description="prompt события UserPromptSubmit")] = None,
+            source: Annotated[str | None, Field(description="source события SessionStart")] = None,
+            transcript_path: Annotated[str | None, Field(description="transcript_path события Stop")] = None,
+            stop_hook_active: Annotated[str | bool | None, Field(description="stop_hook_active события Stop")] = None,
+    ) -> CallToolResult:
+        data = {"session_id": session_id, "cwd": cwd, "prompt": prompt, "source": source,
+                "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
+        return await call(ctx, lambda conn, caller: hook_tool.answer(
+            conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session)))
 
     @server.tool(annotations=READ, description=(
         "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
@@ -738,7 +775,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
-         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note")
+         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook")
 
 
 # --- /mcp службы ---

@@ -61,7 +61,7 @@ def test_tools_list_matches_spec(env, kb, mode):
         async with connect(env, mode=mode) as client:
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
-        assert len(mcp.TOOLS) == 33
+        assert len(mcp.TOOLS) == 34
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}
@@ -754,4 +754,38 @@ def test_explorer_hides_private_revisions_in_search_open_links_and_trail(env, kb
             assert all(ref not in json.dumps(trail) for ref in refs[1:])
             err, live = await call(client, "amemo_explorer_view", panel=panel)
             assert not err and [v["ref"] for v in live["visits"]] == [refs[0]]
+    sync(main)
+
+
+# --- amemo_hook: хуки плагина идут через сервер MCP ---
+
+def test_hook_tool_starts_the_session_once_and_lists_opened_records_after_compaction(env, base):
+    from amemo.agents import hook_tool, hooks
+
+    async def main():
+        async with connect(env) as client:
+            err, first = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1", prompt="zzz")
+            assert not err and hooks.REMINDER[0] in first["hookSpecificOutput"]["additionalContext"]
+            err, again = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1", prompt="zzz")
+            assert not err and again == {}
+
+            _, found = await call(client, "amemo_search", query="кронштейн")
+            _, got = await call(client, "amemo_get", refs=[found["items"][0]["ref"]])
+            opened = got["records"][0]["ref"]
+            err, after = await call(client, "amemo_hook", event="SessionStart", session_id="s-1", source="compact")
+            context = after["hookSpecificOutput"]["additionalContext"]
+            assert not err and opened in context and hook_tool.COMPACTED in context
+
+            err, unknown = await call(client, "amemo_hook", event="PreCompact", session_id="s-1")
+            assert not err and unknown == {}
+    sync(main)
+
+
+def test_hook_tool_answer_is_one_text_block_with_the_hook_json(env, base):
+    async def main():
+        async with connect(env) as client:
+            result = await client.call_tool("amemo_hook", {"event": "UserPromptSubmit", "session_id": "s-2",
+                                                           "prompt": "zzz"})
+            assert len(result.content) == 1 and result.content[0].type == "text"
+            assert json.loads(result.content[0].text) == result.structured_content
     sync(main)
