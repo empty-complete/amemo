@@ -95,12 +95,7 @@ export function InfoTip({
       >
         <Icon name="info" size={15} />
       </button>
-      <span
-        ref={bubble}
-        id={id}
-        role="tooltip"
-        className="infotip__text"
-      >
+      <span ref={bubble} id={id} role="tooltip" className="infotip__text">
         {children}
       </span>
     </span>

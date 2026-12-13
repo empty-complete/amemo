@@ -692,6 +692,8 @@ if (report.failed.length) {
   process.exitCode = 1;
 }
 if (layoutFailures.length) {
-  console.error(`ширина содержимого изменилась: ${layoutFailures.map((f) => `${f.step} ${f.what}`).join(", ")}`);
+  console.error(
+    `ширина содержимого изменилась: ${layoutFailures.map((f) => `${f.step} ${f.what}`).join(", ")}`,
+  );
   process.exitCode = 1;
 }
