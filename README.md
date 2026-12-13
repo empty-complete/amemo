@@ -514,6 +514,7 @@ amemo backup create|list|restore|verify
 amemo tasks list|cancel              tasks for agents
 amemo token create|list|revoke         tokens of a shared service
 amemo base [name [NAME]]               database summary and name
+amemo crystal [list]|create|rename|move|merge   crystals inside the database (person only, except list)
 amemo ocr install|list|remove          languages for recognising scans (OCR)
 amemo embed enable|status              semantic search: download the model, embed, switch on
 amemo doctor [--project DIR]          database, store, model, documents, OCR, agents, service
@@ -530,6 +531,13 @@ amemo doctor [--project DIR]          database, store, model, documents, OCR, ag
   explicitly, but never `person:` inside an agent's environment.
 - **Tokens.** `amemo token create person:ann` (or `model:…`, `--read-only`) prints the token once and stores only
   its hash in `AMEMO_TOKENS`. Only a person issues and revokes tokens.
+- **Crystals.** One database holds several local crystals; every record belongs to one of them, and a record
+  created without a crystal goes to the main one. `amemo crystal list` shows the active crystals with record
+  counts, `create NAME` adds one, `rename ID NAME` renames it, `move ID REF...` moves records into it (no new
+  revision), `merge ID --into ID` moves all its records into another crystal and closes it. There is no delete:
+  an empty crystal is merged away, and the main crystal cannot be merged. The main crystal and the database have
+  one name: `amemo base name NAME` renames the main crystal, and renaming the main crystal renames the database.
+  Search, the record list, the graph and the change feed take `crystal=<id>` in the HTTP API.
 - **Backups.** A model may run `amemo backup create`, but without rotation: `--keep` and `restore` are for people.
 - **Debugging.** `AMEMO_DEBUG=1` adds the traceback of an internal error to stderr.
 
