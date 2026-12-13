@@ -306,12 +306,26 @@ def _check_new_id(conn, target: Target, record_id: uuid.UUID, label: str) -> Non
         raise RecordError(f"{label}: the id of a new record is not a UUIDv7")
 
 
-def _insert_record(conn, item: Item, record_id: uuid.UUID, agent: str, at: datetime) -> None:
+def _lock_crystal(conn, crystal: uuid.UUID) -> None:
+    """Кристалл новых записей пакета — действующий и под FOR SHARE до конца транзакции: вливание его ждёт
+    (amemo.crystals); нет — CrystalError not_found, влит — retired."""
+    from . import crystals
+    crystals.require_active(conn, crystal, lock="FOR SHARE")
+
+
+def _insert_record(conn, item: Item, record_id: uuid.UUID, agent: str, at: datetime,
+                   crystal: uuid.UUID | None = None) -> None:
+    """Строка новой записи; crystal None — основной кристалл (значение по умолчанию колонки, 0032): колонка
+    пишется только при явном кристалле, поэтому запись работает и на базе до 0032."""
     target = item.target
     status = item.status or "draft"
-    cur = conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at) "
-                       "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                       (record_id, item.payload["kind"], status, at, at))
+    columns, values = ["id", "kind", "status", "created_at", "status_changed_at"], [
+        record_id, item.payload["kind"], status, at, at]
+    if crystal is not None:
+        columns.append("crystal")
+        values.append(crystal)
+    cur = conn.execute(f"INSERT INTO atom ({', '.join(columns)}) VALUES ({', '.join(['%s'] * len(values))}) "
+                       "ON CONFLICT (id) DO NOTHING", values)
     if cur.rowcount == 0:
         # только при keep_ids: запись с этим id создал соседний писатель после проверки — повтор её увидит
         raise RecordError(f"{PREFIX[target]}:{record_id}: a record with this id appeared at the same time — send the "
@@ -567,13 +581,19 @@ def _active_link(conn, rel: str, ends: list[tuple[str, str]]) -> uuid.UUID | Non
 
 def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict] = (), *, agent: str,
            activity: uuid.UUID | None = None, reason: str | None = None, check_report: dict | None = None,
-           keep_ids: bool = False) -> Committed:
+           keep_ids: bool = False, crystal: uuid.UUID | str | None = None) -> Committed:
     """Записать принятый пакет изменений целиком или не записать ничего (порядок — в описании модуля).
 
     keep_ids — для подборок из другой базы: record_id, которого здесь нет, — новая запись с этим id (UUIDv7), а не
     ошибка; новая связь с полем id — связь с этим id. Без него record_id —
-    только существующая запись, а id связи не читается."""
+    только существующая запись, а id связи не читается.
+
+    crystal — кристалл новых записей пакета (amemo.crystals); None — основной. Правка существующей записи её не
+    переносит."""
     _require_autocommit(conn)
+    if crystal is not None:
+        from . import crystals
+        crystal = crystals.as_id(crystal)
     if not items and not links:
         raise RecordError("the batch is empty")
     refs: dict[str, str] = {}
@@ -606,6 +626,8 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
         raise RecordError("a new record with the same id twice in one batch")
     with conn.transaction():
         _ensure_agent(conn, agent)
+        if crystal is not None and created:
+            _lock_crystal(conn, crystal)              # до записей: вливание берёт кристалл, затем его записи
         existing = sorted({(p.item.target, p.record_id) for p in planned if not p.new},
                           key=lambda pair: pair[1])
         marks = [_lock(conn, target, record_id) for target, record_id in existing]
@@ -615,7 +637,7 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
         result = Committed(cs, refs=refs)
         for p in planned:
             if p.new:
-                _insert_record(conn, p.item, p.record_id, agent, at)
+                _insert_record(conn, p.item, p.record_id, agent, at, crystal)
         for p in planned:
             _prepare_body(conn, p, refs)
         link_plans = [_plan_link(conn, payload, refs, f"links[{i}]") for i, payload in enumerate(links)]

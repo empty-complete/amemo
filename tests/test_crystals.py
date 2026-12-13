@@ -4,8 +4,9 @@ import uuid
 
 import pytest
 
-from amemo import crystals, db, records
+from amemo import api, crystals, db, records
 from amemo.records import Item
+from check_support import atom as note_body
 
 PERSON = "person:ann"
 MODEL = "model:test"
@@ -141,3 +142,33 @@ def test_refusals(kb):
     assert code(lambda: crystals.rename(kb, "not-a-uuid", "X", agent=PERSON)) == "invalid"
     assert code(lambda: crystals.get(kb, uuid.uuid4())) == "not_found"
     assert crystal_of(kb, a) == main
+
+
+# --- новая запись в кристалле ---
+
+def note(label: str) -> list[dict]:
+    return [{"target": "atom", "payload": note_body("@n", kind="note", body={"ru": label}, basis="author",
+                                                    sources=None)}]
+
+
+def test_a_new_record_goes_to_the_given_crystal(kb, store, docs, monkeypatch):
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    ref = atom(kb, "Анкер М10", crystal=work)
+    assert crystal_of(kb, ref) == work
+    edit = {"kind": "fact", "label": {"ru": "Анкер М10 (правка)"}, "summary_plain": {"ru": "Правка"}}
+    records.commit(kb, [Item("atom", edit, record_id=uuid.UUID(ref[4:]))], agent=MODEL)
+    assert crystal_of(kb, ref) == work                                     # правка не переносит
+    done = api.submit(kb, store, docs, agent=PERSON, crystal=str(work), proposals=note("Заметка"))
+    assert crystal_of(kb, done["records"][0]["ref"]) == work
+    assert crystal_of(kb, api.submit(kb, store, docs, agent=PERSON, proposals=note("Вторая"))["records"][0]["ref"]) \
+        == crystals.main_id(kb)
+    home = uuid.UUID(crystals.create(kb, "Дом", agent=PERSON)["id"])
+    crystals.merge(kb, work, home, agent=PERSON)
+    assert code(lambda: atom(kb, "В закрытый", crystal=work)) == "retired"
+    assert code(lambda: api.submit(kb, store, docs, agent=PERSON, crystal=str(work), proposals=note("Ещё"))) \
+        == "retired"
+    assert code(lambda: api.submit(kb, store, docs, agent=PERSON, crystal=str(uuid.uuid4()),
+                                   proposals=note("Ещё"))) == "not_found"
+    with pytest.raises(api.BadRequest):
+        api.submit(kb, store, docs, agent=PERSON, crystal="work", proposals=note("Ещё"))

@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, identity, link_review, notes_md, verbatim
+from . import attachments, crystals, identity, link_review, notes_md, verbatim
 from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
@@ -318,6 +318,23 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
 
 
 # --- поиск ---
+
+def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
+    """Crystal filter or place of new records (amemo.crystals): None and an empty string — none (every crystal,
+    or the main one for writing); not a UUID — BadRequest; no such crystal — CrystalError not_found (404)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        crystal_id = value
+    else:
+        try:
+            crystal_id = uuid.UUID((_str(value, "crystal") or "").strip())
+        except ValueError:
+            raise BadRequest(f"crystal {value!r}: the UUID of a crystal is required (GET /crystals)") from None
+    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal_id,)).fetchone() is None:
+        raise crystals.CrystalError(f"no crystal {crystal_id}", code="not_found")
+    return crystal_id
+
 
 def _author(value) -> str:
     """Scope all / mine / agents / keeper / ai (amemo.authorship); None and an empty string — all."""
@@ -1872,17 +1889,25 @@ def _no_forged_origin(payload, record_id, where: str) -> None:
 
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
-           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None) -> dict:
+           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
-    lock of the key. A rejected batch stores no receipt (its rejected changeset is still kept)."""
+    lock of the key. A rejected batch stores no receipt (its rejected changeset is still kept).
+
+    crystal — the crystal of the new records of the batch (amemo.crystals); None — the main one. It is checked
+    before the batch: no such crystal — CrystalError not_found, a merged one — retired."""
+    crystal = _crystal(conn, crystal)
+    if crystal is not None:
+        crystals.require_active(conn, crystal)
     if client_key is None:
         return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                       activity=activity, provider=provider)
+                       activity=activity, provider=provider, crystal=crystal)
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
-    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason},
+    # the crystal is part of the batch only when given: digests of receipts written before it stay the same
+    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason,
+                                        **({"crystal": str(crystal)} if crystal is not None else {})},
                                        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     rejected = None
     with conn.transaction():
@@ -1895,7 +1920,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             return {**row[2], "replayed": True}
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                             activity=activity, provider=provider)
+                             activity=activity, provider=provider, crystal=crystal)
         except CheckRejected as e:
             rejected = e
         else:
@@ -1907,7 +1932,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
 
 
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
-            reason=None, activity: uuid.UUID | None = None, provider=None) -> dict:
+            reason=None, activity: uuid.UUID | None = None, provider=None,
+            crystal: uuid.UUID | None = None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?}], links — тела связей, reason — причина пакета. Строки тел и reason
@@ -1957,7 +1983,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
-                          provider=provider, on_semantic_error="skip")
+                          provider=provider, on_semantic_error="skip", crystal=crystal)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]

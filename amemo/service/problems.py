@@ -5,7 +5,7 @@ by и at у review_closed; missing…); расширение не заменяе
 ValueError, поэтому перевод идёт от частного к общему одной цепочкой (to_problem): отказ проверки (api.CheckRejected)
 и RecordNotFound раньше RecordError (api.Missing — подборки нет — тоже 404; api.Ambiguous — текст указал не на
 одну запись — 409 ambiguous с candidates: путей с текстом вместо ссылки у службы нет, перевод — для CLI и MCP),
-коды ReviewError, FolderError, MineError, TaskError, ObjectError и UpdateError (409 с кодом отказа обновления) раньше «прочего», EmbeddingError (503) раньше прочего ValueError —
+коды ReviewError, FolderError, CrystalError, MineError, TaskError, ObjectError и UpdateError (409 с кодом отказа обновления) раньше «прочего», EmbeddingError (503) раньше прочего ValueError —
 последней ступени перед 500: так библиотека отвечает на неверный ввод, и ответ — 400 с её сообщением.
 Необработанная ошибка — 500 internal: подробности уходят в журнал службы (logger amemo.service), в ответе их нет.
 Недоступная база — 503 без строки соединения: в тексте ошибки psycopg бывают адрес и порт сервера; значение,
@@ -31,6 +31,7 @@ from .. import api, bundle, db, embed, graph_roles, link_review, mine, objects, 
     updates, vocab
 from ..canon import CanonError
 from ..check import CheckError
+from ..crystals import CrystalError
 from ..folders import FolderError
 from ..packs import PackError
 
@@ -48,6 +49,8 @@ TITLES = {
 CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
                "forbidden": "Only for a person", "check_rejected": "Rejected by the check",
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
+               "crystal_exists": "The crystal already exists", "crystal_retired": "The crystal was merged",
+               "crystal_main": "The main crystal cannot be merged",
                "semantic_unavailable": "Semantic search is unavailable",
                "db_unavailable": "The database is unavailable",
                "store_unavailable": "The file store is unavailable", "timeout": "The request took too long",
@@ -64,6 +67,8 @@ REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden
           "invalid": (400, "review_bad"), "not_found": (404, "not_found")}
 FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty"),
           "not_found": (404, "folder_not_found")}
+CRYSTAL = {"exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
+           "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid")}
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
@@ -134,6 +139,9 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(status, code, message)
     if isinstance(exc, FolderError):
         status, code = FOLDER.get(exc.code, (422, "folder_invalid"))
+        return Problem(status, code, message)
+    if isinstance(exc, CrystalError):
+        status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
         return Problem(status, code, message)
     if isinstance(exc, mine.MineError):
         status, code = MINE.get(exc.code, (422, "template_invalid"))

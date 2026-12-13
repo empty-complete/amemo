@@ -4825,6 +4825,11 @@ export interface operations {
                     reason?: string;
                     /** @description Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key. */
                     client_key?: string;
+                    /**
+                     * Format: uuid
+                     * @description Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
+                     */
+                    crystal?: string | null;
                 };
             };
         };

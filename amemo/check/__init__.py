@@ -101,14 +101,14 @@ class _Retired(Exception):
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, proposals: Sequence[Proposal],
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
-           provider=None, on_semantic_error: str = "raise") -> Submitted:
+           provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
     (StoreError, сбой базы, EmbeddingError явного провайдера) уходят вызывающему: пакета в базе нет; при
     on_semantic_error="skip" отказ провайдера только ослабляет уровень 4 (degraded отчёта). docs None — папка
     документов не настроена: источник с path получает source_unresolved. Неверный вызов — CheckError до любой
-    записи."""
+    записи. crystal — кристалл новых записей пакета (records.commit), None — основной."""
     _check_call(conn, proposals, links, activity)
     level4.check_semantic_error(on_semantic_error)       # и у пакета, который до уровня 4 не дойдёт
     report = Report()
@@ -125,7 +125,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     try:
         with conn.transaction():
             return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason)
+                          reason=reason, crystal=crystal)
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -220,7 +220,7 @@ def _decide(plan: _Plan, status: str | None) -> None:
 
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
-           levels: dict, degraded: list, *, agent: str, activity, reason) -> Submitted:
+           levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None) -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
@@ -247,7 +247,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                           review_state="pending" if p.pending else "none",
                           checkpoint=p.person and p.item.base_revision is not None) for p in plans]
     result = records.commit(conn, items, batch.links, agent=agent, activity=activity, reason=reason,
-                            check_report=body)
+                            check_report=body, crystal=crystal)
     cs = result.changeset_id
     at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (cs,)).fetchone()[0]
     queued: list[dict] = []

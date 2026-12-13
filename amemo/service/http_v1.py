@@ -527,7 +527,7 @@ async def submit(request: Request) -> JSONResponse:
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request),
-        client_key=body.get("client_key")))
+        client_key=body.get("client_key"), crystal=body.get("crystal")))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
     return JSONResponse(result)
