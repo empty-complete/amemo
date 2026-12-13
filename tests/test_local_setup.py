@@ -227,10 +227,10 @@ def test_init_and_base_labels_preserve_names(run, tmp_path, monkeypatch):
     monkeypatch.setattr(Context, "connect", lambda self: object())
     monkeypatch.setattr(api, "base", lambda conn: base)
     code, out, err = run("base", extra=extra)
-    assert code == 0 and "Crystal test-id" in out and "Личная база" in out and "open for review: 3" in out, out + err
+    assert code == 0 and "Database test-id" in out and "Личная база" in out and "open for review: 3" in out, out + err
     assert run("base", "name", extra=extra)[:2] == (0, "Личная база\n")
     base["name"] = None
-    assert run("base", "name", extra=extra)[:2] == (0, "No crystal name set.\n")
+    assert run("base", "name", extra=extra)[:2] == (0, "No database name set.\n")
 
 
 def test_init_first_run_ocr_prompt(run, tmp_path, monkeypatch):
