@@ -243,6 +243,7 @@ paths:
                 text: { type: string, description: "Verbatim text" }
                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
                 about: { type: [string, "null"], description: "Record the thought is about" }
+                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal" }
       responses:
         "404": { $ref: "#/components/responses/Problem" }
         "200":

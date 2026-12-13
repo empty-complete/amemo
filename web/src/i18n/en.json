@@ -1787,6 +1787,7 @@
     "label": "Crystal:",
     "legend": "Crystals on the map",
     "others_one": "Other crystals: {{count}}",
-    "others_other": "Other crystals: {{count}}"
+    "others_other": "Other crystals: {{count}}",
+    "target": "The note goes to the crystal \"{{name}}\""
   }
 }

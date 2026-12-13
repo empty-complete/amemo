@@ -10,7 +10,7 @@ const Gem = ({ size }: { size: 12 | 16 }) => (
     viewBox="0 0 16 16"
     fill="none"
     stroke="currentColor"
-    strokeWidth={size === 12 ? 1.6 : 1.6}
+    strokeWidth={1.6}
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
@@ -21,10 +21,19 @@ const Gem = ({ size }: { size: 12 | 16 }) => (
   </svg>
 );
 
-export function CrystalLabel({ name, variant = "inline" }: { name: string; variant?: "inline" | "pill" }) {
+export function CrystalLabel({
+  name,
+  variant = "inline",
+  title,
+}: {
+  name: string;
+  variant?: "inline" | "pill";
+  /** Hover text; the name by default. */
+  title?: string;
+}) {
   const { t } = useTranslation();
   return (
-    <span className={`crylabel crylabel--${variant}`} title={name}>
+    <span className={`crylabel crylabel--${variant}`} title={title ?? name}>
       <Gem size={variant === "pill" ? 16 : 12} />
       <span className="crylabel__name">
         <span className="sr-only">{t("crystals.label")} </span>

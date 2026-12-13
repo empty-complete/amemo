@@ -723,7 +723,11 @@ const scenes = {
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(600);
-    await shot(page, "31-crystal-home-one");
+    // K-08: one crystal chosen — the composer names where the note goes
+    await page.locator("textarea[data-home-input]").fill(lines[0]);
+    await page.locator(".crystal-target").waitFor();
+    await shot(page, "31-crystal-home-one", { target: await box(page.locator(".crystal-target")) });
+    await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
       switcher: await page.locator(".crysel__btn").first().textContent(),
