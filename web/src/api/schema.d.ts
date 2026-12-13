@@ -423,6 +423,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active crystals of this base (amemo.crystals): the main one first, then by name, each with its record count */
+        get: operations["listCrystals"];
+        put?: never;
+        /** crystals.create: a new crystal; a name taken by an active crystal (case-insensitive) — 409 crystal_exists, a bad name — 422 crystal_invalid; only a person (person:), a model — 403 forbidden */
+        post: operations["createCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** crystals.rename: rename an active crystal, the main one too; a taken name — 409 crystal_exists, a merged crystal — 409 crystal_retired; only a person */
+        patch: operations["renameCrystal"];
+        trace?: never;
+    };
+    "/crystals/{id}/atoms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; refs — at most 2000; only a person */
+        post: operations["moveToCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person */
+        post: operations["mergeCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/move": {
         parameters: {
             query?: never;
@@ -1694,6 +1769,43 @@ export interface components {
             /** Format: uuid */
             uid: string;
             name: string | null;
+        };
+        /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
+        Crystal: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            main: boolean;
+            /** @description Records in the crystal */
+            atoms: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CrystalList: {
+            crystals: components["schemas"]["Crystal"][];
+        };
+        CrystalMoved: {
+            moved: {
+                ref: string;
+                /** Format: uuid */
+                from: string;
+                /** Format: uuid */
+                to: string;
+                /** @description false — the record was already in this crystal */
+                moved: boolean;
+            }[];
+            /** @description How many records moved */
+            count: number;
+        };
+        CrystalMerged: {
+            /**
+             * Format: uuid
+             * @description The merged (now closed) crystal
+             */
+            from: string;
+            into: components["schemas"]["Crystal"];
+            /** @description How many records moved */
+            atoms: number;
         };
         /** @description Crystal of the record (amemo.crystals): a local store inside this base; the main crystal has the id of the base */
         CrystalRef: {
@@ -3981,6 +4093,158 @@ export interface operations {
                     };
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCrystals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 1–80 characters */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Crystal"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Crystal"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    moveToCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalMoved"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergeCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    into: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalMerged"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

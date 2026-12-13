@@ -546,6 +546,106 @@ paths:
                 properties: { veto_id: { type: string }, restored: { type: boolean } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals:
+    get:
+      tags: [read]
+      operationId: listCrystals
+      summary: "Active crystals of this base (amemo.crystals): the main one first, then by name, each with its record count"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [write]
+      operationId: createCrystal
+      summary: "crystals.create: a new crystal; a name taken by an active crystal (case-insensitive) — 409 crystal_exists, a bad name — 422 crystal_invalid; only a person (person:), a model — 403 forbidden"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: "1–80 characters" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Crystal" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [write]
+      operationId: renameCrystal
+      summary: "crystals.rename: rename an active crystal, the main one too; a taken name — 409 crystal_exists, a merged crystal — 409 crystal_retired; only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Crystal" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/atoms:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [write]
+      operationId: moveToCrystal
+      summary: "crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; refs — at most 2000; only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalMoved" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/merge:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [write]
+      operationId: mergeCrystal
+      summary: "crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [into]
+              properties:
+                into: { type: string, format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalMerged" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/move:
     post:
       tags: [write]
@@ -1943,6 +2043,47 @@ components:
       properties:
         uid: { type: string, format: uuid }
         name: { type: [string, "null"] }
+
+    Crystal:
+      type: object
+      description: "A local crystal of this base (amemo.crystals); the main crystal has the id of the base"
+      required: [id, name, main, atoms, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        main: { type: boolean }
+        atoms: { type: integer, description: "Records in the crystal" }
+        created_at: { type: string, format: date-time }
+
+    CrystalList:
+      type: object
+      required: [crystals]
+      properties:
+        crystals: { type: array, items: { $ref: "#/components/schemas/Crystal" } }
+
+    CrystalMoved:
+      type: object
+      required: [moved, count]
+      properties:
+        moved:
+          type: array
+          items:
+            type: object
+            required: [ref, from, to, moved]
+            properties:
+              ref: { type: string }
+              from: { type: string, format: uuid }
+              to: { type: string, format: uuid }
+              moved: { type: boolean, description: "false — the record was already in this crystal" }
+        count: { type: integer, description: "How many records moved" }
+
+    CrystalMerged:
+      type: object
+      required: [from, into, atoms]
+      properties:
+        from: { type: string, format: uuid, description: "The merged (now closed) crystal" }
+        into: { $ref: "#/components/schemas/Crystal" }
+        atoms: { type: integer, description: "How many records moved" }
 
     CrystalRef:
       type: object

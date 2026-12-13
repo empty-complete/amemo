@@ -1350,6 +1350,53 @@ def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str) -> dic
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
 
 
+# --- кристаллы ---
+
+def _person_crystals(agent: str, what: str) -> None:
+    """Кристаллы меняет только человек (спецификация: все действия — владелец); модель их не создаёт и не вливает."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) {what}, not {agent}")
+
+
+def crystal_list(conn: psycopg.Connection) -> dict:
+    """CrystalList: действующие кристаллы, основной первым; читает любой."""
+    return {"crystals": crystals.listing(conn)}
+
+
+def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:
+    """Crystal: новый кристалл; имя занято — CrystalError exists (409)."""
+    _person_crystals(agent, "creates crystals")
+    if not isinstance(name, str):
+        raise BadRequest("name: the name of the crystal is required")
+    return crystals.create(conn, name, agent=agent)
+
+
+def crystal_rename(conn: psycopg.Connection, crystal_id, name, *, agent: str) -> dict:
+    """Crystal после переименования (и основного); влитый — CrystalError retired (409)."""
+    _person_crystals(agent, "renames crystals")
+    if not isinstance(name, str):
+        raise BadRequest("name: the new name of the crystal is required")
+    return crystals.rename(conn, crystal_id, name, agent=agent)
+
+
+def crystal_move(conn: psycopg.Connection, crystal_id, refs, *, agent: str) -> dict:
+    """CrystalMoved: записи refs — в кристалл одной транзакцией; moved — по записи {ref, from, to, moved}, count —
+    сколько переехало."""
+    _person_crystals(agent, "moves records between crystals")
+    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
+        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    moved = crystals.move(conn, crystal_id, [_ref(r, "refs") for r in refs], agent=agent)
+    return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
+
+
+def crystal_merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
+    """CrystalMerged: все записи кристалла — в into, сам он закрыт; основной — CrystalError main (409)."""
+    _person_crystals(agent, "merges crystals")
+    if not isinstance(into, str):
+        raise BadRequest("into: the id of the crystal to merge into is required")
+    return crystals.merge(conn, crystal_id, into, agent=agent)
+
+
 # --- очередь проверки ---
 
 REVIEW_LIMIT = 500                  # пунктов в ответе списка, не больше

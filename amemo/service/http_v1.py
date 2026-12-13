@@ -585,6 +585,37 @@ def delete_draft(request: Request) -> Response:
     return Response(status_code=204)
 
 
+# --- кристаллы ---
+
+def get_crystals(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.crystal_list(conn))
+
+
+async def create_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    made = await _call(request, lambda conn: api.crystal_create(conn, body.get("name"), agent=request.state.agent))
+    return JSONResponse(made, status_code=201)
+
+
+async def rename_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_rename(
+        conn, request.path_params["id"], body.get("name"), agent=request.state.agent)))
+
+
+async def move_to_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_move(
+        conn, request.path_params["id"], body.get("refs"), agent=request.state.agent)))
+
+
+async def merge_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_merge(
+        conn, request.path_params["id"], body.get("into"), agent=request.state.agent)))
+
+
 # --- папки ---
 
 async def create_folder(request: Request) -> JSONResponse:
@@ -939,6 +970,11 @@ ROUTES = [
     Route(f"{API}/search", search, methods=["GET"]),
     Route(f"{API}/thought-suggestions", thought_suggestions, methods=["POST"]),
     Route(f"{API}/similar", similar, methods=["GET"]),
+    Route(f"{API}/crystals", get_crystals, methods=["GET"]),
+    Route(f"{API}/crystals", create_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}", rename_crystal, methods=["PATCH"]),
+    Route(f"{API}/crystals/{{id}}/atoms", move_to_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),
