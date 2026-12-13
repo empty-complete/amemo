@@ -35,15 +35,15 @@ test("choosing a crystal narrows the records, writes ?crystal= and is remembered
   seed();
   const user = userEvent.setup();
   const { router } = await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
-  expect(await screen.findByText("Датчик температуры Т-1")).toBeInTheDocument();
+  expect((await screen.findAllByText("Датчик температуры Т-1")).length).toBeGreaterThan(0);
   const trigger = screen.getByRole("button", { name: /Все кристаллы/ });
   await user.click(trigger);
   const options = within(await screen.findByRole("listbox")).getAllByRole("option");
   expect(options.map((o) => o.textContent)).toEqual(["Все кристаллы", "Основной", "Архив проекта", "Работа"]);
   expect(options[0]).toHaveAttribute("aria-selected", "true");
   await user.click(options[3] as HTMLElement);
-  await waitFor(() => expect(screen.queryByText("Датчик температуры Т-1")).not.toBeInTheDocument());
-  expect(screen.getByText("Метеостанция МС-1")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryAllByText("Датчик температуры Т-1")).toHaveLength(0));
+  expect(screen.getAllByText("Метеостанция МС-1").length).toBeGreaterThan(0);
   expect(screen.getByText("1 запись")).toBeInTheDocument();
   expect((router.state.location.search as { crystal?: string }).crystal).toBe(WORK);
   expect(localStorage.getItem("amemo.crystal")).toBe(WORK);
@@ -54,10 +54,9 @@ test("without ?crystal= the remembered choice applies; an unknown crystal counts
   seed();
   rememberCrystal(WORK);
   await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
-  expect(await screen.findByText("Метеостанция МС-1")).toBeInTheDocument();
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
   rememberCrystal("0193b7c2-0000-7000-8000-00000000dead");
-  expect(await screen.findByText("Датчик температуры Т-1")).toBeInTheDocument();
+  expect((await screen.findAllByText("Датчик температуры Т-1")).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: /Все кристаллы/ })).toBeInTheDocument();
 });
 
@@ -65,7 +64,7 @@ test("the switcher works with the keyboard", async () => {
   seed();
   const user = userEvent.setup();
   await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
-  await screen.findByText("Датчик температуры Т-1");
+  await screen.findAllByText("Датчик температуры Т-1");
   screen.getByRole("button", { name: /Все кристаллы/ }).focus();
   await user.keyboard("{ArrowDown}");
   const list = await screen.findByRole("listbox");

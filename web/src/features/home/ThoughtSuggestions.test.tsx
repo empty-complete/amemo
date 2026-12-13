@@ -13,6 +13,7 @@ const row = (title: string) => ({
   ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000001",
   title,
   recorded_at: "2026-11-03T10:00:00Z",
+  crystal: { id: "0193b000-0000-7000-8000-000000000001", name: "Основной" },
 });
 
 function Composer() {

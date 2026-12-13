@@ -46,6 +46,8 @@ for (const locale of ["en", "ru"] as const) {
       await expect(write).toHaveText("");
       await expect(write).toHaveAttribute("aria-label", copy.write);
       if (!isMobile) {
+        // React Aria opens a hover tooltip once the page has seen the pointer move, as a real mouse does
+        await page.mouse.move(400, 400);
         await write.hover();
         await expect(page.getByRole("tooltip")).toHaveText(copy.write);
         await page.mouse.move(0, 400);

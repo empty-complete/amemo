@@ -40,7 +40,8 @@ test("итог словами, фильтры приглушают, карточ
   const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
   expect(await screen.findByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeInTheDocument();
   expect(screen.getByText("Стрелки — по связям · Enter — открыть запись · Esc — снять выбор")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Датчик влажности В-2" }));
+  // the canvas is a lazy part: it may land after the summary
+  await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
   const card = screen.getByRole("region", { name: "Выбранный объект" });
   expect(card).toHaveTextContent("Датчик влажности В-2");
   await user.click(within(card).getByRole("button", { name: "Окрестность" }));

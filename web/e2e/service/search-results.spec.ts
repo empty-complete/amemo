@@ -5,6 +5,7 @@ const text = {
   ru: {
     filters: "Фильтры",
     scope: "Чьи записи",
+    crystal: "Кристалл",
     fact: "Факт",
     decision: "Решение",
     verified: "Проверено",
@@ -15,6 +16,7 @@ const text = {
   en: {
     filters: "Filters",
     scope: "Whose records",
+    crystal: "Crystal",
     fact: "Fact",
     decision: "Decision",
     verified: "Verified",
@@ -44,6 +46,9 @@ for (const locale of ["ru", "en"] as const) {
     await main.getByRole("heading", { level: 1 }).focus();
     await page.keyboard.press("Tab");
     await expect(main.getByRole("combobox", { name: labels.scope })).toBeFocused();
+    await page.keyboard.press("Tab");
+    // the crystal switcher stands next to the author filter
+    await expect(main.getByRole("button", { name: new RegExp(labels.crystal) })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(disclosure).toBeFocused();
     await page.keyboard.press("Enter");
