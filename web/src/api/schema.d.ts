@@ -1400,6 +1400,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/migrations/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop an own running migration between steps: it ends as interrupted (the records written so far stay), and a new run into the same crystal continues it. A finished run is left as it is; another's or unknown — 404 */
+        post: operations["stopMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/derived": {
         parameters: {
             query?: never;
@@ -1813,6 +1830,8 @@ export interface components {
             can_write: boolean;
             /** @description the authenticated owner with write access: may withdraw and restore links */
             owner?: boolean;
+            /** @description the person of the local service (no tokens): a migration may read a folder on this machine by path */
+            local?: boolean;
             person?: components["schemas"]["PersonRef"] | null;
         };
         /** @description Человек (amemo.identity): постоянный uid, один во всех кристаллах, и имя для показа. У ревизии и события — кто сделал изменение или для кого его сделала модель; у Session — человек этой базы (null — он здесь ещё не писал) */
@@ -6177,6 +6196,29 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Migration"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopMigration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run as it is now (it turns interrupted after the current step) */
             200: {
                 headers: {
                     [name: string]: unknown;

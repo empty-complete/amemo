@@ -816,6 +816,50 @@ const scenes = {
     await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".crymove")) });
     await page.keyboard.press("Escape");
   },
+  // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
+  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Хранилище».
+  async "36-crystal-migration"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await page.locator(".migr").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-source");
+    const path = page.locator("#migr-path");
+    await path.fill("/tmp/sample/state");
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.locator(".migr__empty").waitFor();
+    await shot(page, "36-migration-empty");
+    await page.getByRole("button", { name: t("migrate.change") }).click();
+    await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    const name = page.locator("#migr-name");
+    await name.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-preview");
+    await name.fill("obsidian");
+    await page.locator(".migr .cryrow__error").waitFor();
+    await shot(page, "36-migration-name-taken");
+    await name.fill("Хранилище");
+    await page.locator(".migr__name button[type=submit]").click();
+    await page.locator(".migr__bar, .migr__done").first().waitFor();
+    await shot(page, "36-migration-running");
+    await page.locator(".migr__done").waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(400);
+    await shot(page, "36-migration-result");
+    const rejected = page.locator(".migr__actions button", { hasText: /не принят/ });
+    if (await rejected.count()) {
+      await rejected.click();
+      await page.locator(".migr__rejected").waitFor();
+      await shot(page, "36-migration-rejected");
+    }
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };

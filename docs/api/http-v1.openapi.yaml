@@ -1657,6 +1657,16 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /migrations/{id}/stop:
+    post:
+      tags: [bundles]
+      operationId: stopMigration
+      summary: "Stop an own running migration between steps: it ends as interrupted (the records written so far stay), and a new run into the same crystal continues it. A finished run is left as it is; another's or unknown — 404"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "The run as it is now (it turns interrupted after the current step)", content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/derived:
     get:
       tags: [derived]
@@ -2095,6 +2105,7 @@ components:
         semantic: { type: string, enum: [used, unavailable] }
         can_write: { type: boolean }
         owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
+        local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
 
     PersonRef:

@@ -123,7 +123,9 @@ def get_session(request: Request) -> JSONResponse:
                           provider=provider(request), owner=request.app.state.settings.agent)
     # the owner may withdraw and restore links; the UI shows those actions only to the owner
     return JSONResponse({**out, "owner": api.is_owner(request.state.agent, request.state.can_write,
-                                                      request.app.state.settings.agent)})
+                                                      request.app.state.settings.agent),
+                         # the person of the local service: a migration may read a folder on this machine by path
+                         "local": _local_owner(request)})
 
 
 def _journal(request: Request, result: dict, query: str, started: float) -> None:
@@ -958,6 +960,11 @@ def get_migration(request: Request) -> JSONResponse:
                                           owner=session.owner(request)))
 
 
+def stop_migration(request: Request) -> JSONResponse:
+    return JSONResponse(api.migration_stop(request.app.state.migrations, request.path_params["id"],
+                                           owner=session.owner(request)))
+
+
 # --- обновления (amemo/updates.py) ---
 
 def _person_writer(request: Request, what: str) -> None:
@@ -1075,5 +1082,6 @@ ROUTES = [
     Route(f"{API}/migrations/inspect", inspect_migration, methods=["POST"]),
     Route(f"{API}/migrations", start_migration, methods=["POST"]),
     Route(f"{API}/migrations/{{id}}", get_migration, methods=["GET"]),
+    Route(f"{API}/migrations/{{id}}/stop", stop_migration, methods=["POST"]),
     Route(f"{API}/openapi.json", get_openapi, methods=["GET"]),
 ]

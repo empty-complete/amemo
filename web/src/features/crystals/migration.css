@@ -1,0 +1,252 @@
+/* «Переезд из Obsidian» (M-01…M-07): inline in the settings section, actions in the flow, no footer bar */
+.migr {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.migr__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 32px;
+}
+.migr__head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--t-section);
+  line-height: 25px;
+  font-weight: 600;
+}
+.migr__back svg {
+  rotate: 180deg;
+}
+.migr__status {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.migr__body {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.migr__body p {
+  margin: 0;
+}
+.migr__muted {
+  color: var(--muted);
+}
+.migr__meta {
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.migr__tile {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  min-width: 0;
+  padding: var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.migr__tiletext {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+.migr__tiletext .migr__meta {
+  font-weight: 400;
+}
+.migr__path {
+  margin-top: var(--s-xs);
+  font-family: var(--mono, monospace);
+  font-weight: 400;
+}
+.migr__source {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  min-height: 32px;
+}
+.migr__source code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-family: var(--mono, monospace);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.migr__sub {
+  margin: 0;
+  padding-top: var(--s-2xs);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+  font-weight: 600;
+}
+.migr__line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  min-width: 0;
+  padding: var(--s-2xs) 0;
+  border-bottom: 1px solid var(--separator);
+}
+.migr__k {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s-xs);
+  min-width: 0;
+}
+.migr__v {
+  flex-shrink: 0;
+  text-align: right;
+  white-space: nowrap;
+}
+.migr__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  padding: var(--s-2xs) 0;
+}
+.migr__warn > svg,
+.migr__empty > svg,
+.migr__done > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.migr__warn > svg {
+  color: var(--warning);
+}
+.migr__warn > div {
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.migr__link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link, var(--foreground));
+  font: inherit;
+  font-size: var(--t-meta);
+  line-height: 18px;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.migr__all,
+.migr__rejected {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.migr__rejected li {
+  display: grid;
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+}
+.migr__rejected code {
+  color: var(--foreground);
+  font-family: var(--mono, monospace);
+  font-size: var(--t-meta);
+  overflow-wrap: anywhere;
+}
+.migr__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.migr__name .fld {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.migr__buttons {
+  display: flex;
+  gap: var(--s-xs);
+}
+.migr__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  padding-top: var(--s-xs);
+}
+.migr__empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-xs);
+  padding: var(--s-xl) 0;
+  text-align: center;
+}
+.migr__empty p {
+  color: var(--muted);
+  max-width: 48ch;
+}
+.migr__empty .migr__actions {
+  justify-content: center;
+}
+.migr__done {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+}
+.migr__done > svg {
+  color: var(--success);
+}
+.migr__error {
+  color: var(--danger);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.migr__bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-secondary);
+}
+.migr__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--press);
+  transition: width var(--dur-micro) var(--ease);
+}
+@media (max-width: 40rem) {
+  /* a phone: the step goes under the title, tiles stack, the main action comes first */
+  .migr__status {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .migr__tile {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .migr__tiletext {
+    width: 100%;
+  }
+  .migr__buttons {
+    flex-direction: row-reverse;
+  }
+}

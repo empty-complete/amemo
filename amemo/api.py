@@ -2521,6 +2521,15 @@ def migration_get(runs, run_id, *, owner: str) -> dict:
     return _jsonable(found)
 
 
+def migration_stop(runs, run_id, *, owner: str) -> dict:
+    """Ask an own running migration to stop between steps: it ends as interrupted, and a new run into the same
+    crystal continues it. A finished one is left as it is; another's or unknown — Missing."""
+    found = runs.stop(run_id, owner=owner)
+    if found is None:
+        raise Missing(f"no migration {str(run_id)[:80]!r}")
+    return _jsonable(found)
+
+
 def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path, name=None,
                   crystal=None, source=None) -> dict:
     """Перенос папки на этой машине сразу, без фона (CLI amemo migrate): ответ — итоговый отчёт writer.write."""

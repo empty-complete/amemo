@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -12,6 +12,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
+import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
 import { MergeDialog } from "./MergeDialog";
 import "../crystals/crystals.css";
 
@@ -19,7 +20,13 @@ const MAX_NAME = 80;
 type Edit = { id: string; name: string };
 const NEW = "new";
 
-export function CrystalsSection({ actions }: { actions?: ReactNode }) {
+export function CrystalsSection() {
+  const migrating = useMigrationOpen();
+  if (migrating) return <MigrationFlow onExit={() => migrationView.set(false)} />;
+  return <CrystalList />;
+}
+
+function CrystalList() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery(q.crystals());
@@ -196,7 +203,10 @@ export function CrystalsSection({ actions }: { actions?: ReactNode }) {
             <Icon name="plus" />
             {t("crystals.create")}
           </Button>
-          {actions}
+          <Button size="sm" variant="ghost" onPress={() => migrationView.set(true)}>
+            <Icon name="moveTo" />
+            {t("migrate.entry")}
+          </Button>
         </div>
       )}
       {merging && (
