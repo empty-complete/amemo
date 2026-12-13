@@ -449,6 +449,7 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
     items = result["items"]
     labels = _labels(conn, [item["ref"] for item in items])
     authors = authorship.classes(conn, [item["ref"] for item in items], owner)
+    places = crystals.of_records(conn, [item["ref"] for item in items])
     about = _current_about(conn, items)
     about_labels = _labels(conn, [ref for refs in about.values() for ref in refs])
     hits = []
@@ -460,6 +461,8 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
             hit["kind"] = label["kind"]
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
         hit["author"] = authors[item["ref"]]
+        if item["ref"] in places:
+            hit["crystal"] = places[item["ref"]]
         hit["score"] = item["score"]
         hit["matches"] = [{"channel": m["channel"], "rank": m["rank"], "source_rank": m["source_rank"]}
                           for m in item["matches"]]
@@ -609,6 +612,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
+        "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
         "attachments": attachments.views(conn, payload.get("attachments") or []),
@@ -908,6 +912,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
         raise RuntimeError("full graph overview did not return every ranked node")
     labels = _labels(conn, kept)
     authors = authorship.classes(conn, kept, owner)
+    places = crystals.of_records(conn, kept)
     families = vocab.families(conn)
     out_nodes = []
     for node in nodes:
@@ -917,7 +922,8 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
                           "family": family, "status": node["status"],
                           **({"depth": node["depth"]} if "depth" in node else {}),
                           "pending": node["pending"], "degree": node["degree"],
-                          "author": authors[node["ref"]]})
+                          "author": authors[node["ref"]],
+                          **({"crystal": places[node["ref"]]} if node["ref"] in places else {})})
     edges = [{"src": edge["src"], "dst": edge["dst"], "rel": edge["rel"], "confidence": edge["confidence"]}
              for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
     return {"ref": start, "nodes": out_nodes, "edges": edges, "truncated": found["truncated"],

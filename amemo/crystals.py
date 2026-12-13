@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import unicodedata
 import uuid
+from collections.abc import Iterable
 from datetime import datetime, timezone
 
 import psycopg
@@ -242,3 +243,21 @@ def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
         _log(conn, "merge", agent=agent, person=person, crystal=target, source=source, at=at,
              detail={"atoms": len(atoms)})
     return {"from": str(source), "into": get(conn, target), "atoms": len(atoms)}
+
+
+def of_records(conn: psycopg.Connection, refs: Iterable[str]) -> dict[str, dict]:
+    """Кристалл записей atm: — {id, name} по ссылке (ключ — ссылка как дана) одним запросом; ссылки без записи
+    и не atm:<UUID> в ответе нет."""
+    wanted: dict[str, list[str]] = {}
+    for ref in refs:
+        if isinstance(ref, str) and ref.startswith("atm:"):
+            try:
+                wanted.setdefault(str(uuid.UUID(ref[4:])), []).append(ref)
+            except ValueError:
+                continue
+    if not wanted:
+        return {}
+    rows = conn.execute("SELECT a.id, c.id, c.name FROM atom a JOIN crystal c ON c.id = a.crystal "
+                        "WHERE a.id = ANY(%s::uuid[])", (list(wanted),)).fetchall()
+    return {ref: {"id": str(crystal_id), "name": name} for atom_id, crystal_id, name in rows
+            for ref in wanted[str(atom_id)]}

@@ -1695,6 +1695,12 @@ export interface components {
             uid: string;
             name: string | null;
         };
+        /** @description Crystal of the record (amemo.crystals): a local store inside this base; the main crystal has the id of the base */
+        CrystalRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /** @enum {string} */
         Status: "draft" | "needs_review" | "auto_verified" | "verified" | "rejected" | "deprecated" | "superseded";
         /** @enum {string} */
@@ -1725,6 +1731,7 @@ export interface components {
             entity_class?: string;
             about?: components["schemas"]["RefLabel"][];
             author?: components["schemas"]["AuthorClass"];
+            crystal?: components["schemas"]["CrystalRef"];
             /** @description Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named */
             part_of?: string;
             /** @description Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list */
@@ -1768,6 +1775,7 @@ export interface components {
             agent: string;
             person?: components["schemas"]["PersonRef"] | null;
             author?: components["schemas"]["AuthorClass"];
+            crystal?: components["schemas"]["CrystalRef"];
         };
         RecordList: {
             items: components["schemas"]["RecordSummary"][];
@@ -1838,6 +1846,7 @@ export interface components {
             recorded_at: string;
             agent: string;
             person?: components["schemas"]["PersonRef"] | null;
+            crystal?: components["schemas"]["CrystalRef"];
             folder?: string | null;
             /** @description payload.about с подписями и классами — для строки пути и свойств */
             about?: components["schemas"]["RefLabel"][];
@@ -2117,6 +2126,7 @@ export interface components {
             /** @description Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий */
             degree: number;
             author?: components["schemas"]["AuthorClass"];
+            crystal?: components["schemas"]["CrystalRef"];
         };
         GraphResult: {
             ref: string | null;

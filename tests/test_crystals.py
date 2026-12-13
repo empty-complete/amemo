@@ -172,3 +172,17 @@ def test_a_new_record_goes_to_the_given_crystal(kb, store, docs, monkeypatch):
                                    proposals=note("Ещё"))) == "not_found"
     with pytest.raises(api.BadRequest):
         api.submit(kb, store, docs, agent=PERSON, crystal="work", proposals=note("Ещё"))
+
+
+# --- кристалл в ответах ---
+
+def test_answers_name_the_crystal_of_the_record(kb):
+    work = crystals.create(kb, "Работа", agent=PERSON)
+    ref = atom(kb, "Анкер М10", crystal=uuid.UUID(work["id"]))
+    other = atom(kb, "Анкер М12")
+    place, main = {"id": work["id"], "name": "Работа"}, {"id": str(crystals.main_id(kb)), "name": "Основной"}
+    assert {i["ref"]: i["crystal"] for i in api.record_list(kb)["items"]} == {ref: place, other: main}
+    assert api.record(kb, ref)["crystal"] == place
+    hits = api.search(kb, "Анкер", agent=MODEL)["items"]
+    assert {h["ref"]: h["crystal"] for h in hits} == {ref: place, other: main}
+    assert {n["ref"]: n["crystal"] for n in api.graph(kb, limit="all")["nodes"]} == {ref: place, other: main}
