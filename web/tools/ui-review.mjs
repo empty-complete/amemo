@@ -675,6 +675,18 @@ const scenes = {
     await shot(page, "17-keeper-top", { overflow: await overflow() });
     const claude = page.locator(".kprov").filter({ hasText: "Claude" }).first();
     await claude.scrollIntoViewIfNeeded();
+    // ПР-01: строки провайдеров со значками; подсказка у «Добавить аккаунт или ключ» (на компьютере)
+    if (!phone) {
+      await page.mouse.move(10, 10);
+      await claude.getByRole("button", { name: t("keeper.add_account") }).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "17-keeper-provider-rows", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    } else await shot(page, "17-keeper-provider-rows");
+    // учётные записи — под «Ещё»
+    await claude.getByRole("button", { name: t("keeper.more") }).click();
+    await page.getByRole("menuitem", { name: t("keeper.accounts_show") }).click();
+    await claude.locator(".kprov__list").waitFor();
     const tip = claude.locator(".kacc .infotip__btn").first();
     await tip.hover();
     await claude.locator(".infotip[data-open] .infotip__text").waitFor();
@@ -683,7 +695,10 @@ const scenes = {
       tip: await box(claude.locator(".infotip[data-open] .infotip__text")),
     });
     await page.mouse.move(0, 0);
-    await claude.getByRole("button", { name: t("keeper.add") }).click();
+    if (phone) {
+      await claude.getByRole("button", { name: t("keeper.more") }).click();
+      await page.getByRole("menuitem", { name: t("keeper.add_account") }).click();
+    } else await claude.getByRole("button", { name: t("keeper.add_account") }).click();
     await claude.locator(".kprov__add input").first().fill("Рабочий ключ");
     await claude.locator(".kprov__add input[type=password]").fill("sk-ant-review-0000");
     await page.waitForTimeout(300);

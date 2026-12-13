@@ -1767,7 +1767,16 @@
     "clarity_info": "Catalyst proposes fixes for typos and unclear passages; a fix applies only after it is checked.",
     "pick": "Agent and model",
     "on": "On",
-    "refresh_models": "Refresh the model list"
+    "refresh_models": "Refresh the model list",
+    "check": "Check sign-in",
+    "add_account": "Add an account or a key",
+    "more": "More",
+    "accounts_show": "Show accounts",
+    "accounts_hide": "Hide accounts",
+    "keys_one": "{{count}} key",
+    "keys_few": "{{count}} keys",
+    "keys_many": "{{count}} keys",
+    "keys_other": "{{count}} keys"
   },
   "titleProposal": {
     "title": "Catalyst suggests a title",

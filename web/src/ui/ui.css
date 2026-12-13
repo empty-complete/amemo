@@ -300,3 +300,83 @@
 .crylabel--pill .crylabel__name {
   max-width: 320px;
 }
+
+/* provider mark (ProviderMark): a tile with the provider's own drawing, 32 px or 20 px */
+.provmark {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-tertiary);
+  color: var(--foreground);
+}
+.provmark[data-size="20"] {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.provmark__art {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.provmark[data-size="20"] .provmark__art {
+  width: 12px;
+  height: 12px;
+}
+.provmark__art svg {
+  width: 100%;
+  height: 100%;
+}
+.provmark__art--dark,
+[data-theme="dark"] .provmark__art--light {
+  display: none;
+}
+[data-theme="dark"] .provmark__art--dark {
+  display: grid;
+}
+
+/* a menu panel (SelectMenu): the crystal switcher's list and the provider «Ещё»; 228 wide, scrolls after seven entries */
+.crymenu {
+  width: 228px;
+  max-width: calc(100vw - 16px);
+  padding: var(--s-2xs);
+  border-radius: 14px;
+  background: var(--overlay);
+  color: var(--overlay-foreground);
+  box-shadow: var(--overlay-shadow);
+  outline: none;
+}
+.crymenu__list {
+  max-height: 266px;
+  overflow-y: auto;
+  outline: none;
+}
+.crymenu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 36px;
+  padding: var(--s-2xs) var(--s-xs);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+  cursor: pointer;
+  outline: none;
+}
+.crymenu__item[data-focused],
+.crymenu__item[data-hovered] {
+  background: var(--surface-secondary);
+}
+.crymenu__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

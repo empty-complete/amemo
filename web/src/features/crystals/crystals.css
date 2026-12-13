@@ -46,47 +46,6 @@
   color: var(--muted);
 }
 
-/* its list (CrystalMenu): the panel of SelectMenu, 228 wide, scrolls after seven entries */
-.crymenu {
-  width: 228px;
-  max-width: calc(100vw - 16px);
-  padding: var(--s-2xs);
-  border-radius: 14px;
-  background: var(--overlay);
-  color: var(--overlay-foreground);
-  box-shadow: var(--overlay-shadow);
-  outline: none;
-}
-.crymenu__list {
-  max-height: 266px;
-  overflow-y: auto;
-  outline: none;
-}
-.crymenu__item {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-height: 36px;
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: var(--radius);
-  color: var(--foreground);
-  font-size: var(--t-label);
-  line-height: 20px;
-  cursor: pointer;
-  outline: none;
-}
-.crymenu__item[data-focused],
-.crymenu__item[data-hovered] {
-  background: var(--surface-secondary);
-}
-.crymenu__name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Settings «Кристаллы» (CrystalRow): name, «основной», the count, rename and merge; the row edits in place */
 .crystals-set {
   display: grid;
