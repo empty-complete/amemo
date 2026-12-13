@@ -638,9 +638,13 @@ const scenes = {
     await tip.hover();
     await claude.locator(".infotip[data-open] .infotip__text").waitFor();
     await page.waitForTimeout(300);
+    const opened = await overflow();
     await shot(page, "17-keeper-system-info", {
       tip: await box(claude.locator(".infotip[data-open] .infotip__text")),
+      overflow: opened,
     });
+    // an open tooltip stays inside the settings body: no horizontal scrolling
+    sameWidth("17-keeper-system-info", "scrollWidth", opened.clientWidth, opened.scrollWidth);
     await page.mouse.move(0, 0);
     await claude.getByRole("button", { name: t("keeper.add") }).click();
     await claude.locator(".kprov__add input").first().fill("Рабочий ключ");

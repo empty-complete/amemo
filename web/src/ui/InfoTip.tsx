@@ -31,12 +31,14 @@ export function InfoTip({
   const open = hover || pinned || focus;
   const bubble = useRef<HTMLSpanElement>(null);
   // keep the bubble inside the window and inside the nearest clipping box (a scrolling dialog), with a margin:
-  // narrower when the room is narrower, then moved sideways; set on the element so it is measured before paint
+  // narrower when the room is narrower, then moved sideways. It moves by left, not by a transform: the scrolling box
+  // counts the untransformed place, which would add a horizontal scrollbar. Set on the element, before paint.
   useLayoutEffect(() => {
     const el = bubble.current;
     if (!el) return;
     el.style.maxWidth = "";
-    el.style.transform = "";
+    el.style.left = "";
+    el.style.right = "";
     if (!open) return;
     const margin = 16;
     let lo = margin;
@@ -51,7 +53,11 @@ export function InfoTip({
     if (el.getBoundingClientRect().width > hi - lo) el.style.maxWidth = `${Math.max(0, hi - lo)}px`;
     const r = el.getBoundingClientRect();
     const shift = r.right > hi ? Math.max(lo - r.left, hi - r.right) : r.left < lo ? lo - r.left : 0;
-    if (shift) el.style.transform = `translateX(${shift}px)`;
+    const origin = root.current?.getBoundingClientRect().left;
+    if (shift && origin != null) {
+      el.style.left = `${r.left + shift - origin}px`;
+      el.style.right = "auto";
+    }
   }, [open]);
   useEffect(() => {
     if (!pinned) return;
