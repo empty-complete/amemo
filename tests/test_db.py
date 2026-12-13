@@ -18,7 +18,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
               "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
-              "0031_person.sql"]
+              "0031_person.sql", "0032_crystal.sql"]
 
 
 def test_migration_files_are_listed():
@@ -40,7 +40,7 @@ def test_trigger_functions_are_renamed(pg):
                                       "AND pronamespace = current_schema()::regnamespace")}
     assert names == {"amemo_forbid_change", "amemo_revision_review", "amemo_link_retire", "amemo_source_check",
                      "amemo_review_item_check", "amemo_verbatim_revision",
-                     "amemo_changeset_person"}
+                     "amemo_changeset_person", "amemo_main_crystal"}
 
 
 def test_migrate_needs_utf8_database():
@@ -182,7 +182,7 @@ def test_missing_migration_file_is_refused(pg, tmp_path, monkeypatch):
 
 PROTECTED = ["atom_revision", "link", "changeset", "status_log", "atom_about", "atom_derived",
              "template", "object", "object_path", "object_version", "object_status", "source",
-             "review_item", "verification", "import_history", "folder_log"]
+             "review_item", "verification", "import_history", "folder_log", "crystal_log"]
 
 
 @pytest.mark.parametrize("table", PROTECTED)
@@ -193,7 +193,7 @@ def test_truncate_is_forbidden(pg, table):
 
 
 def _changeset_and_atom(pg):
-    db.load_vocab(pg)                        # kind/rel — внешние ключи на concept
+    db.prepare(pg)                           # kind/rel — внешние ключи на concept; атому — основной кристалл (0032)
     pg.execute("INSERT INTO agent (id) VALUES ('model:claude')")
     cs, atom = ids.uuid7(), ids.uuid7()
     pg.execute("INSERT INTO changeset (id, agent, state, created_at) VALUES (%s, 'model:claude', 'approved', now())",
@@ -445,3 +445,22 @@ def test_object_constraints_accept_valid_rows(pg):
     world = _objects(pg)
     for sql, params in VALID:
         pg.execute(sql, _row(world, params))
+
+
+def test_crystal_log_changes_only_the_person(pg):
+    """0032: журнал кристаллов — только добавление; меняется лишь person (ON UPDATE CASCADE из amemo identity adopt)."""
+    db.prepare(pg)
+    main = pg.execute("SELECT id FROM crystal").fetchone()[0]
+    pg.execute("INSERT INTO agent (id) VALUES ('person:ann')")
+    first, second = ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'ann', 'person:ann')", (first,))
+    pg.execute("INSERT INTO crystal_log (agent, person, action, crystal) VALUES ('person:ann', %s, 'rename', %s)",
+               (first, main))
+    pg.execute("UPDATE person SET uid = %s WHERE uid = %s", (second, first))
+    assert pg.execute("SELECT person FROM crystal_log").fetchone()[0] == second
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице crystal_log запрещено"):
+        pg.execute("UPDATE crystal_log SET action = 'create'")
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице crystal_log запрещено"):
+        pg.execute("DELETE FROM crystal_log")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        pg.execute("INSERT INTO crystal (id, name) VALUES (%s, '  ')", (ids.uuid7(),))

@@ -36,6 +36,7 @@ NOT_ENUM = {
     ("review_item", "target"),
     ("import_history", "target"),
     ("folder_log", "target"),
+    ("crystal_log", "action"),  # действие с кристаллом: create, rename, move, merge
     ("revision_verbatim", "target"),
     ("object_text", "text_source"),  # откуда взят текст страницы в кэше
     ("task", "state"),  # состояние задачи службы (TaskView)

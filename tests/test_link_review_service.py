@@ -118,8 +118,9 @@ def test_backup_facts_of_a_pre_0014_base_keep_the_old_manifest_shape(kb):
         for table in reversed(REVIEW_TABLES[name]):
             kb.execute(f"DROP TABLE {table} CASCADE")
         kb.execute("DELETE FROM schema_migrations WHERE name = %s", (name,))
-    # 0029 stays recorded: the entity tables it removed are gone from this base, so they are not counted either
-    kb.execute("DELETE FROM schema_migrations WHERE name > '0014' AND name < '0029'")
+    # 0029 stays recorded: the entity tables it removed are gone from this base, so they are not counted either;
+    # migrations after it are forgotten like the rest (0032 adds counted tables of its own)
+    kb.execute("DELETE FROM schema_migrations WHERE name > '0014' AND name <> '0029_objects_as_atoms.sql'")
     applied = {r[0] for r in kb.execute("SELECT name FROM schema_migrations")}
     counts = backup._facts(kb)["counts"]
     assert set(counts) == set(backup.counted_tables(applied)) == set(backup.COUNTED)

@@ -76,7 +76,8 @@ COUNTED_UNTIL = {"0029_objects_as_atoms.sql": ("entity", "entity_revision")}
 COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_review", "link_veto"),
                  "0015_maintenance.sql": ("maintenance_run",),
                  "0016_submit_receipt.sql": ("submit_receipt",),
-                 "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event")}
+                 "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event"),
+                 "0032_crystal.sql": ("crystal", "crystal_log")}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),

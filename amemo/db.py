@@ -1,7 +1,7 @@
 """Подключение к PostgreSQL схемы v1, миграции SQL, загрузка словарей и шаблонов.
 
-  prepare(conn) — то, что делает сервер при старте: миграции → словари и шаблоны → base_id и четыре папки новой
-  базы → поисковая проекция, если её версия в базе старее кода (search.ensure_projection) → счётчик id → люди, которые уже писали,
+  prepare(conn) — то, что делает сервер при старте: миграции → словари и шаблоны → base_id, четыре папки и основной
+  кристалл новой базы → поисковая проекция, если её версия в базе старее кода (search.ensure_projection) → счётчик id → люди, которые уже писали,
   и человек их пакетов (identity.upgrade).
   set_base_name(conn, name), base_name(conn) — имя базы для людей (ключ base_name в meta); base_id от него
   не зависит.
@@ -29,7 +29,7 @@ from pathlib import Path
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import canon, folders, identity, ids, packs, search
+from . import canon, crystals, folders, identity, ids, packs, search
 from .localpg import PG_MIN
 
 SQL_DIR = Path(__file__).with_name("sql")
@@ -316,6 +316,7 @@ def prepare(conn: psycopg.Connection) -> list[str]:
                             "RETURNING key", (Jsonb(str(ids.uuid7())),)).fetchone()
         if born is not None:
             folders.seed_defaults(conn)
+        crystals.ensure_main(conn)             # 0032: основной кристалл новой базы — id = base_id
     search.ensure_projection(conn)
     seed_ids(conn)
     identity.upgrade(conn)                     # 0031: люди, которые уже писали, и человек их пакетов
