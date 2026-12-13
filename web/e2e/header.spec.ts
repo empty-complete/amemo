@@ -42,7 +42,14 @@ for (const locale of ["en", "ru"] as const) {
       await expect.soft(search).toHaveAttribute("placeholder", copy.search);
       await expect.soft(search).toHaveAccessibleName(copy.search);
       await expect.soft(bar.locator('a[href$="/review"], a[href$="/changes"]')).toHaveCount(0);
-      await expect(write).toHaveText(copy.write);
+      // an icon button: the name is the aria-label, the same text shows as a tooltip on hover and focus
+      await expect(write).toHaveText("");
+      await expect(write).toHaveAttribute("aria-label", copy.write);
+      if (!isMobile) {
+        await write.hover();
+        await expect(page.getByRole("tooltip")).toHaveText(copy.write);
+        await page.mouse.move(0, 400);
+      }
       await expect(write).toBeInViewport({ ratio: 1 });
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect(bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Катализ" })).toHaveCount(

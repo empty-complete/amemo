@@ -236,3 +236,30 @@
     opacity: 0;
   }
 }
+
+/* подсказка у кнопки-значка (Tooltip макета): тёмная плашка без стрелки, текст meta-medium */
+.icontip {
+  max-width: min(24rem, calc(100vw - 16px));
+  padding: var(--s-2xs) var(--s-xs);
+  border-radius: 6px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.iconbtn[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.iconbtn[data-pressed] {
+  background: var(--surface-tertiary);
+}
+.iconbtn[data-disabled],
+.iconbtn[data-disabled]:hover {
+  opacity: 0.5;
+  cursor: default;
+  background: transparent;
+}
