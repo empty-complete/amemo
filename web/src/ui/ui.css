@@ -263,3 +263,40 @@
   cursor: default;
   background: transparent;
 }
+
+/* crystal of a record (CrystalLabel): inline in a row, pill on the record page */
+.crylabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.crylabel__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crylabel--inline {
+  height: 18px;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.crylabel--inline .crylabel__name {
+  max-width: 200px;
+}
+.crylabel--pill {
+  height: 24px;
+  padding: var(--s-3xs) var(--s-xs);
+  border-radius: 6px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.crylabel--pill .crylabel__name {
+  max-width: 320px;
+}

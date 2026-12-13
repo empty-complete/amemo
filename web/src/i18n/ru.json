@@ -1785,6 +1785,12 @@
     "count_one": "{{count}} кристалл",
     "count_few": "{{count}} кристалла",
     "count_many": "{{count}} кристаллов",
-    "count_other": "{{count}} кристалла"
+    "count_other": "{{count}} кристалла",
+    "label": "Кристалл:",
+    "legend": "Кристаллы на карте",
+    "others_one": "Остальные кристаллы: {{count}}",
+    "others_few": "Остальные кристаллы: {{count}}",
+    "others_many": "Остальные кристаллы: {{count}}",
+    "others_other": "Остальные кристаллы: {{count}}"
   }
 }

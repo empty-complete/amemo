@@ -174,3 +174,10 @@ test("правая панель: вкладки — виджеты места si
     setCorePlugin("map.record", true);
   }
 });
+
+test("the property «Кристалл» names the record's crystal", async () => {
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  const props = await screen.findByLabelText("Свойства");
+  const row = (await within(props).findByText("Кристалл")).closest(".prop") as HTMLElement;
+  expect(within(row).getByTitle("Основной")).toHaveTextContent("Основной");
+});

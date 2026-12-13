@@ -5,6 +5,7 @@ import { Button as AriaButton, Tooltip, TooltipTrigger } from "react-aria-compon
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { agentName, formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
@@ -172,6 +173,11 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           </span>
         )}
       </Row>
+      {view.crystal && (
+        <Row icon="crystal" name={t("crystals.switcher")}>
+          <CrystalLabel name={view.crystal.name} variant="pill" />
+        </Row>
+      )}
     </dl>
   );
 }

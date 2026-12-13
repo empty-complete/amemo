@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -25,7 +26,7 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
     const timer = setTimeout(() => setSettled(query), 350);
     return () => clearTimeout(timer);
   }, [query]);
-  const { id: crystal } = useCrystal();
+  const { id: crystal, labels } = useCrystal();
   const results = useQuery({
     ...q.thoughtSuggestions(query, scope, i18n.language, crystal),
     enabled: !query || settled === query,
@@ -61,8 +62,11 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
                   data-thought-ref={note.ref}
                 >
                   <Icon name="file" />
-                  <span className="thought-suggestions__title">
-                    {note.title || t("thoughtSuggestions.untitled")}
+                  <span className="thought-suggestions__main">
+                    <span className="thought-suggestions__title">
+                      {note.title || t("thoughtSuggestions.untitled")}
+                    </span>
+                    {labels && <CrystalLabel name={note.crystal.name} />}
                   </span>
                   <RelativeTime at={note.recorded_at} />
                 </Link>

@@ -88,6 +88,8 @@ export function useCrystal() {
     crystal: crystals.find((c) => c.id === id) ?? null,
     crystals,
     main: crystals.find((c) => c.main) ?? null,
+    /** Rows name their crystal: «Все кристаллы» is chosen and there is more than one crystal. */
+    labels: !id && crystals.length > 1,
     set,
     /** The list is known: until then a remembered id is sent as is. */
     ready: list.isSuccess,

@@ -11,11 +11,13 @@ import { RegionState } from "../../ui/RegionState";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
-import { useCrystal } from "../crystals/choice";
+import { sortCrystals, useCrystal } from "../crystals/choice";
+import { CrystalLegend } from "../map/CrystalLegend";
 import { type MapSummary, MemoryMap } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
 import { type AuthorScope, vaultStats } from "../map/roles";
+import { crystalShapes } from "../map/shapes";
 import type { MapView } from "../map/view";
 import { ScopeSelect } from "../search/ScopeSelect";
 import { placeStore } from "../write/place";
@@ -78,6 +80,11 @@ export function HomeMap({
   });
   const roles = useQuery({ ...q.graphRoles(authorScope), enabled: statsOpen });
   const { id: crystal, crystal: chosen, crystals } = useCrystal();
+  // every crystal on one map: shapes tell them apart, a legend names them
+  const plan = useMemo(
+    () => (!crystal && crystals.length > 1 ? crystalShapes(sortCrystals(crystals, i18n.language)) : null),
+    [crystal, crystals, i18n.language],
+  );
   // ?molecule=<id>: highlight a named group on the same map (MemoryMap narrows it to visible members)
   const group = useMoleculeHighlight();
   const filtersId = useId();
@@ -306,8 +313,10 @@ export function HomeMap({
           scope={center ? undefined : scope}
           author={authorScope}
           crystal={crystal}
+          shapes={plan?.shapes}
           group={group}
         />
+        {plan && <CrystalLegend plan={plan} />}
         <section
           id={`${filtersId}-stats`}
           hidden={!statsOpen}

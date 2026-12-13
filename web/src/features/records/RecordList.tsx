@@ -9,6 +9,7 @@ import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -44,9 +45,12 @@ export function RecordRow({
   vocab,
   selected,
   onPick,
+  crystal,
 }: {
   r: Summary;
   vocab?: Vocab;
+  /** Name the record's crystal in the second line (every crystal is shown). */
+  crystal?: boolean;
   /** Есть — строку можно выбрать: флажок, Ctrl/⌘-щелчок, Shift-щелчок. */
   selected?: boolean;
   onPick?: (p: Pick) => void;
@@ -98,6 +102,7 @@ export function RecordRow({
               <span key={a.ref}>{a.label}</span>
             ))}
             {r.folder && <span>{r.folder}</span>}
+            {crystal && r.crystal && <CrystalLabel name={r.crystal.name} />}
           </span>
         </span>
         <span className="row__side">
@@ -124,7 +129,7 @@ export function RecordList({
 }) {
   const { t } = useTranslation();
   // the crystal switcher narrows the list like the other filters
-  const { id: crystal } = useCrystal();
+  const { id: crystal, labels } = useCrystal();
   const filter: RecordFilter = crystal ? { ...given, crystal } : given;
   const list = useInfiniteQuery(q.recordPages(folder, filter));
   const vocab = useQuery(q.vocab("kind"));
@@ -236,6 +241,7 @@ export function RecordList({
                 key={r.ref}
                 r={r}
                 vocab={vocab.data}
+                crystal={labels}
                 selected={onFilter ? all || sel.has(r.ref) : undefined}
                 onPick={onFilter ? (p) => pick(i, p) : undefined}
               />

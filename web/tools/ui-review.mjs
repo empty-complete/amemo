@@ -736,6 +736,14 @@ const scenes = {
     await page.locator(".memory-map").waitFor();
     await shot(page, "32-crystal-map-all");
   },
+  // 33. страница записи: свойство «Кристалл»
+  async "33-crystal-record"(page) {
+    await ensureCrystals(page);
+    const ref = await find("Проверить крепление мачты");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.locator(".props .crylabel").waitFor();
+    await shot(page, "33-crystal-record");
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };

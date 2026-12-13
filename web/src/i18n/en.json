@@ -1783,6 +1783,10 @@
     "switcher": "Crystal",
     "all": "All crystals",
     "count_one": "{{count}} crystal",
-    "count_other": "{{count}} crystals"
+    "count_other": "{{count}} crystals",
+    "label": "Crystal:",
+    "legend": "Crystals on the map",
+    "others_one": "Other crystals: {{count}}",
+    "others_other": "Other crystals: {{count}}"
   }
 }

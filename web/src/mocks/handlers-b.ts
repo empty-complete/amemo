@@ -1,6 +1,7 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { type LangString, pickText } from "../ui/lang";
+import { crystalOf } from "./crystals";
 import { db } from "./db";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -76,9 +77,12 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     if (!v) return problem(404, `Записи ${params.ref} нет`);
     // прежняя ревизия: её тело, остальное — записи (как у службы)
     const n = Number(new URL(request.url).searchParams.get("revision") ?? v.revision);
-    if (n === v.revision) return HttpResponse.json(v);
+    const crystal = crystalOf(String(params.ref));
+    if (n === v.revision) return HttpResponse.json({ ...v, crystal });
     const old = db.revisions[String(params.ref)]?.[n];
-    return old ? HttpResponse.json({ ...v, revision: n, payload: old }) : problem(404, `Ревизии ${n} нет`);
+    return old
+      ? HttpResponse.json({ ...v, crystal, revision: n, payload: old })
+      : problem(404, `Ревизии ${n} нет`);
   }),
   http.get("/api/v1/records/:ref/history", ({ params }) =>
     HttpResponse.json(

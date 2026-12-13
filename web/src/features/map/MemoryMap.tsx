@@ -29,6 +29,7 @@ import { MapCard } from "./MapCard";
 import { arrowNeighbour, buildMap, dimmed, type Filter } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
+import type { Shape } from "./shapes";
 import type { MapView } from "./view";
 import "./map.css";
 
@@ -81,6 +82,8 @@ export interface MemoryMapProps {
   author?: AuthorScope;
   /** Only this crystal's records (the crystal switcher); null — every crystal. */
   crystal?: string | null;
+  /** Node shape by crystal id when every crystal is shown (shapes.ts). */
+  shapes?: ReadonlyMap<string, Shape>;
   /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
    * and only the real links among them; positions, selection and the camera stay as they are. */
   group?: MoleculeHighlight;
@@ -355,6 +358,7 @@ export function MemoryMap(props: MemoryMapProps) {
           onOpen={open}
           labelMax={labelMax}
           sessionKey={sessionKey}
+          shapes={props.shapes}
         />
       )}
     </Suspense>

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
@@ -49,7 +50,7 @@ function AuthorText({ author }: { author?: string }) {
 /** Mine before a query: the newest records whose original author is the owner. */
 function RecentMine() {
   const { t } = useTranslation();
-  const { id: crystal } = useCrystal();
+  const { id: crystal, labels } = useCrystal();
   const recent = useQuery(q.recent("mine", 10, crystal));
   return (
     <section className="search-recent" aria-labelledby="search-recent-title">
@@ -71,7 +72,10 @@ function RecentMine() {
               <Link className="row" {...recordPath(r.ref)}>
                 <span className="main">
                   <span className="ttl">{r.label}</span>
-                  <AuthorText author={r.author} />
+                  <span className="search-meta">
+                    <AuthorText author={r.author} />
+                    {labels && r.crystal && <CrystalLabel name={r.crystal.name} />}
+                  </span>
                 </span>
               </Link>
             </li>
@@ -101,7 +105,7 @@ function excerpt(label: string | null, snippet: string) {
 export function SearchResults({ params }: { params: SearchParams }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { id: crystal } = useCrystal();
+  const { id: crystal, labels } = useCrystal();
   const res = useQuery(q.search({ ...params, crystal }));
   const vocab = useQuery(q.vocab("kind"));
   // A new query can reuse this component. Wait until its route and rows belong to the same entry.
@@ -211,7 +215,14 @@ export function SearchResults({ params }: { params: SearchParams }) {
           )}
           {exact && <span className="exact">{t("search.exactCode")}</span>}
           {part && <span className="search-part">{t("search.part")}</span>}
-          <AuthorText author={h.author} />
+          {labels && h.crystal ? (
+            <span className="search-meta">
+              <AuthorText author={h.author} />
+              <CrystalLabel name={h.crystal.name} />
+            </span>
+          ) : (
+            <AuthorText author={h.author} />
+          )}
           {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
             <StatusText status={h.status} />
           )}
