@@ -2,20 +2,20 @@ import { expect, test } from "@playwright/test";
 
 const labels = {
   ru: {
-    title: "О хранилище",
+    title: "О кристалле",
     menu: "Меню",
-    scope: "Всё хранилище",
+    scope: "Весь кристалл",
     details: "Служебные сведения",
     profile: /Профиль$/,
-    storage: "Хранилище",
+    storage: "Кристалл",
   },
   en: {
-    title: "About this vault",
+    title: "About this crystal",
     menu: "Menu",
-    scope: "Entire vault",
+    scope: "Entire crystal",
     details: "Technical details",
     profile: /Profile$/,
-    storage: "Storage",
+    storage: "Crystal",
   },
 };
 

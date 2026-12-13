@@ -30,8 +30,8 @@
     "en": "English"
   },
   "data": {
-    "title": "Where to keep the base",
-    "lead": "The record base and copies of the files records cite live here. You can move it later with a backup.",
+    "title": "Where to keep the crystal",
+    "lead": "The crystal lives here: your records and copies of the files they cite. You can move it later with a backup.",
     "choose": "Choose…",
     "space": "{{free}} free, about {{need}} needed",
     "low": "Not enough space: {{free}} free, about {{need}} needed. Choose a folder on another drive.",
@@ -146,9 +146,9 @@
     "resume": "Resume",
     "updating": {
       "title": "Updating amemo to {{version}}",
-      "backup": "Saving a backup of the base — your records are safe.",
+      "backup": "Saving a backup of the crystal — your records are safe.",
       "download": "Downloading the new amemo runtime.",
-      "migrate": "Moving the base to the new version. If anything goes wrong, amemo returns to the previous one."
+      "migrate": "Moving the crystal to the new version. If anything goes wrong, amemo returns to the previous one."
     },
     "retry_short": "Retry",
     "drafts": {
@@ -164,8 +164,8 @@
       "state": {
         "pending": "Goes to memory when amemo starts",
         "private": "Private, stays on this device",
-        "unbound": "Not linked to a vault: open it to keep it",
-        "other_vault": "Belongs to another vault",
+        "unbound": "Not linked to a crystal: open it to keep it",
+        "other_vault": "Belongs to another crystal",
         "delivering": "Being added to memory",
         "conflict": "Needs your decision",
         "rejected": "Needs your decision",

@@ -53,7 +53,7 @@ test("мастер от языка до «Готово»", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "amemo language" })).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
 
-  await expect(page.getByRole("heading", { name: "Where to keep the base" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Where to keep the crystal" })).toBeVisible();
   await expect(page.getByText("C:\\Users\\anna\\amemo-data")).toBeVisible();
   await expect(page.getByText(/free, about .* needed/)).toBeVisible();
   await page.getByRole("button", { name: "Choose…" }).click();

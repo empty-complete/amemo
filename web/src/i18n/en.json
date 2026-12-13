@@ -1,42 +1,42 @@
 {
   "chat": {
-    "title": "Vault keeper",
+    "title": "Catalyst",
     "connect": "Connect an agent",
     "offline": "The service is offline",
-    "owner": "Agent connections and conversations are available to the vault owner.",
+    "owner": "Agent connections and conversations are available to the crystal owner.",
     "loading": "Loading…",
     "agent": "Agent",
     "conversation": "Conversation",
-    "thinking": "The keeper is working…",
-    "question": "Ask about your vault…",
+    "thinking": "Catalyst is working…",
+    "question": "Ask about your crystal…",
     "send": "Send message",
     "clear": "Clear conversation",
     "confirmClear": "Delete the messages in this chat?",
     "cancel": "Cancel",
-    "empty": "Connect an agent to find thoughts, see statistics and tidy up notes. The keeper suggests links with a reason — you decide.",
-    "close": "Close vault keeper",
+    "empty": "Connect an agent to find thoughts, see statistics and tidy up notes. Catalyst suggests links with a reason — you decide.",
+    "close": "Close Catalyst",
     "sources": "Notes consulted",
     "errors": {
       "private_message": "Remove private spans before sending the message to your agent.",
-      "stale_grouping": "A proposed note changed or became unavailable. Ask the keeper for a new grouping.",
-      "not_connected": "These notes are no longer connected. Ask the keeper for a new grouping.",
+      "stale_grouping": "A proposed note changed or became unavailable. Ask Catalyst for a new grouping.",
+      "not_connected": "These notes are no longer connected. Ask Catalyst for a new grouping.",
       "no_grouping": "This proposal is no longer available in this conversation.",
       "auth_required": "Sign in to the selected client on the service computer and try again.",
       "usage_limit": "This model has reached its limit. Try again later or choose another agent.",
-      "model_unavailable": "This model is unavailable. Choose another in the keeper settings.",
-      "agent_changed": "The connection changed. Open the keeper settings.",
+      "model_unavailable": "This model is unavailable. Choose another in the Catalyst settings.",
+      "agent_changed": "The connection changed. Open the Catalyst settings.",
       "chat_busy": "The agent is already answering in this chat. Try again when it finishes.",
       "client_error": "The agent did not reply. Check the provider sign-in.",
       "timeout": "The agent took too long to reply. Try sending again."
     },
-    "tasks": "Vault tasks",
-    "statistics": "Vault statistics",
+    "tasks": "Crystal tasks",
+    "statistics": "Crystal statistics",
     "organize": "Suggest groupings",
     "group": {
       "proposal": "Proposed group",
       "revision": "revision {{n}}",
       "review": "Review group",
-      "confirm": "Create a group in your vault with the notes listed above?",
+      "confirm": "Create a group in your crystal with the notes listed above?",
       "create": "Create group",
       "created": "Group created.",
       "open": "Show group on map"
@@ -50,7 +50,7 @@
       "pending_proposals": "Pending proposals"
     },
     "prompt": {
-      "statistics": "Show my vault statistics.",
+      "statistics": "Show my crystal statistics.",
       "organize": "How could I organize my recent notes?"
     },
     "activity": {
@@ -60,15 +60,15 @@
       "working": "Working…",
       "searching": "Finding notes…",
       "organizing": "Organizing notes…",
-      "statistics": "Reading vault statistics…",
+      "statistics": "Reading crystal statistics…",
       "error": "Last operation failed",
       "reviewing": "Checking links…",
-      "background_error": "Last vault pass failed"
+      "background_error": "Last crystal pass failed"
     },
-    "runPass": "Run a vault pass",
+    "runPass": "Run a crystal pass",
     "passHelp": "Looks for links between notes and checks them in a separate run.",
     "passRequested": "Pass requested.",
-    "width": "Keeper panel width"
+    "width": "Catalyst panel width"
   },
   "speech": {
     "title": "Dictation",
@@ -93,7 +93,7 @@
     "cancel": "Cancel",
     "errors": {
       "speech_unavailable": "Dictation is unavailable. Check your connection to amemo and try again.",
-      "speech_forbidden": "Sign in as the vault owner to use dictation.",
+      "speech_forbidden": "Sign in as the crystal owner to use dictation.",
       "speech_runtime_missing": "Install the current amemo[web] package on the service computer to enable local transcription.",
       "speech_model_id": "Enter the public Hugging Face model ID as publisher/model.",
       "speech_model_incompatible": "Choose a multilingual Whisper model in CTranslate2 format with a tokenizer.",
@@ -133,7 +133,7 @@
     "open": "Open note",
     "readOnly": "Browse notes",
     "backToCapture": "Back to capture",
-    "reconnect": "Reconnect to your vault"
+    "reconnect": "Reconnect to your crystal"
   },
   "app": {
     "home": "amemo, home",
@@ -147,7 +147,7 @@
     "menu": "Menu",
     "theme": "Switch theme",
     "settings": "Settings",
-    "base": "About this vault",
+    "base": "About this crystal",
     "bundles": "Bundles",
     "sections": "Sections",
     "back": "Back",
@@ -192,7 +192,7 @@
     "root_menu": "Library: actions"
   },
   "records": {
-    "empty": "Nothing here yet. Agents write to the base over MCP, and you can write the first note.",
+    "empty": "Nothing here yet. Agents write to the crystal over MCP, and you can write the first note.",
     "write": "Write a note",
     "count_one": "{{count}} record",
     "count_few": "{{count}} records",
@@ -254,7 +254,7 @@
     "scope": "Whose records",
     "recentMine": "My recent records",
     "recentEmpty": "No records of your own yet.",
-    "wholeBase": "Search the whole base",
+    "wholeBase": "Search the whole crystal",
     "nothingMine": "Nothing of yours matches “{{q}}”.",
     "nothingAi": "No AI records match “{{q}}”.",
     "authorOwner": "Mine",
@@ -275,9 +275,9 @@
     "scope_all": "All",
     "scope_mine": "Mine",
     "scope_agents": "Agents",
-    "scope_keeper": "Keeper",
+    "scope_keeper": "Catalyst",
     "scope_ai": "AI",
-    "authorKeeper": "Keeper"
+    "authorKeeper": "Catalyst"
   },
   "status": {
     "draft": "Draft",
@@ -329,7 +329,7 @@
       "map.record": "Neighbourhood on a record",
       "map.entity": "Map on the object page"
     },
-    "s_storage": "Storage",
+    "s_storage": "Crystal",
     "s_bundles": "Import and export"
   },
   "theme": {
@@ -456,7 +456,7 @@
       "by_locator": "Place not confirmed by a quote",
       "unresolved": "Place not found",
       "not_found": "Quote is not in the file",
-      "no_file": "File is not in storage",
+      "no_file": "File is not in the crystal",
       "no_text": "File has no text",
       "external": "External source, not checked",
       "error": "Check failed",
@@ -651,7 +651,7 @@
     "truncated": "Showing {{shown}} of $t(home.records).",
     "selected_atom": "Selected atom",
     "selected_entity": "Selected object",
-    "empty_keeper": "The keeper has no notes yet",
+    "empty_keeper": "Catalyst has no notes yet",
     "empty_agents": "Agents have no notes yet",
     "empty_scope": "No notes yet"
   },
@@ -676,7 +676,7 @@
     "legend": "Legend",
     "l_pending": "awaiting a decision",
     "keys": "Arrow keys follow links · Enter opens the record · Esc clears selection",
-    "empty": "The base is empty. Agents write to it over MCP or the CLI, and you can write the first note.",
+    "empty": "The crystal is empty. Agents write to it over MCP or the CLI, and you can write the first note.",
     "write": "Write a note",
     "all": "All records",
     "scope": "Memory Map filters",
@@ -772,7 +772,7 @@
     "new_where": "Where the new note goes"
   },
   "captureFiles": {
-    "scopeChanged": "This draft belongs to another vault or login. Reopen it under the original account.",
+    "scopeChanged": "This draft belongs to another crystal or login. Reopen it under the original account.",
     "add": "Add files",
     "role": "Role for {{name}}",
     "attachment": "Attachment",
@@ -862,7 +862,7 @@
   },
   "kinds": {
     "title": "My kinds",
-    "intro": "Your own record kinds and their properties. A kind is available to you and to agents right away: it is the base's “My kinds” pack.",
+    "intro": "Your own record kinds and their properties. A kind is available to you and to agents right away: it is the crystal's “My kinds” pack.",
     "new": "Kind",
     "records_one": "{{count}} record",
     "records_few": "{{count}} records",
@@ -948,7 +948,7 @@
       "imported": "import"
     },
     "q": {
-      "semantic": "Meaning check: does the claim agree with the base?",
+      "semantic": "Meaning check: does the claim agree with the crystal?",
       "warning": "The automatic check raised issues: is the record right?",
       "high_risk": "High risk needs a human word: is this right?",
       "semantic_doubt": "The model is unsure: is this right?",
@@ -956,7 +956,7 @@
       "source_changed": "The source changed: is the claim still right?",
       "audit": "Spot check: is the record right?",
       "calibration": "Calibration: your decision is compared with the model's. Is this right?",
-      "imported": "Came with a bundle: accept into the base?"
+      "imported": "Came with a bundle: accept into the crystal?"
     },
     "by": "{{who}} · {{when}}",
     "issues": "Check issues",
@@ -1029,7 +1029,7 @@
     "any_reason": "Any reason"
   },
   "basepage": {
-    "scope": "Entire vault",
+    "scope": "Entire crystal",
     "atoms": "Atoms",
     "atoms_hint": "Individual thoughts and notes across all folders and statuses.",
     "entities": "Objects",
@@ -1062,7 +1062,7 @@
     "file": "File",
     "when": "When",
     "size": "Size",
-    "id": "Base id",
+    "id": "Crystal id",
     "amemo": "amemo version",
     "mine": "My kinds",
     "to_review": "Open the queue"
@@ -1074,7 +1074,7 @@
     "picked_other": "The bundle holds {{count}} records and the objects they are about.",
     "dialog": "Export as a bundle",
     "title": "Bundles",
-    "intro": "A bundle is part of the base in one zip: records, links, sources and, optionally, files and your kinds. It merges into another base without overwriting anything.",
+    "intro": "A bundle is part of the crystal in one zip: records, links, sources and, optionally, files and your kinds. It merges into another crystal without overwriting anything.",
     "tab_export": "Export",
     "tab_import": "Import",
     "anthology": "A report to read (HTML) — verified only",
@@ -1099,7 +1099,7 @@
     "again": "Build another",
     "pick_file": "File: an amemo bundle (.zip) or Markdown notes (.md or a zipped Obsidian vault)",
     "inspect": "Inspect",
-    "from": "From base {{base}} · built by {{agent}} · {{when}}",
+    "from": "From crystal {{base}} · built by {{agent}} · {{when}}",
     "in_bundle": "In the bundle",
     "ok": "Parts intact",
     "damaged": "Damaged parts: {{list}}",
@@ -1113,7 +1113,7 @@
     "warnings": "Warnings",
     "collisions": "Key collisions",
     "no_collisions": "No collisions",
-    "import": "Merge into the base",
+    "import": "Merge into the crystal",
     "imported": "Merged. New records: {{new}}",
     "to_review": "Open imported items in review",
     "other_file": "Another file",
@@ -1310,8 +1310,8 @@
       "bundle_damaged": "The bundle file is damaged",
       "bundle_key_collision": "Keys of the bundle are already taken",
       "bundle_pack_missing": "A pack the bundle relies on is missing",
-      "bundle_pack_conflict": "Own kinds of the bundle differ from the base",
-      "bundle_object_conflict": "A file of the bundle does not match the base",
+      "bundle_pack_conflict": "Own kinds of the bundle differ from the crystal",
+      "bundle_object_conflict": "A file of the bundle does not match the crystal",
       "maintenance_running": "A pass is already running.",
       "model_unpinned": "An exact model ID is needed, not an alias.",
       "executor_unsupported": "This agent does not run background work."
@@ -1372,8 +1372,8 @@
     "group_size_many": "{{count}} thoughts",
     "stage_seed_hint": "Seed — no links yet. What you return to grows.",
     "scope_agents": "Agents",
-    "scope_keeper": "Keeper",
-    "author_keeper": "Author: the keeper"
+    "scope_keeper": "Catalyst",
+    "author_keeper": "Author: Catalyst"
   },
   "derived": {
     "title": "Parts and groups",
@@ -1467,7 +1467,7 @@
       "already_split": "This revision is already split"
     },
     "err": {
-      "forbidden": "Only the signed-in owner of this vault can do this",
+      "forbidden": "Only the signed-in owner of this crystal can do this",
       "read_only": "This login is read-only",
       "stale_revision": "The record changed after the check — open the split again",
       "already_split": "This revision is already split",
@@ -1509,7 +1509,7 @@
       "done": "Finished",
       "failed": "Failed; the same notes are read again next time",
       "skipped": "Skipped; the same notes are read again next time",
-      "refused": "Did not start: check the keeper connection",
+      "refused": "Did not start: check the Catalyst connection",
       "paused": "Paused; nothing ran",
       "lease_held": "Another pass was already running",
       "running": "Running"
@@ -1531,7 +1531,7 @@
       "same_model": "Checking with another model is on, but the same model is chosen. Choose another.",
       "model_unattested": "Checking with another model needs two models that their runs confirm (Claude or the OpenAI API). Proposals wait.",
       "model_unpinned": "Choose a model from the provider's list.",
-      "executor_unsupported": "Choose an agent from the list in the keeper settings.",
+      "executor_unsupported": "Choose an agent from the list in the Catalyst settings.",
       "executor_missing": "The agent program was not found on the service computer.",
       "reviewer_unavailable": "The check did not run. Proposals wait for the next pass.",
       "model_unavailable": "The model was unavailable. The next pass will try again.",
@@ -1552,7 +1552,7 @@
       "exit": "The agent program exited with an error code.",
       "stale_revision": "A note changed after the proposal; it needs a new check.",
       "vetoed": "You withdrew this link.",
-      "agent_not_connected": "Connect the keeper in Settings.",
+      "agent_not_connected": "Connect Catalyst in Settings.",
       "run_incomplete": "A run did not finish. Proposals wait for the next pass.",
       "same_run": "A proposal is checked in a separate run and waits for the next pass.",
       "models_unavailable": "The provider did not return its model list.",
@@ -1638,7 +1638,7 @@
       "manual": "Established: {{who}} made this link.",
       "accepted": "Established: checked by another model against both texts.",
       "unknown": "Status unknown: a machine link without a review record. It is not counted as verified.",
-      "reviewed": "Established: the keeper checked both texts in a separate run. Not checked by another model."
+      "reviewed": "Established: Catalyst checked both texts in a separate run. Not checked by another model."
     },
     "none": "No review history is available for this link.",
     "none_manual": "A person made this link directly; there is no review history.",
@@ -1684,7 +1684,7 @@
     "withdrawn_title_other": "{{count}} links removed by the owner"
   },
   "keeper": {
-    "title": "Keeper",
+    "title": "Catalyst",
     "h_connection": "Connection",
     "agent": "Default agent",
     "agent_none": "Not connected",
@@ -1733,9 +1733,9 @@
       "linker": "Linking",
       "reviewer": "Checking"
     },
-    "read_only": "Only the owner can change the keeper settings.",
-    "settings_link": "Keeper settings",
-    "independent_info": "A second model of another family checks the keeper's proposals. Off: the keeper checks them itself, in a separate run.",
+    "read_only": "Only the owner can change the Catalyst settings.",
+    "settings_link": "Catalyst settings",
+    "independent_info": "A second model of another family checks Catalyst's proposals. Off: Catalyst checks them itself, in a separate run.",
     "h_accounts": "Accounts",
     "desc": {
       "claude": "Claude Code: with a Claude subscription or an Anthropic API key.",
@@ -1745,7 +1745,7 @@
       "antigravity": "Antigravity."
     },
     "system": "System login",
-    "system_info": "The program's own sign-in on this computer. For Claude this is the Claude Code subscription: the keeper does not pass ANTHROPIC_API_KEY from the environment.",
+    "system_info": "The program's own sign-in on this computer. For Claude this is the Claude Code subscription: Catalyst does not pass ANTHROPIC_API_KEY from the environment.",
     "active": "Active",
     "use": "Use",
     "login": "Sign in",
@@ -1759,18 +1759,18 @@
     "save": "Save",
     "cancel": "Cancel",
     "remove": "Remove «{{name}}»",
-    "key_info": "The key stays in the vault, is never shown and never goes into a backup. With a key, work is billed to the API, not the subscription.",
+    "key_info": "The key stays in the crystal, is never shown and never goes into a backup. With a key, work is billed to the API, not the subscription.",
     "h_memory": "Memory",
-    "writes": "The keeper may write its own notes",
-    "writes_info": "The keeper saves short conclusions, agreements with you and observations as its own notes and recalls them in conversation and background passes. They appear under «Keeper», and you edit or delete them like any note. It never changes your notes.",
-    "background_info": "Once a day, on the system schedule, the keeper connects new notes and checks its proposals.",
-    "clarity_info": "The keeper proposes fixes for typos and unclear passages; a fix applies only after it is checked.",
+    "writes": "Catalyst may write its own notes",
+    "writes_info": "Catalyst saves short conclusions, agreements with you and observations as its own notes and recalls them in conversation and background passes. They appear under «Catalyst», and you edit or delete them like any note. It never changes your notes.",
+    "background_info": "Once a day, on the system schedule, Catalyst connects new notes and checks its proposals.",
+    "clarity_info": "Catalyst proposes fixes for typos and unclear passages; a fix applies only after it is checked.",
     "pick": "Agent and model",
     "on": "On",
     "refresh_models": "Refresh the model list"
   },
   "titleProposal": {
-    "title": "The keeper suggests a title",
+    "title": "Catalyst suggests a title",
     "use": "Use",
     "accept": "Use the title “{{title}}”",
     "reject": "Keep as is",

@@ -220,7 +220,7 @@ const hotkeyMetrics = (page) =>
     });
   });
 
-/** Настройки → Хранилище: раскрытие «Служебных сведений» не сдвигает раздел (место под полосу зарезервировано). */
+/** Настройки → Кристалл: раскрытие «Служебных сведений» не сдвигает раздел (место под полосу зарезервировано). */
 async function storageShift(page) {
   const body = page.locator(".setwin .setview__body");
   const measure = () =>
@@ -505,7 +505,7 @@ const scenes = {
     await page.waitForTimeout(800);
     await shot(page, "12-settings-my-kinds", { dialogs: await page.getByRole("dialog").count() });
   },
-  // 13. «О хранилище»: каждая вкладка (или раскрываемый раздел); ширина документа и левый край до и после
+  // 13. «О кристалле»: каждая вкладка (или раскрываемый раздел); ширина документа и левый край до и после
   async "13-base"(page) {
     await open(page, "/ui/base", 1500);
     await page.locator("main h1").first().waitFor();
@@ -532,7 +532,7 @@ const scenes = {
     const useTabs = (await tabs.count()) > 0;
     const toggles = useTabs ? tabs : summaries;
     const n = await toggles.count();
-    if (!n) throw new Error("на странице «О хранилище» нет ни вкладок, ни раскрываемых разделов");
+    if (!n) throw new Error("на странице «О кристалле» нет ни вкладок, ни раскрываемых разделов");
     for (let i = 0; i < n; i++) {
       const toggle = toggles.nth(i);
       const label = ((await toggle.textContent()) ?? "").trim();

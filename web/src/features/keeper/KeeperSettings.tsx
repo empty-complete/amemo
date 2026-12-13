@@ -1,4 +1,4 @@
-// «Настройки → Хранитель»: один агент на всё — разговор, связи, их проверка и фоновая работа.
+// «Настройки → Катализ»: один агент на всё — разговор, связи, их проверка и фоновая работа.
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { useConnections } from "../chat/api";

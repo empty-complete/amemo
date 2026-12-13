@@ -16,7 +16,7 @@ const hit = (i: number, author: string) => ({
   author,
 });
 
-test("one author dropdown «Все / Мои / Агентов / Хранителя»; changing it keeps the query", async () => {
+test("one author dropdown «Все / Мои / Агентов / Катализа»; changing it keeps the query", async () => {
   const { router } = await renderWithApp(
     <SearchResults params={p("погрешность")} />,
     "/search?q=погрешность",
@@ -27,7 +27,7 @@ test("one author dropdown «Все / Мои / Агентов / Хранител�
     within(scope)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["Все", "Мои", "Агентов", "Хранителя"]);
+  ).toEqual(["Все", "Мои", "Агентов", "Катализа"]);
   expect(scope).toHaveValue("");
   await userEvent.selectOptions(scope, "keeper");
   await waitFor(() =>
@@ -50,7 +50,7 @@ test("the scope goes to the service, and each row names its author", async () =>
   expect(rows.map((r) => r.querySelector(".search-author")?.textContent)).toEqual([
     "Моя",
     "Агент",
-    "Хранитель",
+    "Катализ",
     "Другой человек",
     "Автор неизвестен",
   ]);
@@ -91,7 +91,7 @@ test("empty Mine offers to search the whole base with the same query", async () 
     http.get("/api/v1/search", () => HttpResponse.json({ ...search, candidate_count: 0, items: [] })),
   );
   const { router } = await renderWithApp(<SearchResults params={p("редкое", "mine")} />, "/search?q=редкое");
-  await userEvent.click(await screen.findByRole("button", { name: "Искать во всей базе" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Искать во всём кристалле" }));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ q: "редкое" }));
   expect(router.state.location.search).not.toHaveProperty("author", "mine");
 });

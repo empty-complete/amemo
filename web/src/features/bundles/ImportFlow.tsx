@@ -25,7 +25,7 @@ type Inspect = {
   };
 };
 
-/** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в базу». */
+/** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». */
 export function ImportFlow() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();

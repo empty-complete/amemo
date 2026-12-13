@@ -27,7 +27,7 @@ test("импорт: проверка → пробный импорт → вли�
   await expect(page.getByRole("region", { name: "Пробный импорт" })).toContainText(
     "Будет: 4 новых, 2 без изменений, 1 изменённых",
   );
-  await page.getByRole("button", { name: "Влить в базу" }).click();
+  await page.getByRole("button", { name: "Влить в кристалл" }).click();
   await expect(page.getByText("Влито. Новых записей: 4")).toBeVisible();
   await page.getByRole("link", { name: "Открыть пункты импорта в проверке" }).click();
   await expect(page).toHaveURL(/\/review/);
