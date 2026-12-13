@@ -31,8 +31,18 @@ from .ids import uuid7
 
 PERSON_PREFIX = "person:"
 SERVICE_PREFIX = "model:amemo-"          # агенты самой программы: их пакеты — без человека
+NAME_MAX = 200                           # знаков в имени для показа
 
 _owner: ContextVar[str | None] = ContextVar("amemo_owner", default=None)
+
+
+class IdentityError(ValueError):
+    """Неверное имя или uid (code bad_request) или uid уже принадлежит другому человеку этого кристалла
+    (identity_taken)."""
+
+    def __init__(self, message: str, *, code: str = "bad_request"):
+        super().__init__(message)
+        self.code = code
 
 
 def current() -> str | None:
@@ -112,3 +122,53 @@ def upgrade(conn: psycopg.Connection) -> None:
             ensure(conn, agent)
         conn.execute("UPDATE changeset cs SET person = p.uid FROM person p "
                      "WHERE p.agent = cs.agent AND cs.person IS NULL")
+
+
+def show(conn: psycopg.Connection, agent: str) -> dict:
+    """{uid, name, agent} человека agent в этом кристалле; строки ещё нет — она создаётся (uid рождается здесь)."""
+    with conn.transaction():
+        uid = ensure(conn, agent)
+        name = conn.execute("SELECT name FROM person WHERE uid = %s", (uid,)).fetchone()[0]
+    return {"uid": str(uid), "name": name, "agent": agent}
+
+
+def rename(conn: psycopg.Connection, agent: str, name) -> dict:
+    """Имя для показа человека agent: непустое, без управляющих знаков, не длиннее NAME_MAX; пробелы по краям
+    отбрасываются."""
+    text = name.strip() if isinstance(name, str) else ""
+    if not text or len(text) > NAME_MAX or not text.isprintable():
+        raise IdentityError(f"the name {name!r}: 1 to {NAME_MAX} printable characters are required")
+    with conn.transaction():
+        uid = ensure(conn, agent)
+        conn.execute("UPDATE person SET name = %s WHERE uid = %s", (text, uid))
+    return show(conn, agent)
+
+
+def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
+    """uid человека agent — тот, что у него уже есть в другом кристалле; ссылки пакетов обновляются сами
+    (ON UPDATE CASCADE). uid, известный здесь только по перенесённым записям (строка без агента), — это и есть он:
+    та строка уступает место. uid другого человека этого кристалла — IdentityError identity_taken."""
+    try:
+        new = uuid.UUID(str(uid).strip())
+    except ValueError:
+        raise IdentityError(f"{uid!r} is not a UUID") from None
+    with conn.transaction():
+        mine = ensure(conn, agent)
+        if mine != new:
+            row = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (new,)).fetchone()
+            if row is not None and row[0] is not None:
+                raise IdentityError(f"the id {new} already belongs to {row[0]} in this base", code="identity_taken")
+            if row is not None:
+                conn.execute("DELETE FROM person WHERE uid = %s", (new,))
+            conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))
+    return show(conn, agent)
+
+
+def register(conn: psycopg.Connection, people: Iterable[dict | None]) -> None:
+    """Люди перенесённых записей ({uid, name}): новый uid — строкой без агента; известный uid не трогается."""
+    known: dict[str, str | None] = {}
+    for p in people:
+        if p:
+            known.setdefault(str(p["uid"]), p.get("name"))
+    for uid, name in sorted(known.items()):
+        conn.execute("INSERT INTO person (uid, name) VALUES (%s, %s) ON CONFLICT (uid) DO NOTHING", (uid, name))

@@ -70,3 +70,34 @@ def test_prepare_fills_people_and_changesets_once(kb):
     db.prepare(kb)
     assert (kb.execute("SELECT * FROM person ORDER BY uid").fetchall(),
             kb.execute("SELECT id, person FROM changeset ORDER BY id").fetchall()) == snapshot
+
+
+def test_show_rename_and_adopt(kb):
+    cs = write(kb, "Анкер М10", ANN)
+    shown = identity.show(kb, ANN)
+    assert shown["name"] == "ann" and shown["agent"] == ANN
+    assert identity.rename(kb, ANN, "  Анна  ")["name"] == "Анна"
+    other = str(ids.uuid7())
+    assert identity.adopt(kb, ANN, other) == {"uid": other, "name": "Анна", "agent": ANN}
+    assert person_of(kb, cs) == uuid.UUID(other)                                  # ссылки пакетов — каскадом
+    assert identity.adopt(kb, ANN, other)["uid"] == other                          # повтор ничего не меняет
+
+
+def test_adopt_refuses_an_id_of_another_person(kb):
+    write(kb, "Анкер", BOB)
+    taken = identity.find(kb, BOB)["uid"]
+    with pytest.raises(identity.IdentityError, match="belongs to person:bob") as e:
+        identity.adopt(kb, ANN, taken)
+    assert e.value.code == "identity_taken"
+    with pytest.raises(identity.IdentityError, match="not a UUID"):
+        identity.adopt(kb, ANN, "anna")
+    with pytest.raises(identity.IdentityError, match="name"):
+        identity.rename(kb, ANN, "   ")
+
+
+def test_adopt_takes_the_id_known_from_moved_records(kb):
+    """Анна уже приходила сюда подборкой со своей машины: её uid известен без агента — adopt его и берёт."""
+    known = str(ids.uuid7())
+    identity.register(kb, [{"uid": known, "name": "Анна"}])
+    assert identity.adopt(kb, ANN, known)["uid"] == known
+    assert kb.execute("SELECT count(*) FROM person WHERE uid = %s", (known,)).fetchone()[0] == 1

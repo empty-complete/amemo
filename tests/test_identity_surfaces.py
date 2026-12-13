@@ -5,7 +5,9 @@ import uuid
 
 import anyio
 
-from amemo import identity
+from amemo import cli, identity, ids, records
+from amemo.records import Item
+from test_cli import js
 from test_mcp import _open, _tool, call, connect, http  # noqa: F401 — http — фикстура
 from test_service_core import tokens_file
 from test_service_write import batch, fact, post_submit
@@ -68,3 +70,30 @@ def test_cli_model_writes_for_the_owner(run, kb, tmp_path):
     assert code in (0, 5), err
     [(person,)] = kb.execute("SELECT person FROM changeset WHERE agent = 'model:cli'").fetchall()
     assert person == owner_uid(kb)
+
+
+def test_amemo_identity_show_name_adopt(run, kb):
+    code, out, _ = run("identity", "--json")
+    assert code == 0 and js(out)["agent"] == PERSON and js(out)["name"] == "ann"
+    code, out, _ = run("identity", "--name", "Анна", "--json")
+    assert code == 0 and js(out)["name"] == "Анна"
+    born = str(ids.uuid7())
+    code, out, _ = run("identity", "adopt", born, "--json")
+    assert code == 0 and js(out)["uid"] == born
+    code, out, _ = run("identity")
+    assert code == 0 and "Анна (person:ann)" in out and born in out
+
+
+def test_amemo_identity_refuses_a_taken_id_and_a_model(run, kb):
+    records.commit(kb, [Item("atom", {"kind": "fact", "label": {"ru": "Боб"}, "summary_plain": {"ru": "Боб"}})],
+                   agent="person:bob")
+    code, _, err = run("identity", "adopt", identity.find(kb, "person:bob")["uid"])
+    assert code == 6 and "person:bob" in err
+    code, _, err = run("identity", "--name", "Модель", "--agent", "model:x")
+    assert code == 2 and "only a person" in err
+
+
+def test_amemo_identity_help_is_english(capsys, tmp_path):
+    assert cli.main(["identity", "--help"], env={"HOME": str(tmp_path), "AMEMO_LANG": "ru"}) == 0
+    out, err = capsys.readouterr()
+    assert err == "" and "adopt" in out and "--name" in out and "--json" in out
