@@ -244,7 +244,7 @@ amemo --version
 
 The command is `%USERPROFILE%\.local\bin\amemo.exe`; `uv tool update-shell` puts that folder on PATH for new shells.
 
-## 5. Create the base
+## 5. Create the crystal
 
 ```bash
 amemo init --dsn 'postgresql://amemo:GENERATED_PASSWORD@127.0.0.1:PORT/amemo'

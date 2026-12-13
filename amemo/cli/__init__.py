@@ -61,7 +61,7 @@ def parser() -> argparse.ArgumentParser:
 
     shared = common()
     ap = _Parser(prog=PROG, parents=[shared],
-                 description="Write and find notes, explore their connections and manage your amemo vault.",
+                 description="Write and find notes, explore their connections and manage your amemo crystal.",
                  epilog="Exit codes: 0 success, 1 environment error, 2 invalid command, 3 ambiguous match, "
                         "4 not found, 5 validation failed, 6 conflict.")
     ap.add_argument("--version", action="version", version=f"{PROG} {__version__}")

@@ -88,7 +88,7 @@ class PluginReport:
 
 def manifest() -> dict:
     return {"name": NAME, "displayName": "amemo", "version": __version__,
-            "description": "Shared memory with sourced claims: search, read and propose records in your amemo base "
+            "description": "Shared memory with sourced claims: search, read and propose records in your amemo crystal "
                            "through the local MCP server; hooks bring relevant records into each session.",
             "author": {"name": "amemo"}, "license": "MIT", "homepage": HOMEPAGE}
 

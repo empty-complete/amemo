@@ -45,7 +45,7 @@ OVERRIDES = ("AMEMO_DSN", "AMEMO_DATA", "AMEMO_STATE", "AMEMO_BACKUPS", "AMEMO_P
 
 
 def register(sub, shared) -> None:
-    p = add(sub, shared, "setup", "Set up local PostgreSQL, amemo.toml, the base, search and agents.",
+    p = add(sub, shared, "setup", "Set up local PostgreSQL, amemo.toml, the crystal, search and agents.",
             run_setup)
     p.add_argument("--pg-bin", metavar="DIR", type=Path, required=True,
                    help="PostgreSQL 18+ binaries with pgvector (initdb, pg_ctl, postgres)")
@@ -282,7 +282,7 @@ def run_setup(ctx, args) -> int:
         stage("agents", "done")
 
     def text(r):
-        lines = [f"amemo is ready: base {r['base_id']}, PostgreSQL at 127.0.0.1:{r['port']}",
+        lines = [f"amemo is ready: crystal {r['base_id']}, PostgreSQL at 127.0.0.1:{r['port']}",
                  *(f"  {s}" for s in r["steps"]), f"  File store: {r['store']}"]
         if r["embed"]:
             lines.append(f"  Semantic search: {r['embed']['model']['name']}")

@@ -35,7 +35,7 @@ The HTTP service, CLI and MCP server build on these same functions (see the [roa
   as the rule behind them is not visible. A model's own estimate goes in `confidence`
   (0 to 1); a person's record has none.
 - **Hub groundwork** — every database has a stable `base_id`; atoms imported
-  from another base carry `provenance.origin_base`.
+  from another crystal carry `provenance.origin_base`.
 
 ## Search
 
@@ -186,7 +186,7 @@ before it is unpacked: names, symbolic links, total size, number of entries and 
 overwrites, and runs in one transaction:
 
 - a record the database does not have is created with the same id; its `provenance` tells the
-  origin base, the hash of the original revision and the original agent;
+  origin crystal, the hash of the original revision and the original agent;
 - a record the database has already seen (any local revision with the same body) is left alone,
   so importing the same bundle twice does nothing;
 - a record that differs gets a new `pending` revision and a review item with reason `imported`;
@@ -225,7 +225,7 @@ level 1 report. The returned `Imported` also carries `changeset_id`, `queued` an
 
 - **Folders** (`amemo.folders`) sort records for people; a folder is a path like `Projects/Alpha`
   and is not part of a revision. The registry holds the folders (`create`, `delete`, `rename`;
-  a new base gets four: Projects, Areas, Resources, Archive); `move(conn, ref, folder, agent=...)`
+  a new crystal gets four: Projects, Areas, Resources, Archive); `move(conn, ref, folder, agent=...)`
   moves a record without a new revision and logs the move; `tree(conn)` returns the tree
   with counts (a record in `a/b` counts in `a` too) and the number of records with no folder.
   `lookup.get` shows the record's `folder`.

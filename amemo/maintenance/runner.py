@@ -35,19 +35,19 @@ LABELS = {
     "done": "The pass finished.",
     "failed": "The pass failed; the interval will be read again next time.",
     "skipped": "The pass was skipped; the interval will be read again next time.",
-    "refused": "The pass did not start: the keeper's connection needs attention.",
+    "refused": "The pass did not start: the Catalyst connection needs attention.",
     "paused": "Paused by the owner; nothing ran.",
     "lease_held": "Another pass holds the lease; nothing ran.",
     "running": "A pass is running.",
 }
 REASONS = {
-    "agent_not_connected": "Connect the keeper in Settings > Keeper.",
+    "agent_not_connected": "Connect Catalyst in Settings > Catalyst.",
     "disabled": "Background maintenance is turned off.",
     "same_model": "Checking by another model is on, but both roles use the same model; choose another model.",
     "model_unattested": "Checking by another model needs both models confirmed by their runs (Claude Code or the "
                         "OpenAI API). Proposals wait.",
     "model_unpinned": "An exact model ID is required, not an alias such as opus.",
-    "executor_unsupported": "Choose an agent from the list in Settings > Keeper.",
+    "executor_unsupported": "Choose an agent from the list in Settings > Catalyst.",
     "executor_incompatible": "Update this client to a version with the required standalone protocol.",
     "executor_missing": "The agent client is not installed or not on PATH.",
     "reviewer_unavailable": "The check did not run; proposals wait for the next pass.",

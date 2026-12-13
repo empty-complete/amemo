@@ -64,7 +64,7 @@ def run_list(ctx, args) -> int:
 def run_restore(ctx, args) -> int:
     from ... import backup
 
-    _person_only(ctx, "restores a base from a copy")
+    _person_only(ctx, "restores a crystal from a copy")
     source = Path(args.source)
     objects = Path(args.objects) if args.objects else (ctx.settings.data if source.is_dir() else None)
     done = backup.restore(source, ctx.dsn(), objects_root=objects)
