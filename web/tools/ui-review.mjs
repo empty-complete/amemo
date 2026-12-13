@@ -748,6 +748,45 @@ const scenes = {
     await page.locator(".props .crylabel").waitFor();
     await shot(page, "33-crystal-record");
   },
+  // 34. настройки «Кристаллы»: список, подсказка у «Влить», создание в строке, имя занято, подтверждение вливания
+  async "34-crystal-settings"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    const list = page.locator(".crylist");
+    await list.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "34-crystals-list");
+    const obsidian = page.locator(".cryrow__item").filter({ hasText: "Obsidian" });
+    if (!phone) {
+      await obsidian.getByRole("button", { name: t("crystals.merge") }).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "34-crystals-merge-tip", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    }
+    await page.getByRole("button", { name: t("crystals.create") }).click();
+    const field = page.locator(".cryrow__field");
+    await field.fill("Чтение");
+    await shot(page, "34-crystals-create");
+    await field.fill("obsidian");
+    await page.locator(".cryrow__error").waitFor();
+    await shot(page, "34-crystals-taken", { error: await box(page.locator(".cryrow__error")) });
+    await field.press("Escape");
+    await obsidian.getByRole("button", { name: t("crystals.rename") }).click();
+    await page.locator(".cryrow__field").fill("Obsidian · заметки");
+    await shot(page, "34-crystals-rename");
+    await page.locator(".cryrow__field").press("Escape");
+    await obsidian.getByRole("button", { name: t("crystals.merge") }).click();
+    await page.locator(".crymerge").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "34-crystals-merge-dialog", { dialog: await box(page.locator(".crymerge")) });
+    await page.getByRole("button", { name: t("crystals.cancel") }).click();
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };

@@ -87,3 +87,158 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Settings «Кристаллы» (CrystalRow): name, «основной», the count, rename and merge; the row edits in place */
+.crystals-set {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.crystals-set__intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.crylist {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.cryrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  min-width: 0;
+  min-height: 49px;
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+  color: var(--foreground);
+}
+.cryrow__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.cryrow__name {
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.cryrow__badge {
+  flex-shrink: 0;
+  padding: 0 var(--s-xs);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.cryrow__acts {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.cryrow__count {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.cryrow__first {
+  margin-left: var(--s-xs);
+}
+.cryrow--edit {
+  justify-content: flex-start;
+  gap: var(--s-xs);
+}
+.cryrow__field {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--s-xs);
+  border: 2px solid var(--focus);
+  border-radius: 6px;
+  background: var(--field-background);
+  color: var(--field-foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 20px;
+  outline: none;
+}
+.cryrow__error {
+  margin: var(--s-xs) 0 0;
+  color: var(--danger);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.crystals-set__status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+  padding-top: var(--s-2xs);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.crystals-set__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs) var(--s-xs);
+  padding-top: var(--s-2xs);
+}
+
+/* merge confirmation (N-06): 460 wide; on a phone the buttons stack, the confirm one first */
+.modal.crymerge {
+  width: min(460px, calc(100% - 2 * var(--s-lg)));
+}
+.crymerge__text {
+  color: var(--muted) !important;
+}
+.crymerge__target {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.crymerge__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  color: var(--ink-2) !important;
+  font-size: var(--t-meta) !important;
+  line-height: 18px;
+}
+.crymerge__warn svg {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+.crymerge__error {
+  color: var(--danger) !important;
+  font-size: var(--t-meta) !important;
+}
+.crymerge__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  padding-top: var(--s-2xs);
+}
+@media (max-width: 40rem) {
+  .crymerge__actions {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+  }
+}

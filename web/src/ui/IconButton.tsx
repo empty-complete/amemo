@@ -1,6 +1,6 @@
 // Кнопка-значок с подсказкой (спецификация макета: IconButton 32×32 и Tooltip). Подсказка — тот же текст, что
 // и aria-label; всплывает при наведении и при фокусе с клавиатуры, под кнопкой.
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Button, type ButtonProps, Tooltip, type TooltipProps, TooltipTrigger } from "react-aria-components";
 import { Icon, type IconName } from "./icons";
 import "./ui.css";
@@ -19,6 +19,7 @@ export function IconButton({
   className?: string;
   placement?: TooltipProps["placement"];
   children?: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 } & Omit<ButtonProps, "className" | "children" | "aria-label">) {
   return (
     <Tip text={label} placement={placement}>
