@@ -12,10 +12,10 @@ from . import add
 
 
 def register(sub, shared) -> None:
-    p = add(sub, shared, "identity", "Show or change the person of this base: permanent id and display name.",
+    p = add(sub, shared, "identity", "Show or change the person of this crystal: permanent id and display name.",
             run_identity)
     p.add_argument("what", nargs="?", choices=("adopt",), metavar="adopt",
-                   help="adopt UID — take the id this person already has in another base")
+                   help="adopt UID — take the id this person already has in another crystal")
     p.add_argument("uid", nargs="?", metavar="UID", help="the person id to adopt")
     p.add_argument("--name", help="set the display name")
 
@@ -26,7 +26,7 @@ def run_identity(ctx, args) -> int:
     if args.what == "adopt" and args.uid is None:
         raise CliError("amemo identity adopt: the UID is required", exit=USAGE, code="usage")
     if (args.what is not None or args.name is not None) and not ctx.is_person:
-        raise CliError(f"only a person (person:) changes the identity of the base, not {ctx.agent}", exit=USAGE,
+        raise CliError(f"only a person (person:) changes the identity of the crystal, not {ctx.agent}", exit=USAGE,
                        code="forbidden")
     owner = ctx.settings.agent
     conn = ctx.connect()
