@@ -31,7 +31,7 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from .. import api, db, drafts, embed, lang, speech, updates
+from .. import api, db, drafts, embed, identity, lang, speech, updates
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
 from . import problems, session, timing
@@ -256,13 +256,23 @@ async def _updates(updater: updates.Updater) -> None:
 @contextlib.contextmanager
 def connection(request: Request):
     """Соединение из пула службы на время запроса: with connection(request) as conn. На то же время — язык вызова
-    по Accept-Language (amemo.lang.using): подписи ответов операций api — на нём, с заменой на другой слот."""
+    по Accept-Language (amemo.lang.using): подписи ответов операций api — на нём, с заменой на другой слот, — и
+    владелец вызова (amemo.identity.using, owner): для кого пишет модель этого запроса."""
     language = lang.from_header(request.headers.get("accept-language"))
     with contextlib.ExitStack() as stack:
         with timing.phase("pool"):                # ожидание соединения пула — отдельная фаза журнала медленных запросов
             conn = stack.enter_context(request.app.state.pool.connection())
         stack.enter_context(lang.using(language))
+        stack.enter_context(identity.using(owner(request)))
         yield conn
+
+
+def owner(request: Request) -> str | None:
+    """Для кого пишет модель запроса (amemo.identity): в локальной службе — человек службы (Settings.agent); запрос по
+    токену общей службы или ключу прогона обслуживания — ни для кого (человека у токена пока нет)."""
+    if getattr(request.state, "token", None):
+        return None
+    return request.app.state.settings.agent
 
 
 def provider(request: Request) -> embed.EmbeddingProvider | None:
