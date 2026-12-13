@@ -730,16 +730,16 @@ textarea.fld {
   border-color: var(--separator);
   background: var(--field-background);
 }
-/* «Сохранено на устройстве» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая */
+/* «Сохранено на устройстве» — в строке кнопок, перед «Запомнить»: появляется, ничего не сдвигая; в тесной строке
+   переносится между словами (две строки мелкого текста не выше кнопки), но не обрезается */
 .quick__saved {
   align-self: center;
   min-width: 0;
   margin-left: auto;
-  overflow: hidden;
   color: var(--muted);
   font-size: var(--t-meta);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  text-align: end;
 }
 .quick__foot .quick__saved + .pillbtn {
   margin-left: 0;
