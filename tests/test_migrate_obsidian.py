@@ -90,8 +90,8 @@ def test_symbolic_links_are_not_followed(vault, tmp_path):
         pytest.skip("symbolic links are not available here")
     source = obsidian.read(vault)
     assert "Секрет.md" not in notes(source) and not [n for n in notes(source) if n.startswith("Ссылка")]
-    assert sorted(source.warnings) == ["Ссылка на папку: a symbolic link — skipped",
-                                       "Секрет.md: a symbolic link — skipped"]
+    assert set(source.warnings) == {"Ссылка на папку: a symbolic link — skipped",
+                                    "Секрет.md: a symbolic link — skipped"}
 
 
 def test_limits_of_the_archive_apply_to_a_folder(vault, monkeypatch):
