@@ -52,7 +52,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
-from . import attachments, canon, search, verbatim
+from . import attachments, canon, identity, search, verbatim
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -158,16 +158,21 @@ def _require_autocommit(conn: psycopg.Connection) -> None:
 
 
 def _ensure_agent(conn: psycopg.Connection, agent: str) -> None:
+    """Строка агента и его человека (amemo.identity: он сам или владелец, для которого пишет модель) — до блокировок
+    записей: первый пакет нового человека не встанет в тупик с его же решением проверки."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+    identity.for_changeset(conn, agent)
 
 
 def _new_changeset(conn, *, agent, activity, reason, state, check_report, at) -> uuid.UUID:
     if activity is not None and conn.execute("SELECT 1 FROM activity WHERE id = %s", (activity,)).fetchone() is None:
         raise RecordError(f"no such activity {activity}")
+    person = identity.for_changeset(conn, agent, activity)       # человек пакета — только здесь
     cs = uuid7()
-    conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                 (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at))
+    conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at, person) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                 (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at,
+                  person))
     return cs
 
 
