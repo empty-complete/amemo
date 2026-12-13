@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, identity, link_review, notes_md, verbatim
+from . import attachments, crystals, identity, link_review, notes_md, verbatim
 from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
@@ -319,6 +319,23 @@ def session(conn: psycopg.Connection, *, agent: str, can_write: bool, provider=N
 
 # --- поиск ---
 
+def _crystal(conn: psycopg.Connection, value) -> uuid.UUID | None:
+    """Crystal filter or place of new records (amemo.crystals): None and an empty string — none (every crystal,
+    or the main one for writing); not a UUID — BadRequest; no such crystal — CrystalError not_found (404)."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        crystal_id = value
+    else:
+        try:
+            crystal_id = uuid.UUID((_str(value, "crystal") or "").strip())
+        except ValueError:
+            raise BadRequest(f"crystal {value!r}: the UUID of a crystal is required (GET /crystals)") from None
+    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal_id,)).fetchone() is None:
+        raise crystals.CrystalError(f"no crystal {crystal_id}", code="not_found")
+    return crystal_id
+
+
 def _author(value) -> str:
     """Scope all / mine / agents / keeper / ai (amemo.authorship); None and an empty string — all."""
     return _enum(value, "author", authorship.SCOPES, default="all")
@@ -355,22 +372,25 @@ def thought_suggestions(conn: psycopg.Connection, text) -> list[dict]:
 
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
            limit=None, provider=None, activity: uuid.UUID | None = None, about=None, author=None,
-           owner: str | None = None) -> dict:
+           owner: str | None = None, crystal=None) -> dict:
     """SearchResult рецепта exact_fact; выдача пишется в retrieval от имени agent (activity — задача сессии MCP:
     находки этой выдачи сессия потом отмечает helpful). Если provider не может посчитать вектор запроса, смысловой
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
     и полнотекстовый канал отвечают и так.
 
     author — all / mine / agents / keeper / ai: whose records to search, relative to owner (the person of the base); the scope is
-    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class."""
+    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class.
+    crystal — only records of this crystal (amemo.crystals), the same way; None — every crystal."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
     scope = _author(author)
+    crystal = _crystal(conn, crystal)
     result = recipes.exact_fact(
         conn, private.strip(q), agent=agent, activity=activity,
         limit=_int(limit, "limit", low=1, high=100, default=10),
         kind=_record_kinds(conn, target, kind, entity_class), statuses=_statuses(status), provider=provider,
-        on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner)
+        on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner,
+        crystal=crystal)
     return _derived_groups(conn, _search_result(conn, result, owner))
 
 
@@ -410,12 +430,13 @@ def _object(conn: psycopg.Connection, about) -> uuid.UUID | None:
 
 
 def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=None, provider=None,
-            activity: uuid.UUID | None = None, author=None, owner: str | None = None) -> dict:
+            activity: uuid.UUID | None = None, author=None, owner: str | None = None, crystal=None) -> dict:
     """SearchResult рецепта similar — по ссылке на запись (ref) или по тексту (q), ровно одно из двух. Без вектора
     запроса похожие по тексту ищет полнотекстовый канал (semantic: unavailable), как у search."""
     if (ref in (None, "")) == (q in (None, "")):
         raise BadRequest("similar: exactly one of ref (atm:/ent:) or q (text) is required")
     scope = _author(author)
+    crystal = _crystal(conn, crystal)
     if ref not in (None, ""):
         query = _ref(ref)
     else:
@@ -424,7 +445,8 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
             raise BadRequest("q: records similar to a record are searched by ref, not by the text atm:/ent:")
     result = recipes.similar(conn, query, agent=agent, activity=activity,
                              limit=_int(limit, "limit", low=1, high=100, default=10), provider=provider,
-                             on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner)
+                             on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner,
+                             crystal=crystal)
     return _search_result(conn, result, owner)
 
 
@@ -432,6 +454,7 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
     items = result["items"]
     labels = _labels(conn, [item["ref"] for item in items])
     authors = authorship.classes(conn, [item["ref"] for item in items], owner)
+    places = crystals.of_records(conn, [item["ref"] for item in items])
     about = _current_about(conn, items)
     about_labels = _labels(conn, [ref for refs in about.values() for ref in refs])
     hits = []
@@ -443,6 +466,8 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
             hit["kind"] = label["kind"]
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
         hit["author"] = authors[item["ref"]]
+        if item["ref"] in places:
+            hit["crystal"] = places[item["ref"]]
         hit["score"] = item["score"]
         hit["matches"] = [{"channel": m["channel"], "rank": m["rank"], "source_rank": m["source_rank"]}
                           for m in item["matches"]]
@@ -520,7 +545,7 @@ def folder_tree(conn: psycopg.Connection) -> dict:
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
-                cursor=None, nested=None, target=None, author=None, owner: str | None = None) -> dict:
+                cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None) -> dict:
     """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
     author — all / mine / agents / keeper / ai relative to owner, in the query itself (recent Mine before a search query); every
     summary has its author class."""
@@ -534,7 +559,8 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                tag=[t for t in tags if t] or None, about=about or None,
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
-                               cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner)
+                               cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
+                               crystal=_crystal(conn, crystal))
     authors = authorship.classes(conn, [item["ref"] for item in page["items"]], owner)
     return {"items": [{**item, "author": authors[item["ref"]]} for item in _summaries(conn, page["items"])],
             "next_cursor": page["next_cursor"], "total": page["total"]}
@@ -592,6 +618,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
+        "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
         "attachments": attachments.views(conn, payload.get("attachments") or []),
@@ -706,14 +733,16 @@ def history(conn: psycopg.Connection, ref) -> dict:
     return _changes(conn, recipes.what_changed(conn, ref=_ref(ref)))
 
 
-def changes(conn: psycopg.Connection, *, since=None, until=None, who=None, limit=None) -> dict:
-    """ChangesResult по базе за [since, until): самые новые limit событий, по времени."""
+def changes(conn: psycopg.Connection, *, since=None, until=None, who=None, limit=None, crystal=None) -> dict:
+    """ChangesResult по базе за [since, until): самые новые limit событий, по времени; crystal — только события
+    записей этого кристалла (у связи — оба конца)."""
     since, until = _moment(since, "since"), _moment(until, "until")
     if since is not None and until is not None and since >= until:
         raise BadRequest("since must be strictly earlier than until")
     return _changes(conn, recipes.what_changed(conn, since=since, until=until,
                                                who=_enum(who, "who", WHO, default="all"),
-                                               limit=_int(limit, "limit", low=1, high=500, default=100)))
+                                               limit=_int(limit, "limit", low=1, high=500, default=100),
+                                               crystal=_crystal(conn, crystal)))
 
 
 HIDDEN_EVENT_FIELDS = ("content_hash", "previous_content_hash")      # служебные хэши тела — не для экрана
@@ -848,7 +877,7 @@ def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
 
 
 def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project=None, rels=None,
-          status=None, tag=None, kind=None, folder=None, owner: str | None = None) -> dict:
+          status=None, tag=None, kind=None, folder=None, owner: str | None = None, crystal=None) -> dict:
     """GraphResult. С ref — узлы recipes.around_entity до depth шагов (не больше limit, ближние раньше дальних)
     и все текущие рёбра между ними с учётом rels. Без ref — recipes.overview: обзор базы по degree, project —
     атомы проекта и связанные с ними сущности. limit="all" — полный обзор, включая изолированные узлы.
@@ -856,7 +885,8 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
 
     project — только для обзора: с ref он проверяется, но окрестность не сужает (небо шлёт его и при выбранном
     центре); depth без ref — так же. tag (все сразу), kind и folder — фильтры обзора (небо на главной), как у списка
-    записей; с ref они проверяются, но окрестность не сужают."""
+    записей; с ref они проверяются, но окрестность не сужают. crystal — только узлы этого кристалла и в обзоре, и в
+    окрестности (сама запись ref — всегда): ребро к атому другого кристалла тогда не видно."""
     depth = _int(depth, "depth", low=1, high=3, default=1)
     if limit == "all":
         if ref not in (None, ""):
@@ -872,14 +902,16 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     kinds, folder = _codes(kind, "kind"), _str(folder, "folder")
     if folder not in (None, "", folders.NO_FOLDER):
         folder = folders.check(folder)
+    crystal = _crystal(conn, crystal)
     if ref is None or ref == "":
         # предел — в самом запросе: степень, порядок и обрезка считаются в базе
         found = recipes.overview(conn, limit=limit, project=project, statuses=statuses, rels=rels,
-                                 tags=[t for t in tags if t], kinds=kinds, folder=folder or None)
+                                 tags=[t for t in tags if t], kinds=kinds, folder=folder or None, crystal=crystal)
         start = None
     else:
         # предел — в самом обходе: граф глубины 3 не обходится целиком ради ближних узлов
-        found = recipes.around_entity(conn, _ref(ref), depth=depth, rels=rels, statuses=statuses, limit=limit)
+        found = recipes.around_entity(conn, _ref(ref), depth=depth, rels=rels, statuses=statuses, limit=limit,
+                                      crystal=crystal)
         start = found["start"]
     nodes = found["nodes"]
     kept = {node["ref"] for node in nodes}
@@ -891,6 +923,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
         raise RuntimeError("full graph overview did not return every ranked node")
     labels = _labels(conn, kept)
     authors = authorship.classes(conn, kept, owner)
+    places = crystals.of_records(conn, kept)
     families = vocab.families(conn)
     out_nodes = []
     for node in nodes:
@@ -900,7 +933,8 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
                           "family": family, "status": node["status"],
                           **({"depth": node["depth"]} if "depth" in node else {}),
                           "pending": node["pending"], "degree": node["degree"],
-                          "author": authors[node["ref"]]})
+                          "author": authors[node["ref"]],
+                          **({"crystal": places[node["ref"]]} if node["ref"] in places else {})})
     edges = [{"src": edge["src"], "dst": edge["dst"], "rel": edge["rel"], "confidence": edge["confidence"]}
              for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
     return {"ref": start, "nodes": out_nodes, "edges": edges, "truncated": found["truncated"],
@@ -1237,7 +1271,17 @@ def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:
     if not isinstance(agent, str) or not agent.startswith("person:"):
         raise Forbidden(f"only a person (person:) changes the name of the crystal, not {agent}: everyone who works "
                         f"with the crystal sees the name")
-    db.set_base_name(conn, _str(name, "name"))
+    name = _str(name, "name")
+    main = crystals.main_id(conn)
+    if main is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s", (main,)).fetchone() is not None:
+        # одно имя у базы и основного кристалла: переименование основного пишет и meta.base_name, и журнал
+        try:
+            value = crystals.clean_name(name, "crystal name")
+        except ValueError as e:
+            raise db.BaseNameError(str(e)) from None
+        crystals.rename(conn, main, value, agent=agent)
+    else:
+        db.set_base_name(conn, name)
     return base(conn)
 
 
@@ -1314,6 +1358,53 @@ def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str) -> dic
                                   f"existing folders, a new one is created by a person", code="not_found")
     moved = folders.move_many(conn, refs, folder, agent=agent)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
+
+
+# --- кристаллы ---
+
+def _person_crystals(agent: str, what: str) -> None:
+    """Кристаллы меняет только человек (спецификация: все действия — владелец); модель их не создаёт и не вливает."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) {what}, not {agent}")
+
+
+def crystal_list(conn: psycopg.Connection) -> dict:
+    """CrystalList: действующие кристаллы, основной первым; читает любой."""
+    return {"crystals": crystals.listing(conn)}
+
+
+def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:
+    """Crystal: новый кристалл; имя занято — CrystalError exists (409)."""
+    _person_crystals(agent, "creates crystals")
+    if not isinstance(name, str):
+        raise BadRequest("name: the name of the crystal is required")
+    return crystals.create(conn, name, agent=agent)
+
+
+def crystal_rename(conn: psycopg.Connection, crystal_id, name, *, agent: str) -> dict:
+    """Crystal после переименования (и основного); влитый — CrystalError retired (409)."""
+    _person_crystals(agent, "renames crystals")
+    if not isinstance(name, str):
+        raise BadRequest("name: the new name of the crystal is required")
+    return crystals.rename(conn, crystal_id, name, agent=agent)
+
+
+def crystal_move(conn: psycopg.Connection, crystal_id, refs, *, agent: str) -> dict:
+    """CrystalMoved: записи refs — в кристалл одной транзакцией; moved — по записи {ref, from, to, moved}, count —
+    сколько переехало."""
+    _person_crystals(agent, "moves records between crystals")
+    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
+        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    moved = crystals.move(conn, crystal_id, [_ref(r, "refs") for r in refs], agent=agent)
+    return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
+
+
+def crystal_merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
+    """CrystalMerged: все записи кристалла — в into, сам он закрыт; основной — CrystalError main (409)."""
+    _person_crystals(agent, "merges crystals")
+    if not isinstance(into, str):
+        raise BadRequest("into: the id of the crystal to merge into is required")
+    return crystals.merge(conn, crystal_id, into, agent=agent)
 
 
 # --- очередь проверки ---
@@ -1872,17 +1963,25 @@ def _no_forged_origin(payload, record_id, where: str) -> None:
 
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
-           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None) -> dict:
+           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
-    lock of the key. A rejected batch stores no receipt (its rejected changeset is still kept)."""
+    lock of the key. A rejected batch stores no receipt (its rejected changeset is still kept).
+
+    crystal — the crystal of the new records of the batch (amemo.crystals); None — the main one. It is checked
+    before the batch: no such crystal — CrystalError not_found, a merged one — retired."""
+    crystal = _crystal(conn, crystal)
+    if crystal is not None:
+        crystals.require_active(conn, crystal)
     if client_key is None:
         return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                       activity=activity, provider=provider)
+                       activity=activity, provider=provider, crystal=crystal)
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
-    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason},
+    # the crystal is part of the batch only when given: digests of receipts written before it stay the same
+    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason,
+                                        **({"crystal": str(crystal)} if crystal is not None else {})},
                                        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     rejected = None
     with conn.transaction():
@@ -1895,7 +1994,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             return {**row[2], "replayed": True}
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                             activity=activity, provider=provider)
+                             activity=activity, provider=provider, crystal=crystal)
         except CheckRejected as e:
             rejected = e
         else:
@@ -1907,7 +2006,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
 
 
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
-            reason=None, activity: uuid.UUID | None = None, provider=None) -> dict:
+            reason=None, activity: uuid.UUID | None = None, provider=None,
+            crystal: uuid.UUID | None = None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?}], links — тела связей, reason — причина пакета. Строки тел и reason
@@ -1957,7 +2057,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
-                          provider=provider, on_semantic_error="skip")
+                          provider=provider, on_semantic_error="skip", crystal=crystal)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]
@@ -2322,11 +2422,15 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
 
 
 def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upload_id, *, agent: str, owner: str,
-                  trust=None, dry_run=None, can_write: bool = True, docs: Path | None = None) -> dict:
+                  trust=None, dry_run=None, can_write: bool = True, docs: Path | None = None, crystal=None) -> dict:
     """Imported: bundle.import_ своей загрузки. dry_run по умолчанию — да (план без записи). Настоящий импорт
     вливает только человек: он решает, чему из чужой базы верить; модель смотрит план (dry_run) — Forbidden (403).
-    Вход только для чтения (can_write=False) смотрит план, настоящий импорт — ReadOnly (403 read_only)."""
+    Вход только для чтения (can_write=False) смотрит план, настоящий импорт — ReadOnly (403 read_only).
+    crystal — кристалл новых записей (и заметок Markdown); None — основной."""
     dry = _bool(dry_run, "dry_run", default=True)
+    crystal = _crystal(conn, crystal)
+    if crystal is not None:
+        crystals.require_active(conn, crystal)
     trust = _enum(trust, "trust", bundle.TRUST, default="keep")
     if not dry and not can_write:
         raise ReadOnly(f"the login {agent} is read-only: a trial import is available (dry_run: true)")
@@ -2335,8 +2439,9 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
                         f"a trial import (dry_run: true)")
     folder, _ = _stored(state, UPLOADS, upload_id, owner)
     if notes_md.is_notes(folder / UPLOAD_DIR):
-        return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry))
-    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry)
+        return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
+                                          crystal=crystal))
+    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry, crystal=crystal)
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}

@@ -140,7 +140,8 @@ def search(request: Request) -> JSONResponse:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
-                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request))
+                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
+                            crystal=_q(request, "crystal"))
     _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
 
@@ -156,7 +157,8 @@ def similar(request: Request) -> JSONResponse:
     started, ref, q = time.monotonic(), _q(request, "ref"), _q(request, "q")
     with connection(request) as conn:
         result = api.similar(conn, agent=request.state.agent, ref=ref, q=q, limit=_q(request, "limit"),
-                             provider=provider(request), author=_q(request, "author"), owner=_owner(request))
+                             provider=provider(request), author=_q(request, "author"), owner=_owner(request),
+                             crystal=_q(request, "crystal"))
     _journal(request, result, ref or q, started)
     return JSONResponse(result)
 
@@ -179,7 +181,8 @@ def list_records(request: Request) -> JSONResponse:
                                             status=_many(request, "status"), tag=_many(request, "tag"),
                                             about=_q(request, "about"), limit=_q(request, "limit"),
                                             cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                            author=_q(request, "author"), owner=_owner(request)),
+                                            author=_q(request, "author"), owner=_owner(request),
+                                            crystal=_q(request, "crystal")),
                             headers=_deprecated(request))
 
 
@@ -227,7 +230,7 @@ def get_graph(request: Request) -> JSONResponse:
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
                                       kind=_many(request, "kind"), folder=_q(request, "folder"),
-                                      owner=_owner(request)))
+                                      owner=_owner(request), crystal=_q(request, "crystal")))
 
 
 def get_graph_roles(request: Request) -> JSONResponse:
@@ -246,7 +249,8 @@ def get_graph_bridge(request: Request) -> JSONResponse:
 def get_changes(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
-                                        who=_q(request, "who"), limit=_q(request, "limit")))
+                                        who=_q(request, "who"), limit=_q(request, "limit"),
+                                        crystal=_q(request, "crystal")))
 
 
 def get_object(request: Request) -> JSONResponse:
@@ -527,7 +531,7 @@ async def submit(request: Request) -> JSONResponse:
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request),
-        client_key=body.get("client_key")))
+        client_key=body.get("client_key"), crystal=body.get("crystal")))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
     return JSONResponse(result)
@@ -579,6 +583,37 @@ def delete_draft(request: Request) -> Response:
     except (ValueError, drafts.NotYours) as e:
         raise _draft_error(e) from None
     return Response(status_code=204)
+
+
+# --- кристаллы ---
+
+def get_crystals(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.crystal_list(conn))
+
+
+async def create_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    made = await _call(request, lambda conn: api.crystal_create(conn, body.get("name"), agent=request.state.agent))
+    return JSONResponse(made, status_code=201)
+
+
+async def rename_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_rename(
+        conn, request.path_params["id"], body.get("name"), agent=request.state.agent)))
+
+
+async def move_to_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_move(
+        conn, request.path_params["id"], body.get("refs"), agent=request.state.agent)))
+
+
+async def merge_crystal(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_merge(
+        conn, request.path_params["id"], body.get("into"), agent=request.state.agent)))
 
 
 # --- папки ---
@@ -885,7 +920,7 @@ async def import_bundle(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.bundle_import(
         conn, state.store, state.settings.state, body.get("upload_id"), agent=request.state.agent,
         owner=session.owner(request), trust=body.get("trust"), dry_run=body.get("dry_run"),
-        can_write=request.state.can_write, docs=state.settings.docs)))
+        can_write=request.state.can_write, docs=state.settings.docs, crystal=body.get("crystal"))))
 
 
 # --- обновления (amemo/updates.py) ---
@@ -935,6 +970,11 @@ ROUTES = [
     Route(f"{API}/search", search, methods=["GET"]),
     Route(f"{API}/thought-suggestions", thought_suggestions, methods=["POST"]),
     Route(f"{API}/similar", similar, methods=["GET"]),
+    Route(f"{API}/crystals", get_crystals, methods=["GET"]),
+    Route(f"{API}/crystals", create_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}", rename_crystal, methods=["PATCH"]),
+    Route(f"{API}/crystals/{{id}}/atoms", move_to_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),

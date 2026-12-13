@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from amemo import db, folders, ids, lookup, profile, recipes, records
+from amemo import crystals, db, folders, ids, lookup, profile, recipes, records
 from amemo.folders import FolderError
 from amemo.records import Item, RecordError, RecordNotFound
 from v1_support import schema_attrs
@@ -176,17 +176,19 @@ def test_list_records_summary_fields(kb):
     recorded = kb.execute("SELECT recorded_at FROM atom_revision WHERE atom_id = %s", (a.record_id,)).fetchone()[0]
 
     result = lookup.list_records(kb)
+    main = {"id": str(crystals.main_id(kb)), "name": "Основной"}             # кристалл записи (0032)
 
     assert result["total"] == 2 and result["next_cursor"] is None
     items = {item["ref"]: item for item in result["items"]}
     assert items[ref_of(a)] == {
         "ref": ref_of(a), "target": "atom", "label": "Ветровая нагрузка", "kind_or_class": "fact",
         "status": "draft", "folder": "Проекты/Альфа", "about": [ref_of(e)], "tags": ["ветер", "фасад"],
-        "recorded_at": recorded.isoformat(), "agent": MODEL, "person": None}       # модель без владельца
+        "recorded_at": recorded.isoformat(), "agent": MODEL, "person": None,       # модель без владельца
+        "crystal": main}
     assert items[ref_of(e)] == {
         "ref": ref_of(e), "target": "atom", "label": "Проект Альфа", "kind_or_class": "project",
         "status": "draft", "folder": None, "about": [], "tags": [], "recorded_at": recorded.isoformat(),
-        "agent": MODEL, "person": None}
+        "agent": MODEL, "person": None, "crystal": main}
     assert json.loads(json.dumps(result)) == result                          # JSON-совместимо
 
 

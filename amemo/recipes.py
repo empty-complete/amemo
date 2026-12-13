@@ -224,7 +224,7 @@ def _person(row: dict) -> dict:
 
 def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                  since: datetime | None = None, until: datetime | None = None,
-                 limit: int | None = None, who: str = "all") -> dict:
+                 limit: int | None = None, who: str = "all", crystal=None) -> dict:
     """События записи (ref — atm:/ent: с UUID или ключом) или всей базы за [since, until), без поиска и журнала
     retrieval. Порядок — по времени, затем по виду события и id.
 
@@ -232,7 +232,8 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
     решивший, у выведенной связи — автор пакета, который её вывел, у статуса и папки — сменивший их.
     who — person, model или all: события людей, моделей или все. limit — только самые новые limit событий (порядок
     тот же), None — все. Каждый источник событий читает не больше limit самых новых: иначе ради одной страницы
-    читалась бы и сравнивалась вся история базы."""
+    читалась бы и сравнивалась вся история базы. crystal — только события записей этого кристалла
+    (amemo.crystals), у связи — оба её конца; None — все кристаллы."""
     since = _history_moment(since, "since")
     until = _history_moment(until, "until")
     if since is not None and until is not None and since >= until:
@@ -242,8 +243,14 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
     limit = _history_limit(limit)
     target, record_id, normalized_ref = _history_ref(conn, ref)
     params = {"since": since, "until": until, "record_id": record_id, "target": target, "limit": limit,
-              "who": f"{who}:"}
+              "who": f"{who}:", "crystal": crystal}
     timed_events = []
+
+    def in_crystal(column: str) -> str:
+        """Условие «запись column — в кристалле crystal» (пусто без фильтра)."""
+        if crystal is None:
+            return ""
+        return f"AND EXISTS (SELECT 1 FROM atom x WHERE x.id = {column} AND x.crystal = %(crystal)s) "
 
     def add(kind, event_id, at, **fields):
         timed_events.append((at, {"type": kind, "id": str(event_id), "at": at.isoformat(), **fields}))
@@ -260,7 +267,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             f"r.recorded_at, r.changeset_id, cs.agent, {_PERSON} AS person "
             "FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
             f"WHERE {_history_interval('r.recorded_at', since, until)} AND {_history_who('cs.agent', who)} "
-            f"{scope} ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
+            f"{scope} {in_crystal('r.atom_id')}ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
             "LEFT JOIN atom_revision p ON p.atom_id = r.record_id AND p.n = r.n - 1", params).fetchall()
         for row in rows:
             previous = row["previous_payload"]
@@ -278,7 +285,8 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             "SELECT r.id, r.atom_id AS record_id, r.n, r.review_state, r.reviewed_by, r.reviewed_at "
             "FROM atom_revision r WHERE r.reviewed_at IS NOT NULL "
             f"AND {_history_interval('r.reviewed_at', since, until)} AND {_history_who('r.reviewed_by', who)} "
-            f"{scope} ORDER BY r.reviewed_at DESC, r.id DESC LIMIT %(limit)s", params).fetchall()
+            f"{scope} {in_crystal('r.atom_id')}ORDER BY r.reviewed_at DESC, r.id DESC LIMIT %(limit)s",
+            params).fetchall()
         for row in rows:
             add("review", row["id"], row["reviewed_at"], ref=f"atm:{row['record_id']}",
                 revision=row["n"], agent=row["reviewed_by"], review_state=row["review_state"],
@@ -288,7 +296,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         scope = "AND record_id = %(record_id)s" if target is not None else ""
         rows = cur.execute(
             f"SELECT id, target, record_id, status, agent, reason, changed_at FROM status_log "
-            f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} "
+            f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} {in_crystal('status_log.record_id')}"
             "ORDER BY changed_at DESC, id DESC LIMIT %(limit)s", params).fetchall()
         for row in rows:
             add("status", row["id"], row["changed_at"],
@@ -298,7 +306,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         # переносы по папкам (amemo/folders.py): from / to — путь или None («без папки»)
         rows = cur.execute(
             f"SELECT id, target, record_id, folder_from, folder_to, agent, changed_at FROM folder_log "
-            f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} "
+            f"WHERE {changed_at} AND {_history_who('agent', who)} {scope} {in_crystal('folder_log.record_id')}"
             "ORDER BY changed_at DESC, id DESC LIMIT %(limit)s", params).fetchall()
         for row in rows:
             add("folder", row["id"], row["changed_at"],
@@ -307,6 +315,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                 **{"from": row["folder_from"], "to": row["folder_to"]})
 
         scope = "AND (l.src_atom = %(record_id)s OR l.dst_atom = %(record_id)s)" if target is not None else ""
+        scope += f" {in_crystal('l.src_atom')}{in_crystal('l.dst_atom')}"          # связь — оба конца в кристалле
         ends = "l.id, l.rel, l.src_atom, l.dst_atom"
         created = cur.execute(
             f"SELECT {ends}, l.created_at AS at, l.agent, l.changeset_id, "
@@ -342,11 +351,12 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
                limit: int = 10, target=None, kind=None, entity_class=None, statuses=None,
                include_record: bool = False, provider: embed.EmbeddingProvider | None = None,
                usefulness: bool = True, log: bool = True, now=None, on_semantic_error: str = "raise",
-               lang: str | None = None, about=None, author=None, owner=None) -> dict:
+               lang: str | None = None, about=None, author=None, owner=None, crystal=None) -> dict:
     """Найти марку или формулировку всеми четырьмя каналами, не выбирая один «лучший» ответ.
 
     author — scope all / mine / agents / keeper / ai relative to owner (amemo.authorship): a condition inside every channel, so it
-    applies before ranking and the limit.
+    applies before ranking and the limit. crystal — id кристалла (amemo.crystals): так же внутри каждого канала;
+    None — все кристаллы.
 
     about — id записи: искать в пределах объекта — записи о нём и о его частях (search.object_scope).
     Марка не нашлась ни целиком, ни по началу — запасной канал code_fuzzy (марки на одну-две правки).
@@ -365,7 +375,7 @@ def exact_fact(conn: psycopg.Connection, query: str, *, agent: str, activity=Non
     filters = {"target": target, "kind": search._codes(kind, "kind"),
                "entity_class": search._codes(entity_class, "entity_class"), "statuses": statuses,
                "scope": search.object_scope(conn, about) if about is not None else None,
-               "author": authorship.check_scope(author), "owner": owner}
+               "author": authorship.check_scope(author), "owner": owner, "crystal": crystal}
     durations = {}
     channels = {
         "code_exact": _timed("code_exact", lambda: search._code_exact(conn, query, **filters), durations),
@@ -424,7 +434,7 @@ def similar(conn: psycopg.Connection, query: str, *, agent: str, activity=None,
             limit: int = 10, target=None, kind=None, entity_class=None, statuses=None,
             include_record: bool = False, provider: embed.EmbeddingProvider | None = None,
             usefulness: bool = True, log: bool = True, now=None, on_semantic_error: str = "raise",
-            lang: str | None = None, author=None, owner=None) -> dict:
+            lang: str | None = None, author=None, owner=None, crystal=None) -> dict:
     """Найти похожие записи по тексту либо по atm:/ent: ссылке (UUID или ключ) на существующую запись.
 
     Фильтры, log, on_semantic_error и lang — как у exact_fact: при skip похожие по тексту ищет один канал fts."""
@@ -440,7 +450,8 @@ def similar(conn: psycopg.Connection, query: str, *, agent: str, activity=None,
     else:
         exclude = None
     filters = {"target": target, "kind": kind, "entity_class": entity_class,
-               "statuses": statuses, "exclude": exclude, "author": authorship.check_scope(author), "owner": owner}
+               "statuses": statuses, "exclude": exclude, "author": authorship.check_scope(author), "owner": owner,
+               "crystal": crystal}
     durations = {}
     channels = {"vector": None, "fts": None}
     model, selected, reason = _select(conn, provider, on_semantic_error)
@@ -480,7 +491,7 @@ def _graph_node_rows(conn: psycopg.Connection, refs) -> dict:
     ids = [ref.split(":", 1)[1] for ref in refs]
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT rec.id, rec.key, rec.kind, rec.status, r.id AS revision_id, r.n AS revision, "
+            "SELECT rec.id, rec.key, rec.kind, rec.status, rec.crystal, r.id AS revision_id, r.n AS revision, "
             "coalesce(k.data->>'family', 'work') AS family FROM atom rec "
             "JOIN atom_current r ON r.atom_id = rec.id "
             "LEFT JOIN concept k ON k.scheme = 'kind' AND k.code = rec.kind "
@@ -492,7 +503,7 @@ def _graph_node_rows(conn: psycopg.Connection, refs) -> dict:
         nodes[ref] = {
             "ref": ref, "target": "atom", "key": row["key"], "kind": row["kind"],
             "status": row["status"], "revision": row["revision"], "_revision_id": row["revision_id"],
-            "_family": row["family"],
+            "_family": row["family"], "_crystal": row["crystal"],
         }
     return nodes
 
@@ -615,18 +626,20 @@ def _graph_marks(conn: psycopg.Connection, nodes: dict, degrees: dict | None = N
         node["pending"] = record_id in pending
 
 
-def _graph_neighbours(conn: psycopg.Connection, frontier, rels: frozenset[str] | None, statuses) -> set[str]:
-    """Соседи frontier по текущим рёбрам, у которых есть текущая ревизия и статус из statuses, — только ссылки:
-    счёт узлов за пределом обхода (total) без путей и подписей."""
+def _graph_neighbours(conn: psycopg.Connection, frontier, rels: frozenset[str] | None, statuses,
+                      crystal=None) -> set[str]:
+    """Соседи frontier по текущим рёбрам, у которых есть текущая ревизия и статус из statuses (и кристалл crystal,
+    если задан), — только ссылки: счёт узлов за пределом обхода (total) без путей и подписей."""
     ids = [ref.split(":", 1)[1] for ref in frontier]
     if not ids:
         return set()
     rows = conn.execute(
         f"WITH n AS (SELECT DISTINCT far AS id FROM ({_graph_adjacent_sql(rels)}) e) "
         "SELECT 'atm', a.id FROM atom a JOIN n ON n.id = a.id WHERE a.status = ANY(%(statuses)s) "
+        + ("AND a.crystal = %(crystal)s " if crystal is not None else "") +
         "AND EXISTS (SELECT 1 FROM atom_revision r WHERE r.atom_id = a.id AND r.review_state <> 'declined')",
         {"ids": ids, "rels": None if rels is None else sorted(rels - _GRAPH_STRUCTURAL),
-         "statuses": list(statuses)}).fetchall()
+         "statuses": list(statuses), "crystal": crystal}).fetchall()
     return {f"{prefix}:{record_id}" for prefix, record_id in rows}
 
 
@@ -666,7 +679,7 @@ def _path_evidence_role(path: dict, nodes: dict, roles: dict):
 
 
 def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=None, statuses=None,
-                  limit: int | None = GRAPH_LIMIT) -> dict:
+                  limit: int | None = GRAPH_LIMIT, crystal=None) -> dict:
     """Кратчайшие пути от записи (ref — atm:/ent: с UUID или ключом) по link/about/derived_from; узел посещается
     один раз.
 
@@ -677,7 +690,8 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
     limit — сколько узлов (вместе с начальным) найти, не больше: обход останавливается на нём, ближние узлы —
     раньше дальних, в том же порядке, что без предела; truncated — были узлы сверх предела. None — без предела.
     total — сколько узлов было бы без предела: за пределом обход досчитывает только ссылки соседей, без путей.
-    У узла degree — число его текущих связей во всей базе, pending — открытый пункт очереди проверки."""
+    У узла degree — число его текущих связей во всей базе, pending — открытый пункт очереди проверки.
+    crystal — обход не заходит в соседей другого кристалла (amemo.crystals); сама запись ref показывается всегда."""
     if isinstance(depth, bool) or not isinstance(depth, int) or not 1 <= depth <= 3:
         raise records.RecordError("depth must be an integer from 1 to 3")
     if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
@@ -709,6 +723,8 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
                 info = candidates_info.get(neighbor)
                 if info is None or info["status"] not in allowed_statuses:
                     continue
+                if crystal is not None and info["_crystal"] != crystal:
+                    continue
                 path_key = (*paths[current]["edges"], edge["id"])
                 candidates.append((path_key, neighbor, current, edge, direction, info))
         candidates.sort(key=lambda item: (item[0], item[1], item[2]))
@@ -733,7 +749,7 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
             seen = visited | level_refs
             reached = level_refs
             for _ in range(level + 1, depth + 1):
-                reached = _graph_neighbours(conn, reached, rels, allowed_statuses) - seen
+                reached = _graph_neighbours(conn, reached, rels, allowed_statuses, crystal) - seen
                 seen |= reached
             total = len(seen)
             break
@@ -794,8 +810,10 @@ _OVERVIEW_NODES = {
 
 # Узлы обзора с фильтрами (карта на главной: «только тег наука и вид факт»): записи с текущей ревизией и статусом из
 # набора, у которых все теги %(tags)s, вид из %(kinds)s и папка %(folder)s (с вложенными). Пустой фильтр — без условия.
-def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool) -> str:
+def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool, crystal: bool = False) -> str:
     where = ["x.status = ANY(%(statuses)s)"]
+    if crystal:
+        where.append("x.crystal = %(crystal)s")
     if kinds:
         where.append("x.kind = ANY(%(kinds)s::text[])")
     if folder == "-":                                           # «-» — без папки, как в списке записей
@@ -828,7 +846,7 @@ _OVERVIEW_PICK = (
 
 
 def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, project: str | None = None,
-             statuses=None, rels=None, tags=None, kinds=None, folder: str | None = None) -> dict:
+             statuses=None, rels=None, tags=None, kinds=None, folder: str | None = None, crystal=None) -> dict:
     """Обзор базы без начальной записи (карта на главной): текущие записи, не больше limit узлов (None —
     все). Отбор: хабы — limit // 4 узлов (не меньше одного) с наибольшим degree, затем их соседи по текущим рёбрам
     по degree, оставшиеся места — прочие узлы по degree; при равенстве degree — новые первыми (время создания записи,
@@ -842,7 +860,8 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     фильтром статусов). statuses — как у других рецептов, ко всем шагам отбора; rels — виды рёбер выдачи (как
     у around_entity), на отбор узлов и степень не влияют. tags (все сразу), kinds (виды атомов) и folder (с
     вложенными) сужают узлы, как фильтры списка записей. В полном обзоре эти фильтры сужают и проект. При числовом
-    limit проект сохраняет свой отбор.
+    limit проект сохраняет свой отбор. crystal — только узлы этого кристалла (amemo.crystals), при любом пределе;
+    рёбра к атомам других кристаллов тогда не видны (рёбра — только между вернувшимися узлами).
 
     Отбор — один запрос: степень агрегатом по всем рёбрам, номер по degree и total — оконными функциями, соседи
     хабов — по индексам рёбер, предел — в базе; в Python приходят только вернувшиеся узлы."""
@@ -858,15 +877,17 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     tags = sorted({unicodedata.normalize("NFC", t) for t in (tags or ()) if isinstance(t, str) and t})
     kinds = sorted({k for k in (kinds or ()) if isinstance(k, str) and k})
     folder = folder or None
-    filtered = (project_ref is None or limit is None) and bool(tags or kinds or folder)
-    nodes_sql = (_overview_filtered(bool(tags), bool(kinds), folder, project=project_ref is not None) if filtered
+    narrow = project_ref is None or limit is None                 # tag/kind/folder: проект с пределом — свой отбор
+    filtered = crystal is not None or (narrow and bool(tags or kinds or folder))
+    nodes_sql = (_overview_filtered(narrow and bool(tags), narrow and bool(kinds), folder if narrow else None,
+                                    project=project_ref is not None, crystal=crystal is not None) if filtered
                  else _OVERVIEW_NODES[project_ref is not None])
     rows = conn.execute(
         f"WITH {_OVERVIEW_DEGREE}, {nodes_sql}, {_OVERVIEW_PICK}",
         {"statuses": list(allowed_statuses),
          "project": [project_ref, "ent:" + project_ref[4:]] if project_ref else None, "limit": limit,
          "hubs": max(1, limit // 4) if limit is not None else 0, "tags": Jsonb(tags), "kinds": kinds,
-         "folder": folder}, prepare=False).fetchall()
+         "folder": folder, "crystal": crystal}, prepare=False).fetchall()
     rows.sort(key=lambda row: row[4])                             # выдача — по degree, как номер в ranked
     total = rows[0][3] if rows else 0
     refs = [f"{prefix}:{record_id}" for prefix, record_id, *_ in rows]

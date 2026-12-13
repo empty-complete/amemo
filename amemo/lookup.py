@@ -203,10 +203,12 @@ def _after(cursor) -> tuple[datetime, uuid.UUID] | None:
 
 
 def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool = True,
-                    objects_only: bool = False) -> list[str]:
-    """Условия фильтра на строку записи rec (папка, вид, статус) — им не нужна ревизия; objects_only — только виды
-    семьи object (устаревший target entity)."""
+                    objects_only: bool = False, crystal: bool = False) -> list[str]:
+    """Условия фильтра на строку записи rec (папка, вид, статус, кристалл) — им не нужна ревизия; objects_only —
+    только виды семьи object (устаревший target entity)."""
     where = []
+    if crystal:
+        where.append("rec.crystal = %(crystal)s")
     if path == folders.NO_FOLDER:
         where.append("rec.folder IS NULL")
     elif path and nested:
@@ -236,6 +238,8 @@ def _revision_filters(t: Target, tag, about_id, source_id) -> list[str]:
 
 # человек пакета cs (amemo.identity) — {uid, name} или NULL: человек показанной ревизии в сводке
 _PERSON = "(SELECT jsonb_build_object('uid', pp.uid, 'name', pp.name) FROM person pp WHERE pp.uid = cs.person)"
+# кристалл записи rec (amemo.crystals) — {id, name}
+_CRYSTAL = "(SELECT jsonb_build_object('id', cc.id, 'name', cc.name) FROM crystal cc WHERE cc.id = rec.crystal)"
 
 
 def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> str:
@@ -247,19 +251,19 @@ def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> s
         where = [*where, f"(r.recorded_at, r.{t}_id) < (%(after_at)s::timestamptz, %(after_id)s::uuid)"]
     label = lang_.sql("r.payload->'label'", lang)
     return (f"(SELECT '{t}' AS target, r.{t}_id AS id, rec.{kind} AS kind_or_class, rec.status, rec.folder, "
-            f"{label} AS label, {lists}, r.recorded_at, cs.agent, {_PERSON} AS person "
+            f"{label} AS label, {lists}, r.recorded_at, cs.agent, {_PERSON} AS person, {_CRYSTAL} AS crystal "
             f"FROM {t}_revision r JOIN {t} rec ON rec.id = r.{t}_id JOIN changeset cs ON cs.id = r.changeset_id "
             f"WHERE {' AND '.join([_shown(t), *where])} "
             f"ORDER BY r.recorded_at DESC, r.{t}_id DESC LIMIT %(take)s)")
 
 
 def _list_total(targets: list[Target], path, kinds, statuses, revision_where: dict[str, list[str]],
-                nested: bool = True, objects_only: bool = False) -> str:
+                nested: bool = True, objects_only: bool = False, crystal: bool = False) -> str:
     """Сколько записей под фильтром. Без фильтров по ревизии — по строкам записей (у каждой записи ровно одна
     показанная ревизия, и искать её не нужно), иначе — по показанным ревизиям."""
     counts = []
     for t in targets:
-        where = _record_filters(t, path, kinds, statuses, nested, objects_only)
+        where = _record_filters(t, path, kinds, statuses, nested, objects_only, crystal)
         if revision_where[t]:
             join = f"JOIN {t} rec ON rec.id = r.{t}_id " if where else ""      # без фильтров записи — не нужна
             counts.append(f"(SELECT count(*) FROM {t}_revision r {join}"
@@ -288,11 +292,12 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  statuses: Iterable[str] | None = None, tag: str | Iterable[str] | None = None,
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
-                 owner: str | None = None) -> dict:
+                 owner: str | None = None, crystal: uuid.UUID | None = None) -> dict:
     """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
     author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): original author of the record, in the query
-    itself, so the page and total count only the records of that scope.
+    itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
+    только его записи, тоже в самом запросе; None — все кристаллы.
 
     Фильтры складываются (И):
     - folder — папка вместе с вложенными (nested=False — только сама папка: дерево в боковой панели);
@@ -314,7 +319,8 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     Ответ: items, next_cursor (None — страница последняя), total — сколько записей под фильтром. Страница
     и total читаются в одной транзакции REPEATABLE READ — из одного снимка базы.
     Сводка: ref, target, label (на языке lang, иначе из другого слота — amemo.lang.order), kind_or_class, status,
-    folder, about (ссылки тела как есть: atm:, у старых ревизий — ent:), tags, recorded_at, agent."""
+    folder, about (ссылки тела как есть: atm:, у старых ревизий — ent:), tags, recorded_at, agent, person, crystal
+    ({id, name} — кристалл записи)."""
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= LIST_LIMIT:
         raise RecordError(f"limit {limit!r}: an integer from 1 to {LIST_LIMIT} is required")
     if not isinstance(nested, bool):
@@ -337,7 +343,8 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     after = _after(cursor)
     path = folder if folder in (None, "", folders.NO_FOLDER) else folders.check(folder)
     params = {"folder": path, "kinds": kinds, "statuses": statuses, "tag": Jsonb(tags) if tags else None,
-              "take": limit + 1, "after_at": after[0] if after else None, "after_id": after[1] if after else None}
+              "take": limit + 1, "after_at": after[0] if after else None, "after_id": after[1] if after else None,
+              "crystal": crystal}
 
     # своя транзакция — REPEATABLE READ: страница и total из одного снимка; внутри чужой — её снимок
     own = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
@@ -362,7 +369,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
         for t, where in revision_where.items():
             authorship.scope_condition(t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]
-        pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only),
+        pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only, crystal is not None),
                                 *revision_where[t]], after, lang) for t in targets]
         # prepare=False: план — под значения фильтров. Подготовленный запрос PostgreSQL со временем исполняет общим
         # планом, а редкому тегу или маленькой папке нужен другой путь (индекс фильтра), чем частому (обход по времени)
@@ -370,8 +377,8 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
             rows = cur.execute(f"SELECT * FROM ({' UNION ALL '.join(pages)}) p "
                                "ORDER BY p.recorded_at DESC, p.id DESC LIMIT %(take)s", params,
                                prepare=False).fetchall()
-        total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested, objects_only), params,
-                             prepare=False).fetchone()[0]
+        total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested, objects_only,
+                                         crystal is not None), params, prepare=False).fetchone()[0]
     more = len(rows) > limit
     page = rows[:limit]
     return {"items": [_summary(r) for r in page],
@@ -382,7 +389,7 @@ def _summary(r: dict) -> dict:
     return {"ref": f"{PREFIX[r['target']]}:{r['id']}", "target": r["target"], "label": r["label"],
             "kind_or_class": r["kind_or_class"], "status": r["status"], "folder": r["folder"], "about": r["about"],
             "tags": r["tags"], "recorded_at": r["recorded_at"].isoformat(), "agent": r["agent"],
-            "person": r["person"]}
+            "person": r["person"], "crystal": r["crystal"]}
 
 
 def summary(conn: psycopg.Connection, ref: str, *, lang: str | None = None) -> dict:

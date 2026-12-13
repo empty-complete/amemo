@@ -105,6 +105,7 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
         - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -150,6 +151,7 @@ paths:
         - { name: q, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
         - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -287,6 +289,7 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -543,6 +546,106 @@ paths:
                 properties: { veto_id: { type: string }, restored: { type: boolean } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals:
+    get:
+      tags: [read]
+      operationId: listCrystals
+      summary: "Active crystals of this base (amemo.crystals): the main one first, then by name, each with its record count"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [write]
+      operationId: createCrystal
+      summary: "crystals.create: a new crystal; a name taken by an active crystal (case-insensitive) — 409 crystal_exists, a bad name — 422 crystal_invalid; only a person (person:), a model — 403 forbidden"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: "1–80 characters" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Crystal" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [write]
+      operationId: renameCrystal
+      summary: "crystals.rename: rename an active crystal, the main one too; a taken name — 409 crystal_exists, a merged crystal — 409 crystal_retired; only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Crystal" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/atoms:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [write]
+      operationId: moveToCrystal
+      summary: "crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; refs — at most 2000; only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1, maxItems: 2000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalMoved" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/merge:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [write]
+      operationId: mergeCrystal
+      summary: "crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [into]
+              properties:
+                into: { type: string, format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalMerged" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/move:
     post:
       tags: [write]
@@ -632,6 +735,7 @@ paths:
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Только обзор: записи со всеми этими тегами и связанные с ними объекты" }
         - { $ref: "#/components/parameters/Kind" }
         - { name: folder, in: query, schema: { type: string }, description: "Только обзор: папка с вложенными; «-» — без папки" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GraphResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -672,6 +776,7 @@ paths:
         - { name: until, in: query, schema: { type: string, format: date-time } }
         - { name: who, in: query, schema: { type: string, enum: [all, person, model], default: all } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ChangesResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1017,6 +1122,10 @@ paths:
                   type: string
                   pattern: "^[A-Za-z0-9:_.-]{8,200}$"
                   description: "Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key."
+                crystal:
+                  type: [string, "null"]
+                  format: uuid
+                  description: "Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired"
             example:
               proposals:
                 - target: atom
@@ -1483,6 +1592,7 @@ paths:
                 upload_id: { type: string }
                 trust: { type: string, enum: [keep, review], default: keep }
                 dry_run: { type: boolean, default: true }
+                crystal: { type: [string, "null"], format: uuid, description: "Crystal of the new records (GET /crystals); without it — the main crystal. A record already in the base stays in its crystal; a bundle carries no crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Imported" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1777,6 +1887,7 @@ components:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
+    Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
     AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
@@ -1934,6 +2045,55 @@ components:
         uid: { type: string, format: uuid }
         name: { type: [string, "null"] }
 
+    Crystal:
+      type: object
+      description: "A local crystal of this base (amemo.crystals); the main crystal has the id of the base"
+      required: [id, name, main, atoms, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        main: { type: boolean }
+        atoms: { type: integer, description: "Records in the crystal" }
+        created_at: { type: string, format: date-time }
+
+    CrystalList:
+      type: object
+      required: [crystals]
+      properties:
+        crystals: { type: array, items: { $ref: "#/components/schemas/Crystal" } }
+
+    CrystalMoved:
+      type: object
+      required: [moved, count]
+      properties:
+        moved:
+          type: array
+          items:
+            type: object
+            required: [ref, from, to, moved]
+            properties:
+              ref: { type: string }
+              from: { type: string, format: uuid }
+              to: { type: string, format: uuid }
+              moved: { type: boolean, description: "false — the record was already in this crystal" }
+        count: { type: integer, description: "How many records moved" }
+
+    CrystalMerged:
+      type: object
+      required: [from, into, atoms]
+      properties:
+        from: { type: string, format: uuid, description: "The merged (now closed) crystal" }
+        into: { $ref: "#/components/schemas/Crystal" }
+        atoms: { type: integer, description: "How many records moved" }
+
+    CrystalRef:
+      type: object
+      description: "Crystal of the record (amemo.crystals): a local store inside this base; the main crystal has the id of the base"
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+
     Status:
       type: string
       enum: [draft, needs_review, auto_verified, verified, rejected, deprecated, superseded]
@@ -1978,6 +2138,7 @@ components:
         entity_class: { type: string }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
         author: { $ref: "#/components/schemas/AuthorClass" }
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
         part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
         parts: { type: array, items: { type: string }, description: "Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list" }
         score: { type: number }
@@ -2017,6 +2178,7 @@ components:
         agent: { type: string, description: "Author of the shown revision" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         author: { $ref: "#/components/schemas/AuthorClass" }
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
 
     RecordList:
       type: object
@@ -2093,6 +2255,7 @@ components:
         recorded_at: { type: string, format: date-time }
         agent: { type: string }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
         folder: { type: [string, "null"] }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "payload.about с подписями и классами — для строки пути и свойств" }
         ancestors: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "Цепочка part_of первой сущности about, от корня" }
@@ -2345,6 +2508,7 @@ components:
         pending: { type: boolean, description: "Есть открытый пункт проверки (queued или claimed)" }
         degree: { type: integer, description: "Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий" }
         author: { $ref: "#/components/schemas/AuthorClass" }
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
 
     GraphResult:
       type: object

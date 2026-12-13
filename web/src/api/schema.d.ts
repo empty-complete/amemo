@@ -423,6 +423,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Active crystals of this base (amemo.crystals): the main one first, then by name, each with its record count */
+        get: operations["listCrystals"];
+        put?: never;
+        /** crystals.create: a new crystal; a name taken by an active crystal (case-insensitive) — 409 crystal_exists, a bad name — 422 crystal_invalid; only a person (person:), a model — 403 forbidden */
+        post: operations["createCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** crystals.rename: rename an active crystal, the main one too; a taken name — 409 crystal_exists, a merged crystal — 409 crystal_retired; only a person */
+        patch: operations["renameCrystal"];
+        trace?: never;
+    };
+    "/crystals/{id}/atoms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; refs — at most 2000; only a person */
+        post: operations["moveToCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person */
+        post: operations["mergeCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/move": {
         parameters: {
             query?: never;
@@ -1695,6 +1770,49 @@ export interface components {
             uid: string;
             name: string | null;
         };
+        /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
+        Crystal: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            main: boolean;
+            /** @description Records in the crystal */
+            atoms: number;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CrystalList: {
+            crystals: components["schemas"]["Crystal"][];
+        };
+        CrystalMoved: {
+            moved: {
+                ref: string;
+                /** Format: uuid */
+                from: string;
+                /** Format: uuid */
+                to: string;
+                /** @description false — the record was already in this crystal */
+                moved: boolean;
+            }[];
+            /** @description How many records moved */
+            count: number;
+        };
+        CrystalMerged: {
+            /**
+             * Format: uuid
+             * @description The merged (now closed) crystal
+             */
+            from: string;
+            into: components["schemas"]["Crystal"];
+            /** @description How many records moved */
+            atoms: number;
+        };
+        /** @description Crystal of the record (amemo.crystals): a local store inside this base; the main crystal has the id of the base */
+        CrystalRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
         /** @enum {string} */
         Status: "draft" | "needs_review" | "auto_verified" | "verified" | "rejected" | "deprecated" | "superseded";
         /** @enum {string} */
@@ -1725,6 +1843,7 @@ export interface components {
             entity_class?: string;
             about?: components["schemas"]["RefLabel"][];
             author?: components["schemas"]["AuthorClass"];
+            crystal?: components["schemas"]["CrystalRef"];
             /** @description Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named */
             part_of?: string;
             /** @description Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list */
@@ -1768,6 +1887,7 @@ export interface components {
             agent: string;
             person?: components["schemas"]["PersonRef"] | null;
             author?: components["schemas"]["AuthorClass"];
+            crystal?: components["schemas"]["CrystalRef"];
         };
         RecordList: {
             items: components["schemas"]["RecordSummary"][];
@@ -1838,6 +1958,7 @@ export interface components {
             recorded_at: string;
             agent: string;
             person?: components["schemas"]["PersonRef"] | null;
+            crystal?: components["schemas"]["CrystalRef"];
             folder?: string | null;
             /** @description payload.about с подписями и классами — для строки пути и свойств */
             about?: components["schemas"]["RefLabel"][];
@@ -2117,6 +2238,7 @@ export interface components {
             /** @description Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий */
             degree: number;
             author?: components["schemas"]["AuthorClass"];
+            crystal?: components["schemas"]["CrystalRef"];
         };
         GraphResult: {
             ref: string | null;
@@ -3060,6 +3182,8 @@ export interface components {
     };
     parameters: {
         Ref: string;
+        /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+        Crystal: string;
         /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
         AuthorScope: "all" | "mine" | "agents" | "keeper" | "ai";
         ObjectId: string;
@@ -3258,6 +3382,8 @@ export interface operations {
                 about?: string;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -3318,6 +3444,8 @@ export interface operations {
                 limit?: number;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -3570,6 +3698,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -3966,6 +4096,158 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listCrystals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 1–80 characters */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Crystal"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Crystal"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    moveToCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalMoved"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergeCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    into: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalMerged"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     moveRecords: {
         parameters: {
             query?: never;
@@ -4093,6 +4375,8 @@ export interface operations {
                 kind?: components["parameters"]["Kind"];
                 /** @description Только обзор: папка с вложенными; «-» — без папки */
                 folder?: string;
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -4173,6 +4457,8 @@ export interface operations {
                 until?: string;
                 who?: "all" | "person" | "model";
                 limit?: number;
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -4825,6 +5111,11 @@ export interface operations {
                     reason?: string;
                     /** @description Idempotency key (quick capture: draft:<id>:<sha256(text)[:16]>). A repeat with the same agent and body returns the first response with replayed: true and writes nothing; the same key with another body or agent — 409 client_key_reused. A rejected batch stores no key. */
                     client_key?: string;
+                    /**
+                     * Format: uuid
+                     * @description Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
+                     */
+                    crystal?: string | null;
                 };
             };
         };
@@ -5622,6 +5913,11 @@ export interface operations {
                     trust?: "keep" | "review";
                     /** @default true */
                     dry_run?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description Crystal of the new records (GET /crystals); without it — the main crystal. A record already in the base stays in its crystal; a bundle carries no crystal
+                     */
+                    crystal?: string | null;
                 };
             };
         };

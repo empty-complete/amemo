@@ -1,0 +1,71 @@
+"""amemo crystal — кристаллы этой базы (amemo.crystals, спецификация 2026-12-13-amemo-crystals-design).
+
+amemo crystal [list] — действующие кристаллы с числом записей, основной первым. create NAME, rename ID NAME,
+move ID REF... (ссылка или текст, как у amemo folders move), merge ID --into ID — только человек, как в службе:
+операции api.crystal_*, ошибки — по общей таблице кодов (409 — выход 6, 404 — 4, 403 и 422 — 2).
+"""
+from __future__ import annotations
+
+from . import add, group
+
+
+def register(sub, shared) -> None:
+    crystal, inner = group(sub, shared, "crystal", "Manage crystals: list, create, rename, move records, merge")
+    crystal.set_defaults(run=run_list)                  # amemo crystal — список
+    add(inner, shared, "list", "List the active crystals with record counts", run_list)
+    p = add(inner, shared, "create", "Create a crystal (person only)", run_create)
+    p.add_argument("name", metavar="NAME")
+    p = add(inner, shared, "rename", "Rename a crystal, the main one too (person only)", run_rename)
+    p.add_argument("id", metavar="ID")
+    p.add_argument("name", metavar="NAME")
+    p = add(inner, shared, "move", "Move records into a crystal (person only)", run_move)
+    p.add_argument("id", metavar="ID")
+    p.add_argument("refs", nargs="+", metavar="REF", help="a reference atm:… or a text that finds one record")
+    p = add(inner, shared, "merge", "Merge a crystal into another: its records move, it is closed (person only)",
+            run_merge)
+    p.add_argument("id", metavar="ID")
+    p.add_argument("--into", required=True, metavar="ID", help="the crystal that receives the records")
+
+
+def _line(c: dict) -> str:
+    count = f"{c['atoms']} record{'' if c['atoms'] == 1 else 's'}"
+    return f"{c['id']}  {c['name']}  {count}{'  (main)' if c['main'] else ''}"
+
+
+def run_list(ctx, args) -> int:
+    from ... import api
+
+    ctx.emit(api.crystal_list(ctx.connect()), lambda d: "\n".join(_line(c) for c in d["crystals"]))
+    return 0
+
+
+def run_create(ctx, args) -> int:
+    from ... import api
+
+    ctx.emit(api.crystal_create(ctx.connect(), args.name, agent=ctx.agent), lambda c: f"Created crystal: {_line(c)}")
+    return 0
+
+
+def run_rename(ctx, args) -> int:
+    from ... import api
+
+    ctx.emit(api.crystal_rename(ctx.connect(), args.id, args.name, agent=ctx.agent),
+             lambda c: f"Renamed crystal: {_line(c)}")
+    return 0
+
+
+def run_move(ctx, args) -> int:
+    from ... import api
+
+    conn = ctx.connect()
+    done = api.crystal_move(conn, args.id, [api.pick(conn, ref) for ref in args.refs], agent=ctx.agent)
+    ctx.emit(done, lambda d: f"Moved {d['count']} of {len(d['moved'])} record(s) into the crystal {args.id}")
+    return 0
+
+
+def run_merge(ctx, args) -> int:
+    from ... import api
+
+    done = api.crystal_merge(ctx.connect(), args.id, args.into, agent=ctx.agent)
+    ctx.emit(done, lambda d: f"Merged the crystal {d['from']} into {_line(d['into'])}: {d['atoms']} record(s) moved")
+    return 0
