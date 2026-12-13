@@ -32,6 +32,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from .. import api, db, drafts, embed, identity, lang, speech, updates
+from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
 from . import problems, session, timing
@@ -71,6 +72,9 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                               name="amemo")
         app.state.base_id = await anyio.to_thread.run_sync(_open, pool)
         app.state.pool = pool
+        # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
+        app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
+                                                 docs=settings.docs)
         updater.before_restart = pool.close
         updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
@@ -97,6 +101,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         finally:
             if capture_work.thread.is_alive():
                 await anyio.to_thread.run_sync(capture_work.close)
+            await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
     from . import http_chat, http_derived, http_enrichment, http_speech, http_v1, maintenance_http, ui       # маршруты зовут connection() отсюда: импорт — после того, как модуль готов

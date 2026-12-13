@@ -5,7 +5,7 @@ by и at у review_closed; missing…); расширение не заменяе
 ValueError, поэтому перевод идёт от частного к общему одной цепочкой (to_problem): отказ проверки (api.CheckRejected)
 и RecordNotFound раньше RecordError (api.Missing — подборки нет — тоже 404; api.Ambiguous — текст указал не на
 одну запись — 409 ambiguous с candidates: путей с текстом вместо ссылки у службы нет, перевод — для CLI и MCP),
-коды ReviewError, FolderError, CrystalError, MineError, TaskError, ObjectError и UpdateError (409 с кодом отказа обновления) раньше «прочего», EmbeddingError (503) раньше прочего ValueError —
+коды ReviewError, FolderError, CrystalError, MigrationError, MineError, TaskError, ObjectError и UpdateError (409 с кодом отказа обновления) раньше «прочего», EmbeddingError (503) раньше прочего ValueError —
 последней ступени перед 500: так библиотека отвечает на неверный ввод, и ответ — 400 с её сообщением.
 Необработанная ошибка — 500 internal: подробности уходят в журнал службы (logger amemo.service), в ответе их нет.
 Недоступная база — 503 без строки соединения: в тексте ошибки psycopg бывают адрес и порт сервера; значение,
@@ -33,6 +33,7 @@ from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
 from ..folders import FolderError
+from ..migrate import MigrationError
 from ..packs import PackError
 
 MEDIA_TYPE = "application/problem+json"
@@ -51,6 +52,7 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
                "crystal_exists": "The crystal already exists", "crystal_retired": "The crystal was merged",
                "crystal_main": "The main crystal cannot be merged",
+               "migration_invalid": "The notes cannot be migrated",
                "semantic_unavailable": "Semantic search is unavailable",
                "db_unavailable": "The database is unavailable",
                "store_unavailable": "The file store is unavailable", "timeout": "The request took too long",
@@ -75,6 +77,7 @@ OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "inv
           "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable")}
 TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claimed": (409, "task_claimed"),
         "forbidden": (403, "forbidden"), "invalid": (400, "bad_request")}
+MIGRATION = {"not_found": (404, "not_found"), "too_large": (413, "too_large"), "invalid": (422, "migration_invalid")}
 HTTP = {404: "not_found", 405: "method_not_allowed"}
 
 
@@ -143,6 +146,9 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, CrystalError):
         status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
         return Problem(status, code, message)
+    if isinstance(exc, MigrationError):
+        status, code = MIGRATION.get(exc.code, (422, "migration_invalid"))
+        return Problem(status, code, message)
     if isinstance(exc, mine.MineError):
         status, code = MINE.get(exc.code, (422, "template_invalid"))
         return Problem(status, code, message, **({"issues": exc.issues} if exc.issues else {}))
@@ -201,7 +207,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 # (ServerErrorMiddleware): он отвечает 500 и передаёт исключение серверу дальше
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
            api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
-           records.RecordError, review.ReviewError, FolderError, mine.MineError, tasks.TaskError, bundle.BundleError,
+           records.RecordError, review.ReviewError, FolderError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError,
            objects.ObjectError, CheckError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,

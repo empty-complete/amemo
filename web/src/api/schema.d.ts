@@ -1349,6 +1349,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/migrations/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** amemo.migrate: preview of moving an Obsidian vault into amemo — what is taken and what is not; writes nothing to the base. The source is a folder on this machine (path: only the owner of the local service, otherwise 403 forbidden) or an uploaded .zip (upload_id from POST /bundles/inspect) */
+        post: operations["inspectMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/migrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** amemo.migrate: move a vault into a new crystal (name) or again into an existing one (crystal) to pull changes or continue an interrupted run. The source is read and the crystal is made before the answer; the notes are written in the background — GET /migrations/{id}. Only a person with a writable login (403 forbidden / read_only); a taken name — 409 crystal_exists */
+        post: operations["startMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/migrations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The progress and the final report of an own migration; another's or unknown — 404 */
+        get: operations["getMigration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/derived": {
         parameters: {
             query?: never;
@@ -2898,6 +2949,93 @@ export interface components {
             collisions?: string[];
             report?: Record<string, never>;
             complete: boolean;
+        };
+        /** @description Numbers of a migration preview or report */
+        MigrationCounts: {
+            /** @description Notes in the source */
+            notes?: number;
+            /** @description Preview: records to be made; report: records made */
+            atoms?: number;
+            /** @description Report: notes changed since the last run — a new revision */
+            revised?: number;
+            /** @description Report: notes unchanged since the last run — skipped */
+            same?: number;
+            folders?: number;
+            /** @description Distinct tags of the written notes */
+            tags?: number;
+            /** @description Preview: links between notes to be made; report: links made */
+            links?: number;
+            /** @description Links to notes that do not exist: they stay text */
+            dangling?: number;
+            /** @description Attached files, used or not */
+            files?: number;
+            /** @description Bytes of the attached files */
+            files_size?: number;
+            /** @description Files no note refers to: moved as files */
+            unused?: number;
+            /** @description Notes that do not pass the check */
+            rejected?: number;
+        };
+        /** @description What is not moved: a line per kind (canvas, base, dataview, templater, block_ref, settings) with the number of files or places */
+        MigrationUnsupported: {
+            kind: string;
+            count: number;
+        }[];
+        MigrationRejected: {
+            path: string;
+            reason: string;
+        }[];
+        MigrationPreview: {
+            source: string;
+            /** @description Suggested crystal name — the name of the vault folder */
+            name: string;
+            counts: components["schemas"]["MigrationCounts"];
+            /** @description First links that lead nowhere */
+            dangling: {
+                path: string;
+                text: string;
+            }[];
+            /** @description First unused files */
+            unused: string[];
+            unsupported: components["schemas"]["MigrationUnsupported"];
+            rejected: components["schemas"]["MigrationRejected"];
+            warnings: string[];
+        };
+        MigrationReport: {
+            crystal: components["schemas"]["CrystalRef"];
+            counts: components["schemas"]["MigrationCounts"];
+            rejected: components["schemas"]["MigrationRejected"];
+            unused: string[];
+            /** @description Records of the crystal whose note is gone from the source: they are not touched */
+            missing: {
+                path: string;
+                ref: string;
+            }[];
+            unsupported: components["schemas"]["MigrationUnsupported"];
+            warnings: string[];
+        };
+        Migration: {
+            /** Format: uuid */
+            id: string;
+            source: string;
+            /**
+             * @description interrupted — run it again into the same crystal to continue
+             * @enum {string}
+             */
+            state: "running" | "done" | "failed" | "interrupted";
+            crystal: components["schemas"]["CrystalRef"];
+            progress: {
+                /** @enum {string} */
+                phase: "files" | "notes" | "links";
+                done: number;
+                total: number;
+            };
+            report?: components["schemas"]["MigrationReport"];
+            error?: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at?: string | null;
         };
         /** @description Stable request id chosen by the client once per intended change; a retry with the same key and body replays the first result */
         ClientKey: string;
@@ -5929,6 +6067,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Imported"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    inspectMigration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @default obsidian
+                     * @enum {string}
+                     */
+                    source?: "obsidian";
+                    /** @description Absolute path of the vault folder on the machine of the service */
+                    path?: string;
+                    /** @description An uploaded .zip of the vault (POST /bundles/inspect) */
+                    upload_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationPreview"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startMigration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @default obsidian
+                     * @enum {string}
+                     */
+                    source?: "obsidian";
+                    path?: string;
+                    upload_id?: string;
+                    /** @description Name of the new crystal */
+                    name?: string;
+                    /**
+                     * Format: uuid
+                     * @description An existing crystal (repeated migration)
+                     */
+                    crystal?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Migration"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMigration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Migration"];
                 };
             };
             default: components["responses"]["Problem"];
