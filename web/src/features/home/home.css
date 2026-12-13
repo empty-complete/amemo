@@ -265,6 +265,12 @@
   .home__current {
     grid-column: 1 / -1;
   }
+  /* the author select ends its row, so «Статистика графа» and «Фильтры» share the next one: each panel then
+     opens right under its own button (anchor.ts puts a panel under the lowest header control it spans) */
+  .home__actions .scopesel {
+    flex-shrink: 0;
+    margin-inline-end: 100%;
+  }
   .home__keys {
     display: none;
   }
