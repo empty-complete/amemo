@@ -247,3 +247,45 @@ def test_filter_value_is_checked(kb):
     with pytest.raises(api.BadRequest):
         api.record_list(kb, crystal="work")
     assert code(lambda: api.search(kb, "Анкер", agent=MODEL, crystal=str(uuid.uuid4()))) == "not_found"
+
+
+# --- одно имя у базы и основного кристалла ---
+
+def test_renaming_the_main_crystal_renames_the_base(kb):
+    main = crystals.main_id(kb)
+    assert crystals.rename(kb, main, "Мастерская", agent=PERSON)["name"] == "Мастерская"
+    assert db.base_name(kb) == "Мастерская" == api.base(kb)["name"]
+    assert crystals.listing(kb)[0]["name"] == "Мастерская"
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    crystals.rename(kb, work, "Работа и дом", agent=PERSON)
+    assert db.base_name(kb) == "Мастерская"                              # другой кристалл имя базы не трогает
+
+
+def test_renaming_the_base_renames_the_main_crystal(kb):
+    assert db.set_base_name(kb, "  Метеоплощадка ") == "Метеоплощадка"
+    assert crystals.get(kb, crystals.main_id(kb))["name"] == "Метеоплощадка"
+    assert api.base_rename(kb, "Площадка", agent=PERSON)["name"] == "Площадка"
+    assert crystals.get(kb, crystals.main_id(kb))["name"] == "Площадка" == db.base_name(kb)
+    assert log(kb)[-1][0] == "rename" and log(kb)[-1][5] == {"from": "Метеоплощадка", "to": "Площадка"}
+    crystals.create(kb, "Работа", agent=PERSON)
+    assert code(lambda: api.base_rename(kb, "работа", agent=PERSON)) == "exists"   # имя другого кристалла
+    assert code(lambda: db.set_base_name(kb, "РАБОТА")) == "exists"
+    assert db.base_name(kb) == "Площадка"
+    for bad in ("a" * 81, " ", "a​b"):                                # одно правило имени
+        with pytest.raises(db.BaseNameError):
+            db.set_base_name(kb, bad)
+        assert code(lambda: crystals.rename(kb, crystals.main_id(kb), bad, agent=PERSON)) == "invalid"
+    assert db.set_base_name(kb, "a" * 80) == "a" * 80
+
+
+def test_names_that_differ_after_the_upgrade_meet_on_the_next_rename(kb):
+    """База, у которой после 0032 имена разошлись: подготовка их не сводит, а следующее переименование — сводит
+    (переименование основного кристалла тем же именем тоже)."""
+    main = crystals.main_id(kb)
+    kb.execute("UPDATE crystal SET name = 'Кристалл' WHERE id = %s", (main,))
+    kb.execute("INSERT INTO meta (key, value) VALUES ('base_name', '\"База\"') "
+               "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value")
+    db.prepare(kb)
+    assert (db.base_name(kb), crystals.get(kb, main)["name"]) == ("База", "Кристалл")
+    crystals.rename(kb, main, "Кристалл", agent=PERSON)
+    assert db.base_name(kb) == "Кристалл"

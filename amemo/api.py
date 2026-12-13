@@ -1271,7 +1271,17 @@ def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:
     if not isinstance(agent, str) or not agent.startswith("person:"):
         raise Forbidden(f"only a person (person:) changes the name of the base, not {agent}: everyone who works "
                         f"with the base sees the name")
-    db.set_base_name(conn, _str(name, "name"))
+    name = _str(name, "name")
+    main = crystals.main_id(conn)
+    if main is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s", (main,)).fetchone() is not None:
+        # одно имя у базы и основного кристалла: переименование основного пишет и meta.base_name, и журнал
+        try:
+            value = crystals.clean_name(name, "base name")
+        except ValueError as e:
+            raise db.BaseNameError(str(e)) from None
+        crystals.rename(conn, main, value, agent=agent)
+    else:
+        db.set_base_name(conn, name)
     return base(conn)
 
 

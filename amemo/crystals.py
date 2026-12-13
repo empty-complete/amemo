@@ -7,9 +7,13 @@
 
 Кристалл — свойство записи, как папка: перенос не создаёт ревизию, каждое действие — строка журнала crystal_log
 (только добавление; person — человек действия, amemo.identity). Удаления нет: пустой кристалл вливают в другой;
-основной не вливается. Имя — как имя базы (NFC, 1–80 знаков, без невидимых знаков); среди действующих не
-повторяется без учёта регистра — это сверяет Python (str.casefold) под блокировкой имён: lower() в базе зависит
-от локали кластера.
+основной не вливается. Имя — по тому же правилу, что имя базы (clean_name: NFC, 1–80 знаков, без невидимых
+знаков); среди действующих не повторяется без учёта регистра — это сверяет Python (str.casefold) под блокировкой
+имён: lower() в базе зависит от локали кластера.
+
+У основного кристалла и базы одно имя: переименование основного пишет и meta.base_name, а db.set_base_name
+(amemo base --name) переименовывает основной кристалл — оба через set_main_name. Если после обновления до 0032
+имена разошлись, при старте они не сводятся: общим станет имя следующего переименования.
 
 Права проверяет api: все действия — только человек, как структура папок.
 
@@ -69,21 +73,48 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def check_name(name) -> str:
-    """Имя кристалла: NFC, без пробелов по краям, 1–80 знаков, без управляющих и невидимых знаков (как имя базы);
-    неверное — CrystalError с кодом invalid."""
+def clean_name(name, what: str) -> str:
+    """Общее правило имени кристалла и базы: NFC, без пробелов по краям, 1–NAME_MAX знаков, без управляющих
+    и невидимых знаков (как сегмент папки). Нарушение — ValueError с сообщением «what: …»."""
     if not isinstance(name, str):
-        raise CrystalError(f"crystal name {name!r}: a string is required", code="invalid")
+        raise ValueError(f"{what} {name!r}: a string is required")
     value = unicodedata.normalize("NFC", name).strip()
     if not value:
-        raise CrystalError("crystal name: empty", code="invalid")
+        raise ValueError(f"{what}: empty")
     if len(value) > NAME_MAX:
-        raise CrystalError(f"crystal name: {len(value)} characters, up to {NAME_MAX} are allowed", code="invalid")
+        raise ValueError(f"{what}: {len(value)} characters, up to {NAME_MAX} are allowed")
     bad = next((ch for ch in value if ch not in folders._ALLOWED and unicodedata.category(ch) in folders._FORBIDDEN),
                None)
     if bad is not None:
-        raise CrystalError(f"crystal name: an invisible or control character U+{ord(bad):04X}", code="invalid")
+        raise ValueError(f"{what}: an invisible or control character U+{ord(bad):04X}")
     return value
+
+
+def check_name(name) -> str:
+    """Имя кристалла по clean_name; неверное — CrystalError с кодом invalid."""
+    try:
+        return clean_name(name, "crystal name")
+    except ValueError as e:
+        raise CrystalError(str(e), code="invalid") from None
+
+
+def set_main_name(conn: psycopg.Connection, name: str) -> str | None:
+    """Одно имя основного кристалла и базы, в транзакции вызывающего: под CRYSTALS_LOCK — проверка, что имя не
+    занято другим действующим кристаллом (exists), строка основного кристалла и meta.base_name. Вернуть прежнее
+    имя основного кристалла (None — его ещё нет: база до 0032 или без base_id). name — уже по clean_name."""
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (CRYSTALS_LOCK,))
+    old = None
+    if conn.execute("SELECT to_regclass('crystal')").fetchone()[0] is not None:
+        main = main_id(conn)
+        row = conn.execute("SELECT name FROM crystal WHERE id = %s FOR UPDATE", (main,)).fetchone() if main else None
+        if row is not None:
+            old = row[0]
+            _free(conn, name, but=main)
+            if old != name:
+                conn.execute("UPDATE crystal SET name = %s WHERE id = %s", (name, main))
+    conn.execute("INSERT INTO meta (key, value) VALUES ('base_name', %s) "
+                 "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", (Jsonb(name),))
+    return old
 
 
 def as_id(value, what: str = "crystal") -> uuid.UUID:
@@ -180,16 +211,20 @@ def create(conn: psycopg.Connection, name, *, agent: str) -> dict:
 
 
 def rename(conn: psycopg.Connection, crystal_id, name, *, agent: str) -> dict:
-    """Переименовать действующий кристалл (и основной); то же имя — ничего не меняется."""
+    """Переименовать действующий кристалл; то же имя — ничего не меняется. Основной — вместе с именем базы
+    (set_main_name): meta.base_name получает это имя, даже если сам кристалл уже так назывался."""
     records._require_autocommit(conn)
     crystal_id, name = as_id(crystal_id), check_name(name)
     with conn.transaction():
         person = _actor(conn, agent)
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (CRYSTALS_LOCK,))
         old = require_active(conn, crystal_id, lock="FOR UPDATE")
-        if old != name:
+        if crystal_id == main_id(conn):
+            set_main_name(conn, name)
+        elif old != name:
             _free(conn, name, but=crystal_id)
             conn.execute("UPDATE crystal SET name = %s WHERE id = %s", (name, crystal_id))
+        if old != name:
             _log(conn, "rename", agent=agent, person=person, crystal=crystal_id, at=_now(),
                  detail={"from": old, "to": name})
     return get(conn, crystal_id)
