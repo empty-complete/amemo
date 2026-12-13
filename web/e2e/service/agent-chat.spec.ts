@@ -25,9 +25,9 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await expect(bar.getByRole("button")).toHaveCount(0);
   await page
     .getByRole("navigation", { name: "Разделы" })
-    .getByRole("button", { name: "Хранитель", exact: true })
+    .getByRole("button", { name: "Катализ", exact: true })
     .click();
-  const panel = page.getByRole("region", { name: "Хранитель", exact: true });
+  const panel = page.getByRole("region", { name: "Катализ", exact: true });
   await panel.getByRole("button", { name: "Подключить агента" }).click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("combobox", { name: "Агент по умолчанию" }).selectOption("chatgpt");
@@ -39,7 +39,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await model.focus();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
-  const input = panel.getByRole("textbox", { name: "Спросить о своём хранилище…" });
+  const input = panel.getByRole("textbox", { name: "Спросить о своём кристалле…" });
   await input.fill("Где мой камертон?");
   await input.press("Enter");
   const source = panel.getByRole("link").first();
@@ -92,7 +92,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
     [ref, savedCompanion.records[0].ref].sort(),
   );
   const base = await (await page.request.get("/api/v1/base")).json();
-  await panel.getByRole("button", { name: "Статистика хранилища" }).click();
+  await panel.getByRole("button", { name: "Статистика кристалла" }).click();
   await expect(bar).toContainText("Изучает статистику");
   const totals = panel.locator(".keeper-counts");
   await expect(totals.locator("div").filter({ hasText: "Атомы" }).locator("dd")).toHaveText(

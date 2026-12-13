@@ -247,7 +247,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
     progress = chat.Activity()
     stages = []
     def complete(_client, _model, prompt, env):
-        assert "vault keeper" in prompt and "TOP-SECRET" not in prompt
+        assert "Catalyst" in prompt and "TOP-SECRET" not in prompt
         payload = json.loads(prompt.split("\n", 1)[1])
         stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
         if "statistics" in payload:

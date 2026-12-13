@@ -323,7 +323,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             except (ValueError, bundle.BundleError):
                 current = None
             if current is None:
-                warnings.append(f"{rel.as_posix()}: записи {ref} в базе нет — загружается как новая")
+                warnings.append(f"{rel.as_posix()}: записи {ref} в кристалле нет — загружается как новая")
         if current is not None:
             p = dict(current["payload"])
             # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка

@@ -549,7 +549,7 @@ def _drafts_owner(request: Request) -> Path:
 
 def _draft_error(e: Exception) -> problems.Problem:
     if isinstance(e, drafts.NotYours):
-        return problems.Problem(404, "not_found", "no such draft of this vault")
+        return problems.Problem(404, "not_found", "no such draft of this crystal")
     if isinstance(e, drafts.PrivateDraft):
         return problems.Problem(422, "private_draft", str(e))
     if isinstance(e, drafts.Changed):

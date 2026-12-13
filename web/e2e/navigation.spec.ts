@@ -36,11 +36,11 @@ test("one column on the capture home, the map and the records list", async ({ pa
     );
     await expect(nav.getByRole("link", { name: "Запись", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Карта памяти", exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Хранитель", exact: true })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Катализ", exact: true })).toBeVisible();
     await expect(nav.getByRole("region", { name: "Библиотека" })).toBeVisible();
     await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("button", { name: "Меню", exact: true })).toBeHidden();
-    await expect(page.getByRole("banner").getByRole("button", { name: "Хранитель" })).toHaveCount(0);
+    await expect(page.getByRole("banner").getByRole("button", { name: "Катализ" })).toHaveCount(0);
     await expect(page.getByRole("contentinfo").getByRole("button")).toHaveCount(0);
     const box = await nav.boundingBox();
     expect(box?.x).toBe(0);
@@ -99,7 +99,7 @@ test("the rail is remembered and identical on every screen", async ({ page, isMo
     await expect(nav.getByRole("region", { name: "Библиотека" })).toBeHidden();
     for (const name of ["Запись", "Карта памяти", "Библиотека"])
       await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Хранитель", exact: true })).toBeVisible();
+    await expect(nav.getByRole("button", { name: "Катализ", exact: true })).toBeVisible();
   }
   await column(page).getByRole("button", { name: "Развернуть колонку" }).click();
   await expect(column(page).getByRole("region", { name: "Библиотека" })).toBeVisible();
@@ -113,7 +113,7 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   const nav = column(page);
   const capture = nav.getByRole("link", { name: "Запись", exact: true });
   const map = nav.getByRole("link", { name: "Карта памяти", exact: true });
-  const keeper = nav.getByRole("button", { name: "Хранитель", exact: true });
+  const keeper = nav.getByRole("button", { name: "Катализ", exact: true });
   await nav.getByRole("button", { name: "Свернуть колонку" }).focus();
   await page.keyboard.press("Tab");
   await expect(capture).toBeFocused();
@@ -122,9 +122,9 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   await page.keyboard.press("Tab");
   await expect(keeper).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("region", { name: "Хранитель", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Катализ", exact: true })).toBeVisible();
   await expect(keeper).toHaveAttribute("aria-expanded", "true");
-  await page.getByRole("button", { name: "Закрыть Хранителя" }).press("Enter");
+  await page.getByRole("button", { name: "Закрыть Катализа" }).press("Enter");
   await expect(keeper).toBeFocused();
   await expect(keeper).toHaveAttribute("aria-expanded", "false");
 

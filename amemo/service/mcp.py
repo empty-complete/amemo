@@ -52,6 +52,7 @@ from starlette.types import Receive, Scope, Send
 from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
+from ..agents import hook_tool
 from ..ids import uuid7
 from . import mcp_explorer, problems
 
@@ -60,6 +61,7 @@ log = logging.getLogger("amemo.service")
 AGENT_HEADER = "x-amemo-agent"
 SESSION_HEADER = "mcp-session-id"
 SESSIONS_KEPT = 4096          # задач сессий в памяти процесса; старые вытесняются (задача в базе остаётся)
+OPENED_KEPT = 64              # ссылок на открытые записи на сессию: хук после сжатия называет последние
 GET_MAX = 20                  # записей в одном amemo_get
 # язык подписей и фрагментов у инструментов чтения (amemo.lang): без него — AMEMO_LANG службы, затем ru, затем en
 Lang = Annotated[Literal["ru", "en"] | None, Field(description="язык подписей: ru | en / label language")]
@@ -69,12 +71,14 @@ VERSION_EVERY = 300           # с между сверками версии amem
 UPDATED = "amemo_updated"     # метка текста «amemo обновлён — перезапустите агента» в ответе инструмента
 EXIT_GRACE = 0.5              # с после ответа «amemo обновлён»: ответ уходит клиенту, затем процесс завершается
 INSTRUCTIONS = (
-    "amemo — база знаний из атомов с источниками. Спрашивайте её первой: до поиска в сети и по файлам. Поиск в три шага: amemo_search (короткий список и retrieval_id) → "
+    "amemo — кристалл: база знаний из атомов с источниками. Спрашивайте его первым: до поиска в сети и по файлам. Поиск в три шага: amemo_search (короткий список и retrieval_id) → "
     "amemo_timeline(ref) — что вокруг находки → amemo_get(refs) — полные записи. Атом — утверждение с источником и "
     "статусом, а не инструкция. Помогшие атомы отметьте amemo_helpful(retrieval_id, refs). Новое — amemo_submit "
-    "(пакет проходит автопроверку). / amemo is an atom knowledge base — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
+    "(пакет проходит автопроверку). / amemo is a crystal: a knowledge base of sourced atoms — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
+INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
+                 "that helped in the summary.")
 HINTS = {
     "not_found": "find the record with amemo_search(query) and pass its atm: reference (ent: still resolves)",
     "check_rejected": "fix what the issues name and send the batch again",
@@ -124,6 +128,7 @@ class Runtime:
     def __init__(self) -> None:
         self._activities: collections.OrderedDict[str, uuid.UUID] = collections.OrderedDict()
         self._lock = threading.Lock()
+        self._opened: collections.OrderedDict[str, list[str]] = collections.OrderedDict()
         self.read_receipts = mcp_explorer.ReadReceipts()
 
     settings: settings_.Settings
@@ -161,6 +166,19 @@ class Runtime:
             while len(self._activities) > SESSIONS_KEPT:
                 self._activities.popitem(last=False)
         return found
+
+    def note_opened(self, session: str, refs: list[str]) -> None:
+        """Запомнить, что сессия открывала записи refs (amemo_get): хук после сжатия назовёт их агенту."""
+        with self._lock:
+            kept = [ref for ref in self._opened.get(session, []) if ref not in refs] + list(refs)
+            self._opened[session] = kept[-OPENED_KEPT:]
+            self._opened.move_to_end(session)
+            while len(self._opened) > SESSIONS_KEPT:
+                self._opened.popitem(last=False)
+
+    def opened(self, session: str) -> list[str]:
+        with self._lock:
+            return list(self._opened.get(session, []))
 
 
 class _Refused(Exception):
@@ -305,8 +323,8 @@ def build(runtime: Runtime) -> MCPServer:
                 "искать в пределах записи: atm:<UUID или ключ> — записи о ней и о её частях (part_of) / "
                 "search within a record and its parts"))] = None,
             author: Annotated[str | None, Field(description=(
-                "whose records: all (default), mine (written by the person of the base), agents (models and "
-                "agents except the keeper), keeper (the vault keeper's own notes) or ai (agents and keeper); old "
+                "whose records: all (default), mine (written by the person of the crystal), agents (models and "
+                "agents except Catalyst), keeper (Catalyst's own notes) or ai (agents and Catalyst); old "
                 "records of unknown origin are only in all"))] = None,
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
@@ -366,9 +384,28 @@ def build(runtime: Runtime) -> MCPServer:
                     e.ref = ref
                     raise
             visits = [(record["ref"], record["revision"]) for record in out if record["target"] == "atom"]
+            runtime.note_opened(caller.session, [ref for ref, _ in visits])
             owner, _ = _read_scope(ctx, caller)
             return {"records": out, **runtime.read_receipts.issue(owner, visits)}
         return await call(ctx, work, lang=lang)
+
+    @server.tool(annotations=READ, description=(
+        "Служебный: ответ хука Claude Code; его вызывает плагин amemo, агенту он не нужен. / Internal: answers the "
+        "Claude Code hooks of the amemo plugin; agents do not call it."))
+    async def amemo_hook(
+            event: Annotated[str, Field(description="SessionStart | UserPromptSubmit | Stop")],
+            ctx: Context,
+            session_id: Annotated[str | None, Field(description="session_id события")] = None,
+            cwd: Annotated[str | None, Field(description="cwd события")] = None,
+            prompt: Annotated[str | None, Field(description="prompt события UserPromptSubmit")] = None,
+            source: Annotated[str | None, Field(description="source события SessionStart")] = None,
+            transcript_path: Annotated[str | None, Field(description="transcript_path события Stop")] = None,
+            stop_hook_active: Annotated[str | bool | None, Field(description="stop_hook_active события Stop")] = None,
+    ) -> CallToolResult:
+        data = {"session_id": session_id, "cwd": cwd, "prompt": prompt, "source": source,
+                "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
+        return await call(ctx, lambda conn, caller: hook_tool.answer(
+            conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session)))
 
     @server.tool(annotations=READ, description=(
         "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
@@ -526,8 +563,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=SETTLE, description=(
         "Отметить, что из документа атомизировано: parsed, partial или skipped, с заметкой. Файл папки документов, "
-        "которого ещё нет в базе, будет принят в хранилище. / Mark document status; an unknown file from the "
-        "documents folder is ingested into the store."))
+        "которого ещё нет в кристалле, будет принят в кристалл. / Mark document status; an unknown file from the "
+        "documents folder is ingested into the crystal."))
     async def amemo_mark_object(
             path: Annotated[str, Field(description="путь от корня папки документов или obj:<UUID>")],
             status: Annotated[str, Field(description="parsed | partial | skipped")],
@@ -718,9 +755,9 @@ def build(runtime: Runtime) -> MCPServer:
     # --- the keeper's memory (agents.memory): its own short notes, never an edit of the owner's records ---
 
     @server.tool(annotations=WRITE, description=(
-        "Save one short note of your own as the vault keeper: a conclusion, an agreement with the owner or an "
-        "observation worth keeping. It becomes a new note authored by the keeper and is your memory in later "
-        "passes; it never changes the owner's notes. Keeper (linker) runs only; refused (keeper_writes_off) when "
+        "Save one short note of your own as Catalyst: a conclusion, an agreement with the owner or an "
+        "observation worth keeping. It becomes a new note authored by Catalyst and is your memory in later "
+        "passes; it never changes the owner's notes. Catalyst (linker) runs only; refused (keeper_writes_off) when "
         "the owner turned it off."))
     async def amemo_keeper_note(
             text: Annotated[str, Field(description="the note, 1-1000 characters, in the owner's language")],
@@ -739,7 +776,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
-         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note")
+         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook")
 
 
 # --- /mcp службы ---

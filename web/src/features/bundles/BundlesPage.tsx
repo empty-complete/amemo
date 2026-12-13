@@ -21,7 +21,7 @@ export function BundlesPage({ tab = "export" }: { tab?: "export" | "import" } = 
   );
 }
 
-/** Экспорт и импорт вкладками: страница /bundles и раздел настроек «Хранилище». */
+/** Экспорт и импорт вкладками: страница /bundles и раздел настроек «Кристалл». */
 export function BundleTabs({ tab = "export" }: { tab?: "export" | "import" }) {
   const { t } = useTranslation();
   return (

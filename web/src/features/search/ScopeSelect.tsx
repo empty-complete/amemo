@@ -1,4 +1,4 @@
-// The author scope as one dropdown «Все / Мои / Агентов / Хранителя» (spec 2026-12-10, item 14): the map header and
+// The author scope as one dropdown «Все / Мои / Агентов / Катализа» (spec 2026-12-10, item 14): the map header and
 // search results use the same control. A chosen scope other than «Все» is highlighted like an active filter.
 import { useTranslation } from "react-i18next";
 import { PillSelect } from "../../ui/PillSelect";

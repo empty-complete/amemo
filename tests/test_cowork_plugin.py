@@ -1,6 +1,6 @@
 """Плагин amemo для Claude Cowork: `amemo install|uninstall cowork` собирает и убирает zip (amemo/agents/cowork.py).
 
-Всё — на временном HOME; в PATH — заглушка amemo, чтобы путь к команде был известен.
+Всё — на временном HOME; в PATH — заглушка amemo, хотя сборке плагина она не нужна.
 """
 import json
 import zipfile
@@ -44,11 +44,11 @@ def test_build_writes_a_plugin_zip_with_manifest_server_and_skills(home, env):
                           "commands/status.md", "commands/remember.md", "commands/search.md", "commands/verify.md",
                           "commands/ingest.md", "agents/verifier.md", "agents/ingester.md",
                           "agents/linker.md", "agents/link-reviewer.md"}
-    # команды /amemo:ИМЯ и помощник: у каждого описание в шапке, путь к amemo подставлен
+    # команды /amemo:ИМЯ и помощник: у каждого описание в шапке, путей машины нет
     for name in ("commands/status.md", "commands/remember.md", "commands/search.md", "commands/verify.md",
                  "commands/ingest.md", "agents/verifier.md", "agents/ingester.md"):
         assert files[name].startswith("---\n") and "\ndescription: " in files[name] and "{amemo}" not in files[name]
-    assert f"`{install.show(install.amemo_command(env)[0])} doctor`" in files["commands/status.md"]
+    assert "`amemo doctor`" in files["commands/status.md"] and "AMEMO_URL" in files["commands/status.md"]
     assert "\nname: verifier\n" in files["agents/verifier.md"]
     for helper, skill in (("linker", "amemo-link"), ("link-reviewer", "amemo-link-review")):
         assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]
@@ -58,18 +58,20 @@ def test_build_writes_a_plugin_zip_with_manifest_server_and_skills(home, env):
     assert manifest["name"] == "amemo" and manifest["version"] and manifest["license"] == "MIT"
     assert {"displayName", "description", "author", "homepage"} <= set(manifest)
     server = json.loads(files[".mcp.json"])["mcpServers"]["amemo"]
-    command, _ = install.amemo_command(env)          # на Windows заглушки без .exe нет — тогда python -m amemo.cli
-    assert [server["command"], *server["args"]] == [*command, "mcp", "--agent", "model:cowork"]
-    assert server["env"] == {"AMEMO_AS_MODEL": "cowork"}
+    assert server == {"type": "http", "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp",
+                      "headers": {"X-Amemo-Agent": "model:cowork"}}
     for name in platforms.SKILLS:
         assert files[f"skills/{name}/SKILL.md"] == install.skill_text(name)
-    # хуки — как у Claude Code: три события, форма exec (команда и аргументы без оболочки), их узнаёт установщик
+    # хуки — вызовы инструмента сервера MCP плагина: программа не запускается; PreCompact плагин не передаёт
     hooks = json.loads(files["hooks/hooks.json"])["hooks"]
-    assert set(hooks) == set(install.ALL_EVENTS)
+    assert set(hooks) == {"SessionStart", "UserPromptSubmit", "Stop"}
+    common = {"session_id": "${session_id}", "cwd": "${cwd}"}
+    inputs = {"SessionStart": {"source": "${source}"}, "UserPromptSubmit": {"prompt": "${prompt}"},
+              "Stop": {"transcript_path": "${transcript_path}", "stop_hook_active": "${stop_hook_active}"}}
     for event, groups in hooks.items():
-        assert groups == [{"hooks": [{"type": "command", "command": command[0],
-                                      "args": [*command[1:], "hook", event], "timeout": platforms.HOOK_TIMEOUT}]}]
-        assert install.is_our_hook(groups[0]["hooks"][0])
+        assert groups == [{"hooks": [{"type": "mcp_tool", "server": "plugin:amemo:amemo", "tool": "amemo_hook",
+                                      "input": {"event": event, **common, **inputs[event]},
+                                      "timeout": platforms.HOOK_TIMEOUT}]}]
     assert not any(name.startswith("bin/") for name in files)     # bin/ нельзя в плагине из настроек claude.ai
     assert any("Upload plugin" in note for note in report.notes)
 
@@ -79,7 +81,24 @@ def test_rebuild_is_stable_and_byte_identical(home, env):
     first = (home / cowork.FILENAME).read_bytes()
     again = cowork.build(env)
     assert again.action is None and (home / cowork.FILENAME).read_bytes() == first
-    assert cowork.zip_bytes(cowork.plugin_files(install.amemo_command(env)[0])) == first
+    assert cowork.zip_bytes(cowork.plugin_files()) == first
+
+
+def test_plugin_holds_no_path_of_this_machine(home, env, tmp_path):
+    launcher = tmp_path / "Local App" / "amemo" / "bin" / "amemo.exe"
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("")
+    plain = cowork.plugin_files()
+    assert cowork.build({**env, "AMEMO_LAUNCHER": str(launcher)}).action == "создан"
+    files = read_zip(home / cowork.FILENAME)
+    assert files == plain                                     # сборка не зависит от машины
+    for name, body in files.items():
+        assert str(tmp_path) not in body and "amemo.exe" not in body and '"command"' not in body, name
+
+
+def test_build_works_without_amemo_in_path(home):
+    report = cowork.build({"HOME": str(home), "USERPROFILE": str(home), "PATH": ""})
+    assert report.action == "создан" and report.to_json()["command"] is None
 
 
 def test_dry_run_writes_nothing(home, env):
@@ -133,29 +152,3 @@ def test_cowork_cli_formats_actions_and_warnings(home, env, capsys):
 def test_cli_rejects_project_for_cowork_and_out_for_other_agents(home, env, tmp_path):
     assert cli.main(["install", "cowork", "--project", str(tmp_path)], env=env) == 2
     assert cli.main(["install", "codex", "--out", str(tmp_path / "x.zip")], env=env) == 2
-
-
-def test_amemo_from_a_temporary_environment_is_refused(home, env, tmp_path):
-    """`uv tool run` и `uvx` ставят amemo во временную папку: путь в плагине исчез бы сразу после сборки."""
-    cache = tmp_path / "uvcache"
-    fake = cache / "archive-v0" / "abc" / "bin" / "amemo"
-    fake.parent.mkdir(parents=True)
-    fake.write_text("#!/bin/sh\n")
-    fake.chmod(0o755)
-    temp_env = {**env, "PATH": str(fake.parent), "UV_CACHE_DIR": str(cache)}
-    assert cowork.ephemeral([str(fake)], temp_env)
-    with pytest.raises(install.InstallError, match="temporary environment"):
-        cowork.build(temp_env)
-    assert not (home / cowork.FILENAME).exists()
-    assert cowork.ephemeral(install.amemo_command(env)[0], env) is None
-
-
-def test_plugin_uses_the_launcher_of_the_windows_app(home, env, tmp_path):
-    launcher = tmp_path / "app" / "bin" / "amemo.exe"
-    launcher.parent.mkdir(parents=True)
-    launcher.write_text("")
-    cowork.build({**env, "AMEMO_LAUNCHER": str(launcher)})
-    files = read_zip(home / cowork.FILENAME)
-    assert json.loads(files[".mcp.json"])["mcpServers"]["amemo"]["command"] == str(launcher)
-    hooks = json.loads(files["hooks/hooks.json"])["hooks"]
-    assert {groups[0]["hooks"][0]["command"] for groups in hooks.values()} == {str(launcher)}

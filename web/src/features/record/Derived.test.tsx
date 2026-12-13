@@ -85,7 +85,7 @@ test("split refused: 403 for a non-owner and 409 for a stale revision are explai
   await userEvent.click(within(dialog).getByRole("button", { name: "Проверить" }));
   await userEvent.click(await within(dialog).findByRole("button", { name: "Разделить" }));
   expect(
-    await within(dialog).findByText("Это может сделать только владелец хранилища, вошедший в него"),
+    await within(dialog).findByText("Это может сделать только владелец кристалла, вошедший в него"),
   ).toBeInTheDocument();
   server.use(http.post("/api/v1/records/:ref/split", () => problem(409, "stale_revision")));
   await userEvent.click(within(dialog).getByRole("button", { name: "Разделить" }));

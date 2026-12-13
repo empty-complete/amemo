@@ -24,8 +24,8 @@ def register(sub, options) -> None:
     p.add_argument("--limit", type=int, help="maximum results (1–100, default 10)")
     p.add_argument("--about", metavar="atm:…", help="find records about this record or its parts")
     p.add_argument("--author", choices=("all", "mine", "agents", "keeper", "ai"),
-                   help="whose records: all (default), mine (the person of the base), agents (models and agents "
-                        "except the keeper), keeper (the vault keeper's own notes) or ai (agents and keeper)")
+                   help="whose records: all (default), mine (the person of the crystal), agents (models and agents "
+                        "except Catalyst), keeper (Catalyst's own notes) or ai (agents and Catalyst)")
 
     p = add(sub, options, "timeline", "Step 2: show recent events and links for a record.", run_timeline)
     p.add_argument("ref", metavar="REF", help="an atm: reference (ent: still resolves), or search text")

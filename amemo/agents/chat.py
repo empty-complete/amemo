@@ -22,8 +22,9 @@ HISTORY_LIMIT = 40
 ANSWER_LIMIT = 16_000
 TIMEOUT = 90
 TURN_FIELDS = "client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule"
-KEEPER = ("You are the owner's vault keeper for amemo. Help find the owner's thoughts, connect related notes, "
-          "suggest useful ways to organize them, and explain the vault's statistics. Answer in the user's language. "
+KEEPER = ("You are Catalyst, the owner's assistant in their amemo crystal (their knowledge base of sourced records). "
+          "Help find the owner's thoughts, connect related notes, "
+          "suggest useful ways to organize them, and explain the crystal's statistics. Answer in the user's language. "
           "Keep the owner's words distinct from your suggestions; tidy them, never replace them, and never add links, "
           "tags or next steps the owner did not state. Every suggested link needs a one-sentence reason; two honest "
           "links beat five stretched ones, and zero is a valid answer when you say which candidates you dropped and "
@@ -362,7 +363,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     '"answer":"your reply"}; never restate the owner’s notes as your own. ') if writes else (
                     'Saving your own notes is turned off by the owner; if asked to remember something, say so. ')
         reply = ask('For a note lookup return only {"search":"short keywords in the notes’ language"}. '
-                    'For counts or vault health return {"action":"statistics"}. For organizing recent notes return '
+                    'For counts or crystal health return {"action":"statistics"}. For organizing recent notes return '
                     '{"action":"organize"}. ' + remember + 'Otherwise respond directly without inventing evidence.')
         choice = _reply_object(reply)
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
@@ -399,12 +400,12 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if result is None:
             return reply, sources, None, None
         if not isinstance(result, dict) or not isinstance(result.get("answer"), str):
-            raise ChatError(503, "client_error", "the keeper did not return an explanation")
+            raise ChatError(503, "client_error", "Catalyst did not return an explanation")
         return result["answer"], sources, None, grouping.proposal(result.get("grouping"), sources, edges)
     stage("searching")
     sources = _search(conn, query, owner, search_provider() if search_provider else None) if query else []
     payload["search_results"] = sources
-    reply = ask("Answer the question using the matching vault excerpts. Cite excerpts as [1], [2] in list order. "
+    reply = ask("Answer the question using the matching crystal excerpts. Cite excerpts as [1], [2] in list order. "
                 "If no note supports a suggestion or "
                 "answer, say so. Reply with plain text.")
     return reply, sources, None, None
@@ -414,7 +415,7 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
             task="ask", activity=None, store=None, docs=None):
     env = accounts.effective(conn, os.environ if env is None else env)
     if task not in ("ask", "statistics", "organize"):
-        raise ChatError(400, "bad_request", "unknown keeper task")
+        raise ChatError(400, "bad_request", "unknown Catalyst task")
     try:
         key = uuid.UUID(str(key))
     except ValueError as e:

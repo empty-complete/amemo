@@ -1166,7 +1166,7 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
         if path.startswith("obj:"):
             raise objects.ObjectError(f"{path}: no such object", code="not_found")
         if docs is None:
-            raise BadRequest(f"{path}: the document is not in the base and the documents folder is not set "
+            raise BadRequest(f"{path}: the document is not in the crystal and the documents folder is not set "
                              "(AMEMO_DOCS)")
         ref = f"obj:{objects.ingest(conn, store, docs, path, agent=agent).object_id}"
     objects.mark(conn, ref, status, agent=agent, note=_note(note))
@@ -1269,14 +1269,14 @@ def base(conn: psycopg.Connection) -> dict:
 def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:
     """Base после смены имени базы (db.set_base_name); имя меняет только человек, как и структуру папок."""
     if not isinstance(agent, str) or not agent.startswith("person:"):
-        raise Forbidden(f"only a person (person:) changes the name of the base, not {agent}: everyone who works "
-                        f"with the base sees the name")
+        raise Forbidden(f"only a person (person:) changes the name of the crystal, not {agent}: everyone who works "
+                        f"with the crystal sees the name")
     name = _str(name, "name")
     main = crystals.main_id(conn)
     if main is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s", (main,)).fetchone() is not None:
         # одно имя у базы и основного кристалла: переименование основного пишет и meta.base_name, и журнал
         try:
-            value = crystals.clean_name(name, "base name")
+            value = crystals.clean_name(name, "crystal name")
         except ValueError as e:
             raise db.BaseNameError(str(e)) from None
         crystals.rename(conn, main, value, agent=agent)
@@ -1751,7 +1751,7 @@ def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title
     keeper_writes_off) while the owner turned it off; it never edits a record."""
     run = _run(principal)
     if getattr(run, "role", None) != "linker":
-        raise Forbidden("only the keeper's own run saves keeper notes")
+        raise Forbidden("only Catalyst's own run saves Catalyst notes")
     from .agents import memory
 
     return memory.write(conn, store, docs, text, title=title)
@@ -2275,7 +2275,7 @@ def _selection(value) -> bundle.Selection:
     """bundle.Selection из тела запроса (схема Selection): {} — вся база; неизвестное поле — BadRequest (опечатка
     в условии иначе тихо выгрузила бы всё)."""
     if value is None:
-        raise BadRequest("selection: a selection object is required ({} — the whole base)")
+        raise BadRequest("selection: a selection object is required ({} — the whole crystal)")
     if not isinstance(value, dict):
         raise BadRequest(f"selection: an object is required, not {type(value).__name__}")
     unknown = sorted(set(value) - set(SELECTION_FIELDS))
@@ -2435,7 +2435,7 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if not dry and not can_write:
         raise ReadOnly(f"the login {agent} is read-only: a trial import is available (dry_run: true)")
     if not dry and not (isinstance(agent, str) and agent.startswith("person:")):
-        raise Forbidden(f"only a person (person:) merges a bundle into the base, not {agent}: a model can run "
+        raise Forbidden(f"only a person (person:) merges a bundle into the crystal, not {agent}: a model can run "
                         f"a trial import (dry_run: true)")
     folder, _ = _stored(state, UPLOADS, upload_id, owner)
     if notes_md.is_notes(folder / UPLOAD_DIR):

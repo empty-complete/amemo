@@ -112,7 +112,7 @@ def codex_tool_limits(cwd, model, instructions):
     """Apply the same shell-free, tool-limited catalog to interactive and API-backed maintenance turns."""
     catalog = cwd / "models.json"
     catalog.write_text(json.dumps({"models": [{
-        "slug": model, "display_name": model, "description": "Vault keeper", "base_instructions": instructions,
+        "slug": model, "display_name": model, "description": "Catalyst", "base_instructions": instructions,
         "supported_reasoning_levels": [], "support_verbosity": False, "shell_type": "disabled",
         "apply_patch_tool_type": None, "experimental_supported_tools": [], "node_repl_disabled": True,
         "supports_search_tool": False, "input_modalities": ["text"], "supported_in_api": True,

@@ -141,7 +141,7 @@ test("held and foreign drafts show their state; a held one is recovered as a new
   const panel = await screen.findByRole("region", { name: "Write while amemo is stopped" });
   const list = await within(panel).findByRole("list", { name: "Drafts on this device" });
   expect(within(list).getByText("Needs your decision")).toBeVisible();
-  expect(within(list).getByText("Belongs to another vault")).toBeVisible();
+  expect(within(list).getByText("Belongs to another crystal")).toBeVisible();
   expect(within(list).getByText("Private, stays on this device")).toBeVisible();
   await userEvent.click(within(list).getByRole("button", { name: /Kept after a key clash/ }));
   expect(within(panel).getByRole("textbox", { name: "Thought" })).toHaveValue("Kept after a key clash");

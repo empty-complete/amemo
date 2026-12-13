@@ -54,7 +54,7 @@ def exposure(settings: Settings, *, no_auth: bool = False) -> str | None:
                       f"amemo token create) or, "
                       f"if the network is closed (for example inside compose), start with --no-auth")
     return (f"WARNING: the service listens on {settings.host}:{settings.port} WITHOUT SIGN-IN (--no-auth). Anyone who "
-            f"reaches the port reads the base and writes to it as the model {settings.model_agent}. Keep the port "
+            f"reaches the port reads the crystal and writes to it as the model {settings.model_agent}. Keep the port "
             f"closed (compose: only 127.0.0.1 outside) or set AMEMO_TOKENS")
 
 

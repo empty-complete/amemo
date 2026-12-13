@@ -244,7 +244,7 @@ amemo --version
 
 The command is `%USERPROFILE%\.local\bin\amemo.exe`; `uv tool update-shell` puts that folder on PATH for new shells.
 
-## 5. Create the base
+## 5. Create the crystal
 
 ```bash
 amemo init --dsn 'postgresql://amemo:GENERATED_PASSWORD@127.0.0.1:PORT/amemo'
@@ -301,7 +301,7 @@ memory hooks.
 
 
 **Claude Cowork** (the Claude desktop app). Ask the user whether they use Cowork. If they do, build the plugin
-where the Cowork sessions run (on Windows, in native Windows, not in WSL):
+(the file holds no path of this computer, so it can be built anywhere amemo is installed):
 
 ```bash
 amemo install cowork           # writes ~/amemo-plugin.zip (on Windows %USERPROFILE%\amemo-plugin.zip)
@@ -311,6 +311,20 @@ You can't add it to their account: only a person can, in the Claude app or on cl
 Plugins → Add → Upload plugin**. Give them the path of the zip and wait until they say it's done. The plugin's
 MCP server works only in Cowork sessions on this computer, not in cloud sessions. The plugin also syncs into Claude
 Code: if `amemo install claude-code` is there too, tell the user the server appears twice and that one can go.
+
+**The account plugin (`amemo install cowork`)** launches nothing. Its MCP server is the running amemo service at
+`http://127.0.0.1:8767/mcp`, and its hooks call the `amemo_hook` tool of that server. The same plugin file works
+on Windows and in WSL, so keep the amemo app (or `amemo serve`) running.
+
+- Another address or port: set the `AMEMO_URL` environment variable, for example `AMEMO_URL=http://127.0.0.1:9001`,
+  and restart the agent.
+- WSL: with `networkingMode=mirrored` in `.wslconfig` the default address works. With NAT networking, set
+  `AMEMO_URL` to the Windows host address and start the service with `--host` on an address WSL can reach
+  (a non-loopback address requires `AMEMO_TOKENS`).
+- The plugin has three hooks: the first prompt of a session brings the session-start text, each prompt brings
+  confident hits, and the end of an answer reminds the agent to save findings. It has no PreCompact hook. After a
+  compaction the agent is told which records it opened in the session. A direct installation
+  (`amemo install claude-code`) keeps all four hooks.
 
 ## 7. Check
 

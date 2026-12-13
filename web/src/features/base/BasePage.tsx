@@ -21,7 +21,7 @@ export function BasePage() {
   );
 }
 
-/** Состав хранилища и служебные сведения: страница /base и раздел настроек «Хранилище». */
+/** Состав хранилища и служебные сведения: страница /base и раздел настроек «Кристалл». */
 export function VaultOverview() {
   const { t, i18n } = useTranslation();
   const base = useQuery(q.base());

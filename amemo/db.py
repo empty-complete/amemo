@@ -331,7 +331,7 @@ def set_base_name(conn: psycopg.Connection, name: str) -> str:
     действующего кристалла — CrystalError exists."""
     require_autocommit(conn)
     try:
-        value = crystals.clean_name(name, "base name")
+        value = crystals.clean_name(name, "crystal name")
     except ValueError as e:
         raise BaseNameError(str(e)) from None
     with conn.transaction():
