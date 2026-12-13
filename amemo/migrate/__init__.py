@@ -1,0 +1,172 @@
+"""Перенос заметок из других программ (спецификация 2026-12-13-amemo-migration-obsidian-design).
+
+Чтение источника отделено от записи в amemo. Источник (amemo/migrate/obsidian.py; позже Notion, Evernote) читает
+свою папку и отдаёт Source — заметки Note в одном виде, вложения Attachment, ссылки в никуда, то, что не переносится,
+и предупреждения. Запись (amemo/migrate/writer.py) одна для всех источников: просмотр без записи в базу, новый
+кристалл, атомы, связи, файлы, отчёт. Фоновые запуски службы — amemo/migrate/runs.py.
+
+Папка источника — недоверенный ввод: walk не идёт по символическим ссылкам (ни на файлы, ни на папки — они
+пропускаются с предупреждением, так из выбранной папки не выйти), служебные папки (.obsidian, .trash, .git и прочие
+с точкой) пропускаются, а число файлов и их общий размер ограничены теми же пределами, что распаковка архива
+(bundle.MAX_MEMBERS, bundle.MAX_UNPACKED). Файл читается с O_NOFOLLOW: подменённый ссылкой после обхода не
+прочитается.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import stat
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
+
+from .. import bundle
+
+SKIP_DIRS = frozenset({".obsidian", ".trash", ".git"})
+
+
+class MigrationError(ValueError):
+    """Источник не читается или вызов неверен. code: invalid (не папка, нет заметок, неверный путь), not_found
+    (нет такой папки), too_large (сверх пределов распаковки)."""
+
+    def __init__(self, message: str, *, code: str = "invalid"):
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass
+class Link:
+    """Ссылка заметки на другую: target — путь заметки-цели в источнике (None — ссылка в никуда), text — как она
+    записана, label — подпись, at — место в тексте (смещение в теле)."""
+    target: str | None
+    text: str
+    label: str | None = None
+    at: int = 0
+
+
+@dataclass
+class Attachment:
+    """Вложенный файл источника: путь в источнике, размер, файл на диске."""
+    path: str
+    size: int
+    file: Path
+
+
+@dataclass
+class Note:
+    """Заметка источника в общем виде (таблица «Общее устройство импортёров» спецификации)."""
+    path: str                               # путь в источнике, устойчивый между запусками
+    title: str
+    body: str                               # текст в Markdown, как в источнике
+    tags: list[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
+    links: list[Link] = field(default_factory=list)
+    attachments: list[str] = field(default_factory=list)     # пути вложений источника, в порядке появления
+    created: str | None = None
+    updated: str | None = None
+    hash: str = ""                          # sha256:<hex> исходного текста — по нему повторный перенос её пропускает
+    folder: str | None = None               # папка в источнике (путь без имени файла)
+    kind: str | None = None                 # вид атома из шапки (kind), иначе note
+    summary: str | None = None              # «простыми словами» из шапки (summary, description)
+    amemo_id: str | None = None             # заметка, выгруженная из amemo: та же запись
+
+
+@dataclass
+class Source:
+    """Что источник отдал записи: заметки, вложения, ссылки в никуда (путь заметки, как записана), неиспользуемые
+    вложения, то, что не переносится (вид → число файлов или вхождений), предупреждения и предлагаемое имя кристалла."""
+    kind: str                               # obsidian
+    name: str
+    notes: list[Note] = field(default_factory=list)
+    attachments: list[Attachment] = field(default_factory=list)
+    dangling: list[tuple[str, str]] = field(default_factory=list)
+    unused: list[str] = field(default_factory=list)          # вложения, на которые не ссылается ни одна заметка
+    unsupported: dict[str, int] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+
+def walk(root: Path) -> tuple[list[tuple[str, Path, int]], list[str], dict[str, int]]:
+    """Обычные файлы папки root: (путь от корня POSIX, файл, размер) по порядку путей. Символические ссылки не
+    читаются — их пути в предупреждениях; файлы служебных папок не читаются — их число по имени папки (вторая
+    часть ответа — предупреждения, третья — {.obsidian: n}). Сверх пределов распаковки — MigrationError
+    too_large."""
+    root = Path(root)
+    files: list[tuple[str, Path, int]] = []
+    warnings: list[str] = []
+    hidden: dict[str, int] = {}
+    total = 0
+    for top, dirs, names in os.walk(root, followlinks=False):
+        here = Path(top)
+        rel_top = here.relative_to(root)
+        keep = []
+        for d in sorted(dirs):
+            entry = here / d
+            rel = (rel_top / d).as_posix()
+            if entry.is_symlink():
+                warnings.append(f"{rel}: a symbolic link — skipped")
+            elif d.startswith("."):
+                hidden[d] = hidden.get(d, 0) + sum(len(n) for _, _, n in os.walk(entry, followlinks=False))
+            else:
+                keep.append(d)
+        dirs[:] = keep
+        for name in sorted(names):
+            entry = here / name
+            rel = (rel_top / name).as_posix()
+            try:
+                info = entry.lstat()
+            except OSError:
+                continue
+            if stat.S_ISLNK(info.st_mode):
+                warnings.append(f"{rel}: a symbolic link — skipped")
+                continue
+            if not stat.S_ISREG(info.st_mode) or name.startswith("."):
+                continue
+            files.append((rel, entry, info.st_size))
+            total += info.st_size
+            if len(files) > bundle.MAX_MEMBERS:
+                raise MigrationError(f"{root.name}: more than {bundle.MAX_MEMBERS} files — over the limit",
+                                     code="too_large")
+            if total > bundle.MAX_UNPACKED:
+                raise MigrationError(f"{root.name}: the files are over the limit of {bundle.MAX_UNPACKED} bytes",
+                                     code="too_large")
+    files.sort(key=lambda f: f[0])
+    return files, warnings, hidden
+
+
+def read_bytes(file: Path) -> bytes:
+    """Содержимое обычного файла, не переходя по символической ссылке (O_NOFOLLOW, где он есть)."""
+    fd = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as f:
+        return f.read()
+
+
+def digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def folder_root(path) -> Path:
+    """Папка источника по пути с этой машины: абсолютный путь к существующей папке; иначе MigrationError."""
+    if not isinstance(path, str) or not path.strip() or "\x00" in path:
+        raise MigrationError("path: the absolute path of a folder is required")
+    root = Path(path.strip()).expanduser()
+    if not root.is_absolute():
+        raise MigrationError(f"{path}: an absolute path is required")
+    if not root.exists():
+        raise MigrationError(f"{path}: no such folder", code="not_found")
+    if not root.is_dir():
+        raise MigrationError(f"{path}: not a folder")
+    return root.resolve()
+
+
+def unpacked_root(root: Path) -> tuple[Path, str | None]:
+    """Корень распакованного архива хранилища: архив с одной папкой наверху и без файлов рядом — эта папка (и её
+    имя как предлагаемое имя кристалла), иначе сам корень и None."""
+    root = Path(root)
+    entries = [e for e in root.iterdir() if not e.name.startswith(".")]
+    if len(entries) == 1 and entries[0].is_dir() and not entries[0].is_symlink():
+        return entries[0], entries[0].name
+    return root, None
+
+
+def posix_parent(path: str) -> str | None:
+    parent = PurePosixPath(path).parent.as_posix()
+    return None if parent == "." else parent
