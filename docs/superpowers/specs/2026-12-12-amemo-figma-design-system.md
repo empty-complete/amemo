@@ -45,80 +45,52 @@
 
 ## Состояние
 
-На 12 декабря 2026 года в файле сделаны шаги 1–3 и 5, шаг 4 начат. Первая страница — «Обложка» (`31:984`): что это за
-файл, страницы, режимы тем, порядок правки, путь к этой спецификации. Все строки интерфейса взяты из `web/src/i18n/ru.json`, списки
-разделов и пунктов — из кода, данные — из образца `tools/seed_sample.py` (метеоплощадка: Датчик влажности В-2,
-Метеостанция МС-1 …). Имя профиля — «sample»: `ui-review` запускает службу с `AMEMO_AGENT=person:sample`.
+На 13 декабря 2026 года в файле сделаны шаги 1–3 и 5, шаг 4 начат. Страницы: «Обложка» (`31:984`), «Основа»
+(`0:1`), «Компоненты» (`3:2`), «Экраны» (`20:2`), «Прототип» (`34:14846`). Все строки — из `web/src/i18n/ru.json`
+(кроме новых названий ниже), списки — из кода, данные — из образца `tools/seed_sample.py`; имя профиля «sample»
+(`ui-review` запускает службу с `AMEMO_AGENT=person:sample`).
 
-**Страница «Основа»** (`0:1`): рамки «Основа · Светлая» и «Основа · Тёмная» — образцы цветов, шкала шрифтов,
-отступы, радиусы, высоты, тени; всё привязано к переменным.
+**Figma опережает код в названиях** (решение владельца 12 декабря,
+`docs/superpowers/specs/2026-12-12-amemo-team-base-overview.md`, раздел «Названия»): хранилище → **кристалл**
+(«О кристалле», «Весь кристалл», раздел настроек «Кристалл», «Спросить о своём кристалле…»), Хранитель →
+**Катализ** (пункт колонки, раздел настроек, строка состояния, панель, «Катализ может записывать своё», область
+«Катализа»). Кнопка «Запомнить» в шапке — значок `Icon/remember` (карандаш на листе) с подсказкой «Запомнить».
+Имена компонентов (`KeeperPanel`, `KeeperStatusBar`) и пути к коду остались прежними: это имена в коде.
 
-- Коллекция «Цвета», режимы «Светлая» и «Тёмная»: переменные с именами CSS-переменных из `theme.css` в группах
-  `shell`, `surface`, `control`, `line`, `status`, `highlight`, `family`, `map`; ссылки (`surface-foreground` →
-  `foreground` и др.) сохранены как ссылки. Группа `shadow/*` — цвета слоёв теней по темам, группа `mix/*` —
-  полупрозрачные смеси из CSS (`color-mix`), например `mix/switch-off`, `mix/map-chip-selected`, `mix/scroll-thumb`.
-  У переменных из CSS задан code syntax `var(--имя)`.
-- Коллекция «Размеры»: `spacing/s-3xs` … `spacing/s-xl`, `radius/*`, `size/*` (`bar-h`, высоты контролов, ширина
-  колонки, толщина линии и кольца фокуса).
-- Коллекция «Типографика»: семейства, размеры `t-meta` … `t-title`, начертания, высоты строк. Шрифт `system-ui`
-  в Figma — Noto Sans (назван в стеке `--font`, им же отрисовывают Linux и CI); `ui-monospace` — Roboto Mono
-  (назван в стеке `--mono`); Georgia (знак amemo, приветствие) — Noto Serif, Georgia в Figma нет.
-- Стили текста: `display`, `wordmark`, `title`, `section`, `section-medium`, `body`, `label`, `label-medium`,
-  `label-strong`, `meta`, `meta-medium`, `mono`. Стили эффектов: `surface-shadow`, `overlay-shadow`,
-  `composer-shadow`.
+**«Основа».** Коллекции «Цвета» (режимы «Светлая» и «Тёмная»; имена = CSS-переменные `theme.css`; группы `shell`,
+`surface`, `control`, `line`, `status`, `highlight`, `family`, `map`, `shadow/*`, `mix/*`), «Размеры» (`spacing/s-*`,
+`radius/*`, `size/*`), «Типографика». Шрифт `system-ui` — Noto Sans (назван в стеке `--font`, им отрисовывают Linux
+и CI), `ui-monospace` — Roboto Mono, Georgia — Noto Serif (Georgia в Figma нет). Стили текста `display` … `mono`,
+стили эффектов `surface-shadow`, `overlay-shadow`, `composer-shadow`.
 
-**Страница «Компоненты»** (`3:2`): рамка «Библиотека» по разделам и рамки «Обзор · Светлая» / «Обзор · Тёмная».
-В описании каждого компонента — файл в `web/src`. Подписи, значения выпадающих списков и полей заданы свойствами
-(TEXT, BOOLEAN, INSTANCE_SWAP); вложенные контролы в `SettingsRow`, `Sidebar`, `SettingsCard`, `ProviderCard`
-открыты наружу (exposed instances).
+**«Компоненты».** Рамка «Библиотека» и «Обзор · Светлая/Тёмная». В описании каждого компонента — файл в `web/src`;
+подписи и значения — свойства, вложенные контролы открыты наружу. `Icon/*` (значки `icons.tsx`, плюс `chevLeft` и
+`remember`); `Button`, `IconButton`, `Input`, `SearchField`, `Select`, `SelectMenuItem`, `SelectMenu` (Все, Мои,
+Агентов, Катализа); `Switch`, `Checkbox`, `InfoTip`, `InfoTipPopover`, `Tooltip`; `KindChip`, `TagPill`,
+`CaptureChip`, `MapFilterChip`; `Sidebar`, `SidebarNavItem`, `FolderRow`, `ProfileLink`, `SectionNavItem`;
+`SettingsRow`, `SettingsCard`, `SettingsWindow`, `AccountRow`, `ProviderCard`; `TopBar`, `KeeperStatusBar`,
+`KeeperPanel`; `CaptureComposer`, `SearchResultRow`, `SearchDropdown`; `MapHeader` (default, filtered, phone),
+`MemoryMap`, `StatsPanel`, `FiltersPanel`; `PropertyRow` (длинные значения переносятся); `Modal`, `EmptyState`.
 
-- `Icon/*` — значки из `web/src/ui/icons.tsx` (плюс `chevLeft`).
-- Кнопки и поля: `Button` (primary, secondary, tertiary, ghost × sm, md × default, hover, focus, pressed,
-  disabled), `IconButton`, `Input`, `SearchField`, `Select`, `SelectMenuItem`, `SelectMenu` (Все, Мои, Агентов,
-  Хранителя).
-- Контролы: `Switch`, `Checkbox`, `InfoTip`, `InfoTipPopover`, `Tooltip`.
-- Чипы: `KindChip`, `TagPill`, `CaptureChip`, `MapFilterChip`.
-- Колонка: `Sidebar` (развёрнута / полоса иконок: Запись, Карта памяти, Хранитель; Библиотека, Все записи, Корень
-  папок, папки образца; профиль), `SidebarNavItem`, `FolderRow`, `ProfileLink`, `SectionNavItem`.
-- Настройки: `SettingsRow` (без строки пояснения, пояснение — за «i»), `SettingsCard`, `SettingsWindow` (разделы из
-  `SettingsView.tsx`: Профиль, Диктовка, Оформление, Файлы и ссылки, Виды атомов, Хранилище, Хранитель, Клавиши,
-  Плагины ядра), `AccountRow`, `ProviderCard`.
-- Оболочка: `TopBar` (desktop, phone; главная кнопка «Запомнить»), `KeeperStatusBar`, `KeeperPanel`.
-- Запись и поиск: `CaptureComposer` (empty, typing, suggestions, recognised), `SearchResultRow`, `SearchDropdown`.
-- Карта: `MapHeader` (default, filtered, phone), `MemoryMap` (граф образца), `StatsPanel` (числа `graph_roles` по образцу:
-  15 атомов, 0 подтверждённых пар, 15 без связей, 0 кругов, 0 в 2-ядре и плотных узлах, 0 мостов, 1 связь ИИ на
-  проверке — историческая машинная «противоречит»), `FiltersPanel`. Запись: `PropertyRow`. Окна:
-  `Modal` (перенос папки), `EmptyState`.
+- `MemoryMap` — граф образца: 22 записи (7 объектов, 15 атомов), 22 связи («о чём», «входит в», «противоречит»),
+  радиус по правилу `nodeRadius` из `web/src/features/map/model.ts` (число разных соседей), цвет — семья, пунктирное
+  кольцо у записей на проверке, раскладка силовая без наложений. Сводка карты: «15 атомов · 7 объектов · 22 связи».
+- `StatsPanel` — числа `graph_roles` по образцу: 15 мыслей, 0 подтверждённых связей, 15 без связей, 0 кругов,
+  0 в 2-ядре и плотных узлах, 0 мостов, 1 связь ИИ на проверке (историческая машинная «противоречит»).
 
-**Страница «Экраны»** (`20:2`): сцены `web/tools/ui-review.mjs`, 1440×900, светлая тема; под каждой строкой —
-тёмные копии, переключённые режимом переменных. Разделы (sections):
+**«Экраны»** — сцены `web/tools/ui-review.mjs`, 1440×900 в светлой теме, под ними тёмные копии с режимом «Тёмная».
+Разделы: «Запись» (01, 02 одна строка / шесть / четырнадцать / подсказка, 03 @ / # / [[; телефон 01), «Карта» (04,
+05, 06, 07, 16 все / Катализа; телефон 04), «Поиск» (08, 16 агенты; телефон 08), «Страница записи» (09; телефон 09),
+«Колонка и меню» (10, 11; телефон 15), «Настройки» (12-01…09 кроме 07, мои виды; телефон 12-03), «Катализ» (12-07 /
+17-top, 17-system-info, 17-add-key, 17-background, 14), «О кристалле» (13-base-overview, 13-base-01-details).
 
-- «Запись»: 01-capture-empty, 02-capture-one-line, 02-capture-six-lines, 02-capture-fourteen-lines,
-  02-capture-info, 03-quick-mention, 03-quick-tag, 03-quick-link; телефон 01.
-- «Карта»: 04-map, 05-map-stats, 06-map-filters, 07-map-fullscreen, 16-scope-map-all, 16-scope-map-keeper;
-  телефон 04.
-- «Поиск»: 08-search-dropdown, 16-scope-search-agents; телефон 08.
-- «Страница записи»: 09-record-note; телефон 09.
-- «Колонка и меню»: 10-nav-tree, 11-nav-rail; телефон 15-phone-menu.
-- «Настройки»: 12-settings-01…09 (кроме 07), 12-settings-my-kinds; телефон 12-03.
-- «Хранитель»: 12-settings-07-keeper (17-keeper-top), 17-keeper-system-info, 17-keeper-add-key,
-  17-keeper-background, 14-keeper-chat.
-- «О хранилище»: 13-base-overview.
+**«Прототип».** Переходы — реакции на кнопках и строках самих экранов, в обеих темах: потоки «Записать мысль · Найти
+· Открыть карту» и «Настроить Катализ», каждый ещё и «(тёмная)». Пути: 01→02→03; 01→08→09; 01→04→05/06/07 и назад;
+12-07→17-system-info, 17-add-key, 17-background и назад.
 
-Версии в истории файла сохранены после основы, компонентов и каждого раздела экранов.
+**Code Connect (шаг 4).** Шаблоны `.figma.ts` в `web/figma/` для 14 компонентов. Серверные привязки не сохранены:
+Code Connect требует Dev или Full seat на тарифе Organization или Enterprise, у команды Education.
 
-**Code Connect (шаг 4).** Шаблоны `.figma.ts` (parserless) лежат в `web/figma/`: Button, IconButton, Select →
-`PillSelect`, Switch, SettingsRow → `Row`, InfoTip, KindChip, EmptyState → `RegionState`, TopBar, Sidebar,
-KeeperStatusBar → `AgentStatusBar`, SettingsWindow, SearchField → `CommandField`, ProviderCard. Серверные привязки
-не сохранены: Figma отвечает, что Code Connect нужен Dev или Full seat на тарифе Organization или Enterprise, а у
-команды тариф Education. Публикация шаблонов (`@figma/code-connect`, `figma.config.json`) — после смены тарифа.
-Компоненты без своего React-компонента (стили внутри экранов: чипы карты, панели статистики и фильтров, строки
-поиска и колонки) не привязаны.
-
-**Страница «Прототип»** (`34:14846`): описание четырёх путей. Сами переходы — реакции на кнопках и строках
-экранов «Экраны» (копий нет), потоки «Записать мысль · Найти · Открыть карту» (с 01) и «Настроить хранителя»
-(с 12-07): 01→02→03; 01→08→09; 01→04→05/06/07 и назад; 12-07→17-system-info, 17-add-key, 17-background и назад.
-
-Не сделано: сцены 13-base-NN (вкладки служебных сведений); граф карты нарисован вручную по старому снимку README;
-число «1 связь ИИ на проверке» выведено из кода образца без запуска службы (класс исторической связи не
-проверен на живой базе); публикация Code Connect (шаг 4) ждёт тарифа.
+Не сделано или допущено: строки в «Очередь по причинам» и «Записи по статусам» (13-base-01-details) выведены из
+образца без запуска службы (причина «смысловая проверка», 13 проверено и 2 ждут); «1 связь ИИ на проверке» тоже не
+сверена с живой базой; публикация Code Connect ждёт тарифа.
