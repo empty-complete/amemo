@@ -140,7 +140,8 @@ def search(request: Request) -> JSONResponse:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
-                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request))
+                            about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
+                            crystal=_q(request, "crystal"))
     _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
 
@@ -156,7 +157,8 @@ def similar(request: Request) -> JSONResponse:
     started, ref, q = time.monotonic(), _q(request, "ref"), _q(request, "q")
     with connection(request) as conn:
         result = api.similar(conn, agent=request.state.agent, ref=ref, q=q, limit=_q(request, "limit"),
-                             provider=provider(request), author=_q(request, "author"), owner=_owner(request))
+                             provider=provider(request), author=_q(request, "author"), owner=_owner(request),
+                             crystal=_q(request, "crystal"))
     _journal(request, result, ref or q, started)
     return JSONResponse(result)
 
@@ -179,7 +181,8 @@ def list_records(request: Request) -> JSONResponse:
                                             status=_many(request, "status"), tag=_many(request, "tag"),
                                             about=_q(request, "about"), limit=_q(request, "limit"),
                                             cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                            author=_q(request, "author"), owner=_owner(request)),
+                                            author=_q(request, "author"), owner=_owner(request),
+                                            crystal=_q(request, "crystal")),
                             headers=_deprecated(request))
 
 
@@ -227,7 +230,7 @@ def get_graph(request: Request) -> JSONResponse:
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
                                       kind=_many(request, "kind"), folder=_q(request, "folder"),
-                                      owner=_owner(request)))
+                                      owner=_owner(request), crystal=_q(request, "crystal")))
 
 
 def get_graph_roles(request: Request) -> JSONResponse:
@@ -246,7 +249,8 @@ def get_graph_bridge(request: Request) -> JSONResponse:
 def get_changes(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
-                                        who=_q(request, "who"), limit=_q(request, "limit")))
+                                        who=_q(request, "who"), limit=_q(request, "limit"),
+                                        crystal=_q(request, "crystal")))
 
 
 def get_object(request: Request) -> JSONResponse:

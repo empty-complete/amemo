@@ -105,6 +105,7 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
         - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -150,6 +151,7 @@ paths:
         - { name: q, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
         - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -287,6 +289,7 @@ paths:
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -632,6 +635,7 @@ paths:
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Только обзор: записи со всеми этими тегами и связанные с ними объекты" }
         - { $ref: "#/components/parameters/Kind" }
         - { name: folder, in: query, schema: { type: string }, description: "Только обзор: папка с вложенными; «-» — без папки" }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/GraphResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -672,6 +676,7 @@ paths:
         - { name: until, in: query, schema: { type: string, format: date-time } }
         - { name: who, in: query, schema: { type: string, enum: [all, person, model], default: all } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ChangesResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1781,6 +1786,7 @@ components:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
+    Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
     AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }

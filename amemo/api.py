@@ -372,22 +372,25 @@ def thought_suggestions(conn: psycopg.Connection, text) -> list[dict]:
 
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
            limit=None, provider=None, activity: uuid.UUID | None = None, about=None, author=None,
-           owner: str | None = None) -> dict:
+           owner: str | None = None, crystal=None) -> dict:
     """SearchResult рецепта exact_fact; выдача пишется в retrieval от имени agent (activity — задача сессии MCP:
     находки этой выдачи сессия потом отмечает helpful). Если provider не может посчитать вектор запроса, смысловой
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
     и полнотекстовый канал отвечают и так.
 
     author — all / mine / agents / keeper / ai: whose records to search, relative to owner (the person of the base); the scope is
-    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class."""
+    applied inside every channel before ranking, the limit and candidate_count. Each hit has its author class.
+    crystal — only records of this crystal (amemo.crystals), the same way; None — every crystal."""
     if _str(q, "q") is None:
         raise BadRequest("q: the text of the query is required")
     scope = _author(author)
+    crystal = _crystal(conn, crystal)
     result = recipes.exact_fact(
         conn, private.strip(q), agent=agent, activity=activity,
         limit=_int(limit, "limit", low=1, high=100, default=10),
         kind=_record_kinds(conn, target, kind, entity_class), statuses=_statuses(status), provider=provider,
-        on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner)
+        on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner,
+        crystal=crystal)
     return _derived_groups(conn, _search_result(conn, result, owner))
 
 
@@ -427,12 +430,13 @@ def _object(conn: psycopg.Connection, about) -> uuid.UUID | None:
 
 
 def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=None, provider=None,
-            activity: uuid.UUID | None = None, author=None, owner: str | None = None) -> dict:
+            activity: uuid.UUID | None = None, author=None, owner: str | None = None, crystal=None) -> dict:
     """SearchResult рецепта similar — по ссылке на запись (ref) или по тексту (q), ровно одно из двух. Без вектора
     запроса похожие по тексту ищет полнотекстовый канал (semantic: unavailable), как у search."""
     if (ref in (None, "")) == (q in (None, "")):
         raise BadRequest("similar: exactly one of ref (atm:/ent:) or q (text) is required")
     scope = _author(author)
+    crystal = _crystal(conn, crystal)
     if ref not in (None, ""):
         query = _ref(ref)
     else:
@@ -441,7 +445,8 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
             raise BadRequest("q: records similar to a record are searched by ref, not by the text atm:/ent:")
     result = recipes.similar(conn, query, agent=agent, activity=activity,
                              limit=_int(limit, "limit", low=1, high=100, default=10), provider=provider,
-                             on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner)
+                             on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner,
+                             crystal=crystal)
     return _search_result(conn, result, owner)
 
 
@@ -540,7 +545,7 @@ def folder_tree(conn: psycopg.Connection) -> dict:
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
-                cursor=None, nested=None, target=None, author=None, owner: str | None = None) -> dict:
+                cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None) -> dict:
     """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
     author — all / mine / agents / keeper / ai relative to owner, in the query itself (recent Mine before a search query); every
     summary has its author class."""
@@ -554,7 +559,8 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                tag=[t for t in tags if t] or None, about=about or None,
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
-                               cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner)
+                               cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
+                               crystal=_crystal(conn, crystal))
     authors = authorship.classes(conn, [item["ref"] for item in page["items"]], owner)
     return {"items": [{**item, "author": authors[item["ref"]]} for item in _summaries(conn, page["items"])],
             "next_cursor": page["next_cursor"], "total": page["total"]}
@@ -727,14 +733,16 @@ def history(conn: psycopg.Connection, ref) -> dict:
     return _changes(conn, recipes.what_changed(conn, ref=_ref(ref)))
 
 
-def changes(conn: psycopg.Connection, *, since=None, until=None, who=None, limit=None) -> dict:
-    """ChangesResult по базе за [since, until): самые новые limit событий, по времени."""
+def changes(conn: psycopg.Connection, *, since=None, until=None, who=None, limit=None, crystal=None) -> dict:
+    """ChangesResult по базе за [since, until): самые новые limit событий, по времени; crystal — только события
+    записей этого кристалла (у связи — оба конца)."""
     since, until = _moment(since, "since"), _moment(until, "until")
     if since is not None and until is not None and since >= until:
         raise BadRequest("since must be strictly earlier than until")
     return _changes(conn, recipes.what_changed(conn, since=since, until=until,
                                                who=_enum(who, "who", WHO, default="all"),
-                                               limit=_int(limit, "limit", low=1, high=500, default=100)))
+                                               limit=_int(limit, "limit", low=1, high=500, default=100),
+                                               crystal=_crystal(conn, crystal)))
 
 
 HIDDEN_EVENT_FIELDS = ("content_hash", "previous_content_hash")      # служебные хэши тела — не для экрана
@@ -869,7 +877,7 @@ def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
 
 
 def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project=None, rels=None,
-          status=None, tag=None, kind=None, folder=None, owner: str | None = None) -> dict:
+          status=None, tag=None, kind=None, folder=None, owner: str | None = None, crystal=None) -> dict:
     """GraphResult. С ref — узлы recipes.around_entity до depth шагов (не больше limit, ближние раньше дальних)
     и все текущие рёбра между ними с учётом rels. Без ref — recipes.overview: обзор базы по degree, project —
     атомы проекта и связанные с ними сущности. limit="all" — полный обзор, включая изолированные узлы.
@@ -877,7 +885,8 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
 
     project — только для обзора: с ref он проверяется, но окрестность не сужает (небо шлёт его и при выбранном
     центре); depth без ref — так же. tag (все сразу), kind и folder — фильтры обзора (небо на главной), как у списка
-    записей; с ref они проверяются, но окрестность не сужают."""
+    записей; с ref они проверяются, но окрестность не сужают. crystal — только узлы этого кристалла и в обзоре, и в
+    окрестности (сама запись ref — всегда): ребро к атому другого кристалла тогда не видно."""
     depth = _int(depth, "depth", low=1, high=3, default=1)
     if limit == "all":
         if ref not in (None, ""):
@@ -893,14 +902,16 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     kinds, folder = _codes(kind, "kind"), _str(folder, "folder")
     if folder not in (None, "", folders.NO_FOLDER):
         folder = folders.check(folder)
+    crystal = _crystal(conn, crystal)
     if ref is None or ref == "":
         # предел — в самом запросе: степень, порядок и обрезка считаются в базе
         found = recipes.overview(conn, limit=limit, project=project, statuses=statuses, rels=rels,
-                                 tags=[t for t in tags if t], kinds=kinds, folder=folder or None)
+                                 tags=[t for t in tags if t], kinds=kinds, folder=folder or None, crystal=crystal)
         start = None
     else:
         # предел — в самом обходе: граф глубины 3 не обходится целиком ради ближних узлов
-        found = recipes.around_entity(conn, _ref(ref), depth=depth, rels=rels, statuses=statuses, limit=limit)
+        found = recipes.around_entity(conn, _ref(ref), depth=depth, rels=rels, statuses=statuses, limit=limit,
+                                      crystal=crystal)
         start = found["start"]
     nodes = found["nodes"]
     kept = {node["ref"] for node in nodes}

@@ -3070,6 +3070,8 @@ export interface components {
     };
     parameters: {
         Ref: string;
+        /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+        Crystal: string;
         /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
         AuthorScope: "all" | "mine" | "agents" | "keeper" | "ai";
         ObjectId: string;
@@ -3268,6 +3270,8 @@ export interface operations {
                 about?: string;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -3328,6 +3332,8 @@ export interface operations {
                 limit?: number;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -3580,6 +3586,8 @@ export interface operations {
                 cursor?: string;
                 /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -4103,6 +4111,8 @@ export interface operations {
                 kind?: components["parameters"]["Kind"];
                 /** @description Только обзор: папка с вложенными; «-» — без папки */
                 folder?: string;
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;
@@ -4183,6 +4193,8 @@ export interface operations {
                 until?: string;
                 who?: "all" | "person" | "model";
                 limit?: number;
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
             };
             header?: never;
             path?: never;

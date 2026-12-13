@@ -186,3 +186,64 @@ def test_answers_name_the_crystal_of_the_record(kb):
     hits = api.search(kb, "Анкер", agent=MODEL)["items"]
     assert {h["ref"]: h["crystal"] for h in hits} == {ref: place, other: main}
     assert {n["ref"]: n["crystal"] for n in api.graph(kb, limit="all")["nodes"]} == {ref: place, other: main}
+
+
+# --- фильтр crystal: по тесту на путь чтения ---
+
+@pytest.fixture
+def two(kb):
+    """Атом основного кристалла и атом «Работы» со связью между ними."""
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    here = atom(kb, "Анкер М10 держит кронштейн")
+    there = atom(kb, "Анкер М12 держит консоль", crystal=work)
+    records.commit(kb, [], [{"rel": "see_also", "src": here, "dst": there}], agent=MODEL)
+    return {"main": crystals.main_id(kb), "work": work, "here": here, "there": there}
+
+
+def test_search_filter(kb, two):
+    def refs(**kw):
+        return {h["ref"] for h in api.search(kb, "Анкер", agent=MODEL, **kw)["items"]}
+    assert refs(crystal=str(two["work"])) == {two["there"]}
+    assert refs(crystal=str(two["main"])) == {two["here"]}
+    assert refs() == {two["here"], two["there"]}
+
+
+def test_similar_filter(kb, two):
+    def refs(**kw):
+        return {h["ref"] for h in api.similar(kb, agent=MODEL, q="Анкер держит", **kw)["items"]}
+    assert refs(crystal=str(two["work"])) == {two["there"]}
+    assert refs() == {two["here"], two["there"]}
+
+
+def test_record_list_filter(kb, two):
+    page = api.record_list(kb, crystal=str(two["work"]))
+    assert [i["ref"] for i in page["items"]] == [two["there"]] and page["total"] == 1
+    assert {i["ref"] for i in api.record_list(kb)["items"]} == {two["here"], two["there"]}
+
+
+def test_graph_filter(kb, two):
+    """С фильтром — узлы кристалла и без ребра к другому; без фильтра — оба узла и связь между кристаллами."""
+    one = api.graph(kb, limit="all", crystal=str(two["main"]))
+    assert [n["ref"] for n in one["nodes"]] == [two["here"]] and one["edges"] == []
+    near = api.graph(kb, two["here"], crystal=str(two["main"]))
+    assert [n["ref"] for n in near["nodes"]] == [two["here"]] and near["edges"] == []
+    every = api.graph(kb, limit="all")
+    assert {n["ref"] for n in every["nodes"]} == {two["here"], two["there"]}
+    assert [{e["src"], e["dst"]} for e in every["edges"]] == [{two["here"], two["there"]}]
+    assert {n["ref"] for n in api.graph(kb, two["here"])["nodes"]} == {two["here"], two["there"]}
+
+
+def test_changes_filter(kb, two):
+    def refs(**kw):
+        return {e.get("ref") for e in api.changes(kb, **kw)["events"]}
+    assert refs(crystal=str(two["work"])) == {two["there"]}            # связь между кристаллами — не здесь
+    assert refs(crystal=str(two["main"])) == {two["here"]}
+    assert refs() == {two["here"], two["there"]}
+    assert "link_created" in {e["type"] for e in api.changes(kb)["events"]}
+    assert "link_created" not in {e["type"] for e in api.changes(kb, crystal=str(two["main"]))["events"]}
+
+
+def test_filter_value_is_checked(kb):
+    with pytest.raises(api.BadRequest):
+        api.record_list(kb, crystal="work")
+    assert code(lambda: api.search(kb, "Анкер", agent=MODEL, crystal=str(uuid.uuid4()))) == "not_found"

@@ -296,9 +296,16 @@ def _like_prefix(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
+def _crystal_condition(crystal, conditions: list[str], params: dict) -> None:
+    """Только записи кристалла crystal (amemo.crystals) — в самом канале, до ранжирования; None — все."""
+    if crystal is not None:
+        params["crystal"] = crystal
+        conditions.append("rec.crystal = %(crystal)s")
+
+
 def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, target=None,
                      kind=None, entity_class=None, statuses=None, exclude=None, scope=None,
-                     author=None, owner=None) -> list[dict]:
+                     author=None, owner=None, crystal=None) -> list[dict]:
     if not isinstance(query, str):
         raise ValueError("the query must be a string")
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
@@ -327,6 +334,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
+        _crystal_condition(crystal, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
             conditions.append("EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
@@ -468,7 +476,8 @@ def _current_embedding(conn: psycopg.Connection, target: Target, record_id, mode
 
 
 def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=None,
-            entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None) -> list[dict]:
+            entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None,
+            crystal=None) -> list[dict]:
     """Топ-50 по фактическому cosine distance среди свежих векторов активной модели."""
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
     targets = _channel_targets(target, kinds, classes)
@@ -498,6 +507,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
+        _crystal_condition(crystal, conditions, params)
         selects.append(
             f"SELECT d.target, d.record_id, d.revision_id, e.vec <=> %(query_vector)s AS source_rank "
             f"FROM search_document d JOIN {table} rec ON rec.id = d.record_id "
