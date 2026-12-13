@@ -3,6 +3,7 @@
 import contract
 from amemo import crystals, ids, records
 from amemo.records import Item
+from test_cli import js
 from test_service_write import BOT, V1, batch, fact, post_submit, problem
 
 pytest_plugins = ["test_service_write", "test_cli"]     # фикстуры kb, start, run
@@ -83,3 +84,25 @@ def test_filter_and_capture_over_http(start, kb):
     problem(client.get(f"{V1}/records", params={"crystal": str(ids.uuid7())}), 404, "crystal_not_found", "/records")
     problem(post_submit(client, batch(fact("@b"), crystal=str(ids.uuid7()))), 404, "crystal_not_found", "/submit",
             "post")
+
+
+# --- amemo crystal ---
+
+def test_amemo_crystal(run, kb):
+    code, out, err = run("crystal", "create", "Работа", "--json")
+    assert code == 0, err
+    work = js(out)["id"]
+    code, out, _ = run("crystal", "rename", work, "Работа и дом", "--json")
+    assert code == 0 and js(out)["name"] == "Работа и дом"
+    ref = note(kb, "Анкер М10")
+    code, out, _ = run("crystal", "move", work, ref, "--json")
+    assert code == 0 and js(out)["count"] == 1
+    main = str(crystals.main_id(kb))
+    code, out, _ = run("crystal", "list")
+    assert code == 0 and "Работа и дом  1 record" in out and "(main)" in out
+    code, _, err = run("crystal", "merge", main, "--into", work)
+    assert code == 6 and "main crystal" in err
+    code, out, _ = run("crystal", "merge", work, "--into", main, "--json")
+    assert code == 0 and js(out)["atoms"] == 1
+    code, _, err = run("crystal", "create", "Модель", "--agent", "model:x")
+    assert code == 2 and "only a person" in err

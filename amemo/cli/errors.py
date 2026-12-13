@@ -37,6 +37,7 @@ HINTS = {
     "store_unavailable": "check AMEMO_DATA and that the data volume is mounted (amemo doctor)",
     "not_found": "find the record: amemo search TEXT",
     "folder_not_found": "the folder tree: amemo folders tree",
+    "crystal_not_found": "the crystals: amemo crystal list",
     "ambiguous": "narrow the text or pass an atm:/ent: reference from the list",
     "check_rejected": "fix what the report names and send the batch again",
     "forbidden": "this action is for a person: run it in your own terminal, without an agent",
