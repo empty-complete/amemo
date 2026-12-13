@@ -64,3 +64,80 @@ def test_upgrade_puts_every_atom_into_the_main_crystal(pg, migrations_before):
     before = snapshot(pg)
     assert db.prepare(pg) == []
     assert snapshot(pg) == before
+
+
+# --- действия ---
+
+def log(kb) -> list[tuple]:
+    return kb.execute("SELECT action, agent, crystal, source, atom_id, detail FROM crystal_log ORDER BY id").fetchall()
+
+
+def code(call) -> str:
+    with pytest.raises(crystals.CrystalError) as e:
+        call()
+    return e.value.code
+
+
+def test_create_and_rename(kb):
+    made = crystals.create(kb, "  Работа ", agent=PERSON)
+    assert made["name"] == "Работа" and made["main"] is False and made["atoms"] == 0
+    work = uuid.UUID(made["id"])
+    assert work.version == 7
+    assert code(lambda: crystals.create(kb, "РАБОТА", agent=PERSON)) == "exists"   # без учёта регистра, и в кириллице
+    assert crystals.rename(kb, work, "Работа и дом", agent=PERSON)["name"] == "Работа и дом"
+    main = crystals.rename(kb, crystals.main_id(kb), "Личное", agent=PERSON)          # основной — тоже
+    assert main["main"] is True and main["name"] == "Личное"
+    assert code(lambda: crystals.rename(kb, work, "личное", agent=PERSON)) == "exists"
+    for bad in ("", "   ", "a" * 81, "a​b", 5):
+        assert code(lambda: crystals.create(kb, bad, agent=PERSON)) == "invalid"
+    person = kb.execute("SELECT uid FROM person WHERE agent = %s", (PERSON,)).fetchone()[0]
+    assert kb.execute("SELECT DISTINCT person FROM crystal_log").fetchall() == [(person,)]
+    assert [(row[0], row[5]) for row in log(kb)] == [
+        ("create", {"name": "Работа"}), ("rename", {"from": "Работа", "to": "Работа и дом"}),
+        ("rename", {"from": "Основной", "to": "Личное"})]
+    assert [c["name"] for c in crystals.listing(kb)] == ["Личное", "Работа и дом"]        # основной первым
+
+
+def test_move_atoms_logs_a_row_per_moved_atom(kb):
+    a, b = atom(kb, "Анкер М10"), atom(kb, "Анкер М12")
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    moved = crystals.move(kb, work, [a, b, a], agent=PERSON)
+    assert [(m["ref"], m["moved"]) for m in moved] == [(a, True), (b, True)]
+    assert {crystal_of(kb, a), crystal_of(kb, b)} == {work}
+    assert crystals.move(kb, work, [a], agent=PERSON)[0]["moved"] is False          # уже там — без строки журнала
+    main = crystals.main_id(kb)
+    assert [row[:5] for row in log(kb)[1:]] == [("move", PERSON, work, main, uuid.UUID(r[4:])) for r in sorted([a, b])]
+    assert crystals.get(kb, work)["atoms"] == 2
+
+
+def test_merge_moves_every_atom_and_retires_the_source(kb):
+    a, b = atom(kb, "Анкер М10"), atom(kb, "Анкер М12")
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    home = uuid.UUID(crystals.create(kb, "Дом", agent=PERSON)["id"])
+    crystals.move(kb, work, [a, b], agent=PERSON)
+    done = crystals.merge(kb, work, home, agent=PERSON)
+    assert done["from"] == str(work) and done["into"]["id"] == str(home) and done["atoms"] == 2
+    assert {crystal_of(kb, a), crystal_of(kb, b)} == {home}
+    retired, into = kb.execute("SELECT retired_at, merged_into FROM crystal WHERE id = %s", (work,)).fetchone()
+    assert retired is not None and into == home
+    rows = log(kb)
+    assert [r[0] for r in rows[-3:]] == ["move", "move", "merge"]
+    assert rows[-1][2:4] == (home, work) and rows[-1][5] == {"atoms": 2}
+    assert [c["name"] for c in crystals.listing(kb)] == ["Основной", "Дом"]
+    assert crystals.create(kb, "Работа", agent=PERSON)["name"] == "Работа"      # имя влитого свободно
+
+
+def test_refusals(kb):
+    a = atom(kb, "Анкер М10")
+    main = crystals.main_id(kb)
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    home = uuid.UUID(crystals.create(kb, "Дом", agent=PERSON)["id"])
+    crystals.merge(kb, work, home, agent=PERSON)
+    assert code(lambda: crystals.merge(kb, main, home, agent=PERSON)) == "main"
+    assert code(lambda: crystals.move(kb, work, [a], agent=PERSON)) == "retired"          # в закрытый
+    assert code(lambda: crystals.merge(kb, home, work, agent=PERSON)) == "retired"
+    assert code(lambda: crystals.rename(kb, work, "Снова", agent=PERSON)) == "retired"
+    assert code(lambda: crystals.merge(kb, home, home, agent=PERSON)) == "invalid"
+    assert code(lambda: crystals.rename(kb, "not-a-uuid", "X", agent=PERSON)) == "invalid"
+    assert code(lambda: crystals.get(kb, uuid.uuid4())) == "not_found"
+    assert crystal_of(kb, a) == main
