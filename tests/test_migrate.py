@@ -1,0 +1,167 @@
+"""Перенос хранилища Obsidian в кристалл на PostgreSQL 18 (спецификация 2026-12-13-amemo-migration-obsidian-design,
+«Проверка»): просмотр даёт точные числа образца и ничего не пишет в базу; перенос — новый кристалл с заданным именем,
+атомы, связи, файлы и теги — как в просмотре, заметка с нарушением — в отчёте; повторный перенос без изменений
+ничего не создаёт, изменённая заметка — новая ревизия, удалённая — в отчёте; прерванный перенос продолжается."""
+import shutil
+import threading
+from pathlib import Path
+
+import pytest
+
+from amemo import api, db
+from amemo.migrate import obsidian, writer
+
+VAULT = Path(__file__).parent / "fixtures" / "obsidian-vault"
+PERSON = "person:alice"
+COUNTS = {"notes": 8, "atoms": 7, "folders": 4, "tags": 6, "links": 5, "dangling": 1, "files": 3, "unused": 1,
+          "rejected": 1}
+KEPT = ("atom", "atom_revision", "link", "object", "object_version", "crystal", "folder_log")
+
+
+@pytest.fixture
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_BACKEND", "none")         # уровень 4 — только текст
+    db.prepare(pg)
+    return pg
+
+
+@pytest.fixture
+def vault(tmp_path) -> Path:
+    return Path(shutil.copytree(VAULT, tmp_path / "Хранилище"))
+
+
+def rows(conn) -> dict[str, int]:
+    """Число строк каждой таблицы схемы теста."""
+    tables = [r[0] for r in conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() "
+                                         "ORDER BY tablename")]
+    return {t: conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
+
+
+def migrate(kb, store, docs, vault, **kw) -> dict:
+    return api.migration_run(kb, store, docs, agent=PERSON, path=str(vault), **kw)
+
+
+def atoms(kb, crystal) -> dict[str, tuple]:
+    """Атомы кристалла: путь заметки → (id, тело текущей ревизии, номер ревизии, папка)."""
+    found = kb.execute("SELECT a.id, r.payload, r.n, a.folder FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+                       "WHERE a.crystal = %s", (crystal,)).fetchall()
+    return {p["provenance"]["import_path"]: (rid, p, n, folder) for rid, p, n, folder in found}
+
+
+def links(kb, ids) -> set[frozenset]:
+    return {frozenset(r) for r in kb.execute("SELECT src_atom, dst_atom FROM link WHERE rel = 'see_also' "
+                                             "AND retired_at IS NULL AND src_atom = ANY(%s)", (list(ids),))}
+
+
+def test_preview_gives_exact_numbers_and_writes_nothing(kb, vault, tmp_path):
+    before = rows(kb)
+    report = api.migration_inspect(kb, tmp_path / "state", agent=PERSON, owner=PERSON, local_owner=True,
+                                   path=str(vault))
+    assert rows(kb) == before
+    assert not (tmp_path / "objects").exists()                         # хранилище копий не тронуто
+    size = sum(f.stat().st_size for f in (vault / "Вложения").iterdir())
+    assert report["counts"] == {**COUNTS, "files_size": size}
+    assert report["source"] == "obsidian" and report["name"] == "Хранилище"
+    assert report["dangling"] == [{"path": "Входящие/Идея.md", "text": "[[Несуществующая заметка]]"}]
+    assert report["unused"] == ["Вложения/лишний.txt"]
+    assert report["unsupported"] == [{"kind": k, "count": 1}
+                                     for k in ("block_ref", "canvas", "dataview", "settings", "templater")]
+    assert [r["path"] for r in report["rejected"]] == ["Ошибка.md"]
+    assert "nosuchkind" in report["rejected"][0]["reason"]
+    assert report["warnings"] == ["Глубоко/1/2/3/4/5/6/7/8/Дно.md: the folder is deeper than 8 levels — placed into "
+                                  "Глубоко/1/2/3/4/5/6/7"]
+
+
+def test_import_into_a_new_crystal_matches_the_preview(kb, store, docs, vault):
+    plan = writer.preview(kb, obsidian.read(vault), agent=PERSON)["counts"]
+    done = migrate(kb, store, docs, vault, name="Из Obsidian")
+    crystal = done["crystal"]
+    assert crystal["name"] == "Из Obsidian"
+    assert kb.execute("SELECT name FROM crystal WHERE id = %s", (crystal["id"],)).fetchone()[0] == "Из Obsidian"
+    found = atoms(kb, crystal["id"])
+    assert len(found) == plan["atoms"] == done["counts"]["atoms"] == 7
+    ids = {path: rid for path, (rid, *_) in found.items()}
+    made = links(kb, ids.values())
+    assert len(made) == plan["links"] == done["counts"]["links"] == 5
+    assert len({t for _, p, *_ in found.values() for t in p.get("tags", [])}) == plan["tags"] == done["counts"]["tags"]
+    assert kb.execute("SELECT count(*) FROM object").fetchone()[0] == plan["files"] == done["counts"]["files"] == 3
+    assert [r["path"] for r in done["rejected"]] == ["Ошибка.md"] and "Ошибка.md" not in found
+    assert done["unused"] == ["Вложения/лишний.txt"] and done["missing"] == []
+    # связь [[Снег#Нормативы]] — с ближайшим Снегом; автор записей — тот, кто переносит
+    assert frozenset((ids["Проекты/Кампус/Нагрузка ветра.md"], ids["Проекты/Кампус/Снег.md"])) in made
+    assert not [pair for pair in made if ids["Входящие/Снег.md"] in pair]
+    agents = kb.execute("SELECT DISTINCT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                        "WHERE r.atom_id = ANY(%s)", (list(ids.values()),)).fetchall()
+    assert agents == [(PERSON,)]
+
+
+def test_a_record_keeps_text_tags_aliases_files_folder_and_provenance(kb, store, docs, vault):
+    done = migrate(kb, store, docs, vault, name="Из Obsidian")
+    found = atoms(kb, done["crystal"]["id"])
+    _, wind, _, folder = found["Проекты/Кампус/Нагрузка ветра.md"]
+    assert wind["label"] == {"ru": "Нагрузка ветра"} and folder == "Проекты/Кампус"
+    assert "[[Снег#Нормативы]]" in wind["body"]["ru"]                   # запись [[ ]] в тексте остаётся
+    assert wind["tags"] == ["расчёт", "проект/кампус"]
+    assert [a["name"] for a in wind["attachments"]] == ["схема.png", "отчёт.pdf"]
+    assert all(a["digest"].startswith("sha256:") for a in wind["attachments"])
+    provenance = wind["provenance"]
+    assert provenance["import_source"] == "obsidian" and provenance["import_path"] == "Проекты/Кампус/Нагрузка ветра.md"
+    assert provenance["import_hash"] == obsidian.digest((vault / "Проекты/Кампус/Нагрузка ветра.md").read_bytes())
+    _, ref, _, _ = found["Справочник.md"]
+    assert ref["aliases"] == ["Глоссарий", "Словарь терминов"]
+    assert (ref["provenance"]["import_created"], ref["provenance"]["import_updated"]) == ("2024-03-01", "2024-05-02")
+    assert found["Глубоко/1/2/3/4/5/6/7/8/Дно.md"][3] == "Глубоко/1/2/3/4/5/6/7"           # восьмой уровень
+    assert found["Справочник.md"][3] is None
+
+
+def test_repeated_import(kb, store, docs, vault):
+    crystal = migrate(kb, store, docs, vault, name="Из Обсидиана")["crystal"]["id"]
+    before = rows(kb)
+    again = migrate(kb, store, docs, vault, crystal=crystal)
+    assert {k: again["counts"][k] for k in ("atoms", "revised", "same", "links")} == \
+        {"atoms": 0, "revised": 0, "same": 7, "links": 0}
+    after = rows(kb)
+    assert {t: after[t] for t in KEPT} == {t: before[t] for t in KEPT}          # ничего не создано
+    snow = vault / "Входящие" / "Снег.md"
+    snow.write_text("Снег во входящих: правка в Obsidian.\n", encoding="utf-8")
+    (vault / "Входящие" / "Идея.md").unlink()
+    changed = migrate(kb, store, docs, vault, crystal=crystal)
+    assert {k: changed["counts"][k] for k in ("atoms", "revised", "same")} == {"atoms": 0, "revised": 1, "same": 5}
+    found = atoms(kb, crystal)
+    rid, body, n, _ = found["Входящие/Снег.md"]
+    assert n == 2 and body["body"]["ru"] == "Снег во входящих: правка в Obsidian."
+    assert changed["missing"] == [{"path": "Входящие/Идея.md", "ref": f"atm:{found['Входящие/Идея.md'][0]}"}]
+    assert len(found) == 7                                             # удалённое в источнике не удаляется
+
+
+def test_an_interrupted_import_continues(kb, store, docs, vault, monkeypatch):
+    monkeypatch.setattr(writer, "BATCH", 2)
+    source = obsidian.read(vault)
+    target = api._migration_target(kb, agent=PERSON, can_write=True, name="Из Obsidian", crystal=None)
+    stop = threading.Event()
+
+    def progress(state):
+        if state["phase"] == "notes":
+            stop.set()                                     # после первой пачки заметок
+    with pytest.raises(writer.Interrupted):
+        writer.write(kb, store, docs, source, crystal=target["id"], agent=PERSON, progress=progress, cancel=stop)
+    assert len(atoms(kb, target["id"])) == 2
+    done = writer.write(kb, store, docs, obsidian.read(vault), crystal=target["id"], agent=PERSON)
+    assert done["counts"]["same"] == 2 and done["counts"]["atoms"] == 5 and done["counts"]["links"] == 5
+    assert len(atoms(kb, target["id"])) == 7
+
+
+def test_refusals(kb, store, docs, vault, tmp_path):
+    with pytest.raises(api.Forbidden):
+        api.migration_inspect(kb, tmp_path, agent=PERSON, owner=PERSON, local_owner=False, path=str(vault))
+    with pytest.raises(api.Forbidden):
+        api.migration_run(kb, store, docs, agent="model:bot", path=str(vault), name="Модель")
+    with pytest.raises(api.BadRequest):
+        api.migration_run(kb, store, docs, agent=PERSON, path=str(vault))                 # ни имени, ни кристалла
+    with pytest.raises(api.BadRequest):
+        api.migration_inspect(kb, tmp_path, agent=PERSON, owner=PERSON, local_owner=True, path=str(vault),
+                              upload_id="x")
+    with pytest.raises(api.BadRequest):
+        api.migration_inspect(kb, tmp_path, agent=PERSON, owner=PERSON, local_owner=True, path=str(vault),
+                              source="notion")
+    assert kb.execute("SELECT count(*) FROM crystal").fetchone()[0] == 1

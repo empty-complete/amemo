@@ -41,7 +41,8 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, notes_md, verbatim
+from . import attachments, crystals, identity, link_review, migrate, notes_md, verbatim
+from .migrate import obsidian as migrate_obsidian, writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
@@ -2438,3 +2439,74 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if result.report is not None:                 # отчёта уровня 1 нет — поля нет (в контракте он объект)
         out["report"] = result.report
     return _jsonable(out)
+
+
+# --- перенос из других программ (amemo.migrate, спецификация 2026-12-13-amemo-migration-obsidian-design) ---
+
+MIGRATION_SOURCES = ("obsidian",)
+
+
+def _migration_source(state: Path, *, source, path, upload_id, owner: str, local_owner: bool) -> migrate.Source:
+    """Прочитать источник: папку на этой машине (path) или распакованную загрузку (upload_id, как у подборок).
+    Папку по пути читает только владелец локальной службы (local_owner): у службы на сервере и у модели — 403."""
+    _enum(source, "source", MIGRATION_SOURCES, default="obsidian")
+    if (path is None) == (upload_id is None):
+        raise BadRequest("exactly one of path (a folder on this machine) and upload_id (POST /bundles/inspect) is "
+                         "required")
+    if path is not None:
+        if not local_owner:
+            raise Forbidden("a folder is read by its path only for the owner of the local service: upload a .zip "
+                            "of the vault instead (POST /bundles/inspect, then upload_id)")
+        return migrate_obsidian.read(migrate.folder_root(_str(path, "path")))
+    folder, _ = _stored(state, UPLOADS, upload_id, owner)
+    root, top = migrate.unpacked_root(folder / UPLOAD_DIR)
+    return migrate_obsidian.read(root, name=top or "Obsidian")
+
+
+def migration_inspect(conn: psycopg.Connection, state: Path, *, agent: str, owner: str, local_owner: bool,
+                      source=None, path=None, upload_id=None) -> dict:
+    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет."""
+    read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
+                             local_owner=local_owner)
+    return _jsonable(migrate_writer.preview(conn, read, agent=agent))
+
+
+def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, name, crystal) -> dict:
+    """Кристалл переноса: новый с именем name или действующий crystal (повторный перенос) — {id, name}. Переносит
+    только человек с правом записи."""
+    _person_crystals(agent, "migrates notes into a crystal")
+    if not can_write:
+        raise ReadOnly(f"the login {agent} is read-only")
+    if (name is None) == (crystal is None):
+        raise BadRequest("exactly one of name (a new crystal) and crystal (an existing one) is required")
+    if crystal is not None:
+        crystal_id = _crystal(conn, crystal)
+        crystals.require_active(conn, crystal_id)
+        made = crystals.get(conn, crystal_id)
+    else:
+        made = crystals.create(conn, _str(name, "name") or "", agent=agent)
+    return {"id": made["id"], "name": made["name"]}
+
+
+def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, owner: str, local_owner: bool,
+                    can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None) -> dict:
+    """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs)."""
+    read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
+                             local_owner=local_owner)
+    target = _migration_target(conn, agent=agent, can_write=can_write, name=name, crystal=crystal)
+    return runs.start(read, crystal=target, agent=agent, owner=owner)
+
+
+def migration_get(runs, run_id, *, owner: str) -> dict:
+    found = runs.get(run_id, owner=owner)
+    if found is None:
+        raise Missing(f"no migration {str(run_id)[:80]!r}")
+    return _jsonable(found)
+
+
+def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path, name=None,
+                  crystal=None, source=None) -> dict:
+    """Перенос папки на этой машине сразу, без фона (CLI amemo migrate): ответ — итоговый отчёт writer.write."""
+    read = _migration_source(Path("."), source=source, path=path, upload_id=None, owner=agent, local_owner=True)
+    target = _migration_target(conn, agent=agent, can_write=True, name=name, crystal=crystal)
+    return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent))
