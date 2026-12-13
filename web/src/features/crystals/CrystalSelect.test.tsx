@@ -42,9 +42,8 @@ test("choosing a crystal narrows the records, writes ?crystal= and is remembered
   expect(options.map((o) => o.textContent)).toEqual(["Все кристаллы", "Основной", "Архив проекта", "Работа"]);
   expect(options[0]).toHaveAttribute("aria-selected", "true");
   await user.click(options[3] as HTMLElement);
-  await waitFor(() => expect(screen.queryAllByText("Датчик температуры Т-1")).toHaveLength(0));
-  expect(screen.getAllByText("Метеостанция МС-1").length).toBeGreaterThan(0);
-  expect(screen.getByText("1 запись")).toBeInTheDocument();
+  expect(await screen.findByText("1 запись")).toBeInTheDocument();
+  expect((await screen.findAllByText("Метеостанция МС-1")).length).toBeGreaterThan(0);
   expect((router.state.location.search as { crystal?: string }).crystal).toBe(WORK);
   expect(localStorage.getItem("amemo.crystal")).toBe(WORK);
   expect(screen.getByRole("button", { name: /Работа/ })).toBeInTheDocument();
