@@ -1,4 +1,4 @@
-"""Экспорт подборки amem.bundle/2: отбор, замыкание, части, файлы, пакеты, zip, inspect (спецификация 3c, разд. 4.1–4.2)."""
+"""Экспорт подборки amem.bundle/3: отбор, замыкание, части, файлы, пакеты, zip, inspect (спецификация 3c, разд. 4.1–4.2)."""
 import hashlib
 import json
 import os
@@ -65,7 +65,7 @@ def test_export_by_tag_closes_over_about_and_links(world, tmp_path):
     links = _rows(out / "links.jsonl")
     assert [(l["rel"], l["src"], l["dst"]) for l in links] == [("see_also", refs["@n"], refs["@m"])]
     assert links[0]["note"] == {"ru": "связаны"} and links[0]["agent"] == PERSON and links[0]["retired_at"] is None
-    assert m["format"] == "amem.bundle/2" and {p["name"] for p in m["packs"]} == {"core", "quantities", "ontology"}
+    assert m["format"] == "amem.bundle/3" and {p["name"] for p in m["packs"]} == {"core", "quantities", "ontology"}
     assert m["counts"] == {"atoms": 4, "links": 1, "objects": 1, "sources": 1,
                            "concepts": 0, "splits": 0, "molecules": 0}
     for name in ("splits.jsonl", "molecules.jsonl"):
@@ -421,7 +421,7 @@ def test_export_is_bundle_v2_without_entities(pg, tmp_path):
                          agent=PERSON).revisions[0].record_id
     manifest = bundle.export(pg, store=None, folder=tmp_path / "b",
                              selection=bundle.Selection(refs=(f"ent:{rid}",)), agent=PERSON)
-    assert manifest["format"] == "amem.bundle/2"
+    assert manifest["format"] == "amem.bundle/3"
     assert "entities.jsonl" not in manifest["parts"] and "entities" not in manifest["counts"]
     [row] = _rows(tmp_path / "b" / "atoms.jsonl")
     assert row["id"] == str(rid) and row["kind"] == "project"

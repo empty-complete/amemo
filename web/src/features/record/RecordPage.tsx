@@ -290,7 +290,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         {editing && templates.data ? (
           <>
             {!own && (
-              <p className="muted note__foreign">{t("edit.foreign", { who: agentName(view.agent, lang) })}</p>
+              <p className="muted note__foreign">
+                {t("edit.foreign", { who: agentName(view.agent, lang, view.person) })}
+              </p>
             )}
             {conflict ? (
               <DraftConflict
@@ -395,7 +397,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         />
         <footer className="foot">
           <span>
-            {agentName(view.agent, lang)} · {formatDate(view.recorded_at, lang)}
+            {agentName(view.agent, lang, view.person)} · {formatDate(view.recorded_at, lang)}
           </span>
           <span>{t("record.foot", { revision: view.revision })}</span>
           <span className="spacer" />

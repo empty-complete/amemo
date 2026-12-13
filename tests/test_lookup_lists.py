@@ -182,11 +182,11 @@ def test_list_records_summary_fields(kb):
     assert items[ref_of(a)] == {
         "ref": ref_of(a), "target": "atom", "label": "Ветровая нагрузка", "kind_or_class": "fact",
         "status": "draft", "folder": "Проекты/Альфа", "about": [ref_of(e)], "tags": ["ветер", "фасад"],
-        "recorded_at": recorded.isoformat(), "agent": MODEL}
+        "recorded_at": recorded.isoformat(), "agent": MODEL, "person": None}       # модель без владельца
     assert items[ref_of(e)] == {
         "ref": ref_of(e), "target": "atom", "label": "Проект Альфа", "kind_or_class": "project",
         "status": "draft", "folder": None, "about": [], "tags": [], "recorded_at": recorded.isoformat(),
-        "agent": MODEL}
+        "agent": MODEL, "person": None}
     assert json.loads(json.dumps(result)) == result                          # JSON-совместимо
 
 

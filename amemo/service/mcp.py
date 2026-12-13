@@ -49,7 +49,7 @@ from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
-from .. import __version__, api, journal, private, tasks, updates, usefulness
+from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool
@@ -107,6 +107,7 @@ class Caller:
     session: str
     issued_to: str | None = None
     run_principal: Any = None      # maintenance.runs.RunPrincipal, only from a verified one-run credential
+    owner: str | None = None       # для кого пишет модель (amemo.identity): человек базы; по токену — никто
 
 
 def _read_scope(ctx, caller):
@@ -287,7 +288,7 @@ def build(runtime: Runtime) -> MCPServer:
                 raise api.BadRequest(str(e)) from None
 
             def run():
-                with runtime.connection() as conn, lang_.using(language):
+                with runtime.connection() as conn, lang_.using(language), identity.using(caller.owner):
                     return work(conn, caller)
 
             return ok(await anyio.to_thread.run_sync(run))
@@ -843,14 +844,15 @@ class ServiceRuntime(Runtime):
             raise _Refused(500, "internal", "an MCP request without an agent")
         can_write = bool(state.get("can_write"))
         run = state.get("run_principal")
+        owner = None if state.get("token") else self.settings.agent       # как app.owner у HTTP
         sid = request.headers.get(SESSION_HEADER)
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
-            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run)
+            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner)
         principal = _principal(state, agent)
         # A mounted widget can poll for hours while the agent is idle.
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
         return Caller(agent, can_write, self.open_label(principal, touch=touch), issued_to=self.issued_to(principal),
-                      run_principal=run)
+                      run_principal=run, owner=owner)
 
 
 # Host, Origin и Sec-Fetch-Site проверил session.Guard (без учёта регистра, со своими сообщениями problem+json);
@@ -980,7 +982,7 @@ class StdioRuntime(Runtime):
 
     def caller(self, ctx: Context) -> Caller:
         if not self.run_credential:
-            return Caller(self.agent, True, self.label)
+            return Caller(self.agent, True, self.label, owner=self.settings.agent)
         from ..maintenance import runs
 
         with self.pool.connection() as conn:

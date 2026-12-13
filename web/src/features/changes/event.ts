@@ -7,7 +7,9 @@ export type ChangeEvent = components["schemas"]["ChangeEvent"];
 /** Событие одной строкой с действующим лицом: «Вы перенесли в «Архив»», «Записал: extractor (модель)»,
  * «Проверено автоматически». me — агент сессии: свои действия — «Вы …». */
 export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string | null) {
-  const who = agentName(e.type === "review" ? (e.reviewed_by ?? e.agent) : e.agent, lang);
+  // у решения проверки свой автор (reviewed_by): человек пакета к нему не относится
+  const who =
+    e.type === "review" ? agentName(e.reviewed_by ?? e.agent, lang) : agentName(e.agent, lang, e.person);
   const mine = !!me && (e.type === "review" ? (e.reviewed_by ?? e.agent) : e.agent) === me;
   const as = mine ? "you" : "they";
   const rel = e.rel ? t(`record.rel.${e.rel}`, { defaultValue: e.rel }) : "";

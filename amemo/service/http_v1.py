@@ -120,7 +120,7 @@ def get_session(request: Request) -> JSONResponse:
     session.grant(request)
     with connection(request) as conn:
         out = api.session(conn, agent=request.state.agent, can_write=request.state.can_write,
-                          provider=provider(request))
+                          provider=provider(request), owner=request.app.state.settings.agent)
     # the owner may withdraw and restore links; the UI shows those actions only to the owner
     return JSONResponse({**out, "owner": api.is_owner(request.state.agent, request.state.can_write,
                                                       request.app.state.settings.agent)})

@@ -17,7 +17,7 @@ import io
 import sys
 from collections.abc import Mapping, Sequence
 
-from .. import lang
+from .. import identity, lang
 from .context import Context, dumps, environ
 from .errors import ENV, OK, USAGE, CliError, exit_code
 
@@ -126,7 +126,7 @@ def _run(argv, environment, runner, made: list) -> int:
     made.append(ctx)
     if getattr(args, "agent", None) is not None or ctx.env.get("AMEMO_AS_MODEL", "").strip():
         ctx.agent                         # явный агент проверяется сразу, у любой команды, а не при первой записи
-    with lang.using(_language(args, ctx)):
+    with lang.using(_language(args, ctx)), identity.using(_owner(ctx)):
         return args.run(ctx, args) or OK
 
 
@@ -139,6 +139,17 @@ def _language(args, ctx: Context) -> str | None:
 
     try:
         return ctx.settings.lang
+    except SettingsError:
+        return None
+
+
+def _owner(ctx: Context) -> str | None:
+    """Для кого пишет модель команды (amemo.identity): человек этой базы — Settings.agent. Неверные настройки здесь
+    не ошибка: команда, которой они нужны, скажет о них сама."""
+    from ..settings import SettingsError
+
+    try:
+        return ctx.settings.agent
     except SettingsError:
         return None
 

@@ -24,6 +24,7 @@ def _help(ctx, parser) -> int:
 
 
 # модули команд берут add и group отсюда — импорт после них
-from . import agents, backup, bundles, embed, local, maintain, ocr, read, setup, tasks, tokens, update, write  # noqa: E402
+from . import (agents, backup, bundles, embed, identity, local, maintain, ocr, read, setup, tasks, tokens,  # noqa: E402
+               update, write)
 
-COMMANDS = (setup, local, read, write, tasks, bundles, backup, tokens, ocr, embed, agents, update, maintain)
+COMMANDS = (setup, local, read, write, tasks, bundles, backup, tokens, identity, ocr, embed, agents, update, maintain)

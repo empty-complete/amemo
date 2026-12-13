@@ -1,4 +1,4 @@
-"""Подборки amem.bundle/2: отбор записей, экспорт в папку или zip, проверка без базы (спецификация 3c, разд. 4;
+"""Подборки amem.bundle/3: отбор записей, экспорт в папку или zip, проверка без базы (спецификация 3c, разд. 4;
 objects-as-atoms, разд. 4.2).
 
 Подборка — папка (или zip той же структуры): manifest.json и части JSON Lines — atoms, links, objects, sources,
@@ -28,6 +28,11 @@ left out with its quotes; molecules.jsonl holds molecules whose current members 
 bundle never carries review evidence: a link not written by a person is imported as an unreviewed machine link
 (IMPORTED_MACHINE_LINK, class unknown), whatever review accepted it at the source, and a local owner veto always wins.
 The whole-vault copy with that evidence is a backup (amemo/backup.py).
+
+People (amem.bundle/3, spec 2026-12-13-amemo-person-identity-design): beside each agent goes its person {uid, name}
+or null — author_person beside author, person in revision and in every history line. Import registers them in person
+(uid and name, without an agent; a known uid is left alone), writes import_history.person and author_persons in the
+import report. The import changeset stays the importer's. A bundle of an older format reads as before: no people.
 """
 from __future__ import annotations
 
@@ -51,14 +56,15 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
-from . import (__version__, authorship, canon, legacy_entities, lookup, mine, model_v1, objects, packs, records,
-               review, verbatim, vocab)
+from . import (__version__, authorship, canon, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
+               records, review, verbatim, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
 
-FORMAT = "amem.bundle/2"
-READABLE = ("amem.bundle/1", "amem.bundle/2")      # импорт /1 — бессрочно (спецификация objects-as-atoms, разд. 4.6)
+FORMAT = "amem.bundle/3"
+# импорт /1 — бессрочно (спецификация objects-as-atoms, разд. 4.6); /2 — до людей (person identity): человек — null
+READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
 PARTS = ("atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
@@ -220,7 +226,7 @@ def _current(conn, target: Target, ids: set[uuid.UUID]) -> dict[uuid.UUID, dict]
         rows = cur.execute(
             "SELECT rec.id AS record_id, rec.key, rec.status, rec.folder, rec.kind AS code, r.id, r.n, "
             "r.schema_version, "
-            "r.content_hash, r.payload, r.review_state, r.recorded_at, cs.agent FROM atom_current r "
+            "r.content_hash, r.payload, r.review_state, r.recorded_at, r.changeset_id, cs.agent FROM atom_current r "
             "JOIN atom rec ON rec.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
             "WHERE rec.id = ANY(%s)", (list(ids),)).fetchall()
     return {r["record_id"]: r for r in rows}
@@ -274,26 +280,34 @@ def _closure(conn, s: Selection, atoms: dict[uuid.UUID, dict]) -> dict[uuid.UUID
     return atoms
 
 
-def _revision(row: dict) -> dict:
+def _revision(row: dict, persons: dict[str, dict | None]) -> dict:
     return {"id": str(row["id"]), "n": row["n"], "schema_version": row["schema_version"],
             "content_hash": row["content_hash"], "payload": row["payload"], "agent": row["agent"],
+            "person": persons.get(str(row["changeset_id"])),
             "recorded_at": row["recorded_at"].isoformat(), "review_state": row["review_state"]}
 
 
 def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_history: bool) -> list[dict]:
     """Строки atoms.jsonl: запись и её текущая ревизия как есть; история — остальные ревизии.
     author — original author of the record (amemo.authorship; None — unknown), not the author of the shown revision:
-    the importing base keeps it in provenance.origin_agent."""
+    the importing base keeps it in provenance.origin_agent. author_person and person of each revision — their person
+    {uid, name} or None (amemo.identity)."""
     out = []
-    origins = authorship.origins(conn, [f"atm:{record_id}" for record_id in current])
+    refs = [f"atm:{record_id}" for record_id in current]
+    origins, people = authorship.origins(conn, refs), authorship.origin_persons(conn, refs)
+    histories = {record_id: [h for h in lookup.history(conn, target, record_id) if h["id"] != row["id"]]
+                 for record_id, row in current.items()} if with_history else {}
+    persons = identity.of_changesets(conn, [r["changeset_id"] for r in [*current.values(),
+                                                                        *(h for hs in histories.values() for h in hs)]])
     for record_id in sorted(current):
         row = current[record_id]
         item = {"id": str(record_id), "key": row["key"], "kind": row["code"], "status": row["status"],
-                "author": origins.get(f"atm:{record_id}"), "revision": _revision(row)}
+                "author": origins.get(f"atm:{record_id}"), "author_person": people.get(f"atm:{record_id}"),
+                "revision": _revision(row, persons)}
         if row.get("folder"):
             item["folder"] = row["folder"]          # папка — метаданные, не часть ревизии: импорт ставит её новым
         if with_history:
-            item["history"] = [_revision(h) for h in lookup.history(conn, target, record_id) if h["id"] != row["id"]]
+            item["history"] = [_revision(h, persons) for h in histories[record_id]]
         out.append(item)
     # the author's exact strings beside each canonical body (amemo.verbatim): optional, older readers ignore them
     revisions = [r for item in out for r in [item["revision"], *item.get("history", [])]]
@@ -906,6 +920,28 @@ def _check_hash(payload, content_hash, where: str) -> None:
                           "was changed after the export")
 
 
+def _person_ref(value, where: str) -> dict | None:
+    """Человек строки подборки (amem.bundle/3): {uid, name} или null; иное — BundleError."""
+    if value is None:
+        return None
+    try:
+        if not isinstance(value, dict):
+            raise TypeError("not an object")
+        uid = str(uuid.UUID(value["uid"]))
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
+        raise BundleError(f"{where}: the person {value!r} is not {{uid, name}} ({e})") from None
+    name = value.get("name")
+    if name is not None and not isinstance(name, str):
+        raise BundleError(f"{where}: the name of the person {uid} is not a string")
+    return {"uid": uid, "name": name}
+
+
+def _people(row: dict) -> list[dict | None]:
+    """Люди строки записи: автор и люди всех ревизий (проверены _check_row)."""
+    return [_person_ref(row.get("author_person"), ""),
+            *(_person_ref(r.get("person"), "") for r in [row["revision"], *(row.get("history") or [])])]
+
+
 def _check_row(target: Target, row: dict, part: str) -> uuid.UUID:
     """Строка записи подборки: id, статус, ревизия с телом; хэши текущей ревизии и ревизий истории сходятся."""
     try:
@@ -924,6 +960,9 @@ def _check_row(target: Target, row: dict, part: str) -> uuid.UUID:
         raise BundleError(f"{part}: {ref}: the author {author!r} is not person:<name> or model:<name>")
     if row.get("status") not in STATUSES:
         raise BundleError(f"{part}: {ref}: the status {row.get('status')!r} is not in the list")
+    _person_ref(row.get("author_person"), f"{part}: {ref}: author_person")
+    for r in [rev, *history]:
+        _person_ref(r.get("person"), f"{part}: {ref}: revision {r.get('n')}")
     _check_hash(rev.get("payload"), rev.get("content_hash"), f"{part}: {ref}")
     for r in [rev, *history]:
         exact = r.get("verbatim")
@@ -1430,8 +1469,9 @@ def _history_rows(conn, recs: list[_Rec], origin_base: str) -> list[tuple]:
             if h.get("n") in have:
                 continue
             try:
+                person = _person_ref(h.get("person"), r.ref)
                 out.append((r.target, r.record_id, int(h["n"]), h["content_hash"], h["payload"], h["recorded_at"],
-                            h.get("agent")))
+                            h.get("agent"), person["uid"] if person else None))
             except (KeyError, TypeError, ValueError) as e:
                 raise BundleError(f"{r.ref}: a revision of the history — an incomplete line ({e})") from e
             have.add(h["n"])
@@ -1739,6 +1779,8 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+    identity.for_changeset(conn, agent)              # человек пакета импорта — тоже до блокировок
+    identity.register(conn, [p for r in recs for p in _people(r.row)])     # люди подборки — по uid, без агента
     # новая версия объекта, принятая параллельным ingest после приёма объектов подборки, не теряет source_changed:
     # под этой блокировкой _stale_sources видит последнюю версию, и новой до фиксации не появится
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
@@ -1783,10 +1825,12 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
     machine_links = [link for link in new_links if link["id"] in machine]
     new_links = [link for link in new_links if link["id"] not in machine]
     if items or new_links:
-        authors = {f"{PREFIX[r.target]}:{r.record_id}": _original_author(r.row) for r in writing
-                   if r.action == "created"}
+        created = [r for r in writing if r.action == "created"]
+        authors = {f"{PREFIX[r.target]}:{r.record_id}": _original_author(r.row) for r in created}
+        persons = {f"{PREFIX[r.target]}:{r.record_id}":
+                   (_person_ref(r.row.get("author_person"), r.ref) or {}).get("uid") for r in created}
         done = records.commit(conn, items, new_links, agent=agent, reason=reason, keep_ids=True,
-                              check_report=authorship.import_report(origin_base, authors))
+                              check_report=authorship.import_report(origin_base, authors, persons))
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):
             r.revision = rev
@@ -1816,10 +1860,10 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         cs = cs or written.changeset_id
     for link_id in retire:
         records.retire_link(conn, link_id, agent=agent, reason="импорт: связь выведена из оборота в кристалле-источнике")
-    for target, record_id, n, content_hash, payload, recorded_at, by in history:
+    for target, record_id, n, content_hash, payload, recorded_at, by, person in history:
         conn.execute("INSERT INTO import_history (id, changeset_id, target, record_id, origin_base, n, content_hash, "
-                     "payload, recorded_at, agent) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                     "payload, recorded_at, agent, person) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
                      "ON CONFLICT (origin_base, record_id, n) DO NOTHING",
                      (uuid7(), cs, target, record_id, origin_base, n, content_hash, Jsonb(payload),
-                      recorded_at, by))
+                      recorded_at, by, person))
     return cs, queued

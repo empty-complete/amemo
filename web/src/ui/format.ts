@@ -125,10 +125,17 @@ export function formatTime(at: string, lang = "ru") {
   }).format(new Date(at));
 }
 
-/** «person:anna» → «anna», «model:extractor» → «extractor (модель)». */
-export function agentName(agent: string | null | undefined, lang = "ru") {
+type Person = { uid: string; name?: string | null } | null | undefined;
+
+/** «person:anna» → «anna», «model:extractor» → «extractor (модель)». person — человек ревизии или события (поле
+ * person ответа): у человека — его имя для показа, у модели — для кого она писала: «extractor · для Анна». */
+export function agentName(agent: string | null | undefined, lang = "ru", person?: Person) {
   if (!agent) return "";
   const [kind, name] = agent.split(":", 2);
-  if (kind === "model") return `${name} (${lang.startsWith("en") ? "model" : "модель"})`;
-  return name ?? agent;
+  const shown = person?.name?.trim();
+  if (kind === "model") {
+    if (shown) return `${name} · ${lang.startsWith("en") ? "for" : "для"} ${shown}`;
+    return `${name} (${lang.startsWith("en") ? "model" : "модель"})`;
+  }
+  return shown || (name ?? agent);
 }

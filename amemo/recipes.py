@@ -214,6 +214,14 @@ def _history_who(column: str, who: str) -> str:
     return "TRUE" if who == "all" else f"starts_with({column}, %(who)s)"
 
 
+# человек пакета cs (amemo.identity) — {uid, name} или NULL; у события поле person — только когда он известен
+_PERSON = "(SELECT jsonb_build_object('uid', pp.uid, 'name', pp.name) FROM person pp WHERE pp.uid = cs.person)"
+
+
+def _person(row: dict) -> dict:
+    return {"person": row["person"]} if row.get("person") else {}
+
+
 def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                  since: datetime | None = None, until: datetime | None = None,
                  limit: int | None = None, who: str = "all") -> dict:
@@ -249,7 +257,8 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             "SELECT r.*, p.payload AS previous_payload, p.content_hash AS previous_content_hash, "
             "p.schema_version AS previous_schema FROM ("
             "SELECT r.id, r.atom_id AS record_id, r.n, r.payload, r.content_hash, r.valid_from, r.valid_to, "
-            "r.recorded_at, r.changeset_id, cs.agent FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+            f"r.recorded_at, r.changeset_id, cs.agent, {_PERSON} AS person "
+            "FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
             f"WHERE {_history_interval('r.recorded_at', since, until)} AND {_history_who('cs.agent', who)} "
             f"{scope} ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
             "LEFT JOIN atom_revision p ON p.atom_id = r.record_id AND p.n = r.n - 1", params).fetchall()
@@ -259,7 +268,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                 previous = legacy_entities.as_atom_payload(previous)     # тело бывшего объекта — в форме атома
             add("revision", row["id"], row["recorded_at"], ref=f"atm:{row['record_id']}",
                 revision=row["n"], agent=row["agent"], recorded_at=row["recorded_at"].isoformat(),
-                changeset=str(row["changeset_id"]),
+                changeset=str(row["changeset_id"]), **_person(row),
                 previous_content_hash=row["previous_content_hash"], content_hash=row["content_hash"],
                 valid_from=row["valid_from"].isoformat() if row["valid_from"] else None,
                 valid_to=row["valid_to"].isoformat() if row["valid_to"] else None,
@@ -300,12 +309,15 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         scope = "AND (l.src_atom = %(record_id)s OR l.dst_atom = %(record_id)s)" if target is not None else ""
         ends = "l.id, l.rel, l.src_atom, l.dst_atom"
         created = cur.execute(
-            f"SELECT {ends}, l.created_at AS at, l.agent, l.changeset_id FROM link l "
+            f"SELECT {ends}, l.created_at AS at, l.agent, l.changeset_id, "
+            f"{_PERSON.replace('cs.person', '(SELECT lc.person FROM changeset lc WHERE lc.id = l.changeset_id)')} "
+            "AS person FROM link l "
             f"WHERE {_history_interval('l.created_at', since, until)} AND {_history_who('l.agent', who)} {scope} "
             "ORDER BY l.created_at DESC, l.id DESC LIMIT %(limit)s", params).fetchall()
         # вывел связь пакет retired_by — его автор, не автор связи
         retired = cur.execute(
-            f"SELECT {ends}, l.retired_at AS at, rc.agent FROM link l JOIN changeset rc ON rc.id = l.retired_by "
+            f"SELECT {ends}, l.retired_at AS at, rc.agent, {_PERSON.replace('cs.person', 'rc.person')} AS person "
+            "FROM link l JOIN changeset rc ON rc.id = l.retired_by "
             f"WHERE l.retired_at IS NOT NULL AND {_history_interval('l.retired_at', since, until)} "
             f"AND {_history_who('rc.agent', who)} {scope} "
             "ORDER BY l.retired_at DESC, l.id DESC LIMIT %(limit)s", params).fetchall()
@@ -314,7 +326,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                 src, dst = f"atm:{row['src_atom']}", f"atm:{row['dst_atom']}"
                 made = {"changeset": str(row["changeset_id"])} if kind == "link_created" else {}
                 add(kind, row["id"], row["at"], rel=row["rel"], src=src, dst=dst, agent=row["agent"],
-                    **{moment: row["at"].isoformat()}, **made)
+                    **{moment: row["at"].isoformat()}, **made, **_person(row))
 
     timed_events.sort(key=lambda item: (item[0], item[1]["type"], item[1]["id"]))
     if limit is not None:
