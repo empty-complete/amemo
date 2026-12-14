@@ -430,6 +430,11 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
             close_stale(conn, t, record_id, at=at)
     elif status not in RETIRED:
         set_status("verified" if outcome == "confirmed" else "rejected")
+        if outcome == "confirmed" and t == "atom":
+            # принятое человеком отклонение выводит исходную запись из оборота от его имени (team_kinds.supersede:
+            # модель сюда не доходит — пункт high_risk отклонения решает только человек)
+            from . import team_kinds
+            team_kinds.supersede(conn, record_id, agent=agent, at=at)
         final = True
     if final:
         # итоговое решение человека: остальные вопросы об этой ревизии сняты, кроме source_changed — новую версию

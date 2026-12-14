@@ -24,7 +24,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import objects, records, review
+from .. import objects, records, review, team_kinds
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
 from .level1 import Batch, Prepared
@@ -132,6 +132,9 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
     batch = level1.check(conn, proposals, links, report, agent=agent)
+    # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
+    # и на устройстве без сети
+    team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
     checks = level2.check(conn, store, docs, batch, report, agent=agent)
     if report.has_violations():
         return _reject(conn, report, batch, levels, degraded=[], agent=agent, activity=activity, reason=reason)
@@ -306,6 +309,11 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         state = conn.execute(f"SELECT review_state FROM {t}_revision WHERE id = %s", (rev.revision_id,)).fetchone()[0]
         out.append({"label": label, "target": t, "record_id": rev.record_id, "revision_id": rev.revision_id,
                     "created": rev.created, "status": status, "review_state": state})
+    if _is_person(agent):
+        # человек записал отклонение — оно проверено им самим: исходная запись выходит из оборота в этой же транзакции
+        for rec in out:
+            if rec["target"] == "atom" and rec["status"] == "verified":
+                team_kinds.supersede(conn, rec["record_id"], agent=agent, at=at)
     semantic = any(q["reason"] == "semantic" for q in queued)
     return Submitted("approved", cs, body, out, queued,
                      {**levels, "5": "queued" if semantic else "not_applicable"}, not queued)

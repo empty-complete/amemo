@@ -833,6 +833,12 @@ def _state(conn, remote: Remote, transport: Transport) -> dict:
     if state.get("role") in ("reader", "member", "admin"):
         conn.execute("UPDATE remote SET role = %s WHERE id = %s AND role IS DISTINCT FROM %s",
                      (state["role"], remote.id, state["role"]))
+    if remote.crystal is not None and "kinds" in state:
+        # разрешённые и личные виды командного кристалла — в строку копии: устройство без сети отказывает той же
+        # причиной, что сервер (team_kinds). Прежний сервер поля не шлёт — у копии остаётся умолчание
+        from . import team_kinds
+        if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (remote.crystal,)).fetchone() is not None:
+            team_kinds.from_state(conn, remote.crystal, state["kinds"])
     return state
 
 

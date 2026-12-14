@@ -1223,6 +1223,8 @@
       "retired_record": "The record is retired: restore its status first",
       "revision_stale": "The record changed while you were editing it: open it again and repeat the edit",
       "base_revision_required": "On a team server an edit names the revision it starts from: open the record again and repeat the edit",
+      "kind_not_allowed": "The kind is not allowed in this crystal: its administrator chooses the kinds",
+      "personal_kind": "A model does not write a record of a personal kind into a team crystal: it stays in the personal crystal",
       "record_error": "The batch is not written",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",

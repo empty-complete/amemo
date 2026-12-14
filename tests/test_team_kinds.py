@@ -4,8 +4,11 @@ import uuid
 
 import pytest
 
-from amemo import api, db, packs, review
+from amemo import api, db, packs, review, team_kinds
 
+pytest_plugins = ["test_team_service", "sync_support"]
+
+V1 = "/api/v1"
 PERSON = "person:ann"
 MODEL = "model:claude-code"
 
@@ -78,3 +81,137 @@ def test_a_complete_deviation_is_written(kb, store, docs):
     original = ref(write(kb, store, docs, decision()))
     made = write(kb, store, docs, deviation(original), links=supersedes(original))
     assert made["records"][0]["status"] == "verified"
+
+
+# --- разрешённые и личные виды: сервер команды ---
+
+
+
+def person_record(label="Анна предпочитает утренние созвоны") -> dict:
+    return {"ref": "@p", "kind": "person", "label": text(label), "summary_plain": text("Сведения о человеке.")}
+
+
+def node(label="Узел крепления фасада") -> dict:
+    return {"ref": "@n", "kind": "document", "label": text(label), "summary_plain": text("Узел проекта.")}
+
+
+def server_batch(*payloads) -> dict:
+    return {"proposals": [{"target": "atom", "payload": p} for p in payloads]}
+
+
+def codes(response) -> list[str]:
+    return [i["code"] for i in response.json().get("issues", [])]
+
+
+def default_kinds(conn) -> None:
+    """Список кристалла — умолчание (фикстура world разрешает все виды для прежних тестов)."""
+    conn.execute("DELETE FROM crystal_kinds")
+
+
+def test_a_kind_outside_the_list_is_refused_on_the_server(server_, world, kb):
+    from test_team_service import auth
+    default_kinds(kb)
+    client = server_()
+    response = client.post(f"{V1}/submit", json=server_batch(node()), headers=auth(world, "member"))
+    assert response.status_code == 422 and "kind_not_allowed" in codes(response), response.json()
+    note = {"ref": "@o", "kind": "note", "label": text("Созвон перенесли"), "summary_plain": text("Перенос."),
+            "body": text("Созвон по фасаду — в четверг."), "basis": "author"}
+    assert client.post(f"{V1}/submit", json=server_batch(note), headers=auth(world, "member")).status_code == 200
+
+
+def test_a_model_cannot_write_a_person_record_into_a_team_crystal_on_the_server(server_, world, kb):
+    from test_team_service import auth
+    team_crystal = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    team_kinds.store(kb, team_crystal, [*team_kinds.DEFAULT_ALLOWED, "person"], [], agent=None)
+    client = server_()
+    by_model = client.post(f"{V1}/submit", json=server_batch(person_record()),
+                           headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"}))
+    assert by_model.status_code == 422 and "personal_kind" in codes(by_model), by_model.json()
+    by_person = client.post(f"{V1}/submit", json=server_batch(person_record()), headers=auth(world, "member"))
+    assert by_person.status_code == 200, by_person.json()
+
+
+def test_the_list_can_not_lose_the_default_personal_kind(kb):
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    got = team_kinds.store(kb, main, ["note", "decision"], [], agent="person:ann")
+    assert got["personal"] == ["person"] and got["allowed"] == ["note", "decision"]
+    with pytest.raises(team_kinds.KindsError):
+        team_kinds.store(kb, main, ["no_such_kind"], [], agent="person:ann")
+    with pytest.raises(team_kinds.KindsError):
+        team_kinds.store(kb, main, [], [], agent="person:ann")
+
+
+def test_a_personal_crystal_is_not_restricted(kb, store, docs):
+    assert team_kinds.effective(kb, None) is None
+    assert write(kb, store, docs, node(), agent=MODEL)["records"][0]["status"]
+    assert write(kb, store, docs, person_record(), agent=MODEL)["records"][0]["status"]
+
+
+# --- устройство участника: тот же отказ без сети ---
+
+def test_the_device_gets_the_list_with_sync_and_refuses_offline(two):
+    a, server = two["a"], two["server"]
+    default_kinds(server)
+    a.exchange()
+    assert a.conn.execute("SELECT allowed FROM crystal_kinds WHERE crystal = %s", (a.crystal,)).fetchone()[0] == \
+        list(team_kinds.DEFAULT_ALLOWED)
+    a.transport.cut = True
+    with pytest.raises(api.CheckRejected) as e:
+        a.write(node())
+    assert "kind_not_allowed" in [i["code"] for i in e.value.issues]
+
+
+def test_a_model_on_the_device_cannot_put_a_person_record_into_the_team_copy(two):
+    a, server = two["a"], two["server"]
+    team_crystal = server.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    team_kinds.store(server, team_crystal, [*team_kinds.DEFAULT_ALLOWED, "person"], [], agent=None)
+    a.exchange()
+    a.transport.cut = True
+    with pytest.raises(api.CheckRejected) as e:
+        api.submit(a.conn, a.store, a.docs, agent=MODEL, proposals=[{"target": "atom", "payload": person_record()}],
+                   crystal=str(a.crystal))
+    assert "personal_kind" in [i["code"] for i in e.value.issues]
+    # в личный кристалл та же запись модели идёт
+    made = api.submit(a.conn, a.store, a.docs, agent=MODEL, proposals=[{"target": "atom", "payload": person_record()}])
+    assert made["records"][0]["status"]
+
+
+# --- отклонение выводит исходную запись из оборота (решение g) ---
+
+def test_a_deviation_by_a_person_supersedes_the_original(kb, store, docs):
+    original = ref(write(kb, store, docs, decision()))
+    made = write(kb, store, docs, deviation(original), links=supersedes(original))
+    assert status(kb, original) == "superseded"
+    row = kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s AND status = 'superseded'",
+                     (uuid.UUID(original[4:]),)).fetchone()
+    assert row == (PERSON, f"superseded by deviation {ref(made)}")
+
+
+def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):
+    original = ref(write(kb, store, docs, decision()))
+    made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))
+    assert made["records"][0]["status"] == "needs_review" and status(kb, original) == "verified"
+    item = kb.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'high_risk'",
+                      (uuid.UUID(ref(made)[4:]),)).fetchone()[0]
+    with pytest.raises(review.ReviewError):
+        api.review_resolve(kb, item, agent="model:other", outcome="confirmed", confidence=0.99)
+    assert status(kb, original) == "verified"
+    api.review_resolve(kb, item, agent=PERSON, outcome="confirmed")
+    assert status(kb, ref(made)) == "verified" and status(kb, original) == "superseded"
+    assert kb.execute("SELECT agent FROM status_log WHERE record_id = %s AND status = 'superseded'",
+                      (uuid.UUID(original[4:]),)).fetchone()[0] == PERSON
+
+
+def test_a_refuted_deviation_leaves_the_original(kb, store, docs):
+    original = ref(write(kb, store, docs, decision()))
+    made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))
+    item = kb.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'high_risk'",
+                      (uuid.UUID(ref(made)[4:]),)).fetchone()[0]
+    api.review_resolve(kb, item, agent=PERSON, outcome="refuted")
+    assert status(kb, original) == "verified"
+
+
+def test_a_document_is_not_superseded(kb, store, docs):
+    document = ref(write(kb, store, docs, node()))
+    write(kb, store, docs, deviation(document), links=supersedes(document))
+    assert status(kb, document) != "superseded"
