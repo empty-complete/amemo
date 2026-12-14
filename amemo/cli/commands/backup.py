@@ -69,6 +69,14 @@ def run_restore(ctx, args) -> int:
     objects = Path(args.objects) if args.objects else (ctx.settings.data if source.is_dir() else None)
     done = backup.restore(source, ctx.dsn(), objects_root=objects)
     ctx.emit(done, lambda d: f"Restored database {d['base_id']} (migrations: {len(d['migrations'])}).")
+    team = done.get("team")
+    if team is not None:                      # сервер команды: состав и роли — на момент копии
+        ctx.note(f"Team server: every device token is revoked. Members and roles are as of the copy "
+                 f"({team['copied_at']}):")
+        for m in team["members"]:
+            ctx.note(f"  {m['uid']}  {m['role']:<6}  {m['name'] or ''}")
+        ctx.note("Remove or demote again anyone removed or demoted since then (amemo team remove / role), then send "
+                 "device invitations (amemo team invite --member UID).")
     return 0
 
 

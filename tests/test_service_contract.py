@@ -34,7 +34,7 @@ LATER_4D: frozenset[tuple[str, str]] = frozenset()       # часть 4d сде�
 # маршруты службы вне контракта: сам контракт, живость, интерфейс (и /mcp — с частью 4b)
 OUTSIDE = frozenset({
     ("/api/v1/openapi.json", "get"), ("/health", "get"), ("/mcp", "post"), ("/mcp", "get"), ("/mcp", "delete"),
-    ("/", "get"), ("/ui", "get"), ("/ui/{path}", "get"),
+    ("/", "get"), ("/ui", "get"), ("/ui/{path}", "get"), ("/join", "get"),
 })
 
 

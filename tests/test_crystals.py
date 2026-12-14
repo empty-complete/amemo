@@ -57,7 +57,7 @@ def test_upgrade_puts_every_atom_into_the_main_crystal(pg, migrations_before):
         db.prepare(pg)
         db.set_base_name(pg, "Мастерская")
         refs = [atom(pg, "Ветер"), atom(pg, "Снег")]
-    assert db.prepare(pg) == pending == ["0032_crystal.sql"]
+    assert db.prepare(pg) == pending and pending[0] == "0032_crystal.sql"     # и всё, что после 0032
     main = base_id(pg)
     assert pg.execute("SELECT id, name, retired_at, merged_into FROM crystal").fetchall() == [
         (main, "Мастерская", None, None)]

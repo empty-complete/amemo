@@ -726,6 +726,64 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "17-keeper-background", { overflow: await overflow() });
   },
+  // 18. страница приглашения сервера команды (/ui/join): код во фрагменте, имя введено, вход, отказ. Служба образца —
+  // не сервер команды, поэтому ответ POST /api/v1/join подменяется (форма ответа — по контракту TeamJoined/Problem)
+  async "18-join"(page) {
+    const code = "c2VjcmV0LWNvZGUtZm9yLXVpLXJldmlldy0wMTIzNDU2Nzg";
+    const joined = {
+      token: "amt_review-token-shown-once-0000000000000000000",
+      token_id: "01938a4c-0000-7000-8000-000000000001",
+      member: {
+        uid: "01938a4c-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+        name: "Вера Петрова",
+        agent: "person:member",
+        role: "member",
+      },
+      crystal: { id: "01938a4c-0000-7000-8000-000000000003", name: "Метеостанция" },
+    };
+    let answer = "joined";
+    await page.route("**/api/v1/join", (route) =>
+      answer === "joined"
+        ? route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(joined) })
+        : route.fulfill({
+            status: 403,
+            contentType: "application/problem+json",
+            body: JSON.stringify({
+              type: "about:blank",
+              title: "The invitation is not valid",
+              status: 403,
+              code: "invitation_invalid",
+            }),
+          }),
+    );
+    const openJoin = async () => {
+      await page.goto(`${base}/join#${code}`);
+      await page.locator(".signin__box").waitFor();
+      await page.waitForTimeout(600);
+    };
+    await openJoin();
+    const name = page.getByLabel(t("join.name"));
+    await shot(page, "18-join-code", { url: page.url(), codeInUrl: page.url().includes(code) });
+    await name.fill("Вера Петрова");
+    await shot(page, "18-join-name");
+    await page.getByRole("button", { name: t("join.enter") }).click();
+    await page.getByText(t("join.uid")).waitFor();
+    await shot(page, "18-join-joined");
+    answer = "refused";
+    await page.evaluate(() => {
+      try {
+        localStorage.removeItem("amemo.token");
+        sessionStorage.removeItem("amemo.token");
+      } catch {
+        // без хранилища — ничего
+      }
+    });
+    await openJoin();
+    await name.fill("Ева");
+    await page.getByRole("button", { name: t("join.enter") }).click();
+    await page.getByRole("alert").waitFor();
+    await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
+  },
   // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
   async "30-crystal-search"(page) {
     const made = await ensureCrystals(page);

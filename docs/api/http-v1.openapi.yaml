@@ -35,6 +35,7 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
 
 paths:
   /speech:
@@ -1952,6 +1953,141 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /join:
+    post:
+      tags: [team]
+      operationId: joinTeam
+      security: [{}]
+      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>)" }
+                name: { type: string, description: "Display name of a new person (1–200 characters); ignored by a device invitation" }
+                uid: { type: [string, "null"], format: uuid, description: "The person id from the joiner's own amemo; without it the server issues one" }
+                device: { type: string, description: "Name of this device (up to 200 characters)" }
+      responses:
+        "201": { description: Joined, content: { application/json: { schema: { $ref: "#/components/schemas/TeamJoined" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/members:
+    get:
+      tags: [team]
+      operationId: listTeamMembers
+      summary: "Members of the team crystal with their roles and live token counts, removed ones too. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMemberList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/members/{uid}:
+    parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [team]
+      operationId: changeTeamMember
+      summary: "team.set_role: a new role; the last administrator is not demoted (409 last_admin). Administrator, the person (not a model)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              additionalProperties: false
+              properties:
+                role: { $ref: "#/components/schemas/TeamRole" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMember" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [team]
+      operationId: removeTeamMember
+      summary: "team.remove: the member loses access at once (tokens revoked), the records stay; the last administrator is not removed (409 last_admin). Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMember" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/invitations:
+    get:
+      tags: [team]
+      operationId: listTeamInvitations
+      summary: "All invitations, newest first, without codes. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [team]
+      operationId: createTeamInvitation
+      summary: "team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). The code is in the answer once"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { $ref: "#/components/schemas/TeamRole" }
+                member: { type: string, format: uuid, description: "uid of the member whose device joins" }
+                days: { type: integer, description: "Lifetime in days (default 7, a device invitation 1); at most 30" }
+                hours: { type: integer, description: "Lifetime in hours instead of days" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationMade" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/invitations/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [team]
+      operationId: deleteTeamInvitation
+      summary: "Delete an unused invitation; a used one stays (409 used). Administrator"
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/tokens:
+    get:
+      tags: [team]
+      operationId: listTeamTokens
+      summary: "Device tokens of the signed-in person and pending device invitations made for them; all=true — of every member (administrator)"
+      parameters:
+        - { name: all, in: query, required: false, schema: { type: boolean } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamTokenList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/tokens/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [team]
+      operationId: revokeTeamToken
+      summary: "Revoke a device token: one's own, or any (administrator). It stops working on the next request"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamToken" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/log:
+    get:
+      tags: [team]
+      operationId: getTeamLog
+      summary: "The access log, newest first: joins, invitations, revocations, role changes, removals, refused sign-ins. Administrator"
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: before, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamLog" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
@@ -2107,6 +2243,119 @@ components:
         owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+        role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
+
+    TeamRole:
+      type: string
+      enum: [reader, member, admin]
+
+    TeamMember:
+      type: object
+      required: [uid, name, agent, role, joined_at, invited_by, removed_at, removed_by, tokens]
+      properties:
+        uid: { type: string, format: uuid }
+        name: { type: [string, "null"] }
+        agent: { type: string }
+        role: { $ref: "#/components/schemas/TeamRole" }
+        joined_at: { type: string, format: date-time }
+        invited_by: { type: [string, "null"], format: uuid }
+        removed_at: { type: [string, "null"], format: date-time }
+        removed_by: { type: [string, "null"], format: uuid }
+        tokens: { type: integer, description: "Live device tokens" }
+
+    TeamMemberList:
+      type: object
+      required: [members]
+      properties:
+        members: { type: array, items: { $ref: "#/components/schemas/TeamMember" } }
+
+    TeamJoined:
+      type: object
+      required: [token, token_id, member, crystal]
+      properties:
+        token: { type: string, description: "Bearer token of this device; shown once" }
+        token_id: { type: string, format: uuid }
+        member:
+          type: object
+          required: [uid, name, agent, role]
+          properties:
+            uid: { type: string, format: uuid }
+            name: { type: [string, "null"] }
+            agent: { type: string }
+            role: { $ref: "#/components/schemas/TeamRole" }
+        crystal:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: [string, "null"], format: uuid }
+            name: { type: [string, "null"] }
+
+    TeamInvitation:
+      type: object
+      required: [id, role, member, created_by, created_at, expires_at, used_at, used_by]
+      properties:
+        id: { type: string, format: uuid }
+        role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }] }
+        member: { type: [string, "null"], format: uuid }
+        created_by: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        used_at: { type: [string, "null"], format: date-time }
+        used_by: { type: [string, "null"], format: uuid }
+
+    TeamInvitationList:
+      type: object
+      required: [invitations]
+      properties:
+        invitations: { type: array, items: { $ref: "#/components/schemas/TeamInvitation" } }
+
+    TeamInvitationMade:
+      type: object
+      required: [id, code, role, member, created_at, expires_at, link]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string, description: "Shown once" }
+        role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }] }
+        member: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        link: { type: [string, "null"], description: "https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL" }
+
+    TeamToken:
+      type: object
+      required: [id, person, device, created_at, last_used_at, revoked_at]
+      properties:
+        id: { type: string, format: uuid }
+        person: { type: string, format: uuid }
+        device: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+
+    TeamTokenList:
+      type: object
+      required: [tokens, device_invitations]
+      properties:
+        tokens: { type: array, items: { $ref: "#/components/schemas/TeamToken" } }
+        device_invitations: { type: array, items: { $ref: "#/components/schemas/TeamInvitation" } }
+
+    TeamLog:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+            required: [id, at, action, actor, person, address, detail]
+            properties:
+              id: { type: integer }
+              at: { type: string, format: date-time }
+              action: { type: string }
+              actor: { type: [string, "null"], format: uuid }
+              person: { type: [string, "null"], format: uuid }
+              address: { type: [string, "null"] }
+              detail: { type: [object, "null"] }
 
     PersonRef:
       type: object
