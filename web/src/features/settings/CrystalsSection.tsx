@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -13,7 +13,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
 import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
-import { ConnectDialog } from "../team/ConnectDialog";
+import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { MergeDialog } from "./MergeDialog";
 import "../crystals/crystals.css";
@@ -234,14 +234,16 @@ function CrystalList() {
           )}
         </div>
       )}
-      {connecting && (
-        <ConnectDialog
-          onClose={(text) => {
-            setConnecting(false);
-            if (text) setStatus(text);
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {connecting && (
+          <ConnectDialog
+            onClose={(text) => {
+              setConnecting(false);
+              if (text) setStatus(text);
+            }}
+          />
+        )}
+      </Suspense>
       {merging && (
         <MergeDialog
           from={merging}

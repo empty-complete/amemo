@@ -2,12 +2,12 @@
 // the personal record and offers to publish it to the crystal.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
-import { PublishDialog } from "./PublishDialog";
+import { PublishDialog } from "./lazy";
 
 const CROSS = /cross_crystal: (?:the record )?((?:atm|ent):[0-9a-f-]{36})/;
 
@@ -39,7 +39,9 @@ export function PublishOffer({ recordRef }: { recordRef: string }) {
         </Button>
       )}
       {open && (
-        <PublishDialog refs={[recordRef]} label={label} onClose={() => setOpen(false)} onDone={setDone} />
+        <Suspense fallback={null}>
+          <PublishDialog refs={[recordRef]} label={label} onClose={() => setOpen(false)} onDone={setDone} />
+        </Suspense>
       )}
     </div>
   );

@@ -12,7 +12,7 @@ import { type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/te
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { roleName } from "./words";
-import "./team.css";
+import "./team-dialogs.css";
 
 /** Where to read how to set up a team server: the app cannot create one. */
 export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";

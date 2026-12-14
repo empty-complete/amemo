@@ -3,17 +3,15 @@
 // connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when opened.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { ConnectDialog } from "./ConnectDialog";
-import { LeaveDialog } from "./LeaveDialog";
+import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
 import { type Crystal, linkState, STOPPED } from "./state";
-import { TeamSection } from "./TeamSection";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
 
@@ -165,34 +163,36 @@ export function RemoteRow({
           {failure}
         </p>
       )}
-      {open && (
-        <TeamSection
-          place={{ kind: "remote", crystal: crystal.id }}
-          teamRole={remote.role as "reader" | "member" | "admin" | null}
-          me={remote.member}
-          device={remote.device}
-        />
-      )}
-      {leaving && (
-        <LeaveDialog
-          crystal={crystal}
-          action={leaving}
-          crystals={crystals}
-          onClose={() => setLeaving(null)}
-          onDone={(text) => {
-            setLeaving(null);
-            onStatus(text);
-          }}
-        />
-      )}
-      {reconnecting && (
-        <ConnectDialog
-          onClose={(text) => {
-            setReconnecting(false);
-            if (text) onStatus(text);
-          }}
-        />
-      )}
+      <Suspense fallback={null}>
+        {open && (
+          <TeamSection
+            place={{ kind: "remote", crystal: crystal.id }}
+            teamRole={remote.role as "reader" | "member" | "admin" | null}
+            me={remote.member}
+            device={remote.device}
+          />
+        )}
+        {leaving && (
+          <LeaveDialog
+            crystal={crystal}
+            action={leaving}
+            crystals={crystals}
+            onClose={() => setLeaving(null)}
+            onDone={(text) => {
+              setLeaving(null);
+              onStatus(text);
+            }}
+          />
+        )}
+        {reconnecting && (
+          <ConnectDialog
+            onClose={(text) => {
+              setReconnecting(false);
+              if (text) onStatus(text);
+            }}
+          />
+        )}
+      </Suspense>
     </li>
   );
 }

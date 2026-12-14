@@ -11,15 +11,10 @@ import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
-import { type Crystal, useCrystalList, writeGate } from "./state";
-import "./team.css";
+import { publishTargets, useCrystalList } from "./state";
+import "./team-dialogs.css";
 
 type Mode = "only" | "chain" | "hand";
-
-/** Team crystals a person may publish into: synchronisation on, a role that writes, access not revoked. */
-export function publishTargets(crystals: Crystal[]): Crystal[] {
-  return crystals.filter((c) => c.remote?.sync && !writeGate(c.remote).create);
-}
 
 export function PublishDialog({
   refs,

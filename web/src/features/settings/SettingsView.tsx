@@ -23,7 +23,7 @@ import { useMigrationOpen } from "../crystals/MigrationFlow";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
-import { TeamSection } from "../team/TeamSection";
+import { TeamSection } from "../team/lazy";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
@@ -346,11 +346,13 @@ function BundlesBeside() {
 function ServerTeam() {
   const session = useQuery(q.session());
   return (
-    <TeamSection
-      place={SERVER}
-      teamRole={session.data?.role ?? null}
-      me={session.data?.person?.uid ?? null}
-    />
+    <Suspense fallback={<RegionState state="loading" />}>
+      <TeamSection
+        place={SERVER}
+        teamRole={session.data?.role ?? null}
+        me={session.data?.person?.uid ?? null}
+      />
+    </Suspense>
   );
 }
 const SERVER = { kind: "server" } as const;

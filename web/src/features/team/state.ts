@@ -111,3 +111,8 @@ export function useSyncMarks(): Map<string, SyncRecord & { crystal: string }> {
     return out;
   }, [stamp, team.length]);
 }
+
+/** Team crystals a person may publish into: synchronisation on, a role that writes, access not revoked. */
+export function publishTargets(crystals: Crystal[]): Crystal[] {
+  return crystals.filter((c) => c.remote?.sync && !writeGate(c.remote).create);
+}

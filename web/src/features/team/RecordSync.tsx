@@ -3,13 +3,13 @@
 // allows now (a reader writes nothing; without the server, records the server knows do not change).
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
-import { DivergenceDialog } from "./Divergence";
+import { DivergenceDialog } from "./lazy";
 import { RecordMark } from "./marks";
 import { type Remote, useRemoteOf, writeGate } from "./state";
 import { teamError } from "./words";
@@ -153,13 +153,15 @@ export function RecordSyncBanner({
         />
       )}
       {comparing && rec?.item && (
-        <DivergenceDialog
-          itemId={rec.item}
-          onClose={(s) => {
-            setComparing(false);
-            if (s) setStatus(s);
-          }}
-        />
+        <Suspense fallback={null}>
+          <DivergenceDialog
+            itemId={rec.item}
+            onClose={(s) => {
+              setComparing(false);
+              if (s) setStatus(s);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

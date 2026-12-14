@@ -19,8 +19,9 @@ import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
-import { PublishDialog, publishTargets } from "../team/PublishDialog";
+import { PublishDialog } from "../team/lazy";
 import { RecordSyncBanner, useRecordTeam } from "../team/RecordSync";
+import { publishTargets } from "../team/state";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
@@ -437,14 +438,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           open={moving}
           onClose={() => setMoving(false)}
         />
-        {publishing && (
-          <PublishDialog
-            refs={[view.ref]}
-            label={pickText(p.label, lang) || view.ref}
-            onClose={() => setPublishing(false)}
-            onDone={setNote}
-          />
-        )}
+        <Suspense fallback={null}>
+          {publishing && (
+            <PublishDialog
+              refs={[view.ref]}
+              label={pickText(p.label, lang) || view.ref}
+              onClose={() => setPublishing(false)}
+              onDone={setNote}
+            />
+          )}
+        </Suspense>
         {toCrystal && (
           <MoveCrystalDialog
             records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}
