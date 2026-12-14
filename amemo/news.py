@@ -7,8 +7,8 @@
 
 События после отметки (по умолчанию — решения, отклонения и вопросы; everything — любые новые записи):
 - created — новая запись (ревизия 1): на сервере — первая строка журнала этой ревизии после отметки;
-- superseded — запись выведена из оборота (статус superseded): строка status_log не раньше самой ранней строки
-  журнала этой записи после отметки (событие у самой отметки может повториться, но не потеряется);
+- superseded — запись выведена из оборота (статус superseded): строку status_log записала транзакция, чья строка
+  журнала этой записи — после отметки (сверка по номеру транзакции, а не по часам);
 - divergence — открытый пункт расхождения, первая строка журнала которого после отметки;
 - question_closed — действующая связь answers от решения к вопросу, первая строка журнала которой после отметки.
 Автор события — человек пакета (changeset.person) или, у статуса, человек агента status_log. Свои события (тот же
@@ -52,11 +52,13 @@ def _since(mode: str, ref: str, time: str) -> str:
     return f"({time} > %(at)s AND {time} <= %(now)s)"
 
 
-def _touched(mode: str, ref: str, time: str) -> str:
-    """Статус записи сменился после отметки: по журналу — не раньше первой строки журнала записи после отметки."""
+def _touched(mode: str, ref: str, row: str, time: str) -> str:
+    """Строка status_log row записи ref записана после отметки: по журналу — её транзакция записала строку журнала
+    этой записи после отметки (sync_log.tx — xid8, xmin строки — младшие 32 бита того же номера; часы не нужны);
+    по времени — time после отметки."""
     if mode == "log":
-        return (f"{time} >= (SELECT min(o.at) FROM sync_log o WHERE o.ref = {ref} AND o.kind = 'atom' "
-                f"AND o.seq > %(mark)s AND o.seq <= %(last)s)")
+        return (f"EXISTS (SELECT 1 FROM sync_log o WHERE o.ref = {ref} AND o.kind = 'atom' AND o.seq > %(mark)s "
+                f"AND o.seq <= %(last)s AND (o.tx::text::bigint %% 4294967296) = {row}.xmin::text::bigint)")
     return f"({time} > %(at)s AND {time} <= %(now)s)"
 
 
@@ -78,7 +80,7 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
         "SELECT 'superseded', a.id, a.kind, p.uid, s.agent, s.changed_at FROM status_log s "
         "JOIN atom a ON a.id = s.record_id LEFT JOIN person p ON p.agent = s.agent "
         "WHERE s.status = 'superseded' AND a.crystal = %(crystal)s AND a.status = 'superseded' "
-        f"AND {_touched(mode, 'a.id', 's.changed_at')}{where_topic}",
+        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic}",
         "SELECT 'divergence', a.id, a.kind, cs.person, cs.agent, i.created_at FROM review_item i "
         "JOIN atom a ON a.id = i.record_id LEFT JOIN changeset cs ON cs.id = i.changeset_id "
         "WHERE i.reason = 'divergence' AND i.state IN ('queued', 'claimed') AND a.crystal = %(crystal)s "
