@@ -1,0 +1,61 @@
+/* Оболочка, панель, слой состояния, капсула выбранного пункта. Значения — переменные из src/styles/amorph.css. */
+
+.am-shell {
+  position: relative;
+  overflow: clip;
+  width: 100%;
+  height: 100%;
+  /* фон под вырезом рамки — окно содержимого */
+  background: var(--am-surface-container-low);
+  color: var(--am-on-surface);
+  isolation: isolate;
+}
+.am-shell__window {
+  position: absolute;
+  z-index: 0;
+  inset: var(--am-frame-top) var(--am-frame-right) var(--am-frame-bottom) var(--am-frame-left);
+  overflow: auto;
+}
+.am-shell__shape {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.am-shell__shape path {
+  fill: var(--am-surface);
+  /* рамка ловит указатель там, где она нарисована: клик по переходу не проходит в окно содержимого */
+  pointer-events: visiblePainted;
+}
+/* то, что лежит на рамке (заголовок, колонка, строка состояния) */
+.am-shell__over {
+  position: absolute;
+  z-index: 2;
+}
+
+.am-panel {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  /* фона нет: цвет даёт фигура, поэтому шва между панелью и рамкой не бывает */
+  background: transparent;
+  color: var(--am-on-surface);
+  outline: none;
+}
+.am-panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* прозрачность ведёт двигатель; до первого кадра содержимого не видно */
+  opacity: 0;
+  scrollbar-gutter: stable;
+}
+.am-panel:focus-visible .am-panel__body {
+  outline: 2px solid var(--focus);
+  outline-offset: -6px;
+  border-radius: var(--am-radius-16);
+}
