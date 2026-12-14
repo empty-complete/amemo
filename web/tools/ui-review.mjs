@@ -726,6 +726,122 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "17-keeper-background", { overflow: await overflow() });
   },
+  // 17b. значки провайдеров (свои файлы web/src/assets/providers): строки со всеми провайдерами, открытый выбор
+  // агента со значками и модель, которую служба не смогла запустить (выбор остаётся, рядом причина и «Повторить»).
+  // В CI клиентов нет, поэтому список провайдеров, модели Claude и отказ PUT /chat/agents подменяются
+  async "17-keeper-marks"(page) {
+    const system = [{ id: "system", kind: "system", label: null, hint: null, active: true }];
+    const row = (id, name, client, account, extra = {}) => ({
+      id,
+      name,
+      client,
+      installed: true,
+      account,
+      accounts: system,
+      api_keys: false,
+      login: null,
+      ...extra,
+    });
+    const providers = [
+      row(
+        "claude",
+        "Claude",
+        "claude-code",
+        { state: "signed_in", label: "owner@example.com", plan: "max" },
+        {
+          api_keys: true,
+          login: "claude /login",
+        },
+      ),
+      row("chatgpt", "ChatGPT", "codex", { state: "signed_in", label: null }, { login: "codex login" }),
+      row("openai", "OpenAI API", "codex-api", { state: "api_key", label: null }, { api_keys: true }),
+      row("opencode", "OpenCode", "opencode", { state: "signed_in", label: null }),
+      row("antigravity", "Antigravity", "antigravity", { state: "unknown", label: null }),
+    ];
+    const json = (body, status = 200, type = "application/json") => ({
+      status,
+      contentType: type,
+      body: JSON.stringify(body),
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/providers"),
+      (route) => route.fulfill(json({ providers })),
+    );
+    await page.route(
+      (url) => /\/api\/v1\/chat\/providers\/[^/]+\/models$/.test(url.pathname),
+      (route) =>
+        route.fulfill(
+          json({
+            provider: "claude",
+            source: "aliases",
+            models: [
+              { id: "opus", label: "Opus", exact: false },
+              { id: "sonnet", label: "Sonnet", exact: false },
+              { id: "haiku", label: "Haiku", exact: false },
+            ],
+          }),
+        ),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) =>
+        route.request().method() === "PUT"
+          ? route.fulfill(
+              json(
+                {
+                  type: "about:blank",
+                  title: "Service Unavailable",
+                  status: 503,
+                  code: "agent_signed_out",
+                  detail: "Claude Code is not signed in on the computer where amemo runs.",
+                  client_output: "Not logged in · Please run /login",
+                  exit_code: 1,
+                },
+                503,
+                "application/problem+json",
+              ),
+            )
+          : route.continue(),
+    );
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("keeper.title") })
+      .first()
+      .click();
+    await page.locator(".keeper-set .kprov").nth(4).waitFor();
+    await page.waitForTimeout(600);
+    await page.locator(".kprov").first().scrollIntoViewIfNeeded();
+    await shot(page, "17-keeper-provider-marks", {
+      marks: await page
+        .locator(".kprov .provmark")
+        .evaluateAll((els) =>
+          els.map((el) => ({
+            provider: el.getAttribute("data-provider"),
+            w: el.clientWidth,
+            h: el.clientHeight,
+          })),
+        ),
+    });
+    const picker = page.getByRole("button", { name: new RegExp(t("keeper.agent")) });
+    await picker.scrollIntoViewIfNeeded();
+    await picker.click();
+    await page.getByRole("option", { name: "Claude" }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-agent-select", { list: await box(page.locator(".agentsel__menu")) });
+    await page.getByRole("option", { name: "Claude" }).click();
+    const model = page.getByRole("combobox", { name: t("keeper.model") });
+    await model.locator("option[value=opus]").waitFor({ state: "attached" });
+    await model.selectOption("opus");
+    const failed = page.locator(".keeper-set__fail");
+    await failed.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-model-failed", {
+      chosen: await model.inputValue(),
+      failure: await box(failed),
+    });
+  },
   // 18. страница приглашения сервера команды (/ui/join): код во фрагменте, имя введено, вход, отказ. Служба образца —
   // не сервер команды, поэтому ответ POST /api/v1/join подменяется (форма ответа — по контракту TeamJoined/Problem)
   async "18-join"(page) {

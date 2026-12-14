@@ -9,6 +9,7 @@ import { CrystalLabel } from "../../ui/CrystalLabel";
 import { agentName, formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { AuthorMark } from "../../ui/ProviderMark";
 import { useFamily } from "../../ui/useFamily";
 import { recordPath } from "../records/RecordList";
 import { distinctSummary } from "./summary";
@@ -165,6 +166,7 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
+        <AuthorMark agent={view.agent} />
         {agentName(view.agent, lang, view.person)}
         {p.confidence != null && view.agent.startsWith("model:") && (
           <span className="muted">
