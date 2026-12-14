@@ -86,7 +86,7 @@
   min-width: 0;
 }
 .cryrow__name {
-  min-width: 0;
+  min-width: min(8em, 100%);
   max-width: 320px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -95,7 +95,12 @@
   line-height: 20px;
 }
 .cryrow__badge {
-  flex-shrink: 0;
+  /* on a narrow row the mark gives way before the name */
+  flex-shrink: 2;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 0 var(--s-xs);
   border-radius: 999px;
   background: var(--surface-secondary);
