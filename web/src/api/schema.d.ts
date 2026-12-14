@@ -2397,6 +2397,37 @@ export interface components {
             label: string;
             kind?: string;
             entity_class?: string;
+            merged_into?: components["schemas"]["MergeTarget"];
+        };
+        /** @description The record this one was merged into: a mention of the merged record leads there */
+        MergeTarget: {
+            ref: string;
+            label: string | null;
+        };
+        MergeView: {
+            /** @description Merge id: POST /merges/{id}/undo */
+            id: string;
+            /** @description The other record of the merge */
+            ref: string;
+            label?: string | null;
+            /** @description Catalyst merged an obvious duplicate by itself */
+            auto: boolean;
+            /** Format: date-time */
+            at: string;
+            /** @description Who merged */
+            agent: string;
+            undoable: boolean;
+            /**
+             * @description Why undo is not possible now
+             * @enum {string|null}
+             */
+            why?: "already_undone" | "merged_again" | "edited_later" | "status_changed" | null;
+        };
+        RecordMerges: {
+            /** @description This record was merged into that one (the bar «Merged into») */
+            into: components["schemas"]["MergeView"] | null;
+            /** @description Records merged into this one */
+            merged: components["schemas"]["MergeView"][];
         };
         /**
          * @description Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)
@@ -2540,6 +2571,9 @@ export interface components {
             attachments?: components["schemas"]["AttachmentView"][];
             open_items: components["schemas"]["ReviewItem"][];
             usefulness?: number | null;
+            merge?: components["schemas"]["RecordMerges"];
+            /** @description Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into */
+            redirected_from?: string;
         };
         LinkEnd: {
             /** @description atm: reference */

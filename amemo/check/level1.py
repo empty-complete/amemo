@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from pydantic import ValidationError
 
 from .. import canon, lang, legacy_entities, model_v1, packs
-from ..records import PREFIX, TARGET, RecordError, as_uuid
+from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units
 from .report import Report
 from .templates import Rules
@@ -257,9 +257,15 @@ class _Level1:
             return
         self.ids[(t, item.record_id)] = i
         if item.status in RETIRED:
-            self.add("violation", "retired_record", item.label,
-                     f"The record is retired (status {item.status}): restore its status first",
-                     status=item.status)
+            into = merged_into(self.conn, item.record_id) if item.status == "superseded" else None
+            if into is not None:               # объединённая запись: правка — у остающейся
+                self.add("violation", "retired_record", item.label,
+                         f"The record was merged into atm:{into}: read atm:{into} (amemo_get) and edit it instead",
+                         status=item.status, merged_into=f"atm:{into}")
+            else:
+                self.add("violation", "retired_record", item.label,
+                         f"The record is retired (status {item.status}): restore its status first",
+                         status=item.status)
 
     def parse(self, model, payload, label: str) -> bool:
         try:

@@ -2639,6 +2639,35 @@ components:
         label: { type: string }
         kind: { type: string }
         entity_class: { type: string }
+        merged_into: { $ref: "#/components/schemas/MergeTarget" }
+
+    MergeTarget:
+      type: object
+      description: "The record this one was merged into: a mention of the merged record leads there"
+      required: [ref, label]
+      properties:
+        ref: { type: string }
+        label: { type: [string, "null"] }
+
+    MergeView:
+      type: object
+      required: [id, ref, auto, at, undoable, agent]
+      properties:
+        id: { type: string, description: "Merge id: POST /merges/{id}/undo" }
+        ref: { type: string, description: "The other record of the merge" }
+        label: { type: [string, "null"] }
+        auto: { type: boolean, description: "Catalyst merged an obvious duplicate by itself" }
+        at: { type: string, format: date-time }
+        agent: { type: string, description: "Who merged" }
+        undoable: { type: boolean }
+        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, null], description: "Why undo is not possible now" }
+
+    RecordMerges:
+      type: object
+      required: [into, merged]
+      properties:
+        into: { oneOf: [{ $ref: "#/components/schemas/MergeView" }, { type: "null" }], description: "This record was merged into that one (the bar «Merged into»)" }
+        merged: { type: array, items: { $ref: "#/components/schemas/MergeView" }, description: "Records merged into this one" }
 
     AuthorClass:
       type: string
@@ -2784,6 +2813,8 @@ components:
         attachments: { type: array, items: { $ref: "#/components/schemas/AttachmentView" }, description: "Дополнительные файлы показанной ревизии" }
         open_items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
         usefulness: { type: [number, "null"] }
+        merge: { $ref: "#/components/schemas/RecordMerges" }
+        redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
 
     LinkEnd:
       type: object

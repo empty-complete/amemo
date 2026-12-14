@@ -55,11 +55,12 @@ def _atoms_about(conn, entity_id: uuid.UUID) -> dict[str, list[dict]]:
         "SELECT r.atom_id, r.id, r.payload, a.status, c.agent, a.kind "
         "FROM atom_current r JOIN atom a ON a.id = r.atom_id JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.atom_id = ANY(ARRAY(SELECT ar.atom_id FROM atom_about g "
-        "JOIN atom_revision ar ON ar.id = g.revision_id WHERE g.about_id = %(e)s)) "
-        "AND EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = %(e)s) "
+        "JOIN atom_revision ar ON ar.id = g.revision_id WHERE g.about_id = ANY(%(e)s::uuid[]))) "
+        "AND EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = ANY(%(e)s::uuid[])) "
         "AND a.kind = ANY(%(kinds)s) AND a.status <> ALL(%(retired)s) "
         "AND EXISTS (SELECT 1 FROM atom_property p WHERE p.revision_id = r.id) ORDER BY r.atom_id",
-        {"e": entity_id, "kinds": ["parameter", "question"], "retired": list(RETIRED)}).fetchall()
+        {"e": [str(x) for x in lookup.merged_family(conn, entity_id)], "kinds": ["parameter", "question"],
+         "retired": list(RETIRED)}).fetchall()
     out: dict[str, list[dict]] = {"parameter": [], "question": []}
     for r in rows:
         out[r[5]].append({"atom_id": r[0], "revision_id": r[1], "payload": r[2], "status": r[3], "agent": r[4]})

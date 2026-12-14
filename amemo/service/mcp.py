@@ -397,7 +397,7 @@ def build(runtime: Runtime) -> MCPServer:
             out = []
             for ref in refs:
                 try:
-                    out.append(api.record(conn, api.pick(conn, ref)))
+                    out.append(api.record_for_agent(conn, api.pick(conn, ref)))
                 except api.Ambiguous as e:          # в ответе — какая из ссылок неоднозначна
                     e.ref = ref
                     raise

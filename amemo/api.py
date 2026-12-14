@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, migrate, notes_md, team, verbatim
+from . import attachments, crystals, identity, link_review, merges, migrate, notes_md, team, verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -623,6 +623,10 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         score = usefulness.score(conn, record_id)
     except ValueError:                           # отметка из будущего (часы ушли назад) — польза не считается
         score = None
+    merge = merges.of_record(conn, record_id)
+    merge_labels = _labels(conn, [m["ref"] for m in ([merge["into"]] if merge["into"] else []) + merge["merged"]])
+    for m in ([merge["into"]] if merge["into"] else []) + merge["merged"]:
+        m["label"] = merge_labels.get(m["ref"], {}).get("label")
     return {
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
@@ -633,7 +637,19 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "attachments": attachments.views(conn, payload.get("attachments") or []),
         "open_items": [_review_item(row, labels) for row in sorted(items, key=lambda r: (r["created_at"], r["id"]))],
         "usefulness": score,
+        # объединения (спецификация дубликатов): into — с какой записью объединена эта (полоса «Объединена с»),
+        # merged — что объединено в неё; undoable — можно ли отменить сейчас
+        "merge": merge,
     }
+
+
+def record_for_agent(conn: psycopg.Connection, ref) -> dict:
+    """RecordView для агента: объединённая запись ведёт на остающуюся (redirected_from — какую спросили)."""
+    view = record(conn, ref)
+    into = view["merge"]["into"]
+    if into is None:
+        return view
+    return {**record(conn, into["ref"]), "redirected_from": view["ref"]}
 
 
 def _ancestors(conn: psycopg.Connection, ref: str | None) -> list[str]:

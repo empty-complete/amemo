@@ -268,9 +268,12 @@ SCOPE_DEPTH = 3                    # уровней part_of вниз от объ
 
 def object_scope(conn: psycopg.Connection, entity_id) -> list:
     """Запись и её части (связи part_of к ней, вниз до SCOPE_DEPTH уровней): «в пределах объекта» — это записи
-    о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска."""
+    о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска.
+    Записи, объединённые с ним (merged_into), — тоже он: тела ревизий о них не переписываются."""
     rows = conn.execute(
         "WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 UNION "
+        "SELECT m.src_atom, 0 FROM link m WHERE m.rel = 'merged_into' AND m.dst_atom = %(root)s "
+        "AND m.retired_at IS NULL UNION "
         "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
         "WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND s.depth < %(depth)s) "
         "SELECT DISTINCT id FROM scope", {"root": entity_id, "depth": SCOPE_DEPTH}).fetchall()
