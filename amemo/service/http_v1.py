@@ -1004,6 +1004,11 @@ def install_update(request: Request) -> JSONResponse:
     return JSONResponse(request.app.state.updates.start_install(), status_code=202)
 
 
+async def retry_update(request: Request) -> JSONResponse:
+    _person_writer(request, "tries a rolled back update again")
+    return JSONResponse(await run_in_threadpool(request.app.state.updates.retry))
+
+
 @functools.cache
 def contract() -> dict:
     """Контракт из пакета как JSON-объект (YAML читается один раз)."""
@@ -1081,6 +1086,7 @@ ROUTES = [
     Route(f"{API}/updates", put_updates, methods=["PUT"]),
     Route(f"{API}/updates/check", check_updates, methods=["POST"]),
     Route(f"{API}/updates/install", install_update, methods=["POST"]),
+    Route(f"{API}/updates/retry", retry_update, methods=["POST"]),
     Route(f"{API}/bundles/export", export_bundle, methods=["POST"]),
     Route(f"{API}/bundles/inspect", inspect_bundle, methods=["POST"]),
     Route(f"{API}/bundles/import", import_bundle, methods=["POST"]),

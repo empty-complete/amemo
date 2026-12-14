@@ -977,6 +977,11 @@ docker compose --profile test up -d --wait db-test
 .venv/bin/python tools/gen_schema.py          # пишет amemo/model_v1.py и JSON Schema
 .venv/bin/python tools/gen_schema.py --check  # проверка в CI: сгенерированное актуально
 ```
+
+Пакеты в поставке (`amemo/packs/`): правка `pack.yaml`, `vocab/` или `templates/` пакета требует новой `version` в его
+`pack.yaml` — иначе каждая установленная база откажется загружать пакет, и обновление откатится. Тексты навыков
+(`skills/`) новой версии не требуют. Подробнее — [`amemo/packs/README.md`](amemo/packs/README.md); CI сверяет это с
+последним выпуском.
 Перед push — проверка на приватное: `git config core.hooksPath tools/hooks`; список образцов хук читает из `~/.config/amemo/private-patterns.txt` (вне репозитория).
 
 Сообщения коммитов — по [Conventional Commits](https://www.conventionalcommits.org/) и на английском:

@@ -988,6 +988,10 @@ After editing `amemo/schema/amemo_v1.yaml`, regenerate the models:
 .venv/bin/python tools/gen_schema.py          # writes amemo/model_v1.py and the JSON Schema
 .venv/bin/python tools/gen_schema.py --check  # CI check: generated files are up to date
 ```
+
+Shipped packs (`amemo/packs/`): a change to a pack's `pack.yaml`, `vocab/` or `templates/` needs a new `version` in
+its `pack.yaml`, or every installed base refuses the pack and the update rolls back. Skill texts (`skills/`) need no
+new version. See [`amemo/packs/README.md`](amemo/packs/README.md); CI checks this against the latest release.
 Before pushing, enable the privacy check: `git config core.hooksPath tools/hooks`; the hook reads its patterns from `~/.config/amemo/private-patterns.txt` (outside the repository).
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) in English:

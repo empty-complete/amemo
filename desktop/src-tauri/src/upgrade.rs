@@ -8,8 +8,9 @@
 //!
 //! Дальше фон поднимается как обычно. Служба ответила — `commit`: снимки и прежний комплект удаляются. Ошибка на
 //! любом шаге — `rollback`: кластер и amemo.toml из снимков, `runtime\current` — прежний, и эта версия комплекта
-//! больше не пробуется (`State::skipped_runtime`), пока не выйдет следующая. Логический дамп из шага 1 остаётся в
-//! папке бэкапов при любом исходе.
+//! больше не пробуется (`State::skipped_runtime`), пока не выйдет следующая; причина — в `State::skipped_reason`: её
+//! показывает служба в настройках, и там же её можно попробовать снова (метки снимает служба, amemo/updates.py).
+//! Логический дамп из шага 1 остаётся в папке бэкапов при любом исходе.
 
 use crate::{download, paths, paths::Paths, setup};
 use std::{
@@ -137,6 +138,7 @@ impl Pending {
         let mut state = paths.state();
         state.runtime = Some(self.version.clone());
         state.skipped_runtime = None;
+        state.skipped_reason = None;
         if let Err(e) = paths.save_state(&state) {
             crate::log!("state.json: {e}");
         }
@@ -174,10 +176,24 @@ impl Pending {
         }
         let mut state = paths.state();
         state.skipped_runtime = Some(self.version.clone());
+        state.skipped_reason = Some(reason(why));
         if let Err(e) = paths.save_state(&state) {
             crate::log!("state.json: {e}");
         }
     }
+}
+
+/// Причина отката для state.json: не длиннее REASON_KEPT знаков (хвост — в нём обычно сама ошибка).
+const REASON_KEPT: usize = 1500;
+
+fn reason(why: &str) -> String {
+    let why = why.trim();
+    let count = why.chars().count();
+    if count <= REASON_KEPT {
+        return why.to_string();
+    }
+    let tail: String = why.chars().skip(count - REASON_KEPT).collect();
+    format!("…{tail}")
 }
 
 /// Прежние комплекты: всё в `runtime\`, кроме текущего. Файлы, которые ещё держит процесс (сервер MCP агента,
@@ -198,7 +214,16 @@ pub fn cleanup(paths: &Paths) {
 
 #[cfg(test)]
 mod tests {
-    use super::backup_path;
+    use super::{backup_path, reason, REASON_KEPT};
+
+    #[test]
+    fn rollback_reason_keeps_the_tail() {
+        assert_eq!(reason("  pack core 2.0.0: already loaded \n"), "pack core 2.0.0: already loaded");
+        let long = format!("{}конец", "ш".repeat(2 * REASON_KEPT));
+        let kept = reason(&long);
+        assert!(kept.starts_with('…') && kept.ends_with("конец"));
+        assert_eq!(kept.chars().count(), REASON_KEPT + 1);
+    }
 
     #[test]
     fn backup_requires_a_current_or_legacy_location() {

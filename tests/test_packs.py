@@ -201,27 +201,52 @@ def test_pack_digest_is_the_same_with_crlf_line_endings(tmp_path):
     assert packs.load_pack(copy).digest == lf
 
 
-def test_pack_digest_keeps_the_value_stored_in_existing_bases(tmp_path):
+def test_legacy_digest_keeps_the_value_stored_in_existing_bases(tmp_path):
+    """Дайджест прежнего вида (с .md) — тот, что записан в базах до 0.1.0a17: по нему старые строки pack узнаются."""
     copy = tmp_path / "core"
     shutil.copytree(packs.CORE_PACK, copy)
-    assert packs.pack_digest(copy) == _old_digest(copy) == packs.load_pack(packs.CORE_PACK).digest
+    assert packs.legacy_digest(copy) == _old_digest(copy) == packs.load_pack(packs.CORE_PACK).legacy_digest
+
+
+def test_pack_digest_covers_only_what_goes_into_the_base(tmp_path):
+    """pack.yaml, vocab/*.yaml, templates/*.yaml — да; skills/, README.md и прочие файлы — нет."""
+    copy = tmp_path / "core"
+    shutil.copytree(packs.CORE_PACK, copy)
+    before = packs.pack_digest(copy)
+    for skill in (copy / "skills").rglob("*.md"):
+        skill.write_text(skill.read_text(encoding="utf-8") + "\nещё строка\n", encoding="utf-8")
+    (copy / "README.md").write_text("про пакет\n", encoding="utf-8")
+    (copy / "notes.yaml").write_text("x: 1\n", encoding="utf-8")
+    assert packs.pack_digest(copy) == before
+    for part in ("pack.yaml", "vocab/kind.yaml", "templates/note.yaml"):
+        changed = tmp_path / part.replace("/", "-")
+        shutil.copytree(packs.CORE_PACK, changed)
+        (changed / part).write_text((changed / part).read_text(encoding="utf-8") + "# правка\n", encoding="utf-8")
+        assert packs.pack_digest(changed) != before, part
 
 
 def test_pack_digest_orders_files_by_path_parts_not_by_platform_rules(tmp_path):
-    """WindowsPath сортирует без учёта регистра: README.md и pack.yaml шли бы в другом порядке, чем в Linux."""
+    """WindowsPath сортирует без учёта регистра: README.md и pack.yaml (vocab/Kind.yaml и pack.yaml) шли бы в другом
+    порядке, чем в Linux."""
     one, two = tmp_path / "one", tmp_path / "two"
     for folder in (one, two):
         folder.mkdir()
-    (one / "README.md").write_text("про пакет\n", encoding="utf-8")
+    for folder in (one, two):
+        (folder / "vocab").mkdir()
+    (one / "vocab" / "Kind.yaml").write_text("про пакет\n", encoding="utf-8")
     (one / "pack.yaml").write_text("name: x\n", encoding="utf-8")
     (two / "pack.yaml").write_text("name: x\n", encoding="utf-8")
+    (two / "vocab" / "Kind.yaml").write_text("про пакет\n", encoding="utf-8")
+    (one / "README.md").write_text("про пакет\n", encoding="utf-8")
     (two / "README.md").write_text("про пакет\n", encoding="utf-8")
     assert packs.pack_digest(one) == packs.pack_digest(two)
+    assert packs.legacy_digest(one) == packs.legacy_digest(two)
     import hashlib
 
-    expected = hashlib.sha256(b"README.md\0\xd0\xbf\xd1\x80\xd0\xbe \xd0\xbf\xd0\xb0\xd0\xba\xd0\xb5\xd1\x82\n\0"
-                              b"pack.yaml\0name: x\n\0").hexdigest()
-    assert packs.pack_digest(one) == expected
+    text = b"\xd0\xbf\xd1\x80\xd0\xbe \xd0\xbf\xd0\xb0\xd0\xba\xd0\xb5\xd1\x82\n"
+    assert packs.pack_digest(one) == hashlib.sha256(b"pack.yaml\0name: x\n\0vocab/Kind.yaml\0" + text + b"\0").hexdigest()
+    assert packs.legacy_digest(one) == hashlib.sha256(
+        b"README.md\0" + text + b"\0pack.yaml\0name: x\n\0vocab/Kind.yaml\0" + text + b"\0").hexdigest()
 
 
 def test_core_has_object_kinds_and_no_entity_classes():

@@ -72,6 +72,10 @@ export function useUpdateActions() {
       mutationFn: async () => data(await api.POST("/updates/install")),
       onSuccess: put,
     }),
+    retry: useMutation({
+      mutationFn: async () => data(await api.POST("/updates/retry")),
+      onSuccess: put,
+    }),
   };
 }
 
@@ -84,6 +88,8 @@ const KNOWN: [RegExp, string][] = [
     /^(Checking for releases|Installing the update|Update installed|Restarting the service|Update failed)\.$/,
     "",
   ],
+  // shown from the status field rolled_back, with the button to try again
+  [/^The update to (\S+) was rolled back: .+$/, ""],
   [/^Installing (\S+)\.$/, "updates.msg.installing"],
   [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
   [/^Version (\S+) is available and the service will install it automatically\.$/, "updates.msg.auto"],

@@ -143,6 +143,7 @@ def make(tmp_path, *, kind="pip", extras=("web",), current=CURRENT, github=None,
         return {"manifest": str(folder / f"copy-{len(backups)}.json")}
 
     kw.setdefault("backup", backup)
+    kw.setdefault("app_state", None)             # state.json приложения для Windows — только у своих тестов
     updater = updates.Updater(settings.load(state_env(tmp_path, **(env or {}))),
                               install=updates.Install(kind, extras, reason=kw.pop("reason", None)), current=current,
                               get=github if github is not None else GitHub([release("v" + NEXT)]),
@@ -806,6 +807,78 @@ def test_broken_state_file_starts_over(tmp_path):
     assert saved(updater)["latest"]["version"] == NEXT
 
 
+# --- откат: причина и «Попробовать снова» ---
+
+def app_state(tmp_path, **fields) -> Path:
+    path = tmp_path / "app" / "state.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"runtime": CURRENT, "setup_done": True, **fields}), encoding="utf-8")
+    return path
+
+
+def test_app_state_file_from_the_environment(tmp_path):
+    assert updates.app_state_file({}) is None
+    assert updates.app_state_file({"AMEMO_APP_HOME": str(tmp_path)}) == tmp_path / "state.json"
+    launcher = tmp_path / "bin" / "amemo.exe"
+    assert updates.app_state_file({"AMEMO_LAUNCHER": str(launcher)}) == tmp_path / "state.json"
+    assert updates.app_state_file({"AMEMO_LAUNCHER": str(tmp_path / "amemo")}) is None
+
+
+def test_app_rollback_reason_is_in_the_status(tmp_path):
+    """Приложение для Windows откатило переход на комплект 0.1.0a2: статус несёт версию и причину."""
+    why = "amemo setup: pack core 2.0.0: already loaded with other content — raise the version"
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason=why)
+    updater = make(tmp_path, app_state=path)
+    status = updater.status()
+    contract.component("UpdateStatus", status)
+    assert status["rolled_back"] == {"version": NEXT, "reason": why, "by": "app"}
+    assert status["message"].splitlines()[0] == f"The update to {NEXT} was rolled back: {why}"
+
+
+def test_app_rollback_of_an_older_version_is_not_shown(tmp_path):
+    """Метка версии не новее текущей (0.1.0a16 у службы 0.1.0a17) — уже не откат: следующая версия встала."""
+    path = app_state(tmp_path, skipped_runtime="0.1.0a16", skipped_reason="старое")
+    status = make(tmp_path, app_state=path, current="0.1.0a17").status()
+    assert status["rolled_back"] is None and "rolled back" not in status["message"]
+
+
+def test_app_rollback_without_reason_from_an_older_app(tmp_path):
+    path = app_state(tmp_path, skipped_runtime=NEXT)
+    rolled = make(tmp_path, app_state=path).status()["rolled_back"]
+    assert rolled["version"] == NEXT and "not recorded" in rolled["reason"]
+
+
+def test_retry_clears_the_app_mark_and_leaves(tmp_path):
+    """«Попробовать снова»: метки снимаются, прочее в state.json на месте; служба завершается — приложение поднимет
+    её заново и снова перейдёт на свой комплект."""
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало", no_auto_update=False)
+    left = []
+    updater = make(tmp_path, app_state=path, leave=lambda: left.append(True))
+    status = updater.retry()
+    assert status["rolled_back"] is None and left == [True]
+    assert json.loads(path.read_text(encoding="utf-8")) == {"runtime": CURRENT, "setup_done": True,
+                                                            "no_auto_update": False}
+    assert saved(updater)["journal"][-1]["event"] == "retry"
+    with pytest.raises(updates.UpdateError) as e:
+        updater.retry()
+    assert e.value.code == "no_update"
+
+
+def test_service_rollback_reason_and_retry(tmp_path):
+    """Установка самой службой упала и откатилась: rolled_back — версия и причина; retry снимает метку failed,
+    и версия снова доступна."""
+    updater = make(tmp_path, pip=Pip(install=1))
+    updater.check()
+    status = updater.install()
+    rolled = status["rolled_back"]
+    assert rolled["version"] == NEXT and rolled["by"] == "service"
+    assert rolled["reason"].startswith("In-place installation failed") and "ERROR" in rolled["reason"]
+    assert updater.check()["latest"] is None                        # версия больше не пробуется сама
+    again = updater.retry()
+    assert again["rolled_back"] is None and again["state"] == "available" and again["latest"]["version"] == NEXT
+    assert NEXT not in saved(updater)["failed"]
+
+
 # --- HTTP /updates ---
 
 @pytest.fixture
@@ -846,6 +919,7 @@ def test_http_toggle_and_install_are_person_only(http):
     updater.check()
     problem(client.put(f"{V1}/updates", json={"auto": False}), 403, "forbidden", "/updates", "put")
     problem(client.post(f"{V1}/updates/install"), 403, "forbidden", "/updates/install", "post")
+    problem(client.post(f"{V1}/updates/retry"), 403, "forbidden", "/updates/retry", "post")
     assert updater.run.calls == []
 
 
@@ -862,6 +936,16 @@ def test_http_person_toggles_and_installs(http):
     contract.check(accepted, "/updates/install", "post")
     updater._thread.join(10)
     assert contract.check(client.get(f"{V1}/updates"), "/updates")["state"] == "ready"
+
+
+def test_http_person_retries_a_rolled_back_update(http, tmp_path):
+    path = app_state(tmp_path, skipped_runtime=NEXT, skipped_reason="упало")
+    left = []
+    client, updater = http(person=True, app_state=path, leave=lambda: left.append(True))
+    assert contract.check(client.get(f"{V1}/updates"), "/updates")["rolled_back"]["reason"] == "упало"
+    body = contract.check(client.post(f"{V1}/updates/retry"), "/updates/retry", "post")
+    assert body["rolled_back"] is None and left == [True]
+    problem(client.post(f"{V1}/updates/retry"), 409, "no_update", "/updates/retry", "post")
 
 
 def test_http_install_refusals_409(http, tmp_path):
