@@ -28,7 +28,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .. import api, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
-    team, updates, vocab
+    sync, sync_docs, team, updates, vocab
 from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
@@ -68,7 +68,11 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "last_admin": "The last administrator stays", "off_in_team": "Off on a team server",
                "too_many_requests": "Too many attempts", "team_restart": "Restart the service",
                "not_initialised": "Not a team server",
-               "model_taken": "Another member's model name"}
+               "model_taken": "Another member's model name", "team_remote": "Change it through the team server",
+               "needs_connection": "A connection to the team server is needed",
+               "unsent_records": "Records are not sent", "unsent_links": "Links are not sent",
+               "confirm_required": "Confirmation is required", "chain_required": "The records refer to personal records",
+               "cursor_unknown": "The change log is not the one this copy follows", "not_team": "Not a team server"}
 RESERVED = frozenset({"type", "title", "status", "code", "detail"})       # расширения их не заменяют
 REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden"),
           "claimed": (403, "review_forbidden"), "stale": (400, "review_bad"), "bad_outcome": (400, "review_bad"),
@@ -161,6 +165,11 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, tasks.TaskError):
         status, code = TASK.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
+    if isinstance(exc, (sync.SyncError, sync_docs.SyncError)):
+        return Problem(exc.status, exc.code, message)
+    if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
+        # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
+        return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
     if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник
         return Problem(exc.status, exc.code, message)
     if isinstance(exc, updates.UpdateError):
@@ -216,7 +225,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
            api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
            records.RecordError, review.ReviewError, FolderError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
-           updates.UpdateError, team.TeamError,
+           updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
            objects.ObjectError, CheckError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
            api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)

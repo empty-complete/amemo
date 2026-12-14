@@ -458,7 +458,8 @@ def _without_file(conn, kind: str, value: str, retrieved_at: date | None) -> Ver
         raise ObjectError(f"{value!r}: a NUL character in the address or the name of a source")
     with conn.transaction():
         at = _lock(conn)
-        row = conn.execute(f"SELECT id FROM object WHERE kind = %s AND {column} = %s", (kind, value)).fetchone()
+        row = conn.execute(f"SELECT id FROM object WHERE kind = %s AND {column} = %s ORDER BY id LIMIT 1",
+                           (kind, value)).fetchone()
         if row is not None:
             return Version(row[0], 1, None, kind, created=False)
         object_id = uuid7()
