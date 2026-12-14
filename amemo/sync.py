@@ -450,6 +450,7 @@ class _Apply:
             except SyncError:
                 continue                         # испорченный документ отложит его собственная проверка
         self.agents: dict[str, str] = {}
+        self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -539,12 +540,15 @@ class _Apply:
                               (d["id"], d["kind"], d["status"], d["created_at"], d["status_changed_at"],
                                d.get("folder"), self.remote.crystal))
         else:
-            # документ старше уже применённого (отложенный, пришедший позже) не возвращает прежний статус и папку
-            self.conn.execute("UPDATE atom SET status = %s, status_changed_at = %s, folder = %s WHERE id = %s "
-                              "AND (status, status_changed_at, folder) IS DISTINCT FROM (%s, %s::timestamptz, %s) "
-                              "AND status_changed_at <= %s::timestamptz",
-                              (d["status"], d["status_changed_at"], d.get("folder"), d["id"], d["status"],
-                               d["status_changed_at"], d.get("folder"), d["status_changed_at"]))
+            # документ, пришедший с журнала раньше уже применённого (отложенный и применённый позже), не возвращает
+            # прежние статус и папку. Порядок — по отметке журнала сервера; время сервера с часами устройства не
+            # сравнивается (у устройства с часами впереди иначе не дошёл бы ни один статус сервера)
+            stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (d["id"],)).fetchone()
+            if stored is None or stored[0] is None or self.seq is None or self.seq >= stored[0]:
+                self.conn.execute("UPDATE atom SET status = %s, status_changed_at = %s, folder = %s WHERE id = %s "
+                                  "AND (status, status_changed_at, folder) IS DISTINCT FROM (%s, %s::timestamptz, %s)",
+                                  (d["status"], d["status_changed_at"], d.get("folder"), d["id"], d["status"],
+                                   d["status_changed_at"], d.get("folder")))
         for s in d.get("status_log") or []:
             self.conn.execute("INSERT INTO status_log (id, target, record_id, status, agent, reason, changed_at) "
                               "VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
@@ -558,8 +562,9 @@ class _Apply:
         self.known(d["id"], "atom")
 
     def known(self, ref, kind: str) -> None:
-        self.conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
-                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, self.remote.id, kind))
+        self.conn.execute("INSERT INTO sync_known (ref, remote, kind, seq) VALUES (%s, %s, %s, %s) "
+                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true, "
+                          "seq = greatest(sync_known.seq, EXCLUDED.seq)", (ref, self.remote.id, kind, self.seq))
 
     def revision(self, d: dict) -> None:
         have = self.conn.execute("SELECT atom_id, n, content_hash, review_state FROM atom_revision WHERE id = %s",
@@ -740,10 +745,11 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
             conn.execute("DELETE FROM sync_parked p USING jsonb_to_recordset(%s) AS f(kind text, ref text) "
                          "WHERE p.remote = %s AND p.kind = f.kind AND p.ref = f.ref",
                          (Jsonb([{"kind": k, "ref": r} for k, r in fresh]), remote.id))
-        parked = conn.execute("SELECT id, doc FROM sync_parked WHERE remote = %s ORDER BY seq, id",
+        parked = conn.execute("SELECT id, doc, seq FROM sync_parked WHERE remote = %s ORDER BY seq, id",
                               (remote.id,)).fetchall() if docs else []
         rank = {t: i for i, t in enumerate(ORDER)}
-        everything = [(doc, pid) for pid, doc in parked if isinstance(doc, dict) and doc.get("type") in ORDER] + \
+        seq_of = {pid: pseq for pid, _, pseq in parked}
+        everything = [(doc, pid) for pid, doc, _ in parked if isinstance(doc, dict) and doc.get("type") in ORDER] + \
                      [(d, None) for d in docs]
         everything.sort(key=lambda item: (rank[item[0]["type"]], str(item[0].get("record") or ""),
                                           item[0].get("n") if isinstance(item[0].get("n"), int) else 0))
@@ -763,6 +769,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
         for d, pid in everything:
             try:
                 _check_doc(d, remote, inside, objects_)
+                work.seq = seq_of[pid] if pid is not None else seq
                 with conn.transaction():
                     getattr(work, d["type"])(d)
                 applied += 1

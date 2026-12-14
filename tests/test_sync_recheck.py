@@ -280,11 +280,17 @@ def test_an_older_record_document_does_not_restore_an_older_status(two):
     a.exchange()
     b.exchange()
     record = next(d for d in _page_from(b, 0)["documents"] if d["type"] == "record" and d["id"] == str(record_id))
-    newer = {**record, "status": "deprecated", "status_changed_at": "2030-01-02T00:00:00+00:00", "status_log": []}
-    older = {**record, "status": "draft", "status_changed_at": "2030-01-01T00:00:00+00:00", "status_log": []}
-    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, newer))
-    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, older))
+    newer = {**record, "status": "deprecated", "status_log": []}
+    older = {**record, "status": "draft", "status_log": []}
+    batch = _record_batch(b, newer)
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
+    # документ, пришедший с журнала раньше (отметка меньше), отложен и пробуется после — порядок по журналу сервера
+    b.conn.execute("INSERT INTO sync_parked (remote, kind, ref, seq, doc, reason) SELECT id, 'record', %s, %s, %s, "
+                   "'test' FROM remote", (str(record_id), batch["next"] - 1, json.dumps(older)))
+    person = {"type": "person", "uid": a.uid, "name": "Алекс"}
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, person))
     assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "deprecated"
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
 
 
 def test_a_parked_document_superseded_by_a_newer_one_is_dropped(two):
@@ -495,3 +501,23 @@ def test_a_revision_the_server_does_not_have_is_found_from_data_not_flags(two):
     a.exchange()
     assert sync.get(a.conn, "team").state == "partial"
     assert sync.summary(a.conn, a.crystal)["lost"] == 1
+
+
+# --- R3-2: часы устройства впереди не мешают статусам и папкам сервера ---
+
+def test_a_status_and_folder_change_reaches_a_device_whose_clock_is_ahead(two, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from amemo import folders, records
+    a, server = two["a"], two["server"]
+    ahead = datetime.now(timezone.utc) + timedelta(days=1)
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "_now", lambda: ahead)
+        record_id = rid(a.write(doc("Часы впереди")))
+    a.exchange()
+    records.set_status(server, "atom", record_id, "deprecated", agent="person:anna", reason="устарела")
+    a.exchange()
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "deprecated"
+    folders.move(server, f"atm:{record_id}", "Архив", agent="person:anna")
+    a.exchange()
+    assert a.conn.execute("SELECT folder FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "Архив"
