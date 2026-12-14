@@ -135,6 +135,8 @@ test("a frozen progress shows the panel mid-growth and does not take focus", () 
   const region = screen.getByRole("region", { name: "Образец" });
   expect(region.style.clipPath).toBe(clip("inset(105px 0px 105px 190px round 24px 0px 0px 24px)"));
   expect(screen.getByRole("button", { name: "Внутри" })).not.toHaveFocus();
+  // содержимое въезжает с краем: его левый верхний угол — у текущего угла панели
+  expect(bodyOf(region).style.transform).toBe("translate(190px, 105px)");
 });
 
 test("the shape layer is hidden from screen readers and draws one path", () => {

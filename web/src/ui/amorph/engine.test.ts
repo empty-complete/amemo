@@ -66,6 +66,7 @@ test("a frozen progress draws once and asks for no frames", () => {
   engine.set("p", true, { reduced: false, fixed: 0.5 });
   expect(pending()).toBe(0);
   expect(frames[frames.length - 1]?.clip).toBe("inset(105px 0px 105px 190px round 24px 0px 0px 24px)");
+  expect(frames[frames.length - 1]?.shift).toEqual({ x: 190, y: 105 });
 });
 
 test("in a narrow window every panel becomes a sheet from the bottom across the whole width", () => {

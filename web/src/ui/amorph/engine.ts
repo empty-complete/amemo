@@ -12,6 +12,8 @@ export interface PanelFrame {
   full: Rect | null;
   /** clip-path содержимого по текущей форме. */
   clip: string;
+  /** Сдвиг содержимого к текущему углу панели: текст въезжает вместе с краем, а не открывается серединой. */
+  shift: { x: number; y: number };
   opacity: number;
   progress: number;
   moving: boolean;
@@ -143,9 +145,12 @@ export class ShellEngine {
     states.forEach(({ e, st, spec }, i) => {
       const full = panelRect(f, { ...spec, id: "", progress: 1 });
       const sh = shape.panels[i];
+      const cur = sh?.rect;
       e.onFrame({
         full,
         clip: full && sh ? panelClip(full, sh) : "inset(50% 50% 50% 50%)",
+        shift:
+          full && cur ? { x: Math.max(0, cur.x - full.x), y: Math.max(0, cur.y - full.y) } : { x: 0, y: 0 },
         opacity: st.opacity,
         progress: st.progress,
         moving: st.moving,

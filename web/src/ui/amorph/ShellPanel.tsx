@@ -1,7 +1,8 @@
 // Панель оболочки: выступ рамки, который растёт от своего края. Форму рисует слой оболочки (одна фигура с рамкой);
 // здесь — обычная область страницы с ролью и названием, поставленная на место полностью открытой панели и
 // обрезанная по текущей форме (clip-path). Вёрстка содержимого во время роста не меняется — меняется только обрезка,
-// поэтому текст не переносится заново на каждом кадре, а прокрутка и фокус работают как в любой области.
+// поэтому текст не переносится заново на каждом кадре, а прокрутка и фокус работают как в любой области; само
+// содержимое сдвигается (transform) к текущему углу панели, чтобы въезжать вместе с её краем.
 // Фокус: при открытии уходит в панель, при закрытии возвращается туда, откуда её открыли; Esc закрывает.
 
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
@@ -84,7 +85,11 @@ export function ShellPanel({
       }
       s.clipPath = f.clip;
       const body = node.firstElementChild;
-      if (body instanceof HTMLElement) body.style.opacity = String(Math.round(f.opacity * 1000) / 1000);
+      if (body instanceof HTMLElement) {
+        body.style.opacity = String(Math.round(f.opacity * 1000) / 1000);
+        // содержимое прижато к текущему верхнему левому углу панели и въезжает вместе с её свободным краем
+        body.style.transform = f.shift.x || f.shift.y ? `translate(${f.shift.x}px, ${f.shift.y}px)` : "";
+      }
       s.visibility = f.progress > 0 || f.moving ? "visible" : "hidden";
     };
     return engine.register(id, specRef.current, apply, () => setMounted(false));
