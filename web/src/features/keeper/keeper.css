@@ -232,8 +232,9 @@
   align-items: center;
   gap: var(--s-3xs) var(--s-xs);
 }
+/* имя модели не сжимается: при нехватке места точный ID уходит на следующую строку */
 .modelsel__item .crymenu__name {
-  flex-shrink: 0;
+  flex: 0 0 auto;
 }
 .modelsel__item .modelsel__id {
   margin-inline-start: auto;
