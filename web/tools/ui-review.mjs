@@ -834,6 +834,8 @@ const scenes = {
     await model.selectOption("opus");
     const failed = page.locator(".keeper-set__fail");
     await failed.waitFor();
+    // the pointer is left where the list was: no tooltip over the reason
+    await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     await shot(page, "17-keeper-model-failed", {
       chosen: await model.inputValue(),

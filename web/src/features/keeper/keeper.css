@@ -182,7 +182,8 @@
 
 /* выбор агента (Select со значками провайдеров): выглядит как остальные поля */
 .agentsel {
-  display: inline-flex;
+  display: flex;
+  flex: 1 1 100%;
   min-width: 0;
 }
 .agentsel__btn {
@@ -213,6 +214,7 @@
 }
 .agentsel__chev {
   flex-shrink: 0;
+  rotate: 90deg;
   color: var(--muted);
 }
 .agentsel__menu .crymenu__item[data-selected] {
