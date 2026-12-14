@@ -727,11 +727,13 @@ class Provenance(ConfiguredBaseModel):
     origin_base: Optional[str] = Field(default=None, description="""base_id базы, из которой атом пришёл при разворачивании проекта в собственную базу. Заполняется только при импорте из другой базы; не ссылка — UUID-строка.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
     origin_revision_hash: Optional[str] = Field(default=None, description="""content_hash ревизии в базе-источнике — по нему повторный импорт узнаёт то же содержание.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
     origin_agent: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
-    import_source: Optional[str] = Field(default=None, description="""Программа, из которой заметка перенесена (amemo.migrate): obsidian. Пишет только перенос; автор записи — тот, кто переносит.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
+    import_source: Optional[str] = Field(default=None, description="""Программа, из которой заметка перенесена (amemo.migrate): obsidian, notion, evernote. Пишет только перенос; автор записи — тот, кто переносит.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
     import_path: Optional[str] = Field(default=None, description="""Путь заметки в источнике, устойчивый между запусками — по нему повторный перенос находит запись.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
     import_hash: Optional[str] = Field(default=None, description="""sha256 исходного текста заметки — тот же текст повторный перенос пропускает.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
     import_created: Optional[str] = Field(default=None, description="""Дата создания заметки в источнике, как она там записана; системные даты amemo не подделываются.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
     import_updated: Optional[str] = Field(default=None, description="""Дата изменения заметки в источнике, как она там записана.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
+    import_url: Optional[str] = Field(default=None, description="""Адрес, откуда заметка была сохранена в источнике (Evernote source-url).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
+    import_author: Optional[str] = Field(default=None, description="""Автор заметки, как он записан в источнике (Evernote author).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Provenance']} })
 
     @field_validator('origin_base')
     def pattern_origin_base(cls, v):
