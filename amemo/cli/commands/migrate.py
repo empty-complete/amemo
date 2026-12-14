@@ -1,25 +1,40 @@
-"""amemo migrate — перенос заметок из другой программы в кристалл (amemo.migrate, спецификация
-2026-12-13-amemo-migration-obsidian-design).
+"""amemo migrate — перенос заметок из другой программы в кристалл (amemo.migrate, спецификации
+2026-12-13-amemo-migration-obsidian-design и 2026-12-14-amemo-migration-notion-evernote-design).
 
 amemo migrate obsidian PATH --name ИМЯ — папка хранилища Obsidian на этой машине → новый кристалл, сразу, без фона
 службы; --into КРИСТАЛЛ — снова в существующий (подтянуть изменения или продолжить прерванный перенос); --dry-run —
-только просмотр, в базу ничего не пишется. Переносит только человек, как в службе (api.migration_run); ошибки — по
-общей таблице кодов. Архив .zip CLI не распаковывает: его загружает интерфейс (POST /bundles/inspect)."""
+только просмотр, в базу ничего не пишется. amemo migrate notion FILE — .zip выгрузки Notion (или её распакованная
+папка); amemo migrate evernote FILE... — блокноты .enex (или папки с ними). Части выгрузки Notion и ресурсы Evernote
+кладутся во временную папку, которая удаляется после команды. Переносит только человек, как в службе
+(api.migration_run); ошибки — по общей таблице кодов."""
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 from ..errors import USAGE, CliError
 from . import add, group
 
 
+def _target(p) -> None:
+    p.add_argument("--name", metavar="NAME", help="the name of the new crystal")
+    p.add_argument("--into", metavar="CRYSTAL", help="an existing crystal: pull changes or continue a migration")
+    p.add_argument("--dry-run", action="store_true", help="only show what would be moved; nothing is written")
+
+
 def register(sub, shared) -> None:
     _, inner = group(sub, shared, "migrate", "Move notes from another program into a crystal")
     p = add(inner, shared, "obsidian", "Move an Obsidian vault folder into a new crystal (person only)", run_obsidian)
     p.add_argument("path", metavar="PATH", help="the vault folder on this machine")
-    p.add_argument("--name", metavar="NAME", help="the name of the new crystal")
-    p.add_argument("--into", metavar="CRYSTAL", help="an existing crystal: pull changes or continue a migration")
-    p.add_argument("--dry-run", action="store_true", help="only show what would be moved; nothing is written")
+    _target(p)
+    p = add(inner, shared, "notion", "Move a Notion export (Markdown & CSV) into a new crystal (person only)",
+            run_notion)
+    p.add_argument("path", metavar="FILE", help="the export .zip (or its unpacked folder) on this machine")
+    _target(p)
+    p = add(inner, shared, "evernote", "Move Evernote notebooks (.enex) into a new crystal (person only)",
+            run_evernote)
+    p.add_argument("paths", metavar="FILE", nargs="+", help="the .enex files (or folders of them) on this machine")
+    _target(p)
 
 
 def _preview(d: dict) -> str:
@@ -48,18 +63,36 @@ def _report(d: dict) -> str:
     return "\n".join(lines)
 
 
-def run_obsidian(ctx, args) -> int:
+def _run(ctx, args, *, source: str, path: str | None = None, paths: list[str] | None = None,
+         work: Path | None = None) -> int:
     from ... import api
 
-    path = str(Path(args.path).expanduser().absolute())
     conn = ctx.connect()
     if args.dry_run:
         ctx.emit(api.migration_inspect(conn, ctx.settings.state, agent=ctx.agent, owner=ctx.agent, local_owner=True,
-                                       path=path), _preview)
+                                       source=source, path=path, paths=paths, work=work), _preview)
         return 0
     if (args.name is None) == (args.into is None):
         raise CliError("exactly one of --name (a new crystal) and --into (an existing one) is required",
                        exit=USAGE, code="usage")
-    ctx.emit(api.migration_run(conn, ctx.store(), ctx.settings.docs, agent=ctx.agent, path=path, name=args.name,
-                               crystal=args.into), _report)
+    ctx.emit(api.migration_run(conn, ctx.store(), ctx.settings.docs, agent=ctx.agent, source=source, path=path,
+                               paths=paths, work=work, name=args.name, crystal=args.into), _report)
     return 0
+
+
+def _absolute(path: str) -> str:
+    return str(Path(path).expanduser().absolute())
+
+
+def run_obsidian(ctx, args) -> int:
+    return _run(ctx, args, source="obsidian", path=_absolute(args.path))
+
+
+def run_notion(ctx, args) -> int:
+    with tempfile.TemporaryDirectory(prefix="amemo-migrate-") as tmp:
+        return _run(ctx, args, source="notion", paths=[_absolute(args.path)], work=Path(tmp))
+
+
+def run_evernote(ctx, args) -> int:
+    with tempfile.TemporaryDirectory(prefix="amemo-migrate-") as tmp:
+        return _run(ctx, args, source="evernote", paths=[_absolute(p) for p in args.paths], work=Path(tmp))

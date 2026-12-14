@@ -1604,7 +1604,7 @@ paths:
     post:
       tags: [bundles]
       operationId: inspectMigration
-      summary: "amemo.migrate: preview of moving an Obsidian vault into amemo — what is taken and what is not; writes nothing to the base. The source is a folder on this machine (path: only the owner of the local service, otherwise 403 forbidden) or an uploaded .zip (upload_id from POST /bundles/inspect)"
+      summary: "amemo.migrate: preview of moving an Obsidian vault, a Notion export or Evernote notebooks into amemo — what is taken and what is not; writes nothing to the base. The source is a folder on this machine (path: only the owner of the local service, otherwise 403 forbidden) or an upload (upload_id from POST /bundles/inspect: a .zip, or for evernote one or more .enex)"
       requestBody:
         required: true
         content:
@@ -1612,9 +1612,9 @@ paths:
             schema:
               type: object
               properties:
-                source: { type: string, enum: [obsidian], default: obsidian }
-                path: { type: string, description: "Absolute path of the vault folder on the machine of the service" }
-                upload_id: { type: string, description: "An uploaded .zip of the vault (POST /bundles/inspect)" }
+                source: { $ref: "#/components/schemas/MigrationSource" }
+                path: { type: string, description: "Absolute path of the folder on the machine of the service: the vault, the unpacked Notion export, or a folder of .enex files" }
+                upload_id: { $ref: "#/components/schemas/MigrationUpload" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationPreview" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -1626,7 +1626,7 @@ paths:
     post:
       tags: [bundles]
       operationId: startMigration
-      summary: "amemo.migrate: move a vault into a new crystal (name) or again into an existing one (crystal) to pull changes or continue an interrupted run. The source is read and the crystal is made before the answer; the notes are written in the background — GET /migrations/{id}. Only a person with a writable login (403 forbidden / read_only); a taken name — 409 crystal_exists"
+      summary: "amemo.migrate: move a vault, a Notion export or Evernote notebooks into a new crystal (name) or again into an existing one (crystal) to pull changes or continue an interrupted run. The source is read and the crystal is made before the answer; the notes are written in the background — GET /migrations/{id}. Only a person with a writable login (403 forbidden / read_only); a taken name — 409 crystal_exists"
       requestBody:
         required: true
         content:
@@ -1634,9 +1634,9 @@ paths:
             schema:
               type: object
               properties:
-                source: { type: string, enum: [obsidian], default: obsidian }
+                source: { $ref: "#/components/schemas/MigrationSource" }
                 path: { type: string }
-                upload_id: { type: string }
+                upload_id: { $ref: "#/components/schemas/MigrationUpload" }
                 name: { type: string, description: "Name of the new crystal" }
                 crystal: { type: string, format: uuid, description: "An existing crystal (repeated migration)" }
       responses:
@@ -3207,6 +3207,18 @@ components:
         report: { type: object }
         complete: { type: boolean }
 
+    MigrationSource:
+      type: string
+      enum: [obsidian, notion, evernote]
+      default: obsidian
+      description: "The program the notes come from: an Obsidian vault (a folder or .zip), a Notion «Markdown & CSV» export (.zip, also an outer .zip of Part-N.zip files), Evernote notebooks (.enex files or a .zip of them)"
+
+    MigrationUpload:
+      description: "An upload from POST /bundles/inspect; for evernote also a list of uploads (one .enex each)"
+      oneOf:
+        - { type: string }
+        - { type: array, minItems: 1, maxItems: 100, items: { type: string } }
+
     MigrationCounts:
       type: object
       description: "Numbers of a migration preview or report"
@@ -3226,7 +3238,7 @@ components:
 
     MigrationUnsupported:
       type: array
-      description: "What is not moved: a line per kind (canvas, base, dataview, templater, block_ref, settings) with the number of files or places"
+      description: "What is not moved: a line per kind with the number of files or places. Obsidian: canvas, base, dataview, templater, block_ref, settings; Notion: database (views, formulas and the CSV), embed; Evernote: encrypted, reminder, missing_media"
       items:
         type: object
         required: [kind, count]
@@ -3248,7 +3260,7 @@ components:
       required: [source, name, counts, dangling, unused, unsupported, rejected, warnings]
       properties:
         source: { type: string }
-        name: { type: string, description: "Suggested crystal name — the name of the vault folder" }
+        name: { type: string, description: "Suggested crystal name: the vault folder, the top Notion page or folder without its id, the notebook" }
         counts: { $ref: "#/components/schemas/MigrationCounts" }
         dangling:
           type: array
