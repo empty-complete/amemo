@@ -175,7 +175,9 @@ def handle(event: str, raw: str, env: Mapping[str, str]) -> str:
         else:
             try:
                 if event == "SessionStart":
-                    text = session_start(conn, data.get("cwd"), env)
+                    session = data.get("session_id")
+                    text = session_start(conn, data.get("cwd"), env,
+                                         session=session if isinstance(session, str) else None)
                 else:
                     text = prompt_submit(conn, data.get("prompt"), data.get("session_id"), env)
             finally:
@@ -388,13 +390,29 @@ def semantic_off(conn, env: Mapping[str, str] | None = None) -> bool:
     return conn.execute("SELECT 1 FROM embedding_model WHERE active").fetchone() is None
 
 
-def session_start(conn, cwd, env: Mapping[str, str] | None = None) -> str:
-    """Напоминание, как пользоваться amemo; строка о выключенном поиске по смыслу (semantic_off); и — если по папке
-    нашёлся проект — до PROJECT_ATOMS его атомов."""
+def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: str | None = None,
+                  remembered: bool = False, on_binding: Callable | None = None) -> str:
+    """Напоминание, как пользоваться amemo; строка о выключенном поиске по смыслу (semantic_off); привязка проекта
+    к кристаллу (.amemo.toml, amemo.binding: правила агенту и — раз за сессию — сводка «Нового»); и — если по папке
+    нашёлся проект — до PROJECT_ATOMS его атомов. remembered — путь плагина: служба запоминает привязку сессии
+    (on_binding(crystal) у действующей привязки)."""
+    from .. import binding as binding_
+
     lines = list(REMINDER)
     if semantic_off(conn, env):
         lines.append(SEMANTIC_OFF)
     root = project_root(cwd)
+    env_ = os.environ if env is None else env
+    bound = binding_.resolve(conn, root, log=lambda why: log(env_, "SessionStart", why))
+    if bound is not None:
+        lines += ["", binding_.rules_text(bound, remembered=remembered)]
+        if bound.state == "bound" and on_binding is not None:
+            on_binding(bound.crystal)
+        if session and _SESSION_ID.fullmatch(session):
+            reader = _reader(env_)
+            summary = binding_.digest(conn, bound, reader=reader)
+            if summary and _mark_reminded(env_, session, "news"):
+                lines += ["", FRAME, summary]
     found = find_project(conn, root.name) if root is not None and root.name else None
     if found is not None:
         ref, record_id = found
@@ -404,6 +422,14 @@ def session_start(conn, cwd, env: Mapping[str, str] | None = None) -> str:
             lines += [_line(f"atm:{atom_id}", label, kind, status, summary)
                       for atom_id, kind, status, label, summary in atoms]
     return "\n".join(lines)
+
+
+def _reader(env: Mapping[str, str]) -> str | None:
+    """Человек этой базы (Settings.agent) — для чьего «Нового» сводка; настройки не читаются — None."""
+    try:
+        return _settings(env).agent
+    except Exception:                     # noqa: BLE001 — без человека сводка просто не исключит свои события
+        return None
 
 
 # --- UserPromptSubmit ---

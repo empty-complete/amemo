@@ -2210,6 +2210,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     crystal = _crystal(conn, crystal)
     if crystal is not None:
         crystals.require_active(conn, crystal)
+        # подключённый командный кристалл с ролью reader или отозванной связью: запись отказывает здесь, а не только
+        # при отправке на сервер — привязка проекта и явный crystal не пишут туда, где человек только читает
+        from . import binding
+        why = binding.refusal(conn, crystal)
+        if why is not None:
+            raise Forbidden(why)
     route = None if routed else _sync_route(conn, crystal, proposals, links)
     if route is not None:
         from . import sync

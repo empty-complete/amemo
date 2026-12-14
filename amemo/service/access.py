@@ -150,7 +150,8 @@ HTTP: dict[tuple[str, str], Rule] = {
 TOOLS: dict[str, Rule] = {
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
                             "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
-                            "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks")},
+                            "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks",
+                            "amemo_news")},
     **{name: M for name in ("amemo_submit", "amemo_helpful", "amemo_move", "amemo_mark_object",
                             "amemo_review_claim", "amemo_review_release", "amemo_review_resolve",
                             "amemo_task_claim", "amemo_task_release", "amemo_task_done", "amemo_task_cancel")},
