@@ -2,8 +2,9 @@
 item 13).
 
 Every provider has the system login: the client's own sign-in on this computer (for Claude, the Claude Code
-subscription; for the OpenAI API, OPENAI_API_KEY of the service). The owner can add API-key accounts for the
-providers in KEY_PROVIDERS; one of them, or the system login, is active per provider.
+subscription; for OpenAI, the Codex sign-in). The owner can add API-key accounts for the providers in KEY_PROVIDERS;
+one of them, or the system login, is active per provider. For OpenAI the kind of the active account picks the client
+at run time (openai_client): the sign-in runs codex, a key runs codex-api.
 
 Claude Code runs on the subscription unless the owner chose an API-key account. A user-level ANTHROPIC_API_KEY (or
 ANTHROPIC_AUTH_TOKEN) in the service environment makes `claude` bill that key instead of the subscription, so
@@ -23,8 +24,9 @@ from ..ids import uuid7
 SYSTEM = "system"
 KEY_PROVIDERS = ("claude", "openai")
 CLAUDE_KEY = "AMEMO_KEEPER_ANTHROPIC_KEY"          # private: the key of the active Claude API-key account
+OPENAI_ACCOUNT = "AMEMO_KEEPER_OPENAI_KEY"         # private: set while an OpenAI API-key account is active
 CLAUDE_STRIP = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-PRIVATE = (CLAUDE_KEY,)
+PRIVATE = (CLAUDE_KEY, OPENAI_ACCOUNT)
 LABEL_MAX = 80
 KEY_MIN, KEY_MAX = 8, 400
 
@@ -57,7 +59,7 @@ def _ready(conn) -> bool:
 
 def effective(conn, env) -> dict:
     """The service environment with the owner's active API-key accounts applied: Claude → CLAUDE_KEY (read only by
-    claude_env), OpenAI API → OPENAI_API_KEY. Without an active account the system login stays."""
+    claude_env), OpenAI → OPENAI_API_KEY and OPENAI_ACCOUNT. Without an active account the system login stays."""
     out = drop_private(env)
     if not _ready(conn):
         return out
@@ -66,7 +68,14 @@ def effective(conn, env) -> dict:
             out[CLAUDE_KEY] = secret
         elif provider == "openai":
             out["OPENAI_API_KEY"] = secret
+            out[OPENAI_ACCOUNT] = "1"
     return out
+
+
+def openai_client(env) -> str:
+    """Клиент OpenAI для окружения effective(): codex-api с ключом активной учётной записи, иначе codex со своим
+    входом."""
+    return "codex-api" if env.get(OPENAI_ACCOUNT) else "codex"
 
 
 def hint(secret: str) -> str:

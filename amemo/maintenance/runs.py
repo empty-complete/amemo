@@ -129,11 +129,13 @@ def set_schedule_error(conn, error: str | None) -> None:
     conn.execute("UPDATE maintenance_state SET schedule_error = %s WHERE id = 1", (error,))
 
 
-def set_executor(conn, role: str, value: str | None) -> dict:
-    """Store `client:exact-model` for a role (None — back to the default). Validation is the caller's job."""
+def set_executor(conn, role: str, value: str | None, effort: str | None = None) -> dict:
+    """Store `client:exact-model` and its effort level for a role (None — back to the default; effort None — the
+    client's default). Validation is the caller's job."""
     if role not in ROLES:
         raise ValueError(f"unknown run role: {role}")
-    conn.execute(f"UPDATE maintenance_state SET {role} = %s WHERE id = 1", (value,))
+    conn.execute(f"UPDATE maintenance_state SET {role} = %s, {role}_effort = %s WHERE id = 1",
+                 (value, effort if value else None))
     return state(conn)
 
 

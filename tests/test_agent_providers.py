@@ -1,5 +1,7 @@
 """Agent providers (plan 2026-12-08-amemo-keeper-agents, Task 5): which CLIs are installed, sign-in state, model
-lists from the provider, and the exact ID saved for a Claude alias. Fake CLIs only; no real client starts."""
+lists from the client or the provider, effort levels, and the exact ID saved for a Claude alias. Fake CLIs only; no
+real client starts."""
+import json
 import os
 import sys
 
@@ -30,10 +32,38 @@ def listed(tmp_path, **extra):
     return {p["id"]: p for p in providers.listing(env_for(tmp_path, **extra))["providers"]}
 
 
-def test_nothing_installed_lists_the_main_providers_as_missing(tmp_path):
+# Ответ Claude Code 2.1.330 на initialize (сокращён): строки псевдонимов и точных моделей, уровни усилия.
+INIT_MODELS = [
+    {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)",
+     "supportsEffort": True, "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
+    {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus 5.5",
+     "supportsEffort": True, "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
+    {"value": "fable", "resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2",
+     "supportsEffort": True, "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
+    {"value": "opus[1m]", "resolvedModel": "claude-opus-5-5[1m]", "displayName": "Opus 5.5 (1M context)"},
+    {"value": "claude-opus-4-6", "resolvedModel": "claude-opus-4-6", "displayName": "Opus 4.6",
+     "supportsEffort": True, "supportedEffortLevels": ["low", "medium", "high", "max"]},
+    {"value": "claude-haiku-4-5-20251001", "resolvedModel": "claude-haiku-4-5-20251001", "displayName": "Haiku 4.5"},
+]
+
+
+def claude_init(tmp_path, models=INIT_MODELS, other=""):
+    """Claude Code, который на initialize в stdin отвечает списком моделей и выходит без хода модели."""
+    tool(tmp_path, "claude",
+         "if '--input-format' in args:\n"
+         "    assert args[args.index('--input-format') + 1] == 'stream-json' and '--setting-sources=' in args\n"
+         "    assert '--tools=' in args and '--model' not in args\n"
+         "    request = json.loads(sys.stdin.readline())\n"
+         "    assert request['request'] == {'subtype': 'initialize'}\n"
+         "    print(json.dumps({'type': 'control_response', 'response': {'subtype': 'success', "
+         f"'request_id': request['request_id'], 'response': {{'models': {models!r}}}}}}}))\n"
+         "    sys.exit(0)\n" + other)
+
+
+def test_nothing_installed_lists_one_provider_per_company_as_missing(tmp_path):
     out = providers.listing(env_for(tmp_path))["providers"]
-    assert [p["id"] for p in out] == ["claude", "chatgpt", "openai", "opencode"]
-    assert [p["name"] for p in out] == ["Claude", "ChatGPT", "OpenAI API", "OpenCode"]
+    assert [p["id"] for p in out] == ["claude", "openai", "opencode"]
+    assert [p["name"] for p in out] == ["Claude", "OpenAI", "OpenCode"]
     assert all(not p["installed"] and p["account"] == {"state": "missing", "label": None} for p in out)
 
 
@@ -54,14 +84,32 @@ def test_claude_signed_out_and_api_key_states(tmp_path):
     assert listed(tmp_path)["claude"]["account"] == {"state": "api_key", "label": None}
 
 
-def test_claude_models_are_aliases_without_an_api_key_and_no_prompt_is_sent(tmp_path):
+def test_claude_lists_its_own_models_with_versions_aliases_and_effort_without_a_turn(tmp_path):
+    claude_init(tmp_path)
+    out = providers.models("claude", env_for(tmp_path, ANTHROPIC_API_KEY="ambient"))
+    assert (out["source"], out["stale"], out["client"]) == ("cli", False, "claude-code")
+    by = {m["id"]: m for m in out["models"]}
+    assert list(by) == ["claude-opus-5-5", "claude-fable-5-2", "claude-opus-4-6", "claude-haiku-4-5-20251001"]
+    assert by["claude-opus-5-5"]["label"] == "Opus 5.5" and by["claude-opus-5-5"]["aliases"] == ["default", "opus"]
+    assert by["claude-fable-5-2"]["aliases"] == ["fable"]
+    assert by["claude-opus-5-5"]["efforts"] == ["low", "medium", "high", "xhigh", "max"]
+    assert by["claude-opus-4-6"]["efforts"] == ["low", "medium", "high", "max"]
+    assert by["claude-haiku-4-5-20251001"]["efforts"] == []            # no effort setting: no control
+    assert all(m["default_effort"] is None and m["exact"] for m in out["models"])
+    assert providers.efforts("claude-code", "claude-opus-4-6") == ["low", "medium", "high", "max"]
+
+
+def test_claude_without_a_list_falls_back_to_the_dated_file_and_says_so(tmp_path):
     tool(tmp_path, "claude", "sys.exit(3)\n")
     out = providers.models("claude", env_for(tmp_path))
-    assert out["source"] == "aliases" and [m["id"] for m in out["models"]] == ["opus", "sonnet", "haiku"]
-    assert not any(m["exact"] for m in out["models"])
+    data = json.loads(providers.FALLBACK.read_text(encoding="utf-8"))
+    assert out["source"] == "fallback" and out["stale"] and out["checked"] == data["checked"]
+    assert data["source"].startswith("https://code.claude.com/docs/")
+    assert [m["id"] for m in out["models"]] == [m["id"] for m in data["claude"]]
+    assert {"fable", "opus", "sonnet", "haiku"} <= {a for m in out["models"] for a in m["aliases"]}
 
 
-def test_claude_models_come_from_the_api_with_an_account_key(tmp_path, monkeypatch):
+def test_claude_models_come_from_the_api_with_an_account_key_when_the_client_gives_none(tmp_path, monkeypatch):
     tool(tmp_path, "claude", "sys.exit(3)\n")
     seen = {}
 
@@ -70,48 +118,62 @@ def test_claude_models_come_from_the_api_with_an_account_key(tmp_path, monkeypat
         return {"data": [{"id": "claude-opus-5-5", "display_name": "Claude Opus 5.5"},
                          {"id": "claude-haiku-5-5", "display_name": "Claude Haiku 5.5"}], "has_more": False}
     monkeypatch.setattr(providers, "_http_json", fake)
-    # an ANTHROPIC_API_KEY of the service is not the owner's account: Claude Code stays on the subscription
-    assert providers.models("claude", env_for(tmp_path, ANTHROPIC_API_KEY="ambient"))["source"] == "aliases"
+    # an ANTHROPIC_API_KEY of the service is not the owner's account: no API call
+    assert providers.models("claude", env_for(tmp_path, ANTHROPIC_API_KEY="ambient"))["source"] == "fallback"
     providers.reset()
     out = providers.models("claude", env_for(tmp_path, **{accounts.CLAUDE_KEY: "k"}))
-    assert out["source"] == "api"
-    assert out["models"][0] == {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "exact": True}
+    assert out["source"] == "api" and not out["stale"]
+    assert out["models"][0] == {"id": "claude-opus-5-5", "label": "Claude Opus 5.5", "exact": True, "aliases": [],
+                                "efforts": [], "default_effort": None}
     assert seen["url"].startswith("https://api.anthropic.com/v1/models") and seen["headers"]["x-api-key"] == "k"
 
 
-def test_chatgpt_lists_the_accounts_codex_models(tmp_path):
-    tool(tmp_path, "codex", "if args == ['login', 'status']:\n"
-                            "    print('Logged in using ChatGPT', file=sys.stderr)\n"
-                            "    sys.exit(0)\n"
-                            "assert args == ['debug', 'models']\n"
-                            "print(json.dumps({'models': [\n"
-                            "    {'slug': 'gpt-5.6-luna', 'display_name': 'GPT-5.6 Luna', 'visibility': 'list'},\n"
-                            "    {'slug': 'gpt-5.5-old', 'display_name': 'Old', 'visibility': 'hide'},\n"
-                            "    {'slug': 'codex-auto', 'display_name': 'Auto', 'visibility': 'list'}]}))\n")
-    assert listed(tmp_path)["chatgpt"]["account"] == {"state": "signed_in", "label": None}
-    assert providers.models("chatgpt", env_for(tmp_path)) == {
-        "provider": "chatgpt", "source": "cli",
-        "models": [{"id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "exact": True}]}
+CODEX = ("if args == ['login', 'status']:\n"
+         "    print('Logged in using ChatGPT', file=sys.stderr)\n"
+         "    sys.exit(0)\n"
+         "assert args == ['debug', 'models']\n"
+         "print(json.dumps({'models': [\n"
+         "    {'slug': 'gpt-6.2-sol', 'display_name': 'GPT-6.2-Sol', 'visibility': 'list',\n"
+         "     'default_reasoning_level': 'low', 'supported_reasoning_levels': [\n"
+         "         {'effort': 'low'}, {'effort': 'medium'}, {'effort': 'high'}, {'effort': 'ultra'}]},\n"
+         "    {'slug': 'gpt-5.5-old', 'display_name': 'Old', 'visibility': 'hide'},\n"
+         "    {'slug': 'codex-auto', 'display_name': 'Auto', 'visibility': 'list'}]}))\n")
+
+
+def test_openai_signed_in_to_codex_lists_the_accounts_models_with_effort_levels(tmp_path):
+    tool(tmp_path, "codex", CODEX)
+    openai = listed(tmp_path)["openai"]
+    assert openai["account"] == {"state": "signed_in", "label": None} and openai["client"] == "codex"
+    assert providers.models("openai", env_for(tmp_path)) == {
+        "provider": "openai", "client": "codex", "source": "cli", "stale": False, "checked": None,
+        "models": [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "exact": True, "aliases": [],
+                    "efforts": ["low", "medium", "high", "ultra"], "default_effort": "low"}]}
+
+
+def test_openai_with_a_key_account_lists_the_api_models_with_codex_effort_levels(tmp_path, monkeypatch):
+    tool(tmp_path, "codex", CODEX)
+    ids = ("gpt-6.2-sol", "gpt-5.4-2026-03-05", "gpt-4o-realtime-preview-2025-06-03", "text-embedding-3-large",
+           "dall-e-3")
+    seen = {}
+
+    def fake(url, headers):
+        seen.update(headers)
+        return {"data": [{"id": i} for i in ids]}
+    monkeypatch.setattr(providers, "_http_json", fake)
+    env = env_for(tmp_path, OPENAI_API_KEY="sk-proj-chosen", **{accounts.OPENAI_ACCOUNT: "1"})
+    out = providers.models("openai", env)
+    assert (out["client"], out["source"]) == ("codex-api", "api") and seen["Authorization"] == "Bearer sk-proj-chosen"
+    assert [m["id"] for m in out["models"]] == ["gpt-5.4-2026-03-05", "gpt-6.2-sol"]
+    assert out["models"][1]["efforts"] == ["low", "medium", "high", "ultra"] and out["models"][0]["efforts"] == []
+    # без аккаунта с ключом — список входа Codex: ключ службы не делает OpenAI ключевым аккаунтом
+    assert providers.models("openai", env_for(tmp_path, OPENAI_API_KEY="service"))["client"] == "codex"
 
 
 def test_a_failing_model_list_is_an_error_not_an_empty_list(tmp_path):
     tool(tmp_path, "codex", "sys.exit(2)\n")
     with pytest.raises(providers.ProviderError) as e:
-        providers.models("chatgpt", env_for(tmp_path))
-    assert (e.value.status, e.value.code) == (503, "models_unavailable")
-
-
-def test_openai_api_needs_a_key_and_lists_text_models(tmp_path, monkeypatch):
-    tool(tmp_path, "codex", "sys.exit(1)\n")
-    with pytest.raises(providers.ProviderError) as e:
         providers.models("openai", env_for(tmp_path))
-    assert (e.value.status, e.value.code) == (409, "auth_required")
-    ids = ("gpt-5.4-2026-03-05", "gpt-4o-realtime-preview-2025-06-03", "text-embedding-3-large",
-           "o4-mini-2025-04-16", "dall-e-3")
-    monkeypatch.setattr(providers, "_http_json", lambda url, headers: {"data": [{"id": i} for i in ids]})
-    out = providers.models("openai", env_for(tmp_path, OPENAI_API_KEY="k"))
-    assert [m["id"] for m in out["models"]] == ["gpt-5.4-2026-03-05", "o4-mini-2025-04-16"]
-    assert listed(tmp_path, OPENAI_API_KEY="k")["openai"]["account"]["state"] == "api_key"
+    assert (e.value.status, e.value.code) == (503, "models_unavailable")
 
 
 def test_opencode_keeps_exact_provider_model_lines(tmp_path):
@@ -151,14 +213,23 @@ def test_antigravity_is_listed_only_with_a_supported_isolating_cli(tmp_path, mon
     assert "antigravity" not in listed(tmp_path)
 
 
+def test_a_claude_alias_resolves_from_the_clients_list_without_a_model_turn(tmp_path):
+    claude_init(tmp_path, other="raise SystemExit('a model turn ran')\n")
+    assert providers.exact("claude-code", "fable", env_for(tmp_path)) == "claude-fable-5-2"
+    assert providers.exact("claude-code", "default", env_for(tmp_path)) == "claude-opus-5-5"
+
+
 def test_a_claude_alias_is_saved_as_the_exact_model_one_minimal_run_reports(tmp_path):
-    tool(tmp_path, "claude", "assert args[args.index('--model') + 1] == 'opus'\n"
+    """Только клиент, который не отдаёт список (старый claude), проверяется ходом; уровень усилия идёт в ход."""
+    tool(tmp_path, "claude", "if '--input-format' in args:\n    sys.exit(2)\n"
+                             "assert args[args.index('--model') + 1] == 'opus'\n"
+                             "assert args[args.index('--effort') + 1] == 'high'\n"
                              "assert '--tools=' in args and '--setting-sources=' in args and '' not in args\n"
                              "assert json.load(open(args[args.index('--mcp-config') + 1])) == {'mcpServers': {}}\n"
                              "assert '-p' in args and sys.stdin.read()\n"
                              "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
                              "    'modelUsage': {'claude-opus-5-5': {'canonicalModel': 'claude-opus-5-5'}}}))\n")
-    assert providers.exact("claude-code", "opus", env_for(tmp_path)) == "claude-opus-5-5"
+    assert providers.exact("claude-code", "opus", env_for(tmp_path), "high") == "claude-opus-5-5"
     assert providers.exact("claude-code", "claude-sonnet-5-5", env_for(tmp_path)) == "claude-sonnet-5-5"
     assert providers.exact("codex", "gpt-5.6-luna", env_for(tmp_path)) == "gpt-5.6-luna"
 

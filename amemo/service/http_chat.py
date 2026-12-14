@@ -52,15 +52,16 @@ async def agents(request: Request) -> JSONResponse:
     if request.method == "GET":
         return await _operate(request, lambda c: chat.connections(c, env, login=login, activity=activity))
     body = await _body(request)
-    if not {"slot", "profile"} <= body.keys() or body.keys() - {"slot", "profile", "process_new"}:
+    if not {"slot", "profile"} <= body.keys() or body.keys() - {"slot", "profile", "effort", "process_new"}:
         raise problems.Problem(400, "bad_request", "specify a slot and its profile")
     if "process_new" in body and not isinstance(body["process_new"], bool):
         raise problems.Problem(400, "bad_request", "process_new must be boolean")
+    effort = body.get("effort")
 
     def change(conn):
-        profile = chat.resolve(body["profile"], accounts.effective(conn, env))
+        profile = chat.resolve(body["profile"], accounts.effective(conn, env), effort)
         with conn.transaction():
-            chat.configure(conn, body["slot"], profile, env)
+            chat.configure(conn, body["slot"], profile, env, effort)
             if "process_new" in body and runs.state(conn)["enabled"] != body["process_new"]:
                 config = request.app.state.settings.config
                 activation.set_enabled(conn, env, body["process_new"], amemo=amemo_command(env)[0],
@@ -105,7 +106,9 @@ def _providers(conn, refresh=False):
     every provider's accounts from the vault; never a key, only its masked hint."""
     out = providers.listing(accounts.drop_private(os.environ), refresh=refresh)
     mine = accounts.listing(conn)
+    current = accounts.effective(conn, os.environ)
     for p in out["providers"]:
+        p["client"] = providers.client(p["id"], current)        # у OpenAI — по активной учётной записи
         key = p["id"] if p["id"] in accounts.KEY_PROVIDERS else None
         p["accounts"] = mine[key] if key else [{"id": accounts.SYSTEM, "kind": "system", "label": None,
                                                  "hint": None, "active": True}]
