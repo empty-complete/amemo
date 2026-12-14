@@ -226,7 +226,7 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
           </p>
           {place?.quote && (
             <p className="muted">
-              {t("review.checked_at", { n: place.source ?? 1 })}: «{place.quote}»
+              {t("review.checked_at", { n: (place.source ?? 0) + 1 })}: «{place.quote}»
             </p>
           )}
           {place?.same_client && (

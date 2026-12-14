@@ -13,7 +13,7 @@ from check_support import CHECK_PACK, PDF, atom, source_pdf
 AUTHOR = "model:writer"
 KEEPER = authorship.KEEPER_AGENT
 PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
-PLACE = {"source": 1, "quote": "w0 = 0,30 кПа"}
+PLACE = {"source": 0, "quote": "w0 = 0,30 кПа"}
 
 
 @pytest.fixture

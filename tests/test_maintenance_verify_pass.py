@@ -70,7 +70,7 @@ class Agent:
                 if item["reason"] == "semantic":
                     verify.record(self.kb, principal=p, item=item["item"], outcome="confirmed", confidence=0.95,
                                   reason="Источник даёт то же значение.",
-                                  place={"source": 1, "quote": "w0 = 0,30 кПа"})
+                                  place={"source": 0, "quote": "w0 = 0,30 кПа"})
                 else:
                     verify.recommend(self.kb, principal=p, item=item["item"], recommendation="accept", sure=True,
                                      reason="Замечание не меняет смысла.")

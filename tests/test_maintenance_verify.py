@@ -13,7 +13,7 @@ from check_support import CHECK_PACK, PDF, atom, source_pdf
 AUTHOR = "model:writer"
 KEEPER = authorship.KEEPER_AGENT
 PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
-PLACE = {"source": 1, "quote": "w0 = 0,30 кПа"}
+PLACE = {"source": 0, "quote": "w0 = 0,30 кПа"}
 
 
 @pytest.fixture
@@ -165,7 +165,7 @@ def test_wrong_kind_of_answer_and_foreign_items_are_refused(kb, store, docs):
     assert e.value.code == "not_in_batch"
     with pytest.raises(api.Rejected) as e:
         verify.record(kb, principal=p, item=semantic(s), outcome="refuted", confidence=0.9,
-                      reason="Значение другое.", place={"source": 1, "quote": "w0 = 0,38 кПа"})
+                      reason="Значение другое.", place={"source": 0, "quote": "w0 = 0,38 кПа"})
     assert e.value.code == "place_mismatch"
 
 
