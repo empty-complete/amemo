@@ -1,4 +1,5 @@
-"""Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run.
+"""Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run,
+GET /api/v1/maintenance/progress (what a running pass is doing, with record titles: the crystal owner only).
 
 Anyone with read access sees MaintenanceStatus (amemo/maintenance/status.py). Only a person with write access turns
 maintenance on or off, pauses it, chooses the agents, turns checking by another model on or off, or starts a pass. A pass runs in a background thread on its
@@ -191,8 +192,30 @@ async def run_maintenance(request: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_status, app), status_code=202)
 
 
+IDLE_PROGRESS = {"running": False, "run": None, "phase": None, "total": None, "seen": 0, "recent": [], "events": [],
+                 "proposed": None, "last": None}
+
+
+def _progress(app) -> dict:
+    from ..maintenance import progress
+
+    with app.state.pool.connection() as conn:
+        return progress.progress(conn)
+
+
+async def get_progress(request: Request) -> JSONResponse:
+    """The running pass for Catalyst's crystal and the progress line: record titles go to the crystal owner only."""
+    if request.state.agent != request.app.state.settings.agent:
+        raise api.Forbidden("only the crystal owner sees what a maintenance pass is reading")
+    fake = _synthetic(request.app)
+    if fake is not None:
+        return JSONResponse({**IDLE_PROGRESS, "running": fake["state"] == "running"})
+    return JSONResponse(await run_in_threadpool(_progress, request.app))
+
+
 ROUTES = [
     Route(f"{API}/maintenance", get_maintenance, methods=["GET"]),
     Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
     Route(f"{API}/maintenance/run", run_maintenance, methods=["POST"]),
+    Route(f"{API}/maintenance/progress", get_progress, methods=["GET"]),
 ]

@@ -1518,6 +1518,20 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /maintenance/progress:
+    get:
+      tags: [maintenance]
+      operationId: getMaintenanceProgress
+      summary: "What a running pass is doing, with record titles, for Catalyst's crystal and the progress line; the crystal owner only"
+      description: >-
+        Read-only, from what a pass already records: the linker's scan position (seen of total in its window) and the
+        latest records it read, the latest proposals and verdicts of the pass with the record each touched, and a
+        summary of the last finished pass. 403 for anyone but the crystal owner; a team server has no maintenance.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceProgress" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /bundles/export:
     post:
       tags: [bundles]
@@ -3552,6 +3566,64 @@ components:
       properties:
         turns: { type: array, items: { $ref: "#/components/schemas/ChatTurn" } }
 
+    MaintenanceProgress:
+      type: object
+      required: [running, run, phase, total, seen, recent, events, proposed, last]
+      properties:
+        running: { type: boolean }
+        run:
+          type: [object, "null"]
+          required: [id, role, started_at]
+          properties:
+            id: { type: string, format: uuid }
+            role: { type: string, enum: [linker, reviewer] }
+            started_at: { type: string, format: date-time }
+        phase: { type: [string, "null"], enum: [reading, reviewing, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals" }
+        total: { type: [integer, "null"], description: "Records in the linker's window; null while reviewing" }
+        seen: { type: integer, description: "Records the linker has read so far" }
+        recent:
+          type: array
+          maxItems: 12
+          description: "The latest records the linker read, oldest first"
+          items:
+            type: object
+            required: [ref, label]
+            properties:
+              ref: { type: string }
+              label: { type: string }
+        events:
+          type: array
+          maxItems: 12
+          description: "The latest proposals and verdicts of this pass, oldest first, each with the record it touched"
+          items:
+            type: object
+            required: [id, ref, label, outcome, at]
+            properties:
+              id: { type: string }
+              ref: { type: string }
+              label: { type: string }
+              outcome: { type: string, enum: [linked, grouped, classified, split, accepted, rejected, deferred, countered] }
+              at: { type: string, format: date-time }
+        proposed:
+          oneOf:
+            - { type: "null" }
+            - { $ref: "#/components/schemas/MaintenanceCounts" }
+        last:
+          type: [object, "null"]
+          required: [result, reasons, finished_at]
+          properties:
+            result: { type: string }
+            reasons: { type: array, items: { type: string } }
+            finished_at: { type: [string, "null"], format: date-time }
+            proposed: { $ref: "#/components/schemas/MaintenanceCounts" }
+    MaintenanceCounts:
+      type: object
+      required: [links, groups, other, verdicts]
+      properties:
+        links: { type: integer, description: "Link proposals" }
+        groups: { type: integer, description: "Group proposals" }
+        other: { type: integer, description: "Classify and split proposals" }
+        verdicts: { type: integer, description: "Reviewer verdicts" }
     MaintenanceStatus:
       type: object
       required: [enabled, paused, independent_review, state, checkpoint, last_success, last_run, publication, executors, pending, schedule, runs]
