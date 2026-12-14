@@ -1,0 +1,122 @@
+/* Значения аморфной оболочки (docs/superpowers/specs/2026-12-14-amemo-amorphous-shell-design.md, «Значения» и
+   «Цвет»). Шаг 1: живут рядом с нынешними (--radius, --s-*, --dur-*, --surface…) и ничего на экранах не меняют.
+   Шаг 4 переводит HeroUI и наши классы на эти значения и убирает старые.
+   Числа длительностей и кривых повторены в src/ui/amorph/motion.ts; тест сверяет их с этим файлом. */
+
+:root {
+  /* скругление: шкала Material 3 и капсула */
+  --am-radius-4: 4px;
+  --am-radius-8: 8px;
+  --am-radius-12: 12px;
+  --am-radius-16: 16px;
+  --am-radius-20: 20px;
+  --am-radius-28: 28px;
+  --am-radius-32: 32px;
+  --am-radius-48: 48px;
+  --am-radius-full: 9999px;
+
+  /* отступы: та же шкала */
+  --am-space-4: 4px;
+  --am-space-8: 8px;
+  --am-space-12: 12px;
+  --am-space-16: 16px;
+  --am-space-20: 20px;
+  --am-space-28: 28px;
+  --am-space-32: 32px;
+  --am-space-48: 48px;
+
+  /* рамка: толщина кромки, скругление окна содержимого, радиус вогнутого перехода к панели */
+  --am-frame-thickness: 10px;
+  --am-window-radius: 24px;
+  --am-join-radius: 20px;
+  /* вложенный угол: внешний минус отступ, не меньше 4 — calc(max(4px, внешний − отступ)) */
+  --am-radius-min: 4px;
+
+  /* длительности */
+  --am-dur-effects-fast: 150ms;
+  --am-dur-effects: 200ms;
+  --am-dur-effects-slow: 300ms;
+  --am-dur-shape-fast: 350ms;
+  --am-dur-shape: 500ms;
+  --am-dur-shape-slow: 650ms;
+
+  /* кривые: форма (с небольшим перелётом) и эффекты (цвет, прозрачность) */
+  --am-ease-shape: cubic-bezier(0.38, 1.21, 0.22, 1);
+  --am-ease-shape-fast: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+  --am-ease-shape-slow: cubic-bezier(0.39, 1.29, 0.35, 0.98);
+  --am-ease-effects: cubic-bezier(0.34, 0.8, 0.34, 1);
+  --am-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* слой состояния: доля цвета текста поверх элемента */
+  --am-state-hover: 0.08;
+  --am-state-press: 0.1;
+}
+
+/* Роли цвета Material 3 на нынешней палитре: бумажная светлая и тёплая тёмная. Рамка и панели — «поверхность»,
+   окно содержимого — «низкий контейнер»: в светлой теме на шаг темнее рамки, в тёмной — на шаг светлее. */
+:root,
+[data-theme="light"] {
+  --am-surface: #faf9f6;
+  --am-surface-container-low: #f2f1ed;
+  --am-surface-container: #ecebe6;
+  --am-surface-container-high: #e6e4de;
+  --am-surface-container-highest: #dfddd6;
+  --am-on-surface: var(--foreground);
+  --am-on-surface-variant: var(--muted);
+  --am-outline: var(--border);
+  --am-outline-variant: var(--separator);
+  --am-primary: var(--accent);
+  --am-on-primary: var(--accent-foreground);
+  --am-error: var(--danger);
+  --am-on-error: var(--danger-foreground);
+  --am-scrim: oklch(22% 0.012 265 / 0.32);
+}
+
+[data-theme="dark"] {
+  --am-surface: #1b1b1a;
+  --am-surface-container-low: #222221;
+  --am-surface-container: #272725;
+  --am-surface-container-high: #2e2e2c;
+  --am-surface-container-highest: #363633;
+  --am-scrim: oklch(0% 0 0 / 0.5);
+}
+
+/* Утилиты Tailwind на те же значения: rounded-am-16, p-am-12, ease-am-shape, bg-am-surface… Имена с «am-» не
+   пересекаются ни с умолчаниями Tailwind, ни с темой HeroUI; inline — без своих переменных, только ссылки. */
+@theme inline {
+  --radius-am-4: var(--am-radius-4);
+  --radius-am-8: var(--am-radius-8);
+  --radius-am-12: var(--am-radius-12);
+  --radius-am-16: var(--am-radius-16);
+  --radius-am-20: var(--am-radius-20);
+  --radius-am-28: var(--am-radius-28);
+  --radius-am-32: var(--am-radius-32);
+  --radius-am-48: var(--am-radius-48);
+  --radius-am-full: var(--am-radius-full);
+  --spacing-am-4: var(--am-space-4);
+  --spacing-am-8: var(--am-space-8);
+  --spacing-am-12: var(--am-space-12);
+  --spacing-am-16: var(--am-space-16);
+  --spacing-am-20: var(--am-space-20);
+  --spacing-am-28: var(--am-space-28);
+  --spacing-am-32: var(--am-space-32);
+  --spacing-am-48: var(--am-space-48);
+  --ease-am-shape: var(--am-ease-shape);
+  --ease-am-shape-fast: var(--am-ease-shape-fast);
+  --ease-am-shape-slow: var(--am-ease-shape-slow);
+  --ease-am-effects: var(--am-ease-effects);
+  --ease-am-standard: var(--am-ease-standard);
+  --color-am-surface: var(--am-surface);
+  --color-am-surface-container-low: var(--am-surface-container-low);
+  --color-am-surface-container: var(--am-surface-container);
+  --color-am-surface-container-high: var(--am-surface-container-high);
+  --color-am-surface-container-highest: var(--am-surface-container-highest);
+  --color-am-on-surface: var(--am-on-surface);
+  --color-am-on-surface-variant: var(--am-on-surface-variant);
+  --color-am-outline: var(--am-outline);
+  --color-am-outline-variant: var(--am-outline-variant);
+  --color-am-primary: var(--am-primary);
+  --color-am-on-primary: var(--am-on-primary);
+  --color-am-error: var(--am-error);
+  --color-am-on-error: var(--am-on-error);
+}
