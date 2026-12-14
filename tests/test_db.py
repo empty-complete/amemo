@@ -19,7 +19,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
               "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
               "0031_person.sql", "0032_crystal.sql", "0033_team.sql",
-              "0034_access_log_refusals.sql"]
+              "0034_access_log_refusals.sql", "0035_member_model.sql"]
 
 
 def test_migration_files_are_listed():

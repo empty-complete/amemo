@@ -285,6 +285,10 @@ class Guard:
             model = access.team_model(header, principal, default=False)
             if isinstance(model, access.Refusal):
                 return problems.response(model.status, model.code, model.detail)
+            if model is not None:
+                taken = await anyio.to_thread.run_sync(_model_owner, app, principal, model)
+                if taken is not None:
+                    return problems.response(taken.status, taken.code, taken.detail)
         refusal = access.decide(rule, principal, model=model is not None, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
@@ -341,6 +345,11 @@ def _refused(app, address: str, key) -> None:
                               detail={"route": f"{key[0]} {key[1]}", **detail})
     except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
         pass
+
+
+def _model_owner(app, principal, model: str):
+    with app.state.pool.connection() as conn:
+        return access.model_owner(conn, principal, model)
 
 
 def _own_changeset(app, principal, changeset_id):

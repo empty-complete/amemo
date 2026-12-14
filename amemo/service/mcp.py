@@ -925,6 +925,14 @@ class HttpMcp:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         agent = self.agent(scope)
+        team_principal = (scope.get("state") or {}).get("team")
+        if not isinstance(agent, problems.Problem) and team_principal is not None:
+            from .session import _model_owner
+
+            # явное имя модели — только своё (access.model_owner); модель по умолчанию уникальна сама
+            taken = await anyio.to_thread.run_sync(_model_owner, self.runtime.app, team_principal, agent)
+            if taken is not None:
+                agent = problems.Problem(taken.status, taken.code, taken.detail)
         if isinstance(agent, problems.Problem):
             await problems.response(agent.status, agent.code, agent.detail)(scope, receive, send)
             return

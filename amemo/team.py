@@ -547,6 +547,16 @@ def access_log(conn: psycopg.Connection, *, limit=None, before=None) -> dict:
                          "person": str(r[4]) if r[4] else None, "address": r[5], "detail": r[6]} for r in rows]}
 
 
+def claim_model(conn: psycopg.Connection, person: uuid.UUID, agent: str) -> uuid.UUID:
+    """Чьё явное имя модели agent: первый участник, который им воспользовался, — и есть владелец (member_model).
+    Возвращает uid владельца; не совпал с person — имя занято другим участником."""
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        conn.execute("INSERT INTO member_model (agent, person) VALUES (%s, %s) ON CONFLICT (agent) DO NOTHING",
+                     (agent, person))
+        return conn.execute("SELECT person FROM member_model WHERE agent = %s", (agent,)).fetchone()[0]
+
+
 REFUSALS = ("sign_in_refused", "join_refused")
 REFUSAL_DAYS = 30             # строки отказов старше — удаляются
 REFUSAL_KEEP = 20_000         # и не больше стольких последних строк отказов

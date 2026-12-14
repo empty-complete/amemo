@@ -218,6 +218,18 @@ def team_model(header: str | None, principal: team.Principal, *, default: bool) 
     return model
 
 
+def model_owner(conn, principal: team.Principal, model: str) -> Refusal | None:
+    """Явное имя модели принадлежит первому участнику, который им воспользовался (team.claim_model): захваты задач и
+    пунктов проверки привязаны к имени агента, и модель другого участника с тем же именем их бы продолжила. Модель по
+    умолчанию (MEMBER_MODEL) уникальна сама."""
+    if model.startswith(MEMBER_MODEL):
+        return None
+    if team.claim_model(conn, principal.person, model) != principal.person:
+        return Refusal(409, "model_taken", f"X-Amemo-Agent {model}: another member's agents already use this name; "
+                                           "give your model another name")
+    return None
+
+
 def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:
     """Отмена пакета: администратор — любой, участник — свой (человек пакета — он сам, в том числе пакеты его
     моделей). Чужой и несуществующий пакет участнику — один и тот же 403."""

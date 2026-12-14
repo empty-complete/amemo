@@ -656,3 +656,26 @@ def test_a_member_does_not_create_folders_by_moving(server_, world, kb):
     assert again.status_code == 200
     assert client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая"},
                         headers=auth(world, "member")).status_code == 200        # в существующую — можно
+
+
+def test_two_members_cannot_share_an_explicit_model_name(server_, world, kb):
+    """Явное имя модели принадлежит первому участнику, который им воспользовался: модель другого участника с тем же
+    именем получает 409 model_taken на HTTP и /mcp и не трогает захваты первого (они привязаны к имени агента)."""
+    client = server_()
+    mine = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    theirs = auth(world, "admin", **{"X-Amemo-Agent": "model:claude"})
+    first = client.post(f"{V1}/submit", json=batch(fact()), headers=mine)
+    assert first.status_code == 200, first.text
+    for response in (client.post(f"{V1}/submit", json=batch(fact("@y", label="Анкер М24 ставят в бетон")),
+                                 headers=theirs),
+                     client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **theirs})):
+        assert response.status_code == 409 and response.json()["code"] == "model_taken", response.text
+    sid = _mcp_session(client, mine)                                 # своему участнику имя по-прежнему доступно
+    claim = _call_tool(client, mine, sid, "amemo_review_claim", {}).json()["result"]
+    assert not claim.get("isError"), claim
+    other = auth(world, "admin", **{"X-Amemo-Agent": "model:claude-admin"})
+    assert client.post(f"{V1}/submit", json=batch(fact("@z", label="Анкер М30 ставят в бетон")),
+                       headers=other).status_code == 200
+    owners = dict(kb.execute("SELECT agent, person FROM member_model").fetchall())
+    assert owners == {"model:claude": uuid.UUID(world["member"]["uid"]),
+                      "model:claude-admin": uuid.UUID(world["admin"]["uid"])}

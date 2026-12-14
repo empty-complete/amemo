@@ -78,7 +78,8 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  "0016_submit_receipt.sql": ("submit_receipt",),
                  "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event"),
                  "0032_crystal.sql": ("crystal", "crystal_log"),
-                 "0033_team.sql": ("member", "access_token", "invitation", "access_log")}
+                 "0033_team.sql": ("member", "access_token", "invitation", "access_log"),
+                 "0035_member_model.sql": ("member_model",)}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),

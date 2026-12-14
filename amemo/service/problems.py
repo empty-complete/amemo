@@ -67,7 +67,8 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "identity_mismatch": "The invitation is for another person",
                "last_admin": "The last administrator stays", "off_in_team": "Off on a team server",
                "too_many_requests": "Too many attempts", "team_restart": "Restart the service",
-               "not_initialised": "Not a team server"}
+               "not_initialised": "Not a team server",
+               "model_taken": "Another member's model name"}
 RESERVED = frozenset({"type", "title", "status", "code", "detail"})       # расширения их не заменяют
 REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden"),
           "claimed": (403, "review_forbidden"), "stale": (400, "review_bad"), "bad_outcome": (400, "review_bad"),
