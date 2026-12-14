@@ -102,6 +102,19 @@
   color: var(--muted);
   white-space: nowrap;
 }
+/* узкий экран: статус и время — под названием, а не колонкой справа. Иначе «Проверено автоматически» и время
+   забирают ширину строки: название сжимается до букв, а длинный статус наезжает на вид и выходит за край */
+@media (max-width: 40rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-2xs);
+  }
+  .row__side {
+    flex-wrap: wrap;
+    row-gap: 0;
+    white-space: normal;
+  }
+}
 .row .exact {
   font-size: var(--t-meta);
   color: var(--muted);
