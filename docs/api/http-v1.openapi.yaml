@@ -36,6 +36,7 @@ tags:
 
   - { name: speech }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
+  - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
   /speech:
@@ -2088,6 +2089,57 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamLog" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /sync/state:
+    get:
+      tags: [sync]
+      operationId: getSyncState
+      summary: "Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/changes:
+    get:
+      tags: [sync]
+      operationId: getSyncChanges
+      summary: "Team server: the changes of the team crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader"
+      parameters:
+        - { name: after, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: mark, in: query, required: false, schema: { type: string, format: uuid }, description: "The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt)" }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncChanges" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/objects/{digest}:
+    parameters:
+      - { name: digest, in: path, required: true, schema: { type: string, pattern: "^sha256:[0-9a-f]{64}$" } }
+    get:
+      tags: [sync]
+      operationId: getSyncObject
+      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader"
+      responses:
+        "200": { description: OK, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [sync]
+      operationId: putSyncObject
+      summary: "Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member"
+      requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, stored], properties: { digest: { type: string }, stored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/push:
+    post:
+      tags: [sync]
+      operationId: postSyncPush
+      summary: "Team server: new records and links of a member with their ids, each unit checked like POST /submit by the holder of the token. A unit already written is answered again (replayed). Member"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SyncPush" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncPushed" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
@@ -2142,6 +2194,72 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    SyncState:
+      type: object
+      required: [format, base, crystal, last, mark, role]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        base: { type: string, format: uuid }
+        crystal: { type: string, format: uuid }
+        last: { type: integer }
+        mark: { type: [string, "null"], format: uuid }
+        role: { type: [string, "null"], enum: [reader, member, admin, null] }
+    SyncDocument:
+      type: object
+      required: [type]
+      description: "A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a)"
+      properties:
+        type: { type: string, enum: [person, changeset, object, folder, record, revision, link, review] }
+      additionalProperties: true
+    SyncChanges:
+      type: object
+      required: [format, base, crystal, after, next, mark, more, documents]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        base: { type: string, format: uuid }
+        crystal: { type: string, format: uuid }
+        after: { type: integer }
+        next: { type: integer }
+        mark: { type: [string, "null"], format: uuid }
+        more: { type: boolean }
+        documents: { type: array, items: { $ref: "#/components/schemas/SyncDocument" } }
+    SyncPush:
+      type: object
+      required: [format, base, crystal, units]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        base: { type: string, format: uuid }
+        crystal: { type: string, format: uuid }
+        units:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [id]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              reason: { type: [string, "null"] }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1 }, payload: { type: object } } } }
+              links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
+              objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
+    SyncPushed:
+      type: object
+      required: [format, units]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        units:
+          type: array
+          items:
+            type: object
+            required: [id, state, replayed, report, records]
+            properties:
+              id: { type: string, format: uuid }
+              state: { type: string, enum: [accepted, rejected] }
+              replayed: { type: boolean }
+              report: { type: [object, "null"] }
+              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string } } } }
     SpeechSettings:
       type: object
       required: [model, language, runtime, models, downloading, failure]

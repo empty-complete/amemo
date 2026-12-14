@@ -41,9 +41,11 @@ entity переводится в атом (legacy_entities.as_atom_payload).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -129,6 +131,38 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+@dataclass(frozen=True)
+class Preset:
+    """id, заданные участником, для push синхронизации (amemo.sync_docs.push): пакет, новые записи по @имени,
+    их ревизии (id и номер) и связи по (вид, начало, конец). Только для новых записей и связей; занятый id —
+    RecordError, ничего не перезаписывается. Вне push не задан — id выдаёт uuid7."""
+    changeset: uuid.UUID
+    records: dict[str, uuid.UUID] = field(default_factory=dict)                 # @имя → id записи
+    revisions: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)   # id записи → (id ревизии, n)
+    links: dict[tuple[str, uuid.UUID, uuid.UUID], uuid.UUID] = field(default_factory=dict)
+
+
+_PRESET: contextvars.ContextVar[Preset | None] = contextvars.ContextVar("amemo_preset", default=None)
+
+
+@contextlib.contextmanager
+def preset(value: Preset) -> Iterator[Preset]:
+    """Записи внутри блока получают id из value (push синхронизации)."""
+    token = _PRESET.set(value)
+    try:
+        yield value
+    finally:
+        _PRESET.reset(token)
+
+
+def _taken(conn, table: str, value: uuid.UUID, what: str) -> uuid.UUID:
+    if not UUID7.fullmatch(str(value)):
+        raise RecordError(f"the {what} id {value} is not a UUIDv7")
+    if conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (value,)).fetchone() is not None:
+        raise RecordError(f"id_taken: the {what} id {value} is already taken")
+    return value
+
+
 def check_target(target: str) -> None:
     """Вид записи — из закрытого набора: он подставляется в имена таблиц SQL. Запись одна — atom."""
     if target != "atom":
@@ -169,7 +203,8 @@ def _new_changeset(conn, *, agent, activity, reason, state, check_report, at) ->
     if activity is not None and conn.execute("SELECT 1 FROM activity WHERE id = %s", (activity,)).fetchone() is None:
         raise RecordError(f"no such activity {activity}")
     person = identity.for_changeset(conn, agent, activity)       # человек пакета — только здесь
-    cs = uuid7()
+    given = _PRESET.get()
+    cs = _taken(conn, "changeset", given.changeset, "changeset") if given is not None else uuid7()
     conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at, person) "
                  "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                  (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at,
@@ -436,6 +471,14 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     n = conn.execute(f"SELECT coalesce(max(n), 0) + 1 FROM {target}_revision WHERE {target}_id = %s",
                      (record_id,)).fetchone()[0]
     revision_id = uuid7()
+    given = _PRESET.get()
+    if given is not None and record_id in given.revisions:
+        if not plan.new:
+            raise RecordError(f"{plan.label}: only a new record carries its own revision id")
+        revision_id, n = given.revisions[record_id]
+        _taken(conn, f"{target}_revision", revision_id, "revision")
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise RecordError(f"{plan.label}: the revision number must be a whole number from 1")
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
         "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -560,7 +603,11 @@ def _write_link(conn, plan: _LinkPlan, cs: uuid.UUID, agent: str, at: datetime, 
     existing = _active_link(conn, rel, plan.ends)
     if existing is not None:
         return existing
-    link_id = _link_id(conn, payload, keep_id, label)
+    given = _PRESET.get()
+    if given is not None and (rel, plan.src, plan.dst) in given.links:
+        link_id = _taken(conn, "link", given.links[(rel, plan.src, plan.dst)], "link")
+    else:
+        link_id = _link_id(conn, payload, keep_id, label)
     try:
         with conn.transaction():             # точка сохранения: одновременный дубль не обрывает весь пакет
             conn.execute(
@@ -619,7 +666,16 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
                 _check_new_id(conn, item.target, record_id, label)
                 new = True
         else:
-            record_id, label = uuid7(), ref or f"items[{i}]"
+            given = _PRESET.get()
+            if given is not None and ref in given.records:
+                record_id = given.records[ref]
+                if not UUID7.fullmatch(str(record_id)):
+                    raise RecordError(f"{ref}: the id of a new record is not a UUIDv7")
+                if conn.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is not None:
+                    raise RecordError(f"id_taken: {ref}: the record id {record_id} is already taken")
+            else:
+                record_id = uuid7()
+            label = ref or f"items[{i}]"
         if ref:
             if ref in refs:
                 raise RecordError(f"{ref}: twice in one batch")

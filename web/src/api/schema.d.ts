@@ -1869,10 +1869,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader */
+        get: operations["getSyncState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Team server: the changes of the team crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader */
+        get: operations["getSyncChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/objects/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        /** Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader */
+        get: operations["getSyncObject"];
+        /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
+        put: operations["putSyncObject"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Team server: new records and links of a member with their ids, each unit checked like POST /submit by the holder of the token. A unit already written is answered again (replayed). Member */
+        post: operations["postSyncPush"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SyncState: {
+            /** @constant */
+            format: "amem.sync/1";
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            crystal: string;
+            last: number;
+            /** Format: uuid */
+            mark: string | null;
+            /** @enum {string|null} */
+            role: "reader" | "member" | "admin" | null;
+        };
+        /** @description A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
+        SyncDocument: {
+            /** @enum {string} */
+            type: "person" | "changeset" | "object" | "folder" | "record" | "revision" | "link" | "review";
+        } & {
+            [key: string]: unknown;
+        };
+        SyncChanges: {
+            /** @constant */
+            format: "amem.sync/1";
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            crystal: string;
+            after: number;
+            next: number;
+            /** Format: uuid */
+            mark: string | null;
+            more: boolean;
+            documents: components["schemas"]["SyncDocument"][];
+        };
+        SyncPush: {
+            /** @constant */
+            format: "amem.sync/1";
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            crystal: string;
+            units: {
+                /** Format: uuid */
+                id: string;
+                reason?: string | null;
+                records?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    revision: string;
+                    n: number;
+                    payload: Record<string, never>;
+                }[];
+                links?: {
+                    /** Format: uuid */
+                    id: string;
+                    rel: string;
+                    src: string;
+                    dst: string;
+                }[];
+                objects?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    kind: "file" | "web" | "message";
+                }[];
+            }[];
+        };
+        SyncPushed: {
+            /** @constant */
+            format: "amem.sync/1";
+            units: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                state: "accepted" | "rejected";
+                replayed: boolean;
+                report: Record<string, never> | null;
+                records: {
+                    id: string;
+                    revision: string;
+                    status: string;
+                }[];
+            }[];
+        };
         SpeechSettings: {
             model: string | null;
             /** @enum {string} */
@@ -7277,6 +7433,131 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamLog"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncChanges: {
+        parameters: {
+            query?: {
+                after?: number;
+                /** @description The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt) */
+                mark?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChanges"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putSyncObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        digest: string;
+                        stored: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postSyncPush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPush"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPushed"];
                 };
             };
             default: components["responses"]["Problem"];

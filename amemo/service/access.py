@@ -80,6 +80,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/tags"): R, ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
     ("GET", f"{V}/openapi.json"): R, ("GET", f"{V}/records/{{ref}}/derived"): R, ("GET", f"{V}/molecules/{{id}}"): R,
     ("GET", f"{V}/records/{{ref}}/kind"): R,
+    # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
+    ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
     ("POST", f"{V}/bundles/export"): R, ("GET", f"{V}/bundles/{{id}}/download"): R,
     ("GET", f"{V}/bundles/{{id}}/report"): R,
@@ -89,6 +91,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
     ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M, ("POST", f"{V}/review/enqueue"): M,
     ("POST", f"{V}/tasks"): M,
+    # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
+    ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии

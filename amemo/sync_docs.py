@@ -270,3 +270,297 @@ def _review_rows(conn, ids: list) -> list[dict]:
              "verification": None if r[12] is None else {
                  "id": str(r[12]), "method": r[13], "outcome": r[14], "confidence": r[15], "agent": r[16],
                  "note": r[17], "created_at": _iso(r[18])}} for r in rows]
+
+
+# --- push: новые записи и связи участника ---
+
+UNITS_MAX, RECORDS_MAX, LINKS_MAX, OBJECTS_MAX = 50, 200, 500, 200
+UPLOAD_MAX = 256 * 1024 * 1024
+UPLOADS = "sync-uploads"                 # папка присланных файлов в AMEMO_STATE сервера; объект из файла — при push
+
+
+def _uuid(value, what: str) -> uuid.UUID:
+    try:
+        out = uuid.UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        raise SyncError(f"{what}: a UUID is required", code="bad_request") from None
+    from .records import UUID7
+    if not UUID7.fullmatch(str(out)):
+        raise SyncError(f"{what}: a UUIDv7 is required", code="bad_request")
+    return out
+
+
+def _atm(value, what: str) -> uuid.UUID:
+    if not isinstance(value, str) or not value.startswith("atm:"):
+        raise SyncError(f"{what}: atm:<UUID> is required", code="bad_request")
+    return _uuid(value[4:], what)
+
+
+def _check_unit(unit) -> dict:
+    """Форма единицы push; лишние поля — ошибка (статус, человек, решения проверки не передаются)."""
+    if not isinstance(unit, dict):
+        raise SyncError("units[]: an object is required", code="bad_request")
+    extra = set(unit) - {"id", "reason", "records", "links", "objects"}
+    if extra:
+        raise SyncError(f"units[]: fields that a push does not carry: {', '.join(sorted(extra))}", code="bad_request")
+    out = {"id": _uuid(unit.get("id"), "units[].id"), "reason": unit.get("reason")}
+    if out["reason"] is not None and (not isinstance(out["reason"], str) or len(out["reason"]) > 2000):
+        raise SyncError("units[].reason: a string up to 2000 characters", code="bad_request")
+    records_, links_, objects_ = unit.get("records") or [], unit.get("links") or [], unit.get("objects") or []
+    if not isinstance(records_, list) or not isinstance(links_, list) or not isinstance(objects_, list) \
+            or len(records_) > RECORDS_MAX or len(links_) > LINKS_MAX or len(objects_) > OBJECTS_MAX:
+        raise SyncError(f"units[]: records up to {RECORDS_MAX}, links up to {LINKS_MAX}, objects up to "
+                        f"{OBJECTS_MAX}", code="bad_request")
+    if not records_ and not links_:
+        raise SyncError("units[]: nothing to send", code="bad_request")
+    out["records"] = []
+    for r in records_:
+        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload"} or not isinstance(r.get("payload"), dict) \
+                or not isinstance(r.get("n"), int) or isinstance(r.get("n"), bool) or r["n"] < 1:
+            raise SyncError("units[].records[]: {id, revision, n, payload} is required", code="bad_request")
+        out["records"].append({"id": _uuid(r["id"], "records[].id"), "revision": _uuid(r["revision"],
+                               "records[].revision"), "n": r["n"], "payload": r["payload"]})
+    out["links"] = []
+    for link in links_:
+        if not isinstance(link, dict) or set(link) - {"id", "rel", "src", "dst", "note", "qualifiers", "confidence"} \
+                or not isinstance(link.get("rel"), str):
+            raise SyncError("units[].links[]: {id, rel, src, dst, note?, qualifiers?, confidence?}", code="bad_request")
+        out["links"].append({**link, "id": _uuid(link.get("id"), "links[].id")})
+    out["objects"] = []
+    for o in objects_:
+        if not isinstance(o, dict) or set(o) - {"id", "kind", "original_name", "media_type", "url", "retrieved_at",
+                                                "versions"} or o.get("kind") not in ("file", "web", "message"):
+            raise SyncError("units[].objects[]: {id, kind, original_name, media_type, url, retrieved_at, versions}",
+                            code="bad_request")
+        out["objects"].append({**o, "id": _uuid(o.get("id"), "objects[].id")})
+    return out
+
+
+def _refs_in(payload, prefixes=("atm",)) -> list[str]:
+    from . import canon
+    out = []
+    for path in canon.ref_fields("atom"):
+        for _, ref in canon.values_at(payload, path):
+            if isinstance(ref, str) and ref.split(":", 1)[0] in prefixes:
+                out.append(ref)
+    return out
+
+
+def _rewrite(payload: dict, names: dict[str, str]) -> dict:
+    """Ссылки atm:<id> на записи этой же единицы → их @имена: уровень 1 проверки знает их по пачке, а records.commit
+    даёт им id из Preset — тело и его хэш выходят те же, что у участника."""
+    from . import canon
+    body = {k: v for k, v in payload.items() if k != "ref"}
+
+    def walk(node, parts):
+        name, each = parts[0].removesuffix("[]"), parts[0].endswith("[]")
+        if not isinstance(node, dict) or node.get(name) is None:
+            return
+        if len(parts) == 1:
+            if each and isinstance(node[name], list):
+                node[name] = [names.get(v, v) if isinstance(v, str) else v for v in node[name]]
+            elif isinstance(node[name], str):
+                node[name] = names.get(node[name], node[name])
+            return
+        if each and isinstance(node[name], list):
+            node[name] = [{**e} if isinstance(e, dict) else e for e in node[name]]
+            for e in node[name]:
+                walk(e, parts[1:])
+        elif isinstance(node[name], dict):
+            node[name] = {**node[name]}
+            walk(node[name], parts[1:])
+
+    for path in canon.ref_fields("atom"):
+        walk(body, path.split("."))
+    return body
+
+
+def _report(code: str, message: str, **details) -> dict:
+    return {"schema": "amem.check/1", "issues": [{"level": 1, "severity": "violation", "code": code, "ref": "",
+                                                  "message": message, **({"details": details} if details else {})}]}
+
+
+def _answer(conn, unit_id: uuid.UUID, *, replayed: bool) -> dict:
+    state, report = conn.execute("SELECT state, check_report FROM changeset WHERE id = %s", (unit_id,)).fetchone()
+    rows = conn.execute("SELECT a.id, r.id, a.status FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                        "WHERE r.changeset_id = %s ORDER BY a.id", (unit_id,)).fetchall()
+    return {"id": str(unit_id), "state": "accepted" if state == "approved" else "rejected", "replayed": replayed,
+            "report": report if state == "rejected" else None,
+            "records": [{"id": str(a), "revision": str(r), "status": s} for a, r, s in rows]}
+
+
+def _staged(state_dir, digest: str):
+    from pathlib import Path
+    return Path(state_dir) / UPLOADS / digest.removeprefix("sha256:")
+
+
+def stage_upload(state_dir, digest: str, stream) -> None:
+    """Файл участника для будущего push (PUT /sync/objects/{digest}): во временную папку, со сверкой sha256 и
+    пределом размера. Объект не создаётся: его создаёт push, если источник ревизии единицы на него ссылается."""
+    import hashlib
+    import os
+    import re
+    import tempfile
+
+    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise SyncError("digest: sha256:<64 hex> is required", code="bad_request")
+    target = _staged(state_dir, digest)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    h, size = hashlib.sha256(), 0
+    fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".part-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            for chunk in stream:
+                size += len(chunk)
+                if size > UPLOAD_MAX:
+                    raise SyncError(f"the file is larger than {UPLOAD_MAX} bytes", code="too_large", status=413)
+                h.update(chunk)
+                f.write(chunk)
+        if "sha256:" + h.hexdigest() != digest:
+            raise SyncError("the content does not match its digest", code="digest_mismatch", status=400)
+        os.replace(tmp, target)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tuple[uuid.UUID, int]], *,
+                    agent: str) -> str | None:
+    """Объекты источников единицы — с id участника. Есть с тем же id — версии сверяются по digest; нет — создаются
+    (у файла — из присланного файла, со сверкой хэша при записи в хранилище). Вернуть код отказа или None."""
+    from . import objects as objects_mod
+
+    given = {o["id"]: o for o in objects_}
+    objects_mod._lock(conn)
+    for object_id, n in sorted(wanted):
+        version = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                               (object_id, n)).fetchone()
+        o = given.get(object_id)
+        want = next((v for v in (o or {}).get("versions") or [] if isinstance(v, dict) and v.get("n") == n), None)
+        if version is not None:
+            if want is not None and want.get("digest") != version[0]:
+                return "object_conflict"
+            continue
+        if o is None or want is None:
+            return "object_missing"
+        exists = conn.execute("SELECT kind FROM object WHERE id = %s", (object_id,)).fetchone()
+        if exists is None:
+            try:
+                with conn.transaction():
+                    conn.execute(
+                        "INSERT INTO object (id, kind, original_name, media_type, url, retrieved_at, created_at) "
+                        "VALUES (%s, %s, %s, %s, %s, %s, now())",
+                        (object_id, o["kind"], o.get("original_name"), o.get("media_type"), o.get("url"),
+                         o.get("retrieved_at")))
+            except psycopg.Error:
+                return "object_conflict"
+        kind = exists[0] if exists else o["kind"]
+        digest = want.get("digest")
+        if kind == "file":
+            path = _staged(state_dir, digest) if isinstance(digest, str) else None
+            if path is None or not path.is_file():
+                return "file_missing"
+            conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                         "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, path.stat().st_size))
+            store.add_version(object_id, n, path, o.get("original_name") or "file", digest, user=agent,
+                              message=f"amemo sync: obj:{object_id}")
+        else:
+            conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
+                         (object_id, kind, n))
+    return None
+
+
+def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, person: uuid.UUID,
+         provider=None) -> dict:
+    """POST /sync/push: единицы по порядку, каждая — в своей транзакции. Человек — владелец токена (agent и person
+    задаёт служба по входу и X-Amemo-Agent), кристалл — командный. Единица с id уже записанного пакета этого
+    человека — его прежний ответ (replayed); пакет другого человека — отказ id_taken."""
+    from . import check, records
+
+    if not isinstance(body, dict) or body.get("format") != FORMAT:
+        raise SyncError(f"format: {FORMAT} is required", code="format", status=400)
+    crystal = team_crystal(conn)
+    if str(body.get("crystal")) != str(crystal) or str(body.get("base")) != str(crystal):
+        raise SyncError("crystal and base must name the team crystal of this server", code="bad_request")
+    units = body.get("units")
+    if not isinstance(units, list) or not 1 <= len(units) <= UNITS_MAX:
+        raise SyncError(f"units: from 1 to {UNITS_MAX}", code="bad_request")
+    checked = [_check_unit(u) for u in units]
+    out = []
+    for unit in checked:
+        uid = unit["id"]
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 7))", (str(uid),))
+            row = conn.execute("SELECT person FROM changeset WHERE id = %s", (uid,)).fetchone()
+            if row is not None:
+                if row[0] != person:
+                    out.append({"id": str(uid), "state": "rejected", "replayed": False, "records": [],
+                                "report": _report("id_taken", "this batch id belongs to another batch")})
+                    continue
+                out.append(_answer(conn, uid, replayed=True))
+                continue
+            names = {f"atm:{r['id']}": f"@s{i}" for i, r in enumerate(unit["records"])}
+            siblings = {r["id"] for r in unit["records"]}
+            outside: set[uuid.UUID] = set()
+            proposals, wanted = [], set()
+            try:
+                for i, r in enumerate(unit["records"]):
+                    for ref in _refs_in(r["payload"]):
+                        target = _atm(ref, "payload reference")
+                        if target not in siblings:
+                            outside.add(target)
+                    for s in r["payload"].get("sources") or []:
+                        if isinstance(s, dict) and isinstance(s.get("object"), str):
+                            wanted.add((_uuid(s["object"].removeprefix("obj:"), "sources[].object"),
+                                        s.get("object_version")))
+                    proposals.append(check.Proposal("atom", {**_rewrite(r["payload"], names), "ref": f"@s{i}"}))
+                links, link_ids = [], {}
+                for link in unit["links"]:
+                    src, dst = _atm(link.get("src"), "links[].src"), _atm(link.get("dst"), "links[].dst")
+                    outside |= {x for x in (src, dst) if x not in siblings}
+                    links.append({k: v for k, v in link.items() if k != "id"}
+                                 | {"src": names.get(link["src"], link["src"]),
+                                    "dst": names.get(link["dst"], link["dst"])})
+                    link_ids[(link["rel"], src, dst)] = link["id"]
+            except SyncError as e:
+                given = records.Preset(changeset=uid)
+                with records.preset(given):
+                    records.reject(conn, agent=agent, check_report=_report("bad_unit", str(e)))
+                out.append(_answer(conn, uid, replayed=False))
+                continue
+            foreign = conn.execute("SELECT count(*) FROM unnest(%s::uuid[]) x WHERE NOT EXISTS "
+                                   "(SELECT 1 FROM atom a WHERE a.id = x AND a.crystal = %s)",
+                                   (sorted(outside), crystal)).fetchone()[0]
+            failure = None
+            if foreign:
+                failure = _report("cross_crystal", "a team record refers to a record outside the team crystal "
+                                                   "(publish it first)")
+            elif wanted and (code := _ensure_objects(conn, store, state_dir, unit["objects"],
+                                                     {(o, n) for o, n in wanted if isinstance(n, int)},
+                                                     agent=agent)):
+                failure = _report(code, "the files of the sources are missing or differ: send them first")
+            given = records.Preset(
+                changeset=uid, records={f"@s{i}": r["id"] for i, r in enumerate(unit["records"])},
+                revisions={r["id"]: (r["revision"], r["n"]) for r in unit["records"]}, links=link_ids)
+            with records.preset(given):
+                if failure is not None:
+                    records.reject(conn, agent=agent, check_report=failure, reason=unit["reason"])
+                elif proposals or links:
+                    if proposals:
+                        check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
+                                     provider=provider, on_semantic_error="skip", crystal=crystal)
+                    else:
+                        _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
+            out.append(_answer(conn, uid, replayed=False))
+    return {"format": FORMAT, "units": out}
+
+
+def _links_only(conn, links: list[dict], *, agent: str, reason, crystal) -> None:
+    """Единица только из связей (новые связи между уже известными записями): проверка формы связи — records.commit
+    (вид связи, пара концов, неповторимость); ошибка — отклонённый пакет с причиной."""
+    from . import records
+
+    try:
+        records.commit(conn, [], links, agent=agent, reason=reason, crystal=crystal)
+    except records.RecordError as e:
+        records.reject(conn, agent=agent, check_report=_report("record_error", str(e)), reason=reason)
