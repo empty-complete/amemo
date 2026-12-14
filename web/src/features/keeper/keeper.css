@@ -262,3 +262,34 @@
     margin-top: var(--s-2xs);
   }
 }
+
+/* Служебная память Каталиста и заметки не по правилам (спецификация 2026-12-15, раздел 3) */
+.kmem {
+  padding-block: var(--s-xs);
+}
+.kmem__h {
+  margin: 0;
+  font-size: var(--t-body, 1rem);
+}
+.kmem__hint {
+  margin: var(--s-2xs) 0;
+}
+.kmem__list {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kmem__list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.kmem__text {
+  display: grid;
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -1850,9 +1850,31 @@
     },
     "role": {
       "linker": "Linking",
-      "reviewer": "Checking"
+      "reviewer": "Checking",
+      "verifier": "Review queue"
     },
-    "settings_link": "Catalyst settings"
+    "settings_link": "Catalyst settings",
+    "verifies": "Catalyst verifies records",
+    "verifies_info": "Checks model drafts against their sources and advises on the rest of the queue. You decide.",
+    "queue": "Review queue",
+    "queue_state": "to check: {{semantic}} · for you: {{other}} · per pass: up to {{budget}}",
+    "seen": "answered: {{n}}",
+    "flagged": "Notes against the rules: {{n}}",
+    "flagged_info": "Catalyst wrote these about its own work, not your knowledge. Move them to its memory or keep them.",
+    "flagged_move": "Move",
+    "flagged_keep": "Keep",
+    "lessons": "Service memory: {{n}}",
+    "lessons_info": "Catalyst's lessons about its tools. Not in the library, search or map; it uses them in the next pass.",
+    "lessons_empty": "Empty",
+    "lesson_delete": "Delete lesson",
+    "problem": {
+      "tool_name": "tool name",
+      "record_id": "record id",
+      "escape": "\\n in text",
+      "code": "code",
+      "about_tools": "about tools",
+      "title_long": "long title"
+    }
   },
   "titleProposal": {
     "title": "Catalyst suggests a title",

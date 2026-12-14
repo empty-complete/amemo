@@ -36,6 +36,15 @@
       "enabled": true,
       "reason": null,
       "label": null
+    },
+    "catalyst_verifies": true,
+    "verification": {
+      "enabled": true,
+      "budget": 100,
+      "open_semantic": 0,
+      "open_other": 0,
+      "last_handled": 0,
+      "last_runs": 0
     }
   },
   "idle": {
@@ -91,7 +100,8 @@
         "reason": null,
         "label": "Reviewer run finished.",
         "started_at": "2026-12-04T03:35:00+00:00",
-        "finished_at": "2026-12-04T03:35:00+00:00"
+        "finished_at": "2026-12-04T03:35:00+00:00",
+        "seen": 0
       },
       {
         "id": "0193a000-0000-7000-8000-000000000000",
@@ -106,13 +116,23 @@
         "reason": null,
         "label": "Linker run finished.",
         "started_at": "2026-12-04T03:30:00+00:00",
-        "finished_at": "2026-12-04T03:30:00+00:00"
+        "finished_at": "2026-12-04T03:30:00+00:00",
+        "seen": 0
       }
     ],
     "publication": {
       "enabled": true,
       "reason": null,
       "label": null
+    },
+    "catalyst_verifies": true,
+    "verification": {
+      "enabled": true,
+      "budget": 100,
+      "open_semantic": 586,
+      "open_other": 310,
+      "last_handled": 0,
+      "last_runs": 0
     }
   },
   "running": {
@@ -161,13 +181,23 @@
         "reason": null,
         "label": "Linker run in progress.",
         "started_at": "2026-12-04T03:30:00+00:00",
-        "finished_at": null
+        "finished_at": null,
+        "seen": 0
       }
     ],
     "publication": {
       "enabled": true,
       "reason": null,
       "label": null
+    },
+    "catalyst_verifies": true,
+    "verification": {
+      "enabled": true,
+      "budget": 100,
+      "open_semantic": 586,
+      "open_other": 310,
+      "last_handled": 0,
+      "last_runs": 0
     }
   },
   "paused": {
@@ -223,7 +253,8 @@
         "reason": null,
         "label": "Reviewer run finished.",
         "started_at": "2026-12-04T03:35:00+00:00",
-        "finished_at": "2026-12-04T03:35:00+00:00"
+        "finished_at": "2026-12-04T03:35:00+00:00",
+        "seen": 0
       },
       {
         "id": "0193a000-0000-7000-8000-000000000000",
@@ -238,13 +269,23 @@
         "reason": null,
         "label": "Linker run finished.",
         "started_at": "2026-12-04T03:30:00+00:00",
-        "finished_at": "2026-12-04T03:30:00+00:00"
+        "finished_at": "2026-12-04T03:30:00+00:00",
+        "seen": 0
       }
     ],
     "publication": {
       "enabled": true,
       "reason": null,
       "label": null
+    },
+    "catalyst_verifies": true,
+    "verification": {
+      "enabled": true,
+      "budget": 100,
+      "open_semantic": 586,
+      "open_other": 310,
+      "last_handled": 0,
+      "last_runs": 0
     }
   },
   "waiting": {
@@ -304,13 +345,23 @@
         "reason": null,
         "label": "Linker run finished.",
         "started_at": "2026-12-04T03:30:00+00:00",
-        "finished_at": "2026-12-04T03:30:00+00:00"
+        "finished_at": "2026-12-04T03:30:00+00:00",
+        "seen": 0
       }
     ],
     "publication": {
       "enabled": false,
       "reason": "model_unattested",
       "label": "Checking by another model needs both models confirmed by their runs (Claude Code or the OpenAI API). Proposals wait."
+    },
+    "catalyst_verifies": true,
+    "verification": {
+      "enabled": true,
+      "budget": 100,
+      "open_semantic": 586,
+      "open_other": 310,
+      "last_handled": 0,
+      "last_runs": 0
     }
   },
   "failed": {
@@ -366,13 +417,23 @@
         "reason": "model_unavailable",
         "label": "Linker run failed.",
         "started_at": "2026-12-04T03:30:00+00:00",
-        "finished_at": "2026-12-04T03:30:00+00:00"
+        "finished_at": "2026-12-04T03:30:00+00:00",
+        "seen": 0
       }
     ],
     "publication": {
       "enabled": true,
       "reason": null,
       "label": null
+    },
+    "catalyst_verifies": true,
+    "verification": {
+      "enabled": true,
+      "budget": 100,
+      "open_semantic": 586,
+      "open_other": 310,
+      "last_handled": 0,
+      "last_runs": 0
     }
   }
 }
