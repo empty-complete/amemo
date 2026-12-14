@@ -1330,15 +1330,17 @@ def folder_rename(conn: psycopg.Connection, path, new_path, *, agent: str) -> di
                           agent=agent)
 
 
-def record_folder(conn: psycopg.Connection, ref, folder, *, agent: str) -> dict:
+def record_folder(conn: psycopg.Connection, ref, folder, *, agent: str, may_create: bool = True) -> dict:
     """RecordSummary записи после переноса в папку folder (None — без папки); ревизии перенос не создаёт.
     Переносить вправе и модель: это порядок одной базы (спецификация 4, разд. 1.1), — но только в уже
-    существующую папку: новые папки (move добавляет путь и родителей в реестр) создаёт человек."""
+    существующую папку: новые папки (move добавляет путь и родителей в реестр) создаёт человек, и только если ему можно
+    менять структуру папок (may_create; на сервере команды — администратору, access.may_create_folders)."""
     ref, folder = _ref(ref), _str(folder, "folder")
-    if folder is not None and not (isinstance(agent, str) and agent.startswith("person:")) \
+    if folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
             and not folders.exists(conn, folder):
-        raise folders.FolderError(f"no folder {folders.check(folder)!r}: a model moves records only to "
-                                  f"existing folders, a new one is created by a person", code="not_found")
+        raise folders.FolderError(f"no folder {folders.check(folder)!r}: records move only to existing folders "
+                                  f"here, a new one is created by a person who may change the folder structure",
+                                  code="not_found")
     moved = folders.move(conn, ref, folder, agent=agent)
     return _summaries(conn, [lookup.summary(conn, moved["ref"], lang=lang.current())])[0]
 
@@ -1346,17 +1348,18 @@ def record_folder(conn: psycopg.Connection, ref, folder, *, agent: str) -> dict:
 MOVE_LIMIT = 2000                   # записей в одном переносе списком
 
 
-def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str) -> dict:
+def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str, may_create: bool = True) -> dict:
     """Перенос списком (выбор в списке записей): все записи refs — в папку folder (None — без папки) одной
     транзакцией. Права — как у record_folder. Ответ: moved — по записи {ref, from, to, moved}, count — сколько
     переехало; from нужен отмене: вернуть каждую запись в её прежнюю папку."""
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
     refs, folder = [_ref(r) for r in refs], _str(folder, "folder")
-    if folder is not None and not (isinstance(agent, str) and agent.startswith("person:")) \
+    if folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
             and not folders.exists(conn, folder):
-        raise folders.FolderError(f"no folder {folders.check(folder)!r}: a model moves records only to "
-                                  f"existing folders, a new one is created by a person", code="not_found")
+        raise folders.FolderError(f"no folder {folders.check(folder)!r}: records move only to existing folders "
+                                  f"here, a new one is created by a person who may change the folder structure",
+                                  code="not_found")
     moved = folders.move_many(conn, refs, folder, agent=agent)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
 

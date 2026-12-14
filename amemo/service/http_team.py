@@ -23,6 +23,7 @@ from . import access, problems
 from .app import API, connection
 from .http_v1 import _body, _call
 
+REFUSED = ("invitation_invalid", "identity_taken", "identity_mismatch")
 JOIN_FLOOR = 0.5          # с: отказ в приглашении не отвечает раньше — неверный и использованный код неотличимы
 
 
@@ -67,10 +68,19 @@ async def join(request: Request) -> JSONResponse:
     try:
         made = await _call(request, lambda conn: team.join(
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
-            address=_address(request), reserved=reserved))
+            address=_address(request), reserved=reserved, log_refused=False))
     except team.TeamError as e:
-        if e.code == "invitation_invalid":
-            await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+        if e.code in REFUSED:
+            # отказ считается по адресу (access.Limits.join; удачный вход — нет), identity_taken тоже: перебор uid
+            # с одним верным кодом упирается в тот же порог
+            address = _address(request) or "unknown"
+            request.app.state.limits.join.hit(access.limit_key(address))
+            if e.code == "invitation_invalid":
+                detail = request.app.state.refusals.admit(address, "join_refused")
+                if detail is not None:
+                    await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
+                                                                       detail=detail))
+                await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
         raise _problem(e) from None
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
 

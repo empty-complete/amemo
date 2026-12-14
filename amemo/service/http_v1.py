@@ -63,7 +63,7 @@ from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader
 from starlette.routing import Route
 
 from .. import api, bundle, drafts, journal, private
-from . import problems, session, timing
+from . import access, problems, session, timing
 from .app import API, connection, provider
 
 CONTRACT = "http-v1.openapi.yaml"
@@ -646,8 +646,9 @@ async def move_record(request: Request) -> JSONResponse:
     if "folder" not in body:
         raise problems.Problem(400, "bad_request",
                                "body: the field folder is required — a folder path or null (no folder)")
+    may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.record_folder(
-        conn, request.path_params["ref"], body["folder"], agent=request.state.agent)))
+        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create)))
 
 
 async def move_records(request: Request) -> JSONResponse:
@@ -655,8 +656,9 @@ async def move_records(request: Request) -> JSONResponse:
     if "folder" not in body or "refs" not in body:
         raise problems.Problem(400, "bad_request",
                                "body: refs (a list of references) and folder (a folder path or null) are required")
+    may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.records_folder(
-        conn, body["refs"], body["folder"], agent=request.state.agent)))
+        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create)))
 
 
 # --- подборки ---

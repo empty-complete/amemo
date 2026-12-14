@@ -12,8 +12,9 @@ Rule.person — только сам человек: запрос с X-Amemo-Agen
 устройства, отзыв токена, все токены), — may_invite, may_revoke, may_see_all здесь же; обработчики их только зовут.
 
 Адрес клиента — client_address: прямой собеседник, а если это доверенный прокси (Settings.trusted_proxies) — правый
-адрес X-Forwarded-For (его дописал прокси). Ограничение частоты — Limiter: отказы во входе и попытки принять
-приглашение по адресу; после порога — 429 с Retry-After до конца окна. Состояние — в памяти процесса.
+адрес X-Forwarded-For (его дописал прокси). Ограничение частоты — Limiter по limit_key (IPv4 — адрес, IPv6 — сеть
+/64): отказы во входе и отказы в приглашении; после порога — 429 с Retry-After до конца окна, но верный токен
+проверяется раньше порога и не блокируется. Сводка отказов для журнала доступа — RefusalBook. Всё — в памяти.
 """
 from __future__ import annotations
 
@@ -194,6 +195,29 @@ def tool_refusal(name: str, principal: team.Principal | None, *, model: bool) ->
     return decide(TOOLS.get(name), principal, model=model, what=f"the tool {name}")
 
 
+MEMBER_MODEL = "model:member."        # модель участника по умолчанию: model:member.<его имя агента>
+
+
+def team_model(header: str | None, principal: team.Principal, *, default: bool) -> str | Refusal | None:
+    """Агент модели участника по X-Amemo-Agent. Нет заголовка — None (пишет сам человек) или, если default (/mcp —
+    всегда модель), модель участника по умолчанию model:member.<имя>: имена агентов участников в кристалле разные,
+    поэтому и их модели по умолчанию не совпадают. Пространства программы (model:amemo-…: её пакеты — без человека)
+    и моделей по умолчанию (model:member.…) участнику не принадлежат — 400 bad_agent: так в пакете участника всегда
+    остаётся его человек, а чужая модель по умолчанию не подделывается."""
+    from .. import identity, settings
+
+    if header is None:
+        return MEMBER_MODEL + principal.agent.removeprefix(identity.PERSON_PREFIX) if default else None
+    model = header.strip()
+    if not settings.MODEL.fullmatch(model):
+        return Refusal(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: model:<name> is required (lowercase Latin "
+                                         "letters, digits, «_.-»)")
+    if model.startswith((identity.SERVICE_PREFIX, MEMBER_MODEL)):
+        return Refusal(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: the names {identity.SERVICE_PREFIX}… belong "
+                                         f"to the program and {MEMBER_MODEL}… to members' default models")
+    return model
+
+
 def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:
     """Отмена пакета: администратор — любой, участник — свой (человек пакета — он сам, в том числе пакеты его
     моделей). Чужой и несуществующий пакет участнику — один и тот же 403."""
@@ -218,6 +242,12 @@ def may_invite(principal: team.Principal, *, role, member) -> None:
         return
     raise team.TeamError("only an administrator invites people and devices of other members; a member invites "
                          "only their own device (member: your uid)", code="forbidden")
+
+
+def may_create_folders(principal: team.Principal | None) -> bool:
+    """Новая папка рождается и переносом записи в несуществующий путь; структура папок на сервере команды —
+    администратора, поэтому участник переносит записи только в существующие папки. Вне режима команды — как было."""
+    return principal is None or principal.role == "admin"
 
 
 def may_revoke(principal: team.Principal, owner: uuid.UUID) -> None:
@@ -251,6 +281,17 @@ def client_address(scope, trusted: tuple) -> str:
         return str(ipaddress.ip_address(last))
     except ValueError:
         return str(ip)
+
+
+def limit_key(address: str) -> str:
+    """Ключ частоты и сводки отказов: адрес IPv4 как есть, IPv6 — его сеть /64 (у одного клиента их 2^64)."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if ip.version == 6 and ip.ipv4_mapped is None:
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip.ipv4_mapped or ip)
 
 
 class Limiter:
@@ -293,11 +334,49 @@ class Limiter:
             self.events.clear()
 
 
-AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса за 5 минут
-JOIN_ATTEMPTS = (10, 600.0)         # попыток принять приглашение с адреса за 10 минут
+AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса (IPv6 — /64) за 5 минут; верный токен не блокируется
+JOIN_ATTEMPTS = (10, 600.0)         # отказов в приглашении с адреса за 10 минут; удачный вход не считается
 
 
 class Limits:
     def __init__(self, clock=time.monotonic) -> None:
         self.auth = Limiter(*AUTH_FAILURES, clock=clock)
         self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)
+
+
+class RefusalBook:
+    """Сколько строк отказов (sign_in_refused, join_refused) пишется в access_log: одна на (адрес /64, действие) за
+    окно WINDOW и не больше PER_MINUTE на весь процесс в минуту; остальные только считаются, и следующая записанная
+    строка несёт их число (suppressed_before). Так клиент без входа не растит журнал без предела; старые строки
+    отказов служба удаляет сама (team.prune_refusals). В памяти, не больше KEYS ключей."""
+    WINDOW = 600.0
+    PER_MINUTE = 10
+    KEYS = 65536
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self.clock = clock
+        self.seen: collections.OrderedDict[tuple, int] = collections.OrderedDict()
+        self.minute_start, self.written, self.suppressed = clock(), 0, 0
+        self.lock = threading.Lock()
+
+    def admit(self, address: str, action: str) -> dict | None:
+        """detail строки журнала, если её писать, иначе None (отказ только посчитан)."""
+        with self.lock:
+            now = self.clock()
+            key = (limit_key(address), action, int(now // self.WINDOW))
+            if key in self.seen:
+                self.seen[key] += 1
+                self.suppressed += 1
+                return None
+            if now - self.minute_start >= 60:
+                self.minute_start, self.written = now, 0
+            if self.written >= self.PER_MINUTE:
+                self.suppressed += 1
+                return None
+            self.seen[key] = 1
+            while len(self.seen) > self.KEYS:
+                self.seen.popitem(last=False)
+            self.written += 1
+            detail = {"window_s": int(self.WINDOW), "suppressed_before": self.suppressed}
+            self.suppressed = 0
+            return detail

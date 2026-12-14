@@ -260,15 +260,12 @@ class Guard:
         state["address"] = address
         what = f"{key[0]} {key[1]}"
         if rule is not None and rule.role == access.NONE:
-            if key == JOIN:
-                wait = limits.join.blocked(address)
+            if key == JOIN:                # считаются только отказы (http_team.join): порог проверяется до попытки
+                wait = limits.join.blocked(access.limit_key(address))
                 if wait is not None:
-                    return _too_many(wait, "too many attempts to accept an invitation from this address")
-                limits.join.hit(address)
+                    return _too_many(wait, "too many refused attempts to accept an invitation from this address")
             return None
-        wait = limits.auth.blocked(address)
-        if wait is not None:
-            return _too_many(wait, "too many failed sign-ins from this address")
+        # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
         principal = None
         if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:
             principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
@@ -276,18 +273,21 @@ class Guard:
             # отказом во входе считается предъявленный неверный токен; запрос без токена (интерфейс до входа) —
             # нет: иначе страница, открытая до входа, сама исчерпала бы порог своего адреса
             if secret:
-                limits.auth.hit(address)
+                limited = access.limit_key(address)
+                wait = limits.auth.blocked(limited)
+                if wait is not None:
+                    return _too_many(wait, "too many failed sign-ins from this address")
+                limits.auth.hit(limited)
                 await anyio.to_thread.run_sync(_refused, app, address, key)
             detail = ("sign-in is required: the header Authorization: Bearer <token>" if not secret
                       else "the token is not valid")
             return problems.response(401, "auth_required", detail, headers={"WWW-Authenticate": "Bearer"})
         model = None
         header = Headers(scope=scope).get(AGENT_HEADER)
-        if header is not None and key[1] != MCP:          # /mcp: агента модели задаёт HttpMcp
-            model = header.strip()
-            if not settings_.MODEL.fullmatch(model):
-                return problems.response(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: model:<name> is required "
-                                         "(lowercase Latin letters, digits, «_.-»)")
+        if key[1] != MCP:                                 # /mcp: агента модели задаёт HttpMcp тем же правилом
+            model = access.team_model(header, principal, default=False)
+            if isinstance(model, access.Refusal):
+                return problems.response(model.status, model.code, model.detail)
         refusal = access.decide(rule, principal, model=model is not None, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
@@ -332,10 +332,16 @@ def _authenticate(app, secret: str):
 
 
 def _refused(app, address: str, key) -> None:
-    """Отказ во входе — в журнал доступа (адрес и маршрут, без токена); сбой записи не меняет ответ."""
+    """Отказ во входе — в журнал доступа (адрес и маршрут, без токена), но не строкой на каждый: access.RefusalBook
+    пропускает одну строку на адрес (IPv6 — сеть /64) за окно и не больше PER_MINUTE строк в минуту, остальное
+    считает (suppressed_before в следующей строке). Сбой записи не меняет ответ."""
+    detail = app.state.refusals.admit(address, "sign_in_refused")
+    if detail is None:
+        return
     try:
         with app.state.pool.connection() as conn:
-            team_.log_refusal(conn, "sign_in_refused", address=address, detail={"route": f"{key[0]} {key[1]}"})
+            team_.log_refusal(conn, "sign_in_refused", address=address,
+                              detail={"route": f"{key[0]} {key[1]}", **detail})
     except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
         pass
 

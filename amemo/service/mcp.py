@@ -899,8 +899,16 @@ class HttpMcp:
 
     def agent(self, scope: Scope) -> str | problems.Problem:
         """Агент /mcp: X-Amemo-Agent (только model:), иначе агент-модель токена, иначе AMEMO_MODEL_AGENT. На сервере
-        команды токен принадлежит человеку: агент — модель из заголовка или AMEMO_MODEL_AGENT."""
+        команды токен принадлежит человеку: агент — модель из заголовка или модель участника по умолчанию
+        (access.team_model)."""
         state = scope.get("state") or {}
+        if state.get("team") is not None:            # сервер команды: правило access.team_model
+            from . import access
+
+            model = access.team_model(Headers(scope=scope).get(AGENT_HEADER), state["team"], default=True)
+            if isinstance(model, access.Refusal):
+                return problems.Problem(model.status, model.code, model.detail)
+            return model
         token_agent = state.get("agent") if state.get("token") and state.get("team") is None else None
         token_model = token_agent if token_agent and token_agent.startswith("model:") else None
         header = Headers(scope=scope).get(AGENT_HEADER)

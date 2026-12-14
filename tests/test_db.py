@@ -18,7 +18,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
               "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
-              "0031_person.sql", "0032_crystal.sql", "0033_team.sql"]
+              "0031_person.sql", "0032_crystal.sql", "0033_team.sql",
+              "0034_access_log_refusals.sql"]
 
 
 def test_migration_files_are_listed():
@@ -40,7 +41,7 @@ def test_trigger_functions_are_renamed(pg):
                                       "AND pronamespace = current_schema()::regnamespace")}
     assert names == {"amemo_forbid_change", "amemo_revision_review", "amemo_link_retire", "amemo_source_check",
                      "amemo_review_item_check", "amemo_verbatim_revision",
-                     "amemo_changeset_person", "amemo_main_crystal"}
+                     "amemo_changeset_person", "amemo_main_crystal", "amemo_access_log_guard"}
 
 
 def test_migrate_needs_utf8_database():
@@ -281,6 +282,20 @@ def test_team_tables_keep_only_hashes_and_follow_the_person(pg):
         pg.execute("INSERT INTO member (person, role) VALUES (%s, 'owner')", (ids.uuid7(),))
     with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице access_log запрещено"):
         pg.execute("DELETE FROM access_log")
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице access_log запрещено"):
+        pg.execute("UPDATE access_log SET address = 'x'")
+
+
+def test_only_refusal_rows_of_the_access_log_are_deleted(pg):
+    """0034: строки отказов (sign_in_refused, join_refused) удаляются — их чистит служба; любые другие — нет."""
+    db.migrate(pg)
+    pg.execute("INSERT INTO access_log (action, address) VALUES ('sign_in_refused', '203.0.113.1'), "
+               "('join_refused', '203.0.113.2'), ('join', NULL), ('member_remove', NULL), ('token_revoke', NULL), "
+               "('role_change', NULL)")
+    assert pg.execute("DELETE FROM access_log WHERE action IN ('sign_in_refused', 'join_refused')").rowcount == 2
+    for action in ("join", "member_remove", "token_revoke", "role_change"):
+        with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице access_log запрещено"):
+            pg.execute("DELETE FROM access_log WHERE action = %s", (action,))
 
 DIGEST = "sha256:" + "ab" * 32
 NFD = unicodedata.normalize("NFD", "й.pdf")

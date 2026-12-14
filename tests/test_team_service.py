@@ -352,22 +352,102 @@ def test_join_answers_are_the_same_for_every_wrong_code(server_, world, kb):
 
 # --- частота и адрес клиента ---
 
-def test_failed_sign_ins_are_limited_per_address(server_, world, kb):
+def test_failed_sign_ins_do_not_lock_out_a_valid_token(server_, world, kb):
+    """Отказы с адреса не блокируют верный токен с того же адреса (общий NAT); после порога 429 получает только
+    неверный токен. Строк отказов в журнале — одна на адрес за окно, а не по строке на отказ."""
     client = server_()
     for _ in range(access.AUTH_FAILURES[0]):
         assert client.get(f"{V1}/session", headers={"Authorization": "Bearer amt_wrong"}).status_code == 401
-    blocked = client.get(f"{V1}/session", headers=auth(world, "admin"))
-    assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) > 0
+    assert client.get(f"{V1}/session", headers=auth(world, "admin")).status_code == 200
+    again = client.get(f"{V1}/session", headers={"Authorization": "Bearer amt_wrong"})
+    assert again.status_code == 429 and int(again.headers["retry-after"]) > 0
     refusals = [e for e in team.access_log(kb)["entries"] if e["action"] == "sign_in_refused"]
-    assert len(refusals) == access.AUTH_FAILURES[0]
+    assert len(refusals) == 1 and refusals[0]["detail"]["window_s"] == access.RefusalBook.WINDOW
 
 
-def test_join_attempts_are_limited_per_address(server_, world):
+def test_join_refusals_are_limited_per_address_and_successes_are_not(server_, world, kb):
     client = server_()
-    for _ in range(access.JOIN_ATTEMPTS[0]):
+    for n in range(access.JOIN_ATTEMPTS[0] + 2):                   # удачные входы не считаются
+        made = team.invite(kb, role="reader")
+        assert client.post(f"{V1}/join", json={"code": made["code"], "name": f"Reader {n}"}).status_code == 201
+    taken = team.invite(kb, role="reader")["code"]                  # identity_taken — тоже отказ
+    for _ in range(access.JOIN_ATTEMPTS[0] - 1):
         assert client.post(f"{V1}/join", json={"code": "nope", "name": "Eve"}).status_code == 403
-    blocked = client.post(f"{V1}/join", json={"code": "nope", "name": "Eve"})
+    probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
+    assert probe.status_code == 409
+    blocked = client.post(f"{V1}/join", json={"code": taken, "name": "Eve"})
     assert blocked.status_code == 429 and "retry-after" in blocked.headers
+
+
+def _proxied(base, peer: str = "172.30.0.2"):
+    """Клиент той же службы, который приходит с адреса peer (доверенный прокси или нет)."""
+    from starlette.testclient import TestClient
+
+    return TestClient(base.app, base_url="http://127.0.0.1:8767", client=(peer, 40000))
+
+
+def test_limits_key_on_the_forwarded_client_behind_the_trusted_proxy(server_, world):
+    """За доверенным прокси порог считается по адресу клиента из X-Forwarded-For: отказы одного клиента не трогают
+    другого; IPv6 — по сети /64. Не от прокси X-Forwarded-For не читается."""
+    base = server_({"AMEMO_TRUSTED_PROXIES": "172.30.0.2"})
+    proxy = _proxied(base)
+    wrong = {"Authorization": "Bearer amt_wrong"}
+    for _ in range(access.AUTH_FAILURES[0]):
+        proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "6.6.6.6, 203.0.113.7"})
+    assert proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.7"}).status_code == 429
+    assert proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.8"}).status_code == 401
+    for n in range(access.AUTH_FAILURES[0]):
+        proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": f"2001:db8:1:2::{n + 1}"})
+    same_net = proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "2001:db8:1:2:ffff::9"})
+    assert same_net.status_code == 429
+    other_net = proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "2001:db8:1:3::1"})
+    assert other_net.status_code == 401
+    stranger = _proxied(base, "198.51.100.5")                 # не прокси: его X-Forwarded-For не считается
+    for _ in range(access.AUTH_FAILURES[0]):
+        stranger.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.9"})
+    assert stranger.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.10"}).status_code == 429
+
+
+def test_refusals_from_many_addresses_write_a_bounded_number_of_rows(server_, world, kb):
+    """Клиент без входа с меняющихся адресов: строк отказов в минуту — не больше RefusalBook.PER_MINUTE, а число
+    пропущенных несёт следующая строка."""
+    base = server_({"AMEMO_TRUSTED_PROXIES": "172.30.0.2"})
+    proxy = _proxied(base)
+    for n in range(15):
+        proxy.get(f"{V1}/session", headers={"Authorization": "Bearer amt_x", "X-Forwarded-For": f"198.18.{n}.1"})
+        proxy.post(f"{V1}/join", json={"code": "nope", "name": "Eve"}, headers={"X-Forwarded-For": f"198.19.{n}.1"})
+    rows = [e for e in team.access_log(kb, limit=1000)["entries"] if e["action"] in team.REFUSALS]
+    assert len(rows) == access.RefusalBook.PER_MINUTE
+
+
+def test_refusal_book_counts_what_it_does_not_write():
+    now = [0.0]
+    book = access.RefusalBook(clock=lambda: now[0])
+    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 0}
+    assert book.admit("203.0.113.1", "sign_in_refused") is None
+    assert book.admit("2001:db8::1", "join_refused") is not None
+    assert book.admit("2001:db8::2", "join_refused") is None              # та же сеть /64
+    now[0] = 601.0
+    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 2}
+
+
+def test_old_refusal_rows_are_pruned_but_never_joins_or_roles(kb, world):
+    kb.execute("INSERT INTO access_log (at, action, address) SELECT now() - interval '40 days', 'sign_in_refused', "
+               "'203.0.113.1' FROM generate_series(1, 5)")
+    kb.execute("INSERT INTO access_log (at, action) VALUES (now() - interval '400 days', 'join'), "
+               "(now() - interval '400 days', 'role_change')")
+    kb.execute("INSERT INTO access_log (action, address) SELECT 'join_refused', '203.0.113.2' "
+               "FROM generate_series(1, 7)")
+    assert team.prune_refusals(kb, keep=3) == 9
+    left = [e["action"] for e in team.access_log(kb, limit=1000)["entries"]]
+    assert left.count("join_refused") == 3 and "sign_in_refused" not in left
+    assert {"join", "role_change", "team_init"} <= set(left)
+
+
+def test_limit_key_groups_ipv6_by_64():
+    assert access.limit_key("2001:db8:1:2::5") == access.limit_key("2001:db8:1:2:abcd::1") == "2001:db8:1:2::/64"
+    assert access.limit_key("::ffff:203.0.113.4") == "203.0.113.4"
+    assert access.limit_key("203.0.113.4") == "203.0.113.4"
 
 
 def test_limiter_window_passes():
@@ -457,3 +537,116 @@ def test_openapi_has_the_team_paths(server_, world):
     paths = server_().get(f"{V1}/openapi.json", headers=auth(world, "reader")).json()["paths"]
     assert {"/join", "/team/members", "/team/members/{uid}", "/team/invitations", "/team/invitations/{id}",
             "/team/tokens", "/team/tokens/{id}", "/team/log"} <= set(paths)
+
+
+# --- агент модели участника ---
+
+@pytest.mark.parametrize("agent", ["model:amemo-link-review", "model:amemo-bundle-import", "model:member.boris",
+                                   "person:boss"])
+def test_a_member_cannot_speak_as_the_program_or_another_default_model(server_, world, agent):
+    client = server_()
+    headers = auth(world, "member", **{"X-Amemo-Agent": agent})
+    response = client.post(f"{V1}/submit", json=batch(fact()), headers=headers)
+    assert response.status_code == 400 and response.json()["code"] == "bad_agent"
+    mcp = client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **headers})
+    assert mcp.status_code == 400 and mcp.json()["code"] == "bad_agent"
+
+
+def _mcp_session(client, headers):
+    response = client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **headers})
+    assert response.status_code == 200, response.text
+    sid = response.headers["mcp-session-id"]
+    client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                headers={**MCP_HEADERS, **headers, "Mcp-Session-Id": sid})
+    return sid
+
+
+def _call_tool(client, headers, sid, name, arguments):
+    return client.post("/mcp", json={"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                                     "params": {"name": name, "arguments": arguments}},
+                       headers={**MCP_HEADERS, **headers, "Mcp-Session-Id": sid})
+
+
+def test_default_models_of_two_members_differ_and_keep_their_person(server_, world, kb):
+    """Без X-Amemo-Agent /mcp пишет от модели участника по умолчанию — у каждого своей; в пакете — его человек."""
+    client = server_()
+    rows = []
+    for role, label in (("member", "Анкер М16 ставят в бетон"), ("admin", "Анкер М20 ставят в бетон")):
+        headers = auth(world, role)
+        sid = _mcp_session(client, headers)
+        done = _call_tool(client, headers, sid, "amemo_submit",
+                          {"proposals": [{"target": "atom", "payload": fact("@x", label=label)}]}).json()["result"]
+        assert not done.get("isError"), done
+        rows.append(kb.execute("SELECT agent, person FROM changeset WHERE id = %s",
+                               (done["structuredContent"]["changeset_id"],)).fetchone())
+    assert rows[0] == (f"model:member.{world['member']['agent'][7:]}", uuid.UUID(world["member"]["uid"]))
+    assert rows[1] == (f"model:member.{world['admin']['agent'][7:]}", uuid.UUID(world["admin"]["uid"]))
+
+
+def test_revocation_closes_an_open_mcp_session(server_, world):
+    client = server_()
+    headers = auth(world, "member")
+    sid = _mcp_session(client, headers)
+    assert _call_tool(client, headers, sid, "amemo_vocab", {"scheme": "rel"}).status_code == 200
+    client.delete(f"{V1}/team/tokens/{world['member']['token_id']}", headers=headers)
+    assert _call_tool(client, headers, sid, "amemo_vocab", {"scheme": "rel"}).status_code == 401
+    reader = auth(world, "reader")
+    sid = _mcp_session(client, reader)
+    client.delete(f"{V1}/team/members/{world['reader']['uid']}", headers=auth(world, "admin"))
+    assert _call_tool(client, reader, sid, "amemo_vocab", {"scheme": "rel"}).status_code == 401
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("POST", f"{V1}/team/invitations", {"member": "self"}), ("GET", f"{V1}/team/tokens", None),
+    ("DELETE", f"{V1}/team/tokens/self", None), ("POST", f"{V1}/changesets/{uuid.UUID(int=9)}/revert", {}),
+])
+def test_person_only_routes_refuse_a_model(server_, world, method, url, body):
+    client = server_()
+    url = url.replace("self", world["member"]["token_id"] if "tokens" in url else world["member"]["uid"])
+    if body == {"member": "self"}:
+        body = {"member": world["member"]["uid"]}
+    response = client.request(method, url, json=body,
+                              headers=auth(world, "member", **{"X-Amemo-Agent": "model:claude"}))
+    assert refused(response) and "not by a model" in response.json()["detail"], response.text
+
+
+@pytest.mark.parametrize("method, url", [
+    ("GET", f"{V1}/team/log/"), ("HEAD", f"{V1}/team/log"), ("GET", f"{V1}/team/%6Cog"),
+    ("GET", f"{V1}/team/members/"), ("OPTIONS", f"{V1}/team/log"), ("GET", f"{V1}//team/log"),
+])
+def test_path_variants_still_need_the_role(server_, world, method, url):
+    """Слэш на конце, HEAD, OPTIONS, закодированный путь, двойной слэш — ни один не обходит роль: ответ — отказ
+    роли, 404/405 или переадресация на канонический путь, который снова проверяется."""
+    client = server_()
+    response = client.request(method, url, headers=auth(world, "member"), follow_redirects=True)
+    assert response.status_code in (403, 404, 405), (method, url, response.status_code)
+    assert not (response.status_code == 200 and "entries" in response.text)
+
+
+def test_a_member_neither_sees_nor_deletes_invitations(server_, world, kb):
+    client = server_()
+    made = team.invite(kb, role="reader")
+    for method in ("GET", "DELETE"):
+        url = f"{V1}/team/invitations" + (f"/{made['id']}" if method == "DELETE" else "")
+        assert refused(client.request(method, url, headers=auth(world, "member")))
+    assert any(i["id"] == made["id"] for i in team.invitations(kb)["invitations"])
+
+
+def test_a_member_does_not_create_folders_by_moving(server_, world, kb):
+    from amemo import folders
+
+    client = server_()
+    ref = client.post(f"{V1}/submit", json=batch(fact()), headers=auth(world, "member")).json()["records"][0]["ref"]
+    for request in (lambda: client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая/Глубже"},
+                                         headers=auth(world, "member")),
+                    lambda: client.post(f"{V1}/records/move", json={"refs": [ref], "folder": "Новая"},
+                                        headers=auth(world, "member"))):
+        response = request()
+        assert response.status_code == 404 and response.json()["code"] == "folder_not_found", response.text
+    assert not folders.exists(kb, "Новая")
+    moved = client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая"}, headers=auth(world, "admin"))
+    assert moved.status_code == 200 and folders.exists(kb, "Новая")
+    again = client.patch(f"{V1}/records/{ref}/folder", json={"folder": None}, headers=auth(world, "member"))
+    assert again.status_code == 200
+    assert client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая"},
+                        headers=auth(world, "member")).status_code == 200        # в существующую — можно

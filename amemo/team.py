@@ -293,7 +293,7 @@ def crystal(conn: psycopg.Connection) -> dict:
 
 
 def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, address: str | None = None,
-         reserved: frozenset[str] = frozenset()) -> dict:
+         reserved: frozenset[str] = frozenset(), log_refused: bool = True) -> dict:
     """Принять приглашение: участник (новый или тот же — у приглашения устройства) и токен этого устройства.
     Токен — в ответе один раз. Неверный, неизвестный, истёкший и использованный код — один ответ invitation_invalid
     (и строка join_refused в журнале); присланный uid, который в кристалле уже есть, — identity_taken, только при
@@ -321,7 +321,7 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             _log(conn, "join_device" if member is not None else "join", actor=person, person=person,
                  address=address, detail={"invitation": str(iid), "token": result["token_id"], "device": device})
     except TeamError as e:
-        if e.code == "invitation_invalid":
+        if e.code == "invitation_invalid" and log_refused:     # служба пишет отказы сама, сводкой (access)
             log_refusal(conn, "join_refused", address=address)
         raise
     return {**result, "crystal": crystal(conn)}
@@ -538,6 +538,23 @@ def access_log(conn: psycopg.Connection, *, limit=None, before=None) -> dict:
                         (before, before, limit)).fetchall()
     return {"entries": [{"id": r[0], "at": r[1].isoformat(), "action": r[2], "actor": str(r[3]) if r[3] else None,
                          "person": str(r[4]) if r[4] else None, "address": r[5], "detail": r[6]} for r in rows]}
+
+
+REFUSALS = ("sign_in_refused", "join_refused")
+REFUSAL_DAYS = 30             # строки отказов старше — удаляются
+REFUSAL_KEEP = 20_000         # и не больше стольких последних строк отказов
+
+
+def prune_refusals(conn: psycopg.Connection, *, days: int = REFUSAL_DAYS, keep: int = REFUSAL_KEEP) -> int:
+    """Удалить строки отказов старше days дней и сверх keep последних. Строки входов, приглашений, ролей,
+    исключений и токенов не удаляются никогда (их охраняет триггер журнала, миграция 0034)."""
+    if conn.execute("SELECT to_regclass('access_log')").fetchone()[0] is None:
+        return 0
+    with conn.transaction():
+        return conn.execute(
+            "DELETE FROM access_log WHERE action = ANY(%(r)s) AND (at < now() - make_interval(days => %(d)s) OR id < "
+            "coalesce((SELECT id FROM access_log WHERE action = ANY(%(r)s) ORDER BY id DESC OFFSET %(k)s LIMIT 1), 0))",
+            {"r": list(REFUSALS), "d": days, "k": max(keep - 1, 0)}).rowcount
 
 
 def owner_clash(conn: psycopg.Connection, agent: str) -> bool:

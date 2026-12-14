@@ -101,7 +101,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             if not app.state.team:      # Катализ на сервере команды выключен: связыватель после записи не будится
                 capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
-                tasks.start_soon(_sweeper, settings)
+                tasks.start_soon(_sweeper, settings, pool if app.state.team else None)
                 if update_loop:
                     tasks.start_soon(_updates, updater)
                 if embed_loop:
@@ -142,6 +142,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.tokens = None
     app.state.team_probe = None
     app.state.limits = access.Limits()
+    app.state.refusals = access.RefusalBook()
     return app
 
 
@@ -240,10 +241,24 @@ def _deliver_drafts(app: Starlette) -> None:
                  len(report["held"]), len(report["failed"]), report["failed"] or "")
 
 
-async def _sweeper(settings: Settings) -> None:
+async def _sweeper(settings: Settings, team_pool=None) -> None:
     while True:
         await anyio.sleep(SWEEP_EVERY)
         await anyio.to_thread.run_sync(_sweep, settings)
+        if team_pool is not None:
+            await anyio.to_thread.run_sync(_prune_refusals, team_pool)
+
+
+def _prune_refusals(pool) -> None:
+    """Сервер команды: старые строки отказов журнала доступа — долой (team.prune_refusals); сбой не роняет службу."""
+    try:
+        with pool.connection() as conn:
+            removed = team.prune_refusals(conn)
+    except Exception as e:                                # noqa: BLE001
+        log.warning("refused sign-ins in the access log are not pruned: %s: %s", type(e).__name__, e)
+        return
+    if removed:
+        log.info("access log: removed old refused sign-ins and joins: %d", removed)
 
 
 async def _embeddings(app: Starlette) -> None:
