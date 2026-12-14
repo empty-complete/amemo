@@ -18,7 +18,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
               "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
               "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
-              "0031_person.sql", "0032_crystal.sql"]
+              "0031_person.sql", "0032_crystal.sql", "0033_team.sql"]
 
 
 def test_migration_files_are_listed():
@@ -182,7 +182,7 @@ def test_missing_migration_file_is_refused(pg, tmp_path, monkeypatch):
 
 PROTECTED = ["atom_revision", "link", "changeset", "status_log", "atom_about", "atom_derived",
              "template", "object", "object_path", "object_version", "object_status", "source",
-             "review_item", "verification", "import_history", "folder_log", "crystal_log"]
+             "review_item", "verification", "import_history", "folder_log", "crystal_log", "access_log"]
 
 
 @pytest.mark.parametrize("table", PROTECTED)
@@ -255,6 +255,32 @@ def test_changeset_person_is_the_only_column_that_changes(pg):
     with pytest.raises(psycopg.errors.CheckViolation):
         pg.execute("INSERT INTO person (uid, agent) VALUES (%s, 'model:claude')", (ids.uuid7(),))
     pg.execute("INSERT INTO person (uid, name) VALUES (%s, 'гость')", (ids.uuid7(),))     # без агента — можно
+
+
+def test_team_tables_keep_only_hashes_and_follow_the_person(pg):
+    """0033: токены и приглашения — только sha256; участник, токен и приглашение идут за uid человека (adopt);
+    журнал доступа не меняется."""
+    db.migrate(pg)
+    pg.execute("INSERT INTO agent (id) VALUES ('person:ann')")
+    first, second = ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'ann', 'person:ann')", (first,))
+    pg.execute("INSERT INTO member (person, role) VALUES (%s, 'admin')", (first,))
+    pg.execute("INSERT INTO access_token (id, hash, person, device) VALUES (%s, %s, %s, 'laptop')",
+               (ids.uuid7(), DIGEST, first))
+    pg.execute("INSERT INTO invitation (id, hash, member, expires_at) VALUES (%s, %s, %s, now() + interval '1 day')",
+               (ids.uuid7(), "sha256:" + "cd" * 32, first))
+    pg.execute("INSERT INTO access_log (action, actor) VALUES ('join', %s)", (first,))
+    pg.execute("UPDATE person SET uid = %s WHERE uid = %s", (second, first))
+    assert pg.execute("SELECT (SELECT person FROM member), (SELECT person FROM access_token), "
+                      "(SELECT member FROM invitation), (SELECT actor FROM access_log)").fetchone() == \
+        (second, second, second, first)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        pg.execute("INSERT INTO access_token (id, hash, person, device) VALUES (%s, 'secret', %s, 'x')",
+                   (ids.uuid7(), second))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        pg.execute("INSERT INTO member (person, role) VALUES (%s, 'owner')", (ids.uuid7(),))
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице access_log запрещено"):
+        pg.execute("DELETE FROM access_log")
 
 DIGEST = "sha256:" + "ab" * 32
 NFD = unicodedata.normalize("NFD", "й.pdf")
