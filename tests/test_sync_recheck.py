@@ -423,3 +423,26 @@ def test_a_forwarded_model_edit_reaches_the_server_as_the_model(two):
     agent = server.execute("SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
                            "WHERE r.atom_id = %s ORDER BY r.n DESC LIMIT 1", (record_id,)).fetchone()[0]
     assert agent == MODEL
+
+
+# --- C1 (остаток): в остановленном обмене свой текст всегда можно забрать ---
+
+def test_a_removed_member_gets_the_text_of_an_unanswered_unit_out(two):
+    from amemo import team
+    a, server, world = two["a"], two["server"], two["world"]
+    record_id = rid(a.write(doc("Ушла без ответа")))
+    a.transport.drop_answer = 1
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
+    team.remove(server, a.uid, actor=uuid.UUID(world["admin"]["uid"]))
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    assert sync.get(a.conn, "team").state == "revoked"
+    done = sync.disable(a.conn, "team", confirm=True, move_to=a.personal, agent=a.agent)
+    assert done["moved"] == 1
+    assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == a.personal
+    a.write(records=[(record_id, 1, doc("Правлю у себя"))], crystal=None)       # и правится в личном кристалле
+    assert a.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Правлю у себя"
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == []    # копия удалена вместе с очередью

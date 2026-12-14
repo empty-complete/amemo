@@ -1146,7 +1146,13 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             rejected += 1
             continue
         headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
-        conn.execute("UPDATE sync_outbox SET state = 'sent', sent_at = now() WHERE id = %s", (unit_id,))
+        # ушла — только если всё ещё ждёт и её записи всё ещё в кристалле (их могли вынести, пока собиралось тело)
+        marked = conn.execute(
+            "UPDATE sync_outbox o SET state = 'sent', sent_at = now() WHERE o.id = %s AND o.state IN ('unsent', 'sent') "
+            "AND NOT EXISTS (SELECT 1 FROM unnest(o.records) r WHERE NOT EXISTS (SELECT 1 FROM atom a WHERE a.id = r "
+            "AND a.crystal = %s))", (unit_id, remote.crystal)).rowcount
+        if not marked:
+            continue
         try:
             for object_id, n, digest in files:
                 if store is None:
@@ -1394,7 +1400,8 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
     from . import crystals
 
     remote = get(conn, name)
-    if conn.execute("SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent'", (remote.id,)).fetchone():
+    if remote.state not in STOPPED and \
+            conn.execute("SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent'", (remote.id,)).fetchone():
         # сервер, может быть, уже принял эти записи: перенос их в личный кристалл развёл бы копию с сервером
         raise SyncError(f"records of {name} were sent and the server has not answered yet: exchange first",
                         code="in_flight", status=409)
@@ -1422,6 +1429,12 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
     if atoms:
         with local_writes(conn):
             moved = crystals.move(conn, move_to, [f"atm:{a}" for a in atoms], agent=agent)
+            # единицы вынесенных записей больше не уходят (обмен остановлен — ответа на ушедшие не будет; сервер,
+            # если принял, хранит своё); их текст теперь — в личном кристалле
+            conn.execute("UPDATE sync_outbox SET state = 'rejected', answered_at = now(), reason = %s "
+                         "WHERE remote = %s AND state IN ('unsent', 'sent') AND records && %s::uuid[]",
+                         (Jsonb(_local_report("withdrawn", "moved to a personal crystal when synchronisation was "
+                                                           "turned off")), remote.id, atoms))
     kept = purge(conn, remote, expect_unsent=set())
     return {"name": name, "moved": len([m for m in moved if m.get("moved")]), "kept": kept, "sync": False}
 
