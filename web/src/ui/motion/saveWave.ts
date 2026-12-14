@@ -23,7 +23,7 @@ export function waveStyle(dark: boolean) {
     hairlineFade: 0,
     travel: 2.2,
     rimFade: 1.6,
-    ...(dark ? { strength: 0.3, rimStrength: 0.12 } : {}),
+    ...(dark ? { strength: 0.16, rimStrength: 0.1 } : { strength: 0.4, rimStrength: 0.4 }),
   };
 }
 
