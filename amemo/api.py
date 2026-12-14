@@ -376,6 +376,10 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
     if crystal_id is not None:
         params["crystal"] = crystal_id
         match += " AND a.crystal = %(crystal)s"
+    if not text.strip():
+        # «Недавние» — записи людей и агентов; заметки Каталиста живут отдельно (спецификация 2026-12-15, раздел 3)
+        params["keeper"] = authorship.KEEPER_AGENT
+        match += f" AND {authorship.origin_sql('atom', 'a.id')} IS DISTINCT FROM %(keeper)s"
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
