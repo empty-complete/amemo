@@ -31,80 +31,160 @@ function serve() {
   return { calls };
 }
 
-async function chooseAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
-  await user.click(await screen.findByRole("button", { name: /Агент по умолчанию/ }));
+async function chooseProvider(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: /Провайдер/ }));
   await user.click(await screen.findByRole("option", { name }));
 }
 
-test("владелец выбирает агента и модель из списка провайдера, без ручного ввода", async () => {
+async function chooseModel(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(await screen.findByRole("button", { name: /Модель/ }));
+  await user.click(await screen.findByRole("option", { name: new RegExp(label) }));
+}
+
+test("выбор провайдера: значки, один OpenAI вместо двух, неустановленного нет", async () => {
+  const user = userEvent.setup();
+  serve();
+  await renderWithApp(<KeeperSettings />);
+  await user.click(await screen.findByRole("button", { name: /Провайдер/ }));
+  expect(screen.queryByRole("option", { name: "OpenCode" })).toBeNull(); // не установлен
+  expect(screen.queryByRole("option", { name: /ChatGPT|OpenAI API/ })).toBeNull();
+  const openai = await screen.findByRole("option", { name: "OpenAI" });
+  expect(openai.querySelector(".provmark[data-provider='openai'] svg")).not.toBeNull();
+  await user.click(openai);
+  const trigger = screen.getByRole("button", { name: /Провайдер/ });
+  expect(trigger).toHaveTextContent("OpenAI");
+  expect(trigger.querySelector(".provmark[data-provider='openai']")).not.toBeNull();
+});
+
+test("список моделей: имя и точная версия в одной строке, псевдонимы у модели, на которую они указывают", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
-  await user.click(await screen.findByRole("button", { name: /Агент по умолчанию/ }));
-  expect(screen.queryByRole("option", { name: "OpenCode" })).toBeNull(); // не установлен
-  // значок провайдера перед именем в списке
-  const chatgpt = await screen.findByRole("option", { name: "ChatGPT" });
-  expect(chatgpt.querySelector(".provmark[data-provider='chatgpt'] svg")).not.toBeNull();
-  await user.click(chatgpt);
-  // и в самом поле
-  const trigger = screen.getByRole("button", { name: /Агент по умолчанию/ });
-  expect(trigger).toHaveTextContent("ChatGPT");
-  expect(trigger.querySelector(".provmark[data-provider='chatgpt']")).not.toBeNull();
-  const model = await screen.findByRole("combobox", { name: "Модель" });
-  await waitFor(() =>
-    expect(within(model).getByRole("option", { name: "GPT-5.5 Codex" })).toBeInTheDocument(),
-  );
-  await user.selectOptions(model, "gpt-5.5-codex");
+  await chooseProvider(user, "Claude");
+  await user.click(await screen.findByRole("button", { name: /Модель/ }));
+  const opus = await screen.findByRole("option", { name: /Opus 5\.5/ });
+  expect(opus).toHaveTextContent("claude-opus-5-5");
+  expect(opus).toHaveTextContent("default, opus");
+  const fable = screen.getByRole("option", { name: /Fable 5\.2/ });
+  expect(fable).toHaveTextContent("claude-fable-5-2");
+  expect(fable).toHaveTextContent("fable");
+  await user.click(fable);
+  // сохраняется точный ID, и поле показывает его
   await waitFor(() =>
     expect(calls).toContainEqual({
       path: "/chat/agents",
-      body: { slot: "linker", profile: "codex:gpt-5.5-codex" },
+      body: { slot: "linker", profile: "claude-code:claude-fable-5-2", effort: null },
     }),
   );
+  expect(await screen.findByRole("button", { name: /Модель/ })).toHaveTextContent("claude-fable-5-2");
   expect(screen.queryByRole("textbox")).toBeNull();
-  const claude = screen.getByRole("region", { name: "Claude" });
-  expect(within(claude).getByText("owner@example.com · Max")).toBeInTheDocument();
-  expect(
-    within(screen.getByRole("region", { name: "OpenCode" })).getByText("Не установлен"),
-  ).toBeInTheDocument();
 });
 
-test("карточка провайдера: системный вход первым, ключ API добавляется отдельной учётной записью", async () => {
+test("усилие: только уровни модели, по умолчанию клиента отмечено, выбор уходит вместе с моделью", async () => {
+  const user = userEvent.setup();
+  const { calls } = serve();
+  await renderWithApp(<KeeperSettings />);
+  await chooseProvider(user, "OpenAI");
+  await chooseModel(user, "GPT-6\\.2-Sol");
+  const effort = await screen.findByRole("combobox", { name: "Усилие" });
+  await waitFor(() => expect(effort).toBeEnabled());
+  expect(within(effort).getByRole("option", { name: "По умолчанию: Низкое" })).toBeInTheDocument();
+  expect(
+    within(effort)
+      .getAllByRole("option")
+      .map((o) => o.getAttribute("value")),
+  ).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
+  await user.selectOptions(effort, "high");
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      path: "/chat/agents",
+      body: { slot: "linker", profile: "codex:gpt-6.2-sol", effort: "high" },
+    }),
+  );
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Усилие" })).toHaveValue("high"));
+});
+
+test("у модели без уровней усилия поля «Усилие» нет", async () => {
+  const user = userEvent.setup();
+  serve();
+  await renderWithApp(<KeeperSettings />);
+  await chooseProvider(user, "Claude");
+  await chooseModel(user, "Haiku 4\\.5");
+  await screen.findByText("claude-haiku-4-5-20251001");
+  expect(screen.queryByRole("combobox", { name: "Усилие" })).toBeNull();
+});
+
+test("список, который клиент не обновил, так и подписан", async () => {
+  const user = userEvent.setup();
+  serve();
+  server.use(
+    http.get("/api/v1/chat/providers/claude/models", () =>
+      HttpResponse.json({
+        provider: "claude",
+        client: "claude-code",
+        source: "fallback",
+        stale: true,
+        checked: "2026-12-14",
+        models: [
+          {
+            id: "claude-opus-5-5",
+            label: "Opus 5.5",
+            exact: true,
+            aliases: ["opus"],
+            efforts: ["low", "high"],
+            default_effort: null,
+          },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<KeeperSettings />);
+  await chooseProvider(user, "Claude");
+  expect(await screen.findByText("Список от 14 декабря 2026 г. не обновлён.")).toBeInTheDocument();
+});
+
+test("провайдер: значок, имя, одна строка; аккаунты строками, вход программы первым, поля — только после «Добавить аккаунт»", async () => {
   const user = userEvent.setup();
   serve();
   await renderWithApp(<KeeperSettings />);
   const claude = await screen.findByRole("region", { name: "Claude" });
-  expect(
-    within(claude).getByText("Claude Code: по подписке Claude или по ключу API Anthropic."),
-  ).toBeInTheDocument();
-  // the accounts are under «Ещё»
-  await user.click(within(claude).getByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Показать учётные записи" }));
-  const system = within(claude).getByText("Системный вход").closest("li") as HTMLElement;
-  expect(within(system).getByText("Активна")).toBeInTheDocument();
-  // у ChatGPT ключей API нет: «Добавить аккаунт или ключ» есть только там, где можно войти или добавить ключ
-  expect(
-    within(screen.getByRole("region", { name: "OpenCode" })).getByRole("button", {
-      name: "Добавить аккаунт или ключ",
-    }),
-  ).toBeDisabled();
-  await user.click(within(claude).getByRole("button", { name: "Добавить аккаунт или ключ" }));
+  expect(within(claude).getByText("Модели Anthropic через Claude Code.")).toBeInTheDocument();
+  const [first] = within(within(claude).getByRole("list", { name: "Аккаунты Claude" })).getAllByRole(
+    "listitem",
+  ) as [HTMLElement];
+  expect(first).toHaveTextContent("Вход Claude Code");
+  expect(first).toHaveTextContent("owner@example.com · Max");
+  expect(within(first).getByText("Активен")).toBeInTheDocument();
+  // OpenAI: вход Codex, ключи добавляются в тот же раздел
+  const openai = screen.getByRole("region", { name: "OpenAI" });
+  expect(within(openai).getByText("Вход Codex")).toBeInTheDocument();
+  expect(within(openai).getByRole("button", { name: "Добавить аккаунт" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /ChatGPT|OpenAI API/ })).toBeNull();
+  // программа не установлена: одна строка, без аккаунтов и без кнопки
+  const opencode = screen.getByRole("region", { name: "OpenCode" });
+  expect(within(opencode).getByText("Не установлен")).toBeInTheDocument();
+  expect(within(opencode).queryByRole("list")).toBeNull();
+  expect(within(opencode).queryByRole("button")).toBeNull();
+  // полей нет, пока их не попросили
+  expect(screen.queryByLabelText("Ключ API")).toBeNull();
+  await user.click(within(claude).getByRole("button", { name: "Добавить аккаунт" }));
   await user.type(within(claude).getByLabelText("Название"), "Рабочий");
   await user.type(within(claude).getByLabelText("Ключ API"), "sk-ant-test-key-1234");
   await user.click(within(claude).getByRole("button", { name: "Сохранить" }));
   const added = (await within(claude).findByText("Рабочий")).closest("li") as HTMLElement;
   expect(within(added).getByText("Ключ API …1234")).toBeInTheDocument();
-  expect(within(added).getByText("Активна")).toBeInTheDocument();
+  expect(within(added).getByText("Активен")).toBeInTheDocument();
+  expect(within(claude).queryByLabelText("Ключ API")).toBeNull();
   expect(screen.queryByText(/sk-ant-test-key/)).toBeNull();
-  // системный вход снова можно выбрать; удаление ключа возвращает его
-  const again = within(claude).getByText("Системный вход").closest("li") as HTMLElement;
+  // вход программы снова можно выбрать; удаление ключа возвращает его
+  const again = within(claude).getByText("Вход Claude Code").closest("li") as HTMLElement;
   expect(within(again).getByRole("button", { name: "Выбрать" })).toBeInTheDocument();
-  await user.click(within(claude).getByRole("button", { name: "Удалить «Рабочий»" }));
+  await user.click(within(claude).getByRole("button", { name: "Удалить аккаунт «Рабочий»" }));
   await waitFor(() => expect(within(claude).queryByText("Рабочий")).toBeNull());
-  expect(within(claude).getByText("Активна")).toBeInTheDocument();
+  expect(within(claude).getByText("Активен")).toBeInTheDocument();
 });
 
-test("без входа карточка так и говорит и даёт «Войти»: команда для терминала", async () => {
+test("без входа строка так и говорит и даёт «Войти»: команда для терминала", async () => {
   const user = userEvent.setup();
   serve();
   server.use(
@@ -128,34 +208,19 @@ test("без входа карточка так и говорит и даёт «
   await renderWithApp(<KeeperSettings />);
   const claude = await screen.findByRole("region", { name: "Claude" });
   expect(within(claude).getByText("Вход не выполнен")).toBeInTheDocument();
-  expect(within(claude).queryByText("Активна")).toBeNull();
-  // the first row action signs in while there is no sign-in
+  expect(within(claude).queryByText("Активен")).toBeNull();
   await user.click(within(claude).getByRole("button", { name: "Войти" }));
   expect(await within(claude).findByText("claude /login")).toBeInTheDocument();
-  await user.click(within(claude).getByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Показать учётные записи" }));
-  // пояснение — за «i», не строкой
-  expect(within(claude).getByRole("tooltip", { hidden: true })).toHaveTextContent("ANTHROPIC_API_KEY");
 });
 
-test("«Катализ может записывать своё» включено по умолчанию и выключается переключателем", async () => {
+test("«Катализ записывает свои заметки» включено по умолчанию и выключается переключателем", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
-  const writes = await screen.findByRole("switch", { name: "Катализ может записывать своё" });
+  const writes = await screen.findByRole("switch", { name: "Катализ записывает свои заметки" });
   expect(writes).toBeChecked();
   await user.click(writes);
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
-});
-
-test("Claude предлагает псевдонимы и говорит, что точная версия определится при сохранении", async () => {
-  const user = userEvent.setup();
-  serve();
-  await renderWithApp(<KeeperSettings />);
-  await chooseAgent(user, "Claude");
-  expect(await screen.findByRole("option", { name: "Opus" })).toBeInTheDocument();
-  // пояснение за «i»: текст в DOM, связан с кнопкой
-  expect(screen.getByText("Точная версия определится при сохранении.")).toHaveAttribute("role", "tooltip");
 });
 
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {
@@ -164,19 +229,21 @@ test("проверка другой моделью выключена по ум�
   await renderWithApp(<KeeperSettings />);
   const toggle = await screen.findByRole("switch", { name: "Проверять другой моделью" });
   expect(toggle).not.toBeChecked();
-  expect(screen.queryByRole("combobox", { name: "Агент для проверки" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Провайдер проверки/ })).toBeNull();
   await user.click(toggle);
   await waitFor(() =>
     expect(calls).toContainEqual({ path: "/maintenance", body: { independent_review: true } }),
   );
 });
 
-test("подписи не повторяют заголовки, «Обновить» — кнопка-значок", async () => {
+test("заголовки разделов, «Обновить аккаунты» — кнопка-значок с подсказкой", async () => {
   serve();
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByText("Агент и модель")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Агент и модель" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Проверка" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Аккаунты" })).toBeInTheDocument();
   expect(await screen.findByText("Включена")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Обновить" }).querySelector("svg")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Обновить аккаунты" }).querySelector("svg")).not.toBeNull();
 });
 
 test("фоновая работа, пауза и опечатки — переключатели в той же вкладке", async () => {
@@ -188,7 +255,7 @@ test("фоновая работа, пауза и опечатки — перек
   expect(await screen.findByText("Ждёт следующего прохода")).toBeInTheDocument();
   await user.click(screen.getByRole("switch", { name: "Пауза" }));
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { paused: true } }));
-  expect(screen.getByRole("switch", { name: "Исправлять опечатки и неясные места" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Исправлять опечатки" })).not.toBeChecked();
   expect(screen.queryByText(/Cowork|облачн/)).toBeNull();
 });
 
@@ -230,28 +297,23 @@ test("модель, которую служба не смогла запусти
     }),
   );
   await renderWithApp(<KeeperSettings />);
-  await chooseAgent(user, "Claude");
-  const model = await screen.findByRole("combobox", { name: "Модель" });
-  await waitFor(() => expect(within(model).getByRole("option", { name: "Opus" })).toBeInTheDocument());
-  await user.selectOptions(model, "opus");
-  const alert = await screen.findByText(/Не удалось проверить модель «Opus»/);
+  await chooseProvider(user, "Claude");
+  await chooseModel(user, "Opus 5\\.5");
+  const alert = await screen.findByText(/Модель «Opus 5\.5» не запустилась/);
   const box = alert.closest("[role='alert']") as HTMLElement;
   // выбор не сброшен к «Выберите модель»
-  expect(model).toHaveValue("opus");
-  expect(model).toHaveAttribute("aria-invalid", "true");
-  expect(box).toHaveTextContent("Агент не вошёл в аккаунт на компьютере, где работает amemo");
+  expect(screen.getByRole("button", { name: /Модель/ })).toHaveTextContent("claude-opus-5-5");
+  expect(box).toHaveTextContent("Агент не вошёл на компьютере службы.");
   expect(box).toHaveTextContent("не в WSL");
   expect(within(box).getByText("Not logged in · Please run /login")).toBeInTheDocument();
   expect(box).toHaveTextContent("код выхода 1");
-  // список моделей по-прежнему работает
-  expect(within(model).getByRole("option", { name: "Sonnet" })).toBeInTheDocument();
   await user.click(within(box).getByRole("button", { name: "Повторить" }));
-  await waitFor(() => expect(screen.queryByText(/Не удалось проверить модель/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/не запустилась/)).toBeNull());
   expect(calls.filter((c) => c.path === "/chat/agents")).toHaveLength(1); // первый ответ дал тестовый обработчик
   expect(tries).toBe(2);
 });
 
-test("строка Claude говорит, что вход из настроек Claude Code Катализу не достанется", async () => {
+test("строка Claude говорит, что ключ из настроек Claude Code не используется", async () => {
   serve();
   server.use(
     http.get("/api/v1/chat/providers", () =>
@@ -274,7 +336,6 @@ test("строка Claude говорит, что вход из настроек 
   await renderWithApp(<KeeperSettings />);
   const claude = await screen.findByRole("region", { name: "Claude" });
   expect(
-    within(claude).getByText("Вход не выполнен: ключ из настроек Claude Code Катализ не использует"),
+    within(claude).getByText("Ключ из настроек Claude Code не используется. Войдите в Claude Code."),
   ).toBeInTheDocument();
-  expect(within(claude).queryByText("Ключ API")).toBeNull();
 });

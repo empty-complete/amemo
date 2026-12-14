@@ -12,7 +12,7 @@ test("a known provider gets its own file from assets/providers, an unknown one t
 });
 
 test("a single-colour brand mark has its dark-theme variant or follows the text colour", () => {
-  const { container } = render(<ProviderMark id="chatgpt" />);
+  const { container } = render(<ProviderMark id="openai" />);
   expect(container.querySelector(".provmark__art--light svg")).not.toBeNull();
   expect(container.querySelector(".provmark__art--dark svg")).not.toBeNull();
   const { container: oc } = render(<ProviderMark id="opencode" size={20} />);
@@ -21,7 +21,7 @@ test("a single-colour brand mark has its dark-theme variant or follows the text 
 
 test("the provider of a model author comes from the agent name; otherwise no mark", () => {
   expect(providerOfAgent("model:claude-code")).toBe("claude");
-  expect(providerOfAgent("model:codex")).toBe("chatgpt");
+  expect(providerOfAgent("model:codex")).toBe("openai");
   expect(providerOfAgent("model:codex-api")).toBe("openai");
   expect(providerOfAgent("model:opencode")).toBe("opencode");
   expect(providerOfAgent("model:keeper")).toBeNull();

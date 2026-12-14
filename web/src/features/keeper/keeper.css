@@ -39,26 +39,28 @@
   align-items: center;
   justify-content: space-between;
 }
-.keeper-set__pick {
+.kcard > .settings__row {
   grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+}
+.keeper-set .settings__ctl > .agentsel,
+.keeper-set .settings__ctl > select {
+  flex: 1 1 0;
+}
+.keeper-set__stale {
+  grid-column: 1 / -1;
 }
 .kprov {
   gap: var(--s-2xs);
 }
 .kprov__row {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto auto;
-  grid-template-areas: "mark names state acts";
+  grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--s-sm);
   min-width: 0;
 }
-.kprov__row > .provmark {
-  grid-area: mark;
-}
 .kprov__names {
   display: grid;
-  grid-area: names;
   min-width: 0;
 }
 .kprov__names h4 {
@@ -72,48 +74,10 @@
   text-overflow: ellipsis;
 }
 .kprov__names .kprov__desc {
-  overflow: hidden;
   line-height: 18px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.kprov__state {
-  grid-area: state;
-  max-width: 16rem;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.kprov__acts {
-  display: flex;
-  grid-area: acts;
-  gap: var(--s-2xs);
-}
-@media (max-width: 40rem) {
-  /* a phone: the actions go to «Ещё», the description wraps and the sign-in state stays under it */
-  .kprov__row {
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    grid-template-areas: "mark names acts" ". state .";
-  }
-  .kprov__names .kprov__desc {
-    white-space: normal;
-  }
-  .kprov__state {
-    max-width: none;
-    white-space: normal;
-  }
-  .kprov__wide {
-    display: none;
-  }
 }
 .keeper-set__head > h3 {
   margin: 0;
-}
-.keeper-set__head > span {
-  display: flex;
 }
 .kprov__desc,
 .kacc__line,
@@ -132,6 +96,12 @@
 .kacc {
   padding: var(--s-2xs) 0;
   font-size: var(--t-label);
+}
+.kacc__name {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
 }
 .kacc__main,
 .kprov__add {
@@ -244,4 +214,33 @@
 .keeper-set__said code {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* выбор модели: имя, псевдонимы, которые указывают на неё сейчас, и точный ID */
+.modelsel__id {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.agentsel__value .modelsel__id {
+  margin-inline-start: auto;
+}
+.modelsel__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.modelsel__item .modelsel__id {
+  margin-inline-start: auto;
+  padding-inline-start: var(--s-sm);
+}
+.modelsel__alias {
+  padding: 0 var(--s-2xs);
+  border-radius: 4px;
+  background: var(--press);
+  color: var(--press-ink);
+  font-size: var(--t-meta);
+}
+.modelsel__menu {
+  min-width: var(--trigger-width);
 }

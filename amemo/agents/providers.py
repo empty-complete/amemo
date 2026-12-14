@@ -1,18 +1,28 @@
 """Agent providers for the keeper, like Orca's Settings → Agents (plan 2026-12-08-amemo-keeper-agents, Task 5):
 which CLIs are installed, whether the owner is signed in, and which models the connected account offers.
 
-Every probe is bounded and sends no prompt, except exact(): saving a Claude alias runs one minimal turn to read the
-exact ID from modelUsage. Model IDs come from the provider, never from free text. Checked 2026-12-08:
-* Claude Code — `claude --setting-sources= auth status` (JSON, exit 1 when signed out; email and subscriptionType when
-  signed in), run without ANTHROPIC_API_KEY (agents.accounts.claude_env). There is no model listing command, and
-  `claude models` is taken as a prompt. With the owner's API-key account: GET /v1/models; otherwise the aliases.
+One provider per company; how the owner signs in is an account of that provider (agents.accounts): Claude — the
+Claude Code sign-in or an Anthropic API key; OpenAI — the Codex sign-in or an OpenAI API key. The OpenAI client at run
+time follows the active account: codex (sign-in) or codex-api (key).
+
+Every probe is bounded and sends no prompt. Model IDs come from the client or the provider, never from free text.
+Checked 2026-12-14:
+* Claude Code 2.1.330 — `claude --setting-sources= auth status` (JSON, exit 1 when signed out). Models: the client's
+  own list from its initialize handshake (`--input-format stream-json`, control request `initialize`; the answer is
+  SDKControlInitializeResponse.models of the Agent SDK reference, code.claude.com/docs/en/agent-sdk/typescript:
+  value, resolvedModel, displayName, supportedEffortLevels). No model turn runs. When the client does not answer:
+  GET /v1/models with the owner's API-key account, else models-fallback.json (marked stale). Effort: `--effort`.
   Вход проверяется так же, как его увидит ход без окна: без ANTHROPIC_API_KEY и без собственных настроек Claude Code
   (--setting-sources=). Ключ, который дают только эти настройки (блок env или apiKeyHelper — apiKeySource в
   `auth status` без --setting-sources), или ANTHROPIC_API_KEY службы — не этот вход: строка — signed_out с note
   (settings_key, env_key).
-* Codex — `codex login status` (text on stdout or stderr), `codex debug models` (JSON catalogue of the account).
-* OpenAI API — GET /v1/models with OPENAI_API_KEY (the codex-api client).
-* OpenCode — `opencode models`: one provider/model per line.
+* Codex 0.174 — `codex login status`; `codex debug models` (JSON catalogue of the account: slug, display_name,
+  supported_reasoning_levels, default_reasoning_level). Effort: `-c model_reasoning_effort=…`
+  (developers.openai.com/codex/config-reference).
+* OpenAI with an API-key account — GET /v1/models (the codex-api client); effort levels from the Codex catalogue
+  when Codex lists the same model.
+* OpenCode — `opencode models`: one provider/model per line. OpenCode documents no listing of a model's variants
+  (opencode.ai/docs/models: `provider/model#variant`), so it has no effort control here.
 * Antigravity — `agy` has no flag to pass an MCP config, restrict tools or ignore user settings. It is listed only
   when amemo has an executor for it and `agy help` names every flag in help_flags.
 """
@@ -39,7 +49,11 @@ log = logging.getLogger("amemo.agents")
 TIMEOUT = 15
 CHECK_TIMEOUT = 60                            # секунд на один ход без окна в exact()
 TTL = 600                                     # seconds a model list or an account state is reused
-ALIASES = (("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"))
+# псевдонимы Claude Code (code.claude.com/docs/en/model-config, «Model aliases»): сохраняется только точный ID
+ALIASES = ("default", "best", "fable", "opus", "sonnet", "haiku")
+EFFORT = re.compile(r"[a-z]{2,16}")
+FALLBACK = Path(__file__).with_name("models-fallback.json")
+INIT_ID = "amemo-models"
 OPENAI_TEXT = re.compile(r"^(?:gpt-|o[0-9])")
 OPENAI_SKIP = ("audio", "realtime", "tts", "transcribe", "image", "search", "embedding", "moderation")
 
@@ -62,8 +76,7 @@ class Provider:
 
 REGISTRY = (
     Provider("claude", "Claude", "claude-code", "claude"),
-    Provider("chatgpt", "ChatGPT", "codex", "codex"),
-    Provider("openai", "OpenAI API", "codex-api", "codex"),
+    Provider("openai", "OpenAI", "codex", "codex"),
     Provider("opencode", "OpenCode", "opencode", "opencode"),
     Provider("antigravity", "Antigravity", "antigravity", "agy", always=False,
              help_flags=("--print", "--model", "--output-format", "--mcp-config", "--allowed-tools")),
@@ -133,8 +146,6 @@ def _listed(p: Provider, env) -> bool:
 def _account(p: Provider, env) -> dict:
     if _which(p, env) is None:
         return {"state": "missing", "label": None}
-    if p.client == "codex-api":
-        return {"state": "api_key" if env.get("OPENAI_API_KEY", "").strip() else "signed_out", "label": None}
     if p.client == "claude-code":
         # ход без окна идёт с --setting-sources=, и проверка входа — тоже
         code, out, _ = _probe(p, ["--setting-sources=", "auth", "status"], env)
@@ -205,28 +216,104 @@ def _exact(model_id: str, client: str) -> bool:
     return True
 
 
+def _model(model_id: str, label: str | None = None, *, aliases=(), efforts=(), default_effort=None) -> dict:
+    """Одна строка списка: точный ID, имя, псевдонимы, которые сейчас указывают на неё, и уровни усилия."""
+    return {"id": model_id, "label": label or model_id, "exact": True, "aliases": list(aliases),
+            "efforts": [e for e in efforts if isinstance(e, str) and EFFORT.fullmatch(e)],
+            "default_effort": default_effort if isinstance(default_effort, str) and default_effort in efforts else None}
+
+
+def _claude_init(p: Provider, env, timeout: float = TIMEOUT) -> list | None:
+    """Список моделей, который Claude Code отдаёт при рукопожатии initialize, без хода модели; None — не ответил."""
+    from .chat import _client_env
+
+    child = _client_env(env, p.client)
+    request = json.dumps({"type": "control_request", "request_id": INIT_ID, "request": {"subtype": "initialize"}})
+    with tempfile.TemporaryDirectory(prefix="amemo-probe-") as tmp:
+        argv = executors.claude_init_argv(_which(p, env) or p.executable,
+                                          mcp_config=executors.empty_mcp_config(Path(tmp)))
+        try:
+            res = subprocess.run(executors.command_line(argv, child), env=child, cwd=tmp,
+                                 input=(request + "\n").encode(), capture_output=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            return None
+    for line in res.stdout.decode("utf-8", "replace").splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        answer = event.get("response") if isinstance(event, dict) and event.get("type") == "control_response" else None
+        if (isinstance(answer, dict) and answer.get("subtype") == "success"
+                and answer.get("request_id", INIT_ID) == INIT_ID):
+            models = (answer.get("response") or {}).get("models")
+            return models if isinstance(models, list) else None
+    return None
+
+
+def _claude_entries(raw: list) -> list[dict]:
+    """Строки initialize, сведённые к точным ID: у каждого точного ID — его имя, псевдонимы и уровни усилия."""
+    out: dict[str, dict] = {}
+    for m in raw:
+        if not isinstance(m, dict) or not isinstance(m.get("value"), str):
+            continue
+        value = m["value"]
+        model_id = m.get("resolvedModel") if isinstance(m.get("resolvedModel"), str) else value
+        if not _exact(model_id, "claude-code"):
+            continue                       # [1m] и прочие варианты одной модели
+        levels = m.get("supportedEffortLevels") if m.get("supportsEffort") else None
+        entry = out.setdefault(model_id, _model(model_id, efforts=levels if isinstance(levels, list) else ()))
+        if value != model_id:
+            entry["aliases"].append(value)
+        name = m.get("displayName")
+        if isinstance(name, str) and name and value != "default" and (entry["label"] == model_id or value == model_id):
+            entry["label"] = name
+    return list(out.values())
+
+
+def _fallback(provider: str) -> dict:
+    data = json.loads(FALLBACK.read_text(encoding="utf-8"))
+    models = [_model(m["id"], m["label"], aliases=m.get("aliases", ()), efforts=m.get("efforts", ()))
+              for m in data[provider]]
+    return {"source": "fallback", "stale": True, "checked": data["checked"], "models": models}
+
+
 def _claude(p: Provider, env) -> dict:
+    raw = _claude_init(p, env)
+    if raw is not None:
+        models = _claude_entries(raw)
+        if models:
+            return {"source": "cli", "models": models}
     # only the key of an API-key account the owner chose; an ANTHROPIC_API_KEY of the service is not Claude Code's
     key = env.get(accounts.CLAUDE_KEY, "").strip()
     if not key:
-        return {"source": "aliases", "models": [{"id": a, "label": label, "exact": False} for a, label in ALIASES]}
+        return _fallback("claude")
     data = _http_json("https://api.anthropic.com/v1/models?limit=1000",
                       {"x-api-key": key, "anthropic-version": "2023-06-01"})
-    models = [{"id": m["id"], "label": m.get("display_name") or m["id"], "exact": True}
+    models = [_model(m["id"], m.get("display_name"))
               for m in data.get("data", []) if isinstance(m, dict) and _exact(m.get("id"), "claude-code")]
     return {"source": "api", "models": models}
 
 
-def _codex(p: Provider, env) -> dict:
+def _codex_catalogue(p: Provider, env) -> list | None:
     code, out, _ = _probe(p, ["debug", "models"], env)
     try:
         catalogue = json.loads(out)["models"] if code == 0 else None
     except (ValueError, KeyError, TypeError):
         catalogue = None
-    if not isinstance(catalogue, list):
+    return catalogue if isinstance(catalogue, list) else None
+
+
+def _codex_entry(m: dict, model_id: str | None = None) -> dict:
+    levels = [r.get("effort") for r in m.get("supported_reasoning_levels") or () if isinstance(r, dict)]
+    return _model(model_id or m["slug"], m.get("display_name"), efforts=levels,
+                  default_effort=m.get("default_reasoning_level"))
+
+
+def _codex(p: Provider, env) -> dict:
+    catalogue = _codex_catalogue(p, env)
+    if catalogue is None:
         raise ProviderError(503, "models_unavailable", "Codex did not list its models")
-    models = [{"id": m["slug"], "label": m.get("display_name") or m["slug"], "exact": True}
-              for m in catalogue if isinstance(m, dict) and m.get("visibility", "list") == "list"
+    models = [_codex_entry(m) for m in catalogue if isinstance(m, dict) and m.get("visibility", "list") == "list"
               and _exact(m.get("slug"), "codex")]
     return {"source": "cli", "models": models}
 
@@ -234,12 +321,14 @@ def _codex(p: Provider, env) -> dict:
 def _openai(p: Provider, env) -> dict:
     key = env.get("OPENAI_API_KEY", "").strip()
     if not key:
-        raise ProviderError(409, "auth_required", "set OPENAI_API_KEY for the amemo service")
+        raise ProviderError(409, "auth_required", "add an OpenAI API key account")
     data = _http_json("https://api.openai.com/v1/models", {"Authorization": "Bearer " + key})
     ids = sorted(m["id"] for m in data.get("data", []) if isinstance(m, dict) and isinstance(m.get("id"), str)
                  and OPENAI_TEXT.match(m["id"]) and not any(s in m["id"] for s in OPENAI_SKIP)
                  and _exact(m["id"], "codex-api"))
-    return {"source": "api", "models": [{"id": i, "label": i, "exact": True} for i in ids]}
+    # уровни усилия знает каталог Codex; ключ API их не называет
+    known = {m.get("slug"): m for m in (_codex_catalogue(p, env) or ()) if isinstance(m, dict)}
+    return {"source": "api", "models": [_codex_entry(known[i], i) if i in known else _model(i) for i in ids]}
 
 
 def _opencode(p: Provider, env) -> dict:
@@ -247,20 +336,41 @@ def _opencode(p: Provider, env) -> dict:
     if code != 0:
         raise ProviderError(503, "models_unavailable", "OpenCode did not list its models")
     ids = [line.strip() for line in out.splitlines() if _exact(line.strip(), "opencode")]
-    return {"source": "cli", "models": [{"id": i, "label": i, "exact": True} for i in ids]}
+    return {"source": "cli", "models": [_model(i) for i in ids]}
 
 
 LISTERS = {"claude-code": _claude, "codex": _codex, "codex-api": _openai, "opencode": _opencode}
 
 
+def client(provider_id: str, env) -> str | None:
+    """Клиент, которым провайдер работает сейчас: у OpenAI он следует активной учётной записи."""
+    p = BY_ID.get(provider_id)
+    if p is None:
+        return None
+    return accounts.openai_client(env) if p.id == "openai" else p.client
+
+
 def models(provider_id: str, env, *, refresh: bool = False) -> dict:
-    """ProviderModels of one listed, installed provider; cached for TTL seconds unless refresh."""
+    """ProviderModels of one listed, installed provider; cached for TTL seconds unless refresh. stale — the client
+    gave no list, and the list is the dated fallback file."""
     p = BY_ID.get(provider_id)
     if p is None or p.client not in LISTERS or not _listed(p, env):
         raise ProviderError(404, "not_found", "unknown agent provider")
     if _which(p, env) is None:
         raise ProviderError(409, "executor_missing", f"{p.name} is not installed on the service computer")
-    return _cached(("models", p.id), refresh, lambda: {"provider": p.id, **LISTERS[p.client](p, env)})
+    kind = client(p.id, env)
+    return _cached(("models", p.id, kind), refresh,
+                   lambda: {"provider": p.id, "client": kind, "stale": False, "checked": None, **LISTERS[kind](p, env)})
+
+
+def efforts(client_name: str, model_id: str) -> list[str] | None:
+    """Уровни усилия модели по последнему списку провайдера в кэше; None — списка нет, проверить нечем."""
+    for (kind, *rest), (_at, value) in list(_cache.items()):
+        if kind == "models" and rest and rest[-1] == client_name:
+            for m in value.get("models", ()):
+                if m["id"] == model_id:
+                    return m["efforts"]
+    return None
 
 
 CLIENT_NAMES = {"claude-code": "Claude Code", "codex": "Codex", "codex-api": "Codex", "opencode": "OpenCode"}
@@ -328,18 +438,24 @@ def failure(res, client: str, model: str, child_env, env) -> ProviderError:
     return ProviderError(503, code, text, **extra)
 
 
-def exact(client: str, model: str, env) -> str:
-    """The model ID to store. Provider IDs are exact already. A Claude alias (opus, sonnet, haiku) becomes the exact
-    ID that one minimal headless turn reports in modelUsage; anything else is refused. Неудачный ход — failure():
+def exact(client: str, model: str, env, effort: str | None = None) -> str:
+    """The model ID to store. Provider IDs are exact already. A Claude alias (opus, fable, …) becomes the exact ID
+    the client names for it in its initialize answer, without a model turn. Only a client that does not answer runs
+    one minimal headless turn and reads the ID from modelUsage. Anything else is refused. Неудачный ход — failure():
     почему и что сказал клиент."""
-    if client != "claude-code" or model not in dict(ALIASES):
+    if client != "claude-code" or model not in ALIASES:
         return model
+    raw = _claude_init(BY_ID["claude"], env, timeout=min(TIMEOUT, CHECK_TIMEOUT))
+    named = [m["id"] for m in _claude_entries(raw or []) if model in m["aliases"]]
+    if len(named) == 1:
+        return named[0]
     from .chat import _client_env
 
     child = _client_env(env, client)
     claude = shutil.which("claude", path=executors._path_of(child)) or "claude"
     with tempfile.TemporaryDirectory(prefix="amemo-alias-") as tmp:
-        cmd = executors.claude_turn_argv(claude, model=model, mcp_config=executors.empty_mcp_config(Path(tmp)))
+        cmd = executors.claude_turn_argv(claude, model=model, mcp_config=executors.empty_mcp_config(Path(tmp)),
+                                         effort=effort)
         res = executors.spawn(cmd, env=child, timeout=CHECK_TIMEOUT, cwd=tmp,
                               input_text="Reply with the single word OK.")
     if res.state != "done":
@@ -358,7 +474,7 @@ def exact(client: str, model: str, env) -> str:
     return names[0]
 
 
-LOGIN = {"claude": ("claude", "/login"), "chatgpt": ("codex", "login"), "opencode": ("opencode", "auth", "login")}
+LOGIN = {"claude": ("claude", "/login"), "openai": ("codex", "login"), "opencode": ("opencode", "auth", "login")}
 
 
 def login(provider_id: str, env, *, windows: bool | None = None, popen=None) -> dict:
