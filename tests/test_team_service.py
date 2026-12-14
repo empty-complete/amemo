@@ -425,10 +425,11 @@ def test_refusal_book_counts_what_it_does_not_write():
     book = access.RefusalBook(clock=lambda: now[0])
     assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 0}
     assert book.admit("203.0.113.1", "sign_in_refused") is None
-    assert book.admit("2001:db8::1", "join_refused") is not None
+    # следующая записанная строка несёт число пропущенных до неё
+    assert book.admit("2001:db8::1", "join_refused") == {"window_s": 600, "suppressed_before": 1}
     assert book.admit("2001:db8::2", "join_refused") is None              # та же сеть /64
     now[0] = 601.0
-    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 2}
+    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 1}
 
 
 def test_old_refusal_rows_are_pruned_but_never_joins_or_roles(kb, world):
