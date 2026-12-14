@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export3.dtd">
+<en-export export-date="20241201T100000Z" application="Evernote" version="10.0">
+  <note>
+    <title>Снеговая нагрузка</title>
+    <content><![CDATA[<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><h1>Снеговая нагрузка</h1><div>Расчёт по <b>СП 20.13330</b> для <i>кровли</i>&nbsp;корпуса А.</div><div><en-todo checked="true"/>Собрать нагрузки<br/><en-todo checked="false"/>Проверить мешки</div><ul><li>район III</li><li>уклон 5°<ul><li>без снегозадержания</li></ul></li></ul><table><tr><td><b>Участок</b></td><td>Нагрузка, кПа</td></tr><tr><td>А</td><td>1,5</td></tr><tr><td>Б</td><td>2,1</td></tr></table><div>Схема:</div><en-media type="image/png" hash="bbd72b6e4b1c07e7e390134197e5c16e"/><div>Отчёт: <en-media type="application/pdf" hash="4f753d0cdbf4207a8de5f90fb9a80e0d"/></div><div>См. <a href="evernote:///view/123/s1/aaaa-1111/aaaa-1111/">Список покупок</a>, <a href="evernote:///view/123/s1/bbbb-2222/bbbb-2222/">Ветровая нагрузка</a> и <a href="evernote:///view/123/s1/cccc-3333/cccc-3333/">Старая заметка</a>.</div><pre>q = mu * s0
+q = 1.5</pre><div>Источник: <a href="https://example.org/sp20">СП 20</a></div></en-note>]]></content>
+    <created>20240115T093000Z</created>
+    <updated>20240301T120000Z</updated>
+    <tag>снег</tag>
+    <tag>расчёт</tag>
+    <note-attributes><author>Анна Петрова</author><source-url>https://example.org/sp20</source-url><source>web.clip</source></note-attributes>
+    <resource>
+      <data encoding="base64">
+iVBORw0KGgpmaXh0dXJlOiB3aW5kIHNjaGVtZQABAgMEBQYHCAkKCwwNDg8=
+      </data>
+      <mime>image/png</mime>
+      <width>16</width><height>16</height>
+      <resource-attributes><file-name>схема.png</file-name></resource-attributes>
+    </resource>
+    <resource>
+      <data encoding="base64">
+JVBERi0xLjQKJSBhbWVtbyBldmVybm90ZSBmaXh0dXJlCjEgMCBvYmogPDwgPj4gZW5kb2JqCnRy
+YWlsZXIgPDwgPj4KJSVFT0YK
+      </data>
+      <mime>application/pdf</mime>
+      <width>16</width><height>16</height>
+      <resource-attributes><file-name>отчёт.pdf</file-name></resource-attributes>
+    </resource>
+    <resource>
+      <data encoding="base64">
+0KfQtdGA0L3QvtCy0LjQuiDRgNCw0YHRh9GR0YLQsCwg0L3QsCDQutC+0YLQvtGA0YvQuSDQt9Cw
+0LzQtdGC0LrQsCDQvdC1INGB0YHRi9C70LDQtdGC0YHRjy4K
+      </data>
+      <mime>text/plain</mime>
+      <width>16</width><height>16</height>
+      <resource-attributes><file-name>черновик.txt</file-name></resource-attributes>
+    </resource>
+  </note>
+  <note>
+    <title>Ветровая нагрузка</title>
+    <content><![CDATA[<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Пароль от расчётной программы:</div><en-crypt hint="как обычно" cipher="AES" length="128">RU5DUllQVEVEIFRFWFQ=</en-crypt><div>Остальное — в отчёте.</div></en-note>]]></content>
+    <created>20240116T080000Z</created>
+    <tag>ветер</tag>
+    <note-attributes><reminder-order>1704067200000</reminder-order><reminder-time>20240201T090000Z</reminder-time></note-attributes>
+  </note>
+  <note>
+    <title>Без названия</title>
+    <content><![CDATA[<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Первая заметка без названия.</div></en-note>]]></content>
+    <created>20240117T100000Z</created>
+    <note-attributes></note-attributes>
+  </note>
+  <note>
+    <title>Без названия</title>
+    <content><![CDATA[<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd"><en-note><div>Вторая, созданная в ту же секунду.</div></en-note>]]></content>
+    <created>20240117T100000Z</created>
+    <note-attributes></note-attributes>
+  </note>
+</en-export>
