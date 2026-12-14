@@ -279,7 +279,7 @@
 
 ```diff
 diff --git a/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md b/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md
-index 7e87aad..69e1f5b 100644
+index 7e87aad..fa2cdcd 100644
 --- a/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md
 +++ b/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md
 @@ -35,7 +35,7 @@
@@ -291,13 +291,15 @@ index 7e87aad..69e1f5b 100644
  | `access_log` | вход по приглашению, выдача и отзыв токена, смена роли, исключение, отказы во входе |
  
  Роли:
-@@ -53,9 +53,18 @@
+@@ -53,9 +53,20 @@
  - Исключённый участник теряет доступ сразу: его токены отзываются. Его записи остаются, с его именем.
  - Токен принадлежит человеку. Модель участника пишет по тому же токену с заголовком `X-Amemo-Agent`; в пакете
    остаются и модель, и человек. Записи модели, как и сейчас, черновики до проверки человеком.
 +- Имена `model:amemo-…` (агенты самой программы — их пакеты без человека) и `model:member.…` в заголовке участнику
 +  недоступны (400 `bad_agent`): пакет участника всегда несёт его человека. Модель участника без заголовка на `/mcp` —
-+  `model:member.<имя агента участника>`; у разных участников эти имена разные.
++  `model:member.<имя агента участника>`; у разных участников эти имена разные. Явное имя модели принадлежит участнику,
++  который первым им воспользовался (`member_model`): модель другого участника с тем же именем получает 409
++  `model_taken` — захваты задач и пунктов проверки привязаны к имени агента и не переходят к чужой модели.
 +- Раскладывать по папкам — переносить записи в существующие папки. Перенос в несуществующий путь создаёт папку, поэтому
 +  на сервере команды так может только администратор.
  - Токен проверяется по базе при каждом запросе (с коротким кэшем), поэтому отзыв действует без перезапуска.
@@ -310,7 +312,7 @@ index 7e87aad..69e1f5b 100644
  
  ## Приглашение
  
-@@ -72,6 +81,25 @@
+@@ -72,6 +83,25 @@
  Идентификатор человека рождается у человека; сервер выдаёт его, только если участник пришёл без него
  (решение подпроекта 2).
  
@@ -336,15 +338,16 @@ index 7e87aad..69e1f5b 100644
  ## Что получает участник после этого подпроекта
  
  - Веб-интерфейс сервера в браузере: вход по токену, вся работа с командным кристаллом.
-@@ -92,11 +120,18 @@ amemo.
+@@ -92,11 +122,19 @@ amemo.
  
  ## Защита
  
 -- Ограничение частоты: отказы во входе и попытки принять приглашение считаются по адресу; после порога — задержка
 -  и ответ 429.
 +- Ограничение частоты: отказы во входе и отказы в приглашении считаются по адресу клиента (IPv6 — по сети /64);
-+  после порога — ответ 429 с `Retry-After`. Верный токен проверяется раньше порога и не блокируется никогда;
-+  удачный вход по приглашению не считается.
++  после порога — ответ 429 с `Retry-After`. Верный токен и верный код приглашения проверяются раньше порога и не
++  блокируются никогда; удачный вход по приглашению не считается. Сверх порога любой отказ в приглашении (неверный,
++  неизвестный, истёкший, использованный код, занятый идентификатор) получает один и тот же 429.
  - Код приглашения и токен — случайные 256 бит; в базе только хэши.
  - Запуск на сетевом адресе без HTTPS-адреса в `public_url` в режиме команды запрещён.
 -- Отказы и действия с доступом пишутся в `access_log`; администратор видит его.
@@ -358,7 +361,7 @@ index 7e87aad..69e1f5b 100644
  - Резервная копия сервера содержит таблицы доступа; токены в ней — только хэшами.
  
  ## API и CLI
-@@ -106,14 +141,18 @@ amemo.
+@@ -106,14 +144,18 @@ amemo.
  - `POST /join` — код, имя, идентификатор человека (если есть), название устройства → токен, участник, кристалл.
  - `GET /team/members`, `PATCH /team/members/{uid}` (роль), `DELETE /team/members/{uid}`.
  - `GET /team/invitations`, `POST /team/invitations`, `DELETE /team/invitations/{id}`.
@@ -399,7 +402,7 @@ gh pr checks --watch
 
 ```diff
 diff --git a/tests/test_db.py b/tests/test_db.py
-index 23e9a6e..669104a 100644
+index 23e9a6e..c03235c 100644
 --- a/tests/test_db.py
 +++ b/tests/test_db.py
 @@ -18,7 +18,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
@@ -408,7 +411,7 @@ index 23e9a6e..669104a 100644
                "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
 -              "0031_person.sql", "0032_crystal.sql"]
 +              "0031_person.sql", "0032_crystal.sql", "0033_team.sql",
-+              "0034_access_log_refusals.sql"]
++              "0034_access_log_refusals.sql", "0035_member_model.sql"]
  
  
  def test_migration_files_are_listed():
@@ -1431,6 +1434,16 @@ def access_log(conn: psycopg.Connection, *, limit=None, before=None) -> dict:
                          "person": str(r[4]) if r[4] else None, "address": r[5], "detail": r[6]} for r in rows]}
 
 
+def claim_model(conn: psycopg.Connection, person: uuid.UUID, agent: str) -> uuid.UUID:
+    """Чьё явное имя модели agent: первый участник, который им воспользовался, — и есть владелец (member_model).
+    Возвращает uid владельца; не совпал с person — имя занято другим участником."""
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        conn.execute("INSERT INTO member_model (agent, person) VALUES (%s, %s) ON CONFLICT (agent) DO NOTHING",
+                     (agent, person))
+        return conn.execute("SELECT person FROM member_model WHERE agent = %s", (agent,)).fetchone()[0]
+
+
 REFUSALS = ("sign_in_refused", "join_refused")
 REFUSAL_DAYS = 30             # строки отказов старше — удаляются
 REFUSAL_KEEP = 20_000         # и не больше стольких последних строк отказов
@@ -2092,8 +2105,13 @@ def test_join_refusals_are_limited_per_address_and_successes_are_not(server_, wo
         assert client.post(f"{V1}/join", json={"code": "nope", "name": "Eve"}).status_code == 403
     probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
     assert probe.status_code == 409
-    blocked = client.post(f"{V1}/join", json={"code": taken, "name": "Eve"})
-    assert blocked.status_code == 429 and "retry-after" in blocked.headers
+    blocked = [client.post(f"{V1}/join", json={"code": code, "name": "Eve"}) for code in ("nope", "x" * 64)]
+    assert {(r.status_code, r.text) for r in blocked} == {(429, blocked[0].text)}     # неотличимы между собой
+    assert "retry-after" in blocked[0].headers
+    probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
+    assert probe.status_code == 429                                  # перебор uid — тоже под порогом
+    # верный код с того же адреса проходит: порог считает только отказы и проверяется после кода
+    assert client.post(f"{V1}/join", json={"code": taken, "name": "Eve"}).status_code == 201
 
 
 def _proxied(base, peer: str = "172.30.0.2"):
@@ -2142,10 +2160,11 @@ def test_refusal_book_counts_what_it_does_not_write():
     book = access.RefusalBook(clock=lambda: now[0])
     assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 0}
     assert book.admit("203.0.113.1", "sign_in_refused") is None
-    assert book.admit("2001:db8::1", "join_refused") is not None
+    # следующая записанная строка несёт число пропущенных до неё
+    assert book.admit("2001:db8::1", "join_refused") == {"window_s": 600, "suppressed_before": 1}
     assert book.admit("2001:db8::2", "join_refused") is None              # та же сеть /64
     now[0] = 601.0
-    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 2}
+    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 1}
 
 
 def test_old_refusal_rows_are_pruned_but_never_joins_or_roles(kb, world):
@@ -2367,6 +2386,29 @@ def test_a_member_does_not_create_folders_by_moving(server_, world, kb):
     assert again.status_code == 200
     assert client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая"},
                         headers=auth(world, "member")).status_code == 200        # в существующую — можно
+
+
+def test_two_members_cannot_share_an_explicit_model_name(server_, world, kb):
+    """Явное имя модели принадлежит первому участнику, который им воспользовался: модель другого участника с тем же
+    именем получает 409 model_taken на HTTP и /mcp и не трогает захваты первого (они привязаны к имени агента)."""
+    client = server_()
+    mine = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    theirs = auth(world, "admin", **{"X-Amemo-Agent": "model:claude"})
+    first = client.post(f"{V1}/submit", json=batch(fact()), headers=mine)
+    assert first.status_code == 200, first.text
+    for response in (client.post(f"{V1}/submit", json=batch(fact("@y", label="Анкер М24 ставят в бетон")),
+                                 headers=theirs),
+                     client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **theirs})):
+        assert response.status_code == 409 and response.json()["code"] == "model_taken", response.text
+    sid = _mcp_session(client, mine)                                 # своему участнику имя по-прежнему доступно
+    claim = _call_tool(client, mine, sid, "amemo_review_claim", {}).json()["result"]
+    assert not claim.get("isError"), claim
+    other = auth(world, "admin", **{"X-Amemo-Agent": "model:claude-admin"})
+    assert client.post(f"{V1}/submit", json=batch(fact("@z", label="Анкер М30 ставят в бетон")),
+                       headers=other).status_code == 200
+    owners = dict(kb.execute("SELECT agent, person FROM member_model").fetchall())
+    assert owners == {"model:claude": uuid.UUID(world["member"]["uid"]),
+                      "model:claude-admin": uuid.UUID(world["admin"]["uid"])}
 ```
 
 `tests/test_service_core.py` — файл токенов теперь читается при запуске; `tests/test_service_contract.py` — `GET /join` вне контракта:
@@ -2644,6 +2686,18 @@ def team_model(header: str | None, principal: team.Principal, *, default: bool) 
     return model
 
 
+def model_owner(conn, principal: team.Principal, model: str) -> Refusal | None:
+    """Явное имя модели принадлежит первому участнику, который им воспользовался (team.claim_model): захваты задач и
+    пунктов проверки привязаны к имени агента, и модель другого участника с тем же именем их бы продолжила. Модель по
+    умолчанию (MEMBER_MODEL) уникальна сама."""
+    if model.startswith(MEMBER_MODEL):
+        return None
+    if team.claim_model(conn, principal.person, model) != principal.person:
+        return Refusal(409, "model_taken", f"X-Amemo-Agent {model}: another member's agents already use this name; "
+                                           "give your model another name")
+    return None
+
+
 def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:
     """Отмена пакета: администратор — любой, участник — свой (человек пакета — он сам, в том числе пакеты его
     моделей). Чужой и несуществующий пакет участнику — один и тот же 403."""
@@ -2814,7 +2868,7 @@ class RefusalBook:
 
 ```diff
 diff --git a/amemo/service/session.py b/amemo/service/session.py
-index 2118b72..e92b5f5 100644
+index 2118b72..82580cc 100644
 --- a/amemo/service/session.py
 +++ b/amemo/service/session.py
 @@ -20,6 +20,19 @@
@@ -2931,7 +2985,7 @@ index 2118b72..e92b5f5 100644
              return problems.response(403, "bad_origin", f"a request from the page {origin!r}: the service accepts "
                                       f"only its own origin and AMEMO_UI_ORIGINS")
          site = headers.get("sec-fetch-site", "").strip().lower()
-@@ -181,35 +210,92 @@ class Guard:
+@@ -181,35 +210,93 @@ class Guard:
                                           "writing accepts only application/json, not "
                                           f"{media or 'a body without a type'}")
          state = scope.setdefault("state", {})
@@ -2992,10 +3046,7 @@ index 2118b72..e92b5f5 100644
 +        state["address"] = address
 +        what = f"{key[0]} {key[1]}"
 +        if rule is not None and rule.role == access.NONE:
-+            if key == JOIN:                # считаются только отказы (http_team.join): порог проверяется до попытки
-+                wait = limits.join.blocked(access.limit_key(address))
-+                if wait is not None:
-+                    return _too_many(wait, "too many refused attempts to accept an invitation from this address")
++            # POST /join: порог отказов проверяет http_team.join уже после кода — верный код порог не останавливает
 +            return None
 +        # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
 +        principal = None
@@ -3020,6 +3071,10 @@ index 2118b72..e92b5f5 100644
 +            model = access.team_model(header, principal, default=False)
 +            if isinstance(model, access.Refusal):
 +                return problems.response(model.status, model.code, model.detail)
++            if model is not None:
++                taken = await anyio.to_thread.run_sync(_model_owner, app, principal, model)
++                if taken is not None:
++                    return problems.response(taken.status, taken.code, taken.detail)
 +        refusal = access.decide(rule, principal, model=model is not None, what=what)
 +        if refusal is None and rule.scope == "own_changeset":
 +            refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
@@ -3031,7 +3086,7 @@ index 2118b72..e92b5f5 100644
          return None
  
      async def _run_principal(self, scope: Scope):
-@@ -224,9 +310,53 @@ class Guard:
+@@ -224,9 +311,58 @@ class Guard:
                                token=f"run:{principal.run_id}")
          return None
  
@@ -3045,10 +3100,10 @@ index 2118b72..e92b5f5 100644
 +        return not team and value == f"{scope['scheme']}://{host.strip().lower()}"
 +
 +
-+JOIN = ("POST", "/api/v1/join")
 +
 +
 +def _too_many(wait: int, detail: str):
++    """429 с Retry-After (и для отказов в приглашении — http_team.join)."""
 +    return problems.response(429, "too_many_requests", f"{detail}: try again in {wait} s",
 +                             headers={"Retry-After": str(wait)})
 +
@@ -3071,6 +3126,11 @@ index 2118b72..e92b5f5 100644
 +                              detail={"route": f"{key[0]} {key[1]}", **detail})
 +    except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
 +        pass
++
++
++def _model_owner(app, principal, model: str):
++    with app.state.pool.connection() as conn:
++        return access.model_owner(conn, principal, model)
 +
 +
 +def _own_changeset(app, principal, changeset_id):
@@ -3357,7 +3417,7 @@ index b17aba3..6808416 100644
 
 ```diff
 diff --git a/amemo/service/mcp.py b/amemo/service/mcp.py
-index 05f3b24..426080b 100644
+index 05f3b24..ed1d3b8 100644
 --- a/amemo/service/mcp.py
 +++ b/amemo/service/mcp.py
 @@ -10,6 +10,9 @@
@@ -3429,11 +3489,26 @@ index 05f3b24..426080b 100644
          token_model = token_agent if token_agent and token_agent.startswith("model:") else None
          header = Headers(scope=scope).get(AGENT_HEADER)
          if header is None:
+@@ -898,6 +925,14 @@ class HttpMcp:
+ 
+     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+         agent = self.agent(scope)
++        team_principal = (scope.get("state") or {}).get("team")
++        if not isinstance(agent, problems.Problem) and team_principal is not None:
++            from .session import _model_owner
++
++            # явное имя модели — только своё (access.model_owner); модель по умолчанию уникальна сама
++            taken = await anyio.to_thread.run_sync(_model_owner, self.runtime.app, team_principal, agent)
++            if taken is not None:
++                agent = problems.Problem(taken.status, taken.code, taken.detail)
+         if isinstance(agent, problems.Problem):
+             await problems.response(agent.status, agent.code, agent.detail)(scope, receive, send)
+             return
 ```
 
 ```diff
 diff --git a/amemo/service/problems.py b/amemo/service/problems.py
-index 133f363..ce8f4e1 100644
+index 133f363..3a20841 100644
 --- a/amemo/service/problems.py
 +++ b/amemo/service/problems.py
 @@ -28,7 +28,7 @@ from starlette.requests import Request
@@ -3454,7 +3529,7 @@ index 133f363..ce8f4e1 100644
      500: "Internal service error", 501: "Not done yet", 503: "The service is unavailable", 507: "No space left",
  }
  CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
-@@ -62,7 +62,12 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed",
+@@ -62,7 +62,13 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed",
                 "task_closed": "The task is already closed", "task_claimed": "Another agent holds the task",
                 "update_unsupported": "Updated elsewhere", "backup_required": "A backup is required",
                 "no_update": "No updates", "update_busy": "An update is already being installed",
@@ -3464,11 +3539,12 @@ index 133f363..ce8f4e1 100644
 +               "identity_mismatch": "The invitation is for another person",
 +               "last_admin": "The last administrator stays", "off_in_team": "Off on a team server",
 +               "too_many_requests": "Too many attempts", "team_restart": "Restart the service",
-+               "not_initialised": "Not a team server"}
++               "not_initialised": "Not a team server",
++               "model_taken": "Another member's model name"}
  RESERVED = frozenset({"type", "title", "status", "code", "detail"})       # расширения их не заменяют
  REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden"),
            "claimed": (403, "review_forbidden"), "stale": (400, "review_bad"), "bad_outcome": (400, "review_bad"),
-@@ -155,6 +160,8 @@ def to_problem(exc: BaseException) -> Problem:
+@@ -155,6 +161,8 @@ def to_problem(exc: BaseException) -> Problem:
      if isinstance(exc, tasks.TaskError):
          status, code = TASK.get(exc.code, (400, "bad_request"))
          return Problem(status, code, message)
@@ -3477,7 +3553,7 @@ index 133f363..ce8f4e1 100644
      if isinstance(exc, updates.UpdateError):
          return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
      if isinstance(exc, bundle.BundleError):
-@@ -208,7 +215,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
+@@ -208,7 +216,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
  HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
             api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
             records.RecordError, review.ReviewError, FolderError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
@@ -3563,17 +3639,28 @@ async def join(request: Request) -> JSONResponse:
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
             address=_address(request), reserved=reserved, log_refused=False))
     except team.TeamError as e:
-        if e.code in REFUSED:
-            # отказ считается по адресу (access.Limits.join; удачный вход — нет), identity_taken тоже: перебор uid
-            # с одним верным кодом упирается в тот же порог
-            address = _address(request) or "unknown"
-            request.app.state.limits.join.hit(access.limit_key(address))
+        if e.code not in REFUSED:
+            raise _problem(e) from None
+        # Как у входа по токену: сначала код, потом порог. Верный код порог не останавливает никогда (общий NAT
+        # или адрес шлюза Docker у всех клиентов); отказ считается по адресу, identity_taken тоже — перебор uid с
+        # одним верным кодом упирается в тот же порог. Адрес сверх порога получает 429 на любой отказ — одинаково
+        # для неверного, неизвестного, истёкшего и использованного кода.
+        address = _address(request) or "unknown"
+        limited = access.limit_key(address)
+        limits = request.app.state.limits.join
+        wait = limits.blocked(limited)
+        if wait is None:
+            limits.hit(limited)
             if e.code == "invitation_invalid":
                 detail = request.app.state.refusals.admit(address, "join_refused")
                 if detail is not None:
                     await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
                                                                        detail=detail))
-                await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+        if e.code == "invitation_invalid":
+            await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+        if wait is not None:
+            return problems.response(429, "too_many_requests", f"too many refused attempts to accept an invitation "
+                                     f"from this address: try again in {wait} s", headers={"Retry-After": str(wait)})
         raise _problem(e) from None
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
 
@@ -4628,20 +4715,21 @@ index 25dcacd..49eeb81 100644
 
 ```diff
 diff --git a/amemo/backup.py b/amemo/backup.py
-index 1733422..6e4a547 100644
+index 1733422..d2d488e 100644
 --- a/amemo/backup.py
 +++ b/amemo/backup.py
-@@ -77,7 +77,8 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
+@@ -77,7 +77,9 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                   "0015_maintenance.sql": ("maintenance_run",),
                   "0016_submit_receipt.sql": ("submit_receipt",),
                   "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event"),
 -                 "0032_crystal.sql": ("crystal", "crystal_log")}
 +                 "0032_crystal.sql": ("crystal", "crystal_log"),
-+                 "0033_team.sql": ("member", "access_token", "invitation", "access_log")}
++                 "0033_team.sql": ("member", "access_token", "invitation", "access_log"),
++                 "0035_member_model.sql": ("member_model",)}
  # Added to the manifest after the first dumps containing these migrations had already been written.
  EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                     "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
-@@ -86,7 +87,9 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
+@@ -86,7 +88,9 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
  # Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
  # runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
  # keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
@@ -4652,7 +4740,7 @@ index 1733422..6e4a547 100644
  RESTORED_REASON = "restored from a backup"
  VERIFY_AGENT = "model:amemo-backup-verify"
  CHUNK = 1 << 20
-@@ -692,9 +695,34 @@ def _quiesce(conn: psycopg.Connection) -> dict:
+@@ -692,9 +696,34 @@ def _quiesce(conn: psycopg.Connection) -> dict:
              done["task"] = conn.execute(
                  "UPDATE task SET state = 'open', claimed_by = NULL, claimed_until = NULL "
                  "WHERE state = 'claimed'").rowcount
@@ -4687,7 +4775,7 @@ index 1733422..6e4a547 100644
  def _require_empty_db(dsn: str) -> int:
      """Пустая база — без своих таблиц, представлений, функций и схем (объекты расширений не в счёт);
      вернуть server_version_num."""
-@@ -773,8 +801,11 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
+@@ -773,8 +802,11 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                  if facts[key] != dump[key]:
                      raise BackupError(f"restore: {key} does not match the manifest")
              versions = _file_versions(conn)
@@ -4892,10 +4980,10 @@ index 39736bc..37166d5 100644
 
 ```diff
 diff --git a/web/src/i18n/en.json b/web/src/i18n/en.json
-index cae4b28..d63ffb6 100644
+index cae4b28..3d41ddb 100644
 --- a/web/src/i18n/en.json
 +++ b/web/src/i18n/en.json
-@@ -1969,5 +1969,22 @@
+@@ -1969,5 +1969,29 @@
      "copy_failed": "Could not copy",
      "to_result": "Back to the result",
      "chosen_hint": "The crystal “{{crystal}}” is already chosen in the switcher. Later you can merge it into the main one in the section “Crystals”."
@@ -4915,7 +5003,14 @@ index cae4b28..d63ffb6 100644
 +    "adopt": "To use the same id in your own amemo, run: amemo identity adopt {{uid}}",
 +    "token": "Token of this browser",
 +    "token_once": "The token is shown once. This browser remembers it; for your agents (/mcp) copy it now.",
-+    "open": "Open the crystal"
++    "open": "Open the crystal",
++    "copy": "Copy the token",
++    "copied": "Copied",
++    "roles": {
++      "reader": "reader",
++      "member": "member",
++      "admin": "administrator"
++    }
    }
  }
 ```
@@ -5203,7 +5298,8 @@ A member's agents use the same token with the header `X-Amemo-Agent: model:<name
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
 and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. Two members
-whose agents send the same explicit name (for example `model:claude`) share that agent's task and review claims.
+cannot share an explicit name: it belongs to the first member whose agent used it (for example `model:claude`), and
+another member's agent gets `409 model_taken`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
@@ -5270,6 +5366,71 @@ The service applies database migrations when it starts. The image does not updat
 - **Caddy** keeps no access log (no `log` directive in `deploy/team/Caddyfile`); it logs certificate events.
 - **The query log** (`AMEMO_QUERY_LOG`, on by default) records explicit searches: the query text without private
   spans, the agent, counts and timing.
+
+## Known limits
+
+These are known and accepted for now. Plan around them.
+
+- **The access log is not a complete record of refused attempts.** Refused sign-ins and refused joins are summarised:
+  at most one row per client address (IPv6 per /64) and action in ten minutes, and at most ten refusal rows a minute
+  for the whole service. A flood of refused requests from many addresses uses up that budget, and the refusals it
+  crowds out are only counted (`suppressed_before` on the next written row, which may belong to another address).
+  Refusal rows are also deleted after 30 days or beyond the newest 20 000, so a long flood pushes older refusal rows
+  out early. Rows about joins, invitations, tokens, role changes and removals are never dropped.
+- **Refused sign-ins still cost a database lookup.** Every request with a token is checked against the database
+  before the per-address limit applies, so that a valid token is never blocked. A flood of made-up tokens therefore
+  keeps the database busy even from an address that is already over the limit, and refused joins do the same (each
+  also waits half a second). If the server is attacked, limit requests at the proxy. Caddy's core has no rate limit;
+  build Caddy with the `caddy-ratelimit` module and give it a limit per client address, for example:
+
+  ```dockerfile
+  # deploy/team/Caddy.Dockerfile
+  FROM caddy:2.10.2-builder AS builder
+  RUN xcaddy build --with github.com/mholt/caddy-ratelimit
+  FROM caddy:2.10.2
+  COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+  ```
+
+  ```caddyfile
+  {
+  	order rate_limit before reverse_proxy
+  }
+
+  {$AMEMO_DOMAIN} {
+  	rate_limit {
+  		zone per_client {
+  			key {remote_host}
+  			events 120
+  			window 1m
+  		}
+  	}
+  	reverse_proxy amemo:8767 {
+  		header_up -Forwarded
+  		header_up -X-Real-IP
+  	}
+  }
+  ```
+
+  In `docker-compose.team.yml`, replace `image: caddy:2.10.2` with `build: {context: ., dockerfile:
+  deploy/team/Caddy.Dockerfile}`. Pick `events` so that your busiest member (the web interface makes several requests
+  per screen) stays well below it. A connection limit on the host firewall (for example `nft` or `ufw limit` on
+  ports 80 and 443) works too. Neither is set up by default and neither is tested in CI.
+- **Restoring an older backup reports members and roles but does not reconcile them.** The restored server has the
+  members and roles of the moment of the copy, and the access log has no events after it. `amemo backup restore`
+  prints the active members with their roles and the time of the copy. Before sending any invitation, the
+  administrator must check by hand, against their own records of what happened after that time:
+  - every member removed since the copy: remove them again (`amemo team remove UID`);
+  - every role changed since the copy, especially administrators demoted since: set it again (`amemo team role UID
+    ROLE`);
+  - every invitation sent since the copy: it no longer exists; send a new one only if it is still wanted.
+  Only then create device invitations for the remaining members (`amemo team invite --member UID`).
+- **Probing person ids with one valid code.** Someone holding a valid invitation code can learn whether a person id
+  is already known in this crystal (`409 identity_taken`); the code is not spent. Each such answer counts toward the
+  per-address limit of refused joins, but these probes are not written to the access log.
+- **A service that was already running when `amemo team init` ran** keeps accepting the old tokens file for up to
+  one second before it notices team mode and answers `503 team_restart`. Reading the mode on every request would add
+  a database query to every request of every local service, so the check runs at most once a second. Run
+  `amemo team init` before starting the service, as in "Start", and this does not arise.
 ````
 
 - [ ] **Step 3: Коммит и CI.** `docs(team): add the team server deployment with Caddy`.
@@ -5289,8 +5450,8 @@ The service applies database migrations when it starts. The image does not updat
 | M3 журнал отказов растёт без предела | `access.RefusalBook`, миграция 0034, `team.prune_refusals` в уборке службы | `::test_refusals_from_many_addresses_write_a_bounded_number_of_rows`, `::test_refusal_book_counts_what_it_does_not_write`, `::test_old_refusal_rows_are_pruned_but_never_joins_or_roles`, `test_db.py::test_only_refusal_rows_of_the_access_log_are_deleted` |
 | L1 участник создаёт папку переносом | `api.record_folder`/`records_folder(may_create=)`, `access.may_create_folders` | `test_team_service.py::test_a_member_does_not_create_folders_by_moving` |
 | L2 `amemo remote` уносит токен по переадресации | без переадресаций, `add_unredirected_header` | `test_team_cli.py::test_remote_does_not_follow_a_redirect_with_the_token` |
-| L3 одна модель по умолчанию у всех участников | `model:member.<имя>`, пространство закрыто для заголовка | `test_team_service.py::test_default_models_of_two_members_differ_and_keep_their_person` |
-| L4 порог приглашений считает удачные входы; перебор `identity_taken` | считаются только отказы, `identity_taken` тоже | `::test_join_refusals_are_limited_per_address_and_successes_are_not` |
+| L3 одна модель по умолчанию у всех участников; одно явное имя у двух участников | `model:member.<имя>`, пространство закрыто для заголовка; явное имя — первого участника (миграция 0035 `member_model`, `access.model_owner`, 409 `model_taken`) | `test_team_service.py::test_default_models_of_two_members_differ_and_keep_their_person`, `::test_two_members_cannot_share_an_explicit_model_name` |
+| L4 и N3 порог приглашений считает удачные входы и останавливает верный код; перебор `identity_taken` | считаются только отказы, `identity_taken` тоже; порог проверяется после кода (`http_team.join`), верный код проходит всегда, сверх порога отказы — одинаковый 429 | `::test_join_refusals_are_limited_per_address_and_successes_are_not` |
 | L5 восстановление возвращает исключённых | отчёт восстановления: состав, роли, время копии; CLI предупреждает; документ | `test_team_backup.py` (поле `team`) |
 | L6 файл токенов работает 5 с после init | сверка на первом запросе и раз в секунду; остаток — в документе | `test_team_service.py::test_tokens_file_service_asks_for_a_restart_after_team_init` |
 | L7 код приглашения в аргументах | `amemo remote add АДРЕС` читает код со стандартного ввода или без эха | `test_team_cli.py::test_amemo_remote_add_list_remove` (код со stdin), `::test_amemo_remote_add_needs_a_code_on_stdin_when_none_is_given` |
@@ -5321,4 +5482,35 @@ The service applies database migrations when it starts. The image does not updat
 Замечания рецензии «так задумано» (захват личности участника администратором через приглашение устройства, модель без
 `X-Amemo-Agent` — это человек, участник может отменить чужую работу через проверку, `uid` без доказательства
 владения) кодом не меняются; они описаны в `docs/team-server.md`, раздел «What the roles do not protect against».
+
+## Известные пределы (повторная рецензия, 14 декабря 2026 года)
+
+Повторная рецензия закрыла H1, M1, M2, M3, L1, L2, L7 и L8. N3 (порог приглашений перед кодом) и L3 (общее явное имя
+модели у двух участников) исправлены кодом. L6 оставлен: чтение режима на каждый запрос добавило бы запрос к базе на
+каждый запрос каждой локальной службы; окно — до одной секунды. N1, N2, L4 и L5 кодом не меняются и записаны в
+`docs/team-server.md`, раздел «Known limits», так:
+
+1. **Журнал доступа — неполная запись отказов (N1).** Отказы пишутся сводкой: строка на адрес (/64) и действие за
+   10 минут и не больше 10 строк отказов в минуту на службу; поток отказов с многих адресов исчерпывает этот бюджет, и
+   вытесненные отказы только считаются (`suppressed_before` следующей строки, которая может принадлежать другому
+   адресу). Строки отказов удаляются через 30 дней или сверх последних 20 000, поэтому долгий поток вытесняет старые
+   строки раньше. Строки входов, приглашений, токенов, ролей и исключений не удаляются.
+2. **Отказ во входе всё равно стоит запроса к базе (N2).** Токен проверяется до порога адреса, чтобы верный токен не
+   блокировался; поток выдуманных токенов нагружает базу и с адреса сверх порога (и отказы в приглашении — тоже, с
+   полусекундной задержкой каждый). При атаке — ограничение частоты на прокси: Caddy с модулем `caddy-ratelimit`
+   (сборка xcaddy, `rate_limit` с ключом `{remote_host}`) или ограничение соединений на межсетевом экране; строки
+   Caddy — в документе. По умолчанию не включено и в CI не проверяется.
+3. **Восстановление старой копии сообщает, но не сверяет состав и роли (L5).** Отчёт восстановления и `amemo backup
+   restore` показывают действующих участников с ролями и время копии. Администратор вручную, по своим записям о
+   времени после копии: исключает снова всех, кого исключили после неё; возвращает роли, изменённые после неё (прежде
+   всего пониженных администраторов); заново решает о приглашениях, отправленных после неё; и только потом создаёт
+   приглашения устройств.
+4. **Проверка идентификатора одним верным кодом (L4).** Держатель верного кода узнаёт, известен ли `uid` в
+   кристалле (409 `identity_taken`), код не тратится; такие ответы считаются в порог отказов адреса, но в журнал
+   доступа не пишутся.
+5. **Служба, запущенная до `amemo team init` (L6),** до одной секунды принимает прежний файл токенов, затем отвечает
+   503 `team_restart`.
+
+Что CI не проверяет из этого: работу `caddy-ratelimit` и межсетевого экрана (не входят в поставку), поток отказов
+с многих адресов против памяти одного процесса.
 

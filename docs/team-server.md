@@ -122,7 +122,8 @@ A member's agents use the same token with the header `X-Amemo-Agent: model:<name
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
 and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. Two members
-whose agents send the same explicit name (for example `model:claude`) share that agent's task and review claims.
+cannot share an explicit name: it belongs to the first member whose agent used it (for example `model:claude`), and
+another member's agent gets `409 model_taken`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
@@ -189,3 +190,69 @@ The service applies database migrations when it starts. The image does not updat
 - **Caddy** keeps no access log (no `log` directive in `deploy/team/Caddyfile`); it logs certificate events.
 - **The query log** (`AMEMO_QUERY_LOG`, on by default) records explicit searches: the query text without private
   spans, the agent, counts and timing.
+
+## Known limits
+
+These are known and accepted for now. Plan around them.
+
+- **The access log is not a complete record of refused attempts.** Refused sign-ins and refused joins are summarised:
+  at most one row per client address (IPv6 per /64) and action in ten minutes, and at most ten refusal rows a minute
+  for the whole service. A flood of refused requests from many addresses uses up that budget, and the refusals it
+  crowds out are only counted (`suppressed_before` on the next written row, which may belong to another address).
+  Refusal rows are also deleted after 30 days or beyond the newest 20 000, so a long flood pushes older refusal rows
+  out early. Rows about joins, invitations, tokens, role changes and removals are never dropped.
+- **Refused sign-ins still cost a database lookup.** Every request with a token is checked against the database
+  before the per-address limit applies, so that a valid token is never blocked. A flood of made-up tokens therefore
+  keeps the database busy even from an address that is already over the limit, and refused joins do the same (each
+  also waits half a second). If the server is attacked, limit requests at the proxy. Caddy's core has no rate limit;
+  build Caddy with the `caddy-ratelimit` module and give it a limit per client address, for example:
+
+  ```dockerfile
+  # deploy/team/Caddy.Dockerfile
+  FROM caddy:2.10.2-builder AS builder
+  RUN xcaddy build --with github.com/mholt/caddy-ratelimit
+  FROM caddy:2.10.2
+  COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+  ```
+
+  ```caddyfile
+  {
+  	order rate_limit before reverse_proxy
+  }
+
+  {$AMEMO_DOMAIN} {
+  	rate_limit {
+  		zone per_client {
+  			key {remote_host}
+  			events 120
+  			window 1m
+  		}
+  	}
+  	reverse_proxy amemo:8767 {
+  		header_up -Forwarded
+  		header_up -X-Real-IP
+  	}
+  }
+  ```
+
+  In `docker-compose.team.yml`, replace `image: caddy:2.10.2` with `build: {context: ., dockerfile:
+  deploy/team/Caddy.Dockerfile}`. Pick `events` so that your busiest member (the web interface makes several requests
+  per screen) stays well below it. A connection limit on the host firewall (for example `nft` or `ufw limit` on
+  ports 80 and 443) works too. Neither is set up by default and neither is tested in CI.
+- **Restoring an older backup reports members and roles but does not reconcile them.** The restored server has the
+  members and roles of the moment of the copy, and the access log has no events after it. `amemo backup restore`
+  prints the active members with their roles and the time of the copy. Before sending any invitation, the
+  administrator must check by hand, against their own records of what happened after that time:
+  - every member removed since the copy: remove them again (`amemo team remove UID`);
+  - every role changed since the copy, especially administrators demoted since: set it again (`amemo team role UID
+    ROLE`);
+  - every invitation sent since the copy: it no longer exists; send a new one only if it is still wanted.
+  Only then create device invitations for the remaining members (`amemo team invite --member UID`).
+- **Probing person ids with one valid code.** Someone holding a valid invitation code can learn whether a person id
+  is already known in this crystal (`409 identity_taken`); the code is not spent. Each such answer counts toward the
+  per-address limit of refused joins, but these probes are not written to the access log.
+- **A service that was already running when `amemo team init` ran** keeps accepting the old tokens file for up to
+  one second before it notices team mode and answers `503 team_restart`. Reading the mode on every request would add
+  a database query to every request of every local service, so the check runs at most once a second. Run
+  `amemo team init` before starting the service, as in "Start", and this does not arise.
+
