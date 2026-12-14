@@ -62,7 +62,7 @@ def test_rule_totals(tmp_path):
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
     assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 49, "member": 13, "admin": 27, "off": 51}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
-    assert {r: tools.count(r) for r in set(tools)} == {"reader": 13, "member": 11, "off": 10}
+    assert {r: tools.count(r) for r in set(tools)} == {"reader": 13, "member": 11, "off": 11}
 
 
 def test_unknown_route_and_missing_rule_are_refused():

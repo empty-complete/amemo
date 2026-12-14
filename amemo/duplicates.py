@@ -293,3 +293,54 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
 def _team(conn) -> bool:
     from . import team
     return team.initialised(conn)
+
+
+# --- признак 4: пара по смыслу от Каталиста ---
+
+WHY_MIN, WHY_MAX = 10, 300
+
+
+class ProposeError(ValueError):
+    """Пару нельзя предложить: code — not_found, not_live, other_kind, other_crystal, names_nothing, team_copy,
+    distinct, same, why."""
+
+    def __init__(self, message: str, *, code: str):
+        super().__init__(message)
+        self.code = code
+
+
+def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) -> dict:
+    """Пара по смыслу (признак 4), в которой Каталист уверен: пункт duplicate с rule meaning и его фразой why.
+    Объединяет только человек. Ответ: {item: id | None} — None, такой открытый пункт уже есть."""
+    from . import records
+    records._require_autocommit(conn)
+    x, y = (records.resolve(conn, ref)[1] for ref in (a, b))
+    if x == y:
+        raise ProposeError("a record is not a duplicate of itself", code="same")
+    text = why.strip() if isinstance(why, str) else ""
+    if not WHY_MIN <= len(text) <= WHY_MAX:
+        raise ProposeError(f"why: one sentence of {WHY_MIN} to {WHY_MAX} characters", code="why")
+    rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status, created_at FROM atom "
+                                          "WHERE id = ANY(%s::uuid[])", ([str(x), str(y)],))}
+    if len(rows) < 2:
+        raise ProposeError("no such record", code="not_found")
+    (_, kind_x, home_x, status_x, _), (_, kind_y, home_y, status_y, _) = rows[x], rows[y]
+    if status_x not in LIVE or status_y not in LIVE:
+        raise ProposeError("both records must be live", code="not_live")
+    if kind_x != kind_y:
+        raise ProposeError(f"a {kind_x} and a {kind_y} are not one thing: only records of one kind", code="other_kind")
+    if home_x != home_y:
+        raise ProposeError("the records are in different crystals", code="other_crystal")
+    if vocab.naming(conn, kind_x) == "none":
+        raise ProposeError(f"a {kind_x} does not name a thing: notes about the same subject are not duplicates",
+                           code="names_nothing")
+    if team_copy(conn, home_x):
+        raise ProposeError("the records belong to a connected team crystal", code="team_copy")
+    if distinct(conn, x, y):
+        raise ProposeError("the owner said these are different", code="distinct")
+    older, newer = sorted((x, y), key=lambda i: (rows[i][4], str(i)))
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        records._lock(conn, "atom", newer)
+        item = queue_pair(conn, older, newer, "meaning", agent=agent, why=text)
+    return {"item": str(item["id"]) if item else None, "record": f"atm:{newer}", "pair": f"atm:{older}"}

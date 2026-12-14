@@ -1980,6 +1980,18 @@ def enrich_propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
     return enrichment.propose(conn, principal=_run(principal), op=op, body=body)
 
 
+def duplicate_propose(conn: psycopg.Connection, *, principal, a, b, why) -> dict:
+    """amemo_duplicate_propose: a pair of records of one thing found by meaning (sign 4) — a review item for the
+    owner; linker runs only. Catalyst merges nothing this way."""
+    run = _run(principal)
+    if getattr(run, "role", None) != "linker":
+        raise Forbidden(f"this operation needs a linker run, not a {getattr(run, 'role', None)} run")
+    try:
+        return duplicates.propose(conn, _atm(_str(a, "a")), _atm(_str(b, "b")), why)
+    except duplicates.ProposeError as e:
+        raise Conflict(str(e), code=f"duplicate_{e.code}") from None
+
+
 def enrich_queue(conn: psycopg.Connection, *, principal, limit=None) -> dict:
     """amemo_enrich_queue: pending batches a reviewer run may judge, with every pinned revision text."""
     from . import enrichment

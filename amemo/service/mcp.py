@@ -751,6 +751,17 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.enrich_propose(conn, principal=caller.run_principal, op=op,
                                                                        body=body))
 
+    @server.tool(annotations=WRITE, description=(
+        "Propose two live records of one named thing (one kind and crystal) that you are sure are duplicates though "
+        "their names differ, with one sentence why (linker only). The owner merges them or marks them different."))
+    async def amemo_duplicate_propose(
+            a: Annotated[str, Field(description="atm: of one record")],
+            b: Annotated[str, Field(description="atm: of the other record")],
+            why: Annotated[str, Field(description="one sentence: why they are one thing")],
+            ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.duplicate_propose(conn, principal=caller.run_principal, a=a,
+                                                                          b=b, why=why))
+
     @server.tool(annotations=READ, description=(
         "Pending enrichment batches to judge, with the text of every pinned revision. Reviewer runs only; never "
         "your own run's."))
@@ -793,7 +804,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_review_resolve", "amemo_vocab", "amemo_tasks", "amemo_task_claim", "amemo_task_release",
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
-         "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
+         "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
          "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook")
 
 
