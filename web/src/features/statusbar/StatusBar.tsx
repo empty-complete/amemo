@@ -250,7 +250,9 @@ function Update() {
       tone={kind === "failed" ? "danger" : "accent"}
     >
       <Icon name={kind === "failed" ? "warn" : "down"} />
-      {s.latest && kind !== "failed" ? <span className="sbar__count sbar__version">{s.latest.version}</span> : null}
+      {s.latest && kind !== "failed" ? (
+        <span className="sbar__count sbar__version">{s.latest.version}</span>
+      ) : null}
     </Item>
   );
 }

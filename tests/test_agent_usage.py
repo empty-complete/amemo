@@ -149,7 +149,7 @@ def test_a_refused_codex_read_is_unavailable(tmp_path):
 def test_providers_without_a_supported_way_have_no_figure(tmp_path):
     """OpenAI API (ключ), Codex с ключом, OpenCode: поддерживаемого чтения лимита нет — unsupported, клиент не
     спрашивается."""
-    tool(tmp_path, "opencode", "print('opencode/some-model')\n")
+    tool(tmp_path, "opencode", "print('anthropic/claude-opus-5-5')\n")
     calls = tmp_path / "calls.txt"
     tool(tmp_path, "codex", logged(calls) +
          "if args == ['login', 'status']:\n    print('Logged in using an API key')\n")
