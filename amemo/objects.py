@@ -37,6 +37,7 @@ id объекта в этих функциях и в lookup — UUID или сс
 """
 from __future__ import annotations
 
+import contextvars
 import errno
 import hashlib
 import mimetypes
@@ -55,6 +56,35 @@ from . import extract, model_v1, review, sources
 from .ids import uuid7
 from .ocfl_store import ObjectStore, StoreError
 from .records import as_uuid
+
+# Запись в подключённый командный кристалл (sync.local_writes): id подключения. Пока задан, файл, страница и переписка
+# источников становятся объектами копии этого кристалла (sync_object): существующий объект копии с тем же
+# содержимым — он, иначе новый объект — даже если личный объект с тем же содержимым есть. Так командная запись никогда
+# не ссылается на личный объект, и push не уносит на сервер ни его имя, ни другие его версии (план синхронизации, C2).
+TEAM_OBJECTS: contextvars.ContextVar = contextvars.ContextVar("amemo_team_objects", default=None)
+
+
+def _team_object(conn, remote, kind: str, *, digest=None, column=None, value=None) -> tuple | None:
+    """Объект копии командного кристалла с этим содержимым (файл — digest, страница — адрес, переписка — название)."""
+    if digest is not None:
+        return conn.execute("SELECT v.object_id, v.n FROM object_version v JOIN sync_object so ON so.object_id = "
+                            "v.object_id AND so.remote = %s WHERE v.digest = %s ORDER BY v.object_id LIMIT 1",
+                            (remote, digest)).fetchone()
+    return conn.execute(f"SELECT o.id, 1 FROM object o JOIN sync_object so ON so.object_id = o.id AND so.remote = %s "
+                        f"WHERE o.kind = %s AND o.{column} = %s ORDER BY o.id LIMIT 1", (remote, kind, value)).fetchone()
+
+
+def personal_first(conn, column: str = "object_id") -> str:
+    """Порядок поиска своего объекта по содержимому: личные объекты раньше объектов копий командных кристаллов
+    (sync_object), при равенстве — наименьший id. Личный файл не привязывается к объекту копии, если есть личный."""
+    if conn.execute("SELECT to_regclass('sync_object')").fetchone()[0] is None:          # база до 0036
+        return f"{column}"
+    return f"({column} IN (SELECT object_id FROM sync_object)) IS TRUE, {column}"
+
+
+def _own(conn, remote, object_id) -> None:
+    conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local') "
+                 "ON CONFLICT (object_id) DO NOTHING", (object_id, remote))
 
 OBJECTS_LOCK = 0x616D656D00000002          # ключ pg_advisory_xact_lock записи объектов: «amemo» + 2
 # адрес сайта: схема, www. или первый сегмент — домен латиницей («example.org/docs/TS.pdf»)
@@ -191,7 +221,12 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         # файлов: пустая папка при файлах в базе — неподключённый том, а не новое хранилище
         has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
         store.init(create=not has_files)
-        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        team = TEAM_OBJECTS.get()
+        if team is not None:
+            # командная запись: свой объект копии; путь документов остаётся за личным объектом
+            return _team_file(conn, store, team, file, name, digest, size, at, agent)
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                           f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
             _add_path(conn, key, row[0], at)
             return Version(row[0], row[1], digest, "file", created=False)
@@ -213,6 +248,22 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
     return Version(object_id, n, digest, "file", created=True)
 
 
+def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: int, at, agent: str) -> Version:
+    """Файл командной записи (под OBJECTS_LOCK вызывающего): объект копии с этим содержимым или новый объект с одной
+    версией и своей копией в хранилище."""
+    row = _team_object(conn, remote, "file", digest=digest)
+    if row is not None:
+        return Version(row[0], row[1], digest, "file", created=False)
+    object_id = uuid7()
+    conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) VALUES (%s, 'file', %s, %s, %s)",
+                 (object_id, name, mimetypes.guess_type(name)[0], at))
+    conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                 "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, size, at))
+    _own(conn, remote, object_id)
+    store.add_version(object_id, 1, file, name, digest, user=agent, message=f"amemo: team copy of {name}")
+    return Version(object_id, 1, digest, "file", created=True)
+
+
 def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, agent: str) -> Version:
     """Файл не из папки документов (вложение перенесённой заметки, amemo.migrate) → объект и версия, без пути
     в object_path: путь чужой папки не должен стать ключом пути документов. Такое содержимое (digest) уже есть — та
@@ -232,7 +283,11 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
         at = _lock(conn)
         has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
         store.init(create=not has_files)
-        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        team = TEAM_OBJECTS.get()
+        if team is not None:
+            return _team_file(conn, store, team, Path(file), name, digest, size, at, agent)
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                           f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
             return Version(row[0], row[1], digest, "file", created=False)
         object_id = uuid7()
@@ -415,7 +470,8 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                         raise ObjectError(f"{label}: the digest of version {n} does not match the local one")
                 else:
                     if digest is not None:
-                        owner = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s",
+                        owner = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                                             f"ORDER BY {personal_first(conn)} LIMIT 1",
                                              (digest,)).fetchone()
                         if owner is not None:
                             raise ObjectError(f"{label}: the digest of version {n} already belongs to the object obj:{owner[0]} "
@@ -455,7 +511,13 @@ def _without_file(conn, kind: str, value: str, retrieved_at: date | None) -> Ver
         raise ObjectError(f"{value!r}: a NUL character in the address or the name of a source")
     with conn.transaction():
         at = _lock(conn)
-        row = conn.execute(f"SELECT id FROM object WHERE kind = %s AND {column} = %s", (kind, value)).fetchone()
+        team = TEAM_OBJECTS.get()
+        if team is not None:
+            row = _team_object(conn, team, kind, column=column, value=value)
+        else:
+            row = conn.execute(f"SELECT id FROM object WHERE kind = %s AND {column} = %s "
+                               f"ORDER BY {personal_first(conn, 'id')} LIMIT 1",
+                               (kind, value)).fetchone()
         if row is not None:
             return Version(row[0], 1, None, kind, created=False)
         object_id = uuid7()
@@ -463,6 +525,8 @@ def _without_file(conn, kind: str, value: str, retrieved_at: date | None) -> Ver
                      (object_id, kind, value, (retrieved_at or date.today()) if kind == "web" else None, at))
         conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, 1, %s)",
                      (object_id, kind, at))
+        if team is not None:
+            _own(conn, team, object_id)
     return Version(object_id, 1, None, kind, created=True)
 
 

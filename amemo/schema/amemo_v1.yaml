@@ -229,6 +229,8 @@ enums:
         annotations: {label_ru: "отказ записи", label_en: "record error", definition_ru: "Поздний отказ записи пакета."}
       revision_stale:
         annotations: {label_ru: "запись изменилась", label_en: "revision stale", definition_ru: "Правка начата от ревизии, которая уже не текущая: запись за это время изменили."}
+      base_revision_required:
+        annotations: {label_ru: "нужна ревизия правки", label_en: "base revision required", definition_ru: "На сервере команды правка называет ревизию, от которой начата."}
       source_unresolved:
         annotations: {label_ru: "источник не разобран", label_en: "source unresolved", definition_ru: "Путь источника не разобрался."}
       version_missing:
@@ -311,6 +313,8 @@ enums:
         annotations: {label_ru: "калибровка", label_en: "calibration", definition_ru: "Поставлен вручную."}
       imported:
         annotations: {label_ru: "из другой базы", label_en: "imported", definition_ru: "Пришло подборкой из другой базы."}
+      divergence:
+        annotations: {label_ru: "расхождение", label_en: "divergence", definition_ru: "Правка сделана от ревизии, которая на сервере команды уже не текущая."}
 
   ReviewItemState:
     permissible_values:

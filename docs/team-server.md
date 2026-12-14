@@ -191,6 +191,31 @@ The service applies database migrations when it starts. The image does not updat
 - **The query log** (`AMEMO_QUERY_LOG`, on by default) records explicit searches: the query text without private
   spans, the agent, counts and timing.
 
+## Synchronisation with members
+
+A member who connected the crystal (`amemo remote add`) keeps a copy of it in their own amemo: search, the map and
+the feed work over it without a network. Their amemo exchanges with the server at start, every 30 seconds (the pause
+doubles after failures, up to 15 minutes), right after an edit and on `amemo remote sync`.
+
+- **The server** keeps a change log of the crystal (`sync_log`). A change gets its number when it commits, under one
+  lock, so a member reading "after N" never misses a change that commits later. Members read it with
+  `GET /api/v1/sync/changes` (reader) and send new records written without a network with `POST /api/v1/sync/push`
+  (member): the push goes through the same check as `POST /api/v1/submit`, as the person of the token, keeps the ids
+  of the member, and a repeat is answered again without writing anything.
+- **Edits of existing records, status changes and review decisions** go to the server's ordinary API, so they need
+  a connection. An edit made from an older revision than the current one is not refused: it waits as a revision
+  with a review item `divergence`, and any member takes or declines it. No text is lost either way.
+- **On the member's device** the copy is guarded by the database: only an applied batch and the device's own unsent
+  records change it. A link from a team record to a personal record is refused. `amemo remote status` shows the
+  connection state and the unsent, refused and diverged records; `amemo remote sync NAME --off --confirm
+  [--move-to CRYSTAL]` removes the copy after unsent records are moved to a personal crystal; records that personal
+  records refer to stay. `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team
+  crystal; they go to the server at the next exchange and cannot be taken back.
+
+After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`history_changed` or
+`other_server`) and keeps its copy untouched; connect the crystal again (`amemo remote add` with a device
+invitation).
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.
@@ -255,4 +280,24 @@ These are known and accepted for now. Plan around them.
   one second before it notices team mode and answers `503 team_restart`. Reading the mode on every request would add
   a database query to every request of every local service, so the check runs at most once a second. Run
   `amemo team init` before starting the service, as in "Start", and this does not arise.
-
+- **Synchronisation covers the main crystal of the server only.** A crystal an administrator creates on the server
+  besides it is not sent to members, and a link from a team record into such a crystal does not reach their copies.
+- **Kinds, templates and packs are not synchronised.** A record of a kind a member's amemo does not have is kept and
+  shown by its code.
+- **Records written without a network go to the server with their current revision only.** Earlier local revisions
+  of such a record stay in the history on the author's device. The author's device keeps its own time and batch of
+  the revisions it sent; other members see the server's.
+- **A member whose amemo was offline across a restore of the server** keeps records the server no longer has. They
+  are not sent again until the member reconnects (`amemo remote remove`, then `amemo remote add` with a device
+  invitation): the first exchange then marks what the server has and sends the rest as new records, each with its
+  current revision only.
+- **After the server is restored and has moved on by two or more edits**, a revision of yours that the restored
+  server lost may not be counted as lost: its number is taken, and the server's revision with that number is set
+  aside. The crystal stays marked incomplete (`partial` in `amemo remote status`), the record is listed as
+  incomplete, and your text is never deleted. To resolve it, open the record's history on your device, copy the text
+  of your revision and make it an edit on the server (or a new record); the server's later edits then arrive and
+  your revision stays in the history.
+- **Uploading a file to a path where another file already lies** answers 409, which tells a member that some file is
+  there; the file itself is neither read nor served.
+- **The sync state is not shown on the screens yet.** `amemo remote status` and `GET /api/v1/crystals` show the state
+  and the counts of unsent, refused, diverged, set-aside and lost records.

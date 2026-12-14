@@ -1046,7 +1046,8 @@ def _local_versions(conn, o: dict) -> dict[int, tuple[uuid.UUID, int]]:
     if kind == "file":
         for v in versions:
             if isinstance(v.get("digest"), str):
-                row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s",
+                row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                                   f"ORDER BY {objects.personal_first(conn)} LIMIT 1",
                                    (v["digest"],)).fetchone()
                 if row is not None:
                     found[v["n"]] = (row[0], row[1])

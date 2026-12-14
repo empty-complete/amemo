@@ -13,6 +13,7 @@ export const REASON_ICON: Record<Reason, IconName> = {
   audit: "check",
   calibration: "ruler",
   imported: "inbox",
+  divergence: "pencil",
 };
 
 export const REASONS = Object.keys(REASON_ICON) as Reason[];
@@ -23,4 +24,4 @@ export const MODEL_REASONS: readonly Reason[] = ["semantic"];
 export const forPerson = (r: string) => !MODEL_REASONS.includes(r as Reason);
 
 /** Решение о правке (новая ревизия), а не о самой записи: подтверждение делает правку текущей. */
-export const aboutEdit = (r: string) => r === "edit" || r === "imported";
+export const aboutEdit = (r: string) => r === "edit" || r === "imported" || r === "divergence";

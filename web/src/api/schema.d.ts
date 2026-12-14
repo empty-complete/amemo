@@ -1889,10 +1889,204 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A connected team crystal on the member's own amemo: now — exchange now; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server */
+        post: operations["syncCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server */
+        post: operations["publishToCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader */
+        get: operations["getSyncState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Team server: the changes of the team crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader */
+        get: operations["getSyncChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/objects/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        /** Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader */
+        get: operations["getSyncObject"];
+        /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
+        put: operations["putSyncObject"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Team server: new records and links of a member with their ids, each unit checked like POST /submit by the holder of the token. A unit already written is answered again (replayed). Member */
+        post: operations["postSyncPush"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        SyncState: {
+            /** @constant */
+            format: "amem.sync/1";
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            crystal: string;
+            last: number;
+            /** Format: uuid */
+            mark: string | null;
+            /** @enum {string|null} */
+            role: "reader" | "member" | "admin" | null;
+        };
+        /** @description A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
+        SyncDocument: {
+            /** @enum {string} */
+            type: "person" | "changeset" | "object" | "folder" | "record" | "revision" | "link" | "review";
+        } & {
+            [key: string]: unknown;
+        };
+        SyncChanges: {
+            /** @constant */
+            format: "amem.sync/1";
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            crystal: string;
+            after: number;
+            next: number;
+            /** Format: uuid */
+            mark: string | null;
+            more: boolean;
+            documents: components["schemas"]["SyncDocument"][];
+        };
+        SyncPush: {
+            /** @constant */
+            format: "amem.sync/1";
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            crystal: string;
+            units: {
+                /** Format: uuid */
+                id: string;
+                reason?: string | null;
+                records?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** Format: uuid */
+                    revision: string;
+                    n: number;
+                    payload: Record<string, never>;
+                }[];
+                links?: {
+                    /** Format: uuid */
+                    id: string;
+                    rel: string;
+                    src: string;
+                    dst: string;
+                }[];
+                objects?: {
+                    /** Format: uuid */
+                    id: string;
+                    /** @enum {string} */
+                    kind: "file" | "web" | "message";
+                }[];
+            }[];
+        };
+        SyncPushed: {
+            /** @constant */
+            format: "amem.sync/1";
+            units: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                state: "accepted" | "rejected";
+                replayed: boolean;
+                report: Record<string, never> | null;
+                records: {
+                    id: string;
+                    revision: string;
+                    status: string;
+                }[];
+            }[];
+        };
         SpeechSettings: {
             model: string | null;
             /** @enum {string} */
@@ -2122,6 +2316,41 @@ export interface components {
             atoms: number;
             /** Format: date-time */
             created_at: string;
+            /** @description A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server */
+            remote?: null | components["schemas"]["CrystalRemote"];
+        };
+        CrystalRemote: {
+            name: string;
+            url: string;
+            /** @enum {string|null} */
+            role: "reader" | "member" | "admin" | null;
+            /** @description Synchronisation is on: the records of the crystal are in this base and follow the server */
+            sync: boolean;
+            /**
+             * @description partial — everything is received but the copy is incomplete (documents set aside); the reason is in error
+             * @enum {string|null}
+             */
+            state: "in_sync" | "partial" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | null;
+            error: string | null;
+            /** @description Records written here that the server does not have yet */
+            unsent: number;
+            /** @description Unsent records the server refused, with the reason in the outbox */
+            rejected: number;
+            /** @description Records with an open divergence item */
+            diverged: number;
+            /** @description Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried when a page brings documents */
+            parked: number;
+            /** @description The most frequent reasons documents were set aside */
+            parked_reasons: {
+                reason: string;
+                count: number;
+            }[];
+            /** @description Records of the copy that lack a document from the server (atm:<id>), up to 50 */
+            incomplete: string[];
+            /** @description Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost) */
+            lost: number;
+            /** Format: date-time */
+            synced_at: string | null;
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
@@ -2160,7 +2389,7 @@ export interface components {
         /** @enum {string} */
         ReviewState: "none" | "pending" | "accepted" | "declined";
         /** @enum {string} */
-        ReviewReason: "semantic" | "warning" | "high_risk" | "semantic_doubt" | "edit" | "source_changed" | "audit" | "calibration" | "imported";
+        ReviewReason: "semantic" | "warning" | "high_risk" | "semantic_doubt" | "edit" | "source_changed" | "audit" | "calibration" | "imported" | "divergence";
         /** @enum {string} */
         ReviewItemState: "queued" | "claimed" | "done" | "obsolete";
         RefLabel: {
@@ -7332,6 +7561,201 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamLog"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    syncCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "now" | "enable" | "disable";
+                    /** @default false */
+                    confirm?: boolean;
+                    /** Format: uuid */
+                    move_to?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    publishToCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                    /** @default false */
+                    with_links?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        published: string[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncChanges: {
+        parameters: {
+            query?: {
+                after?: number;
+                /** @description The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt) */
+                mark?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncChanges"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putSyncObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        digest: string;
+                        stored: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postSyncPush: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPush"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPushed"];
                 };
             };
             default: components["responses"]["Problem"];

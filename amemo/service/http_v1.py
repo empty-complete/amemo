@@ -494,7 +494,7 @@ async def resolve_review_item(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.review_resolve(
         conn, request.path_params["id"], agent=request.state.agent, outcome=body.get("outcome"),
-        note=body.get("note"), confidence=body.get("confidence"))))
+        note=body.get("note"), confidence=body.get("confidence"), store=request.app.state.store)))
 
 
 async def revert_changeset(request: Request) -> JSONResponse:

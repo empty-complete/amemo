@@ -3,7 +3,12 @@
 add АДРЕС [КОД] [--name ИМЯ] — принять приглашение сервера (без КОДА или с «-» код читается со стандартного ввода): amemo предъявляет uid и имя человека (amemo identity),
 сервер выдаёт токен этого устройства, он хранится в локальной базе. list [--check] — подключённые кристаллы (без
 токенов); --check спрашивает у каждого сервера роль и состояние связи. remove ИМЯ — отозвать токен устройства на
-сервере и забыть кристалл. Подключает только человек: модель, принявшая приглашение, получила бы токен человека.
+сервере и забыть кристалл (его локальная копия остаётся). Подключает только человек: модель, принявшая
+приглашение, получила бы токен человека.
+
+sync [ИМЯ] — обменяться сейчас (без имени — со всеми); --on — включить синхронизацию (копия скачивается), --off
+--confirm [--move-to КРИСТАЛЛ] — выключить и удалить копию (неотправленные — в личный кристалл). status — состояние
+связи, неотправленные, отклонённые и расхождения (amemo/sync.py).
 """
 from __future__ import annotations
 
@@ -24,6 +29,16 @@ def register(sub, shared) -> None:
     p.add_argument("--check", action="store_true", help="ask each server for the role and the connection state")
     p = add(inner, shared, "remove", "Revoke this device's token on the server and forget the crystal.", run_remove)
     p.add_argument("name", metavar="NAME")
+    p = add(inner, shared, "sync", "Exchange with the team server now; turn synchronisation on or off.", run_sync)
+    p.add_argument("name", metavar="NAME", nargs="?", help="the connected crystal (default: every one)")
+    switch = p.add_mutually_exclusive_group()
+    switch.add_argument("--on", action="store_true", help="turn synchronisation on: the copy is downloaded")
+    switch.add_argument("--off", action="store_true", help="turn synchronisation off and remove the local copy")
+    p.add_argument("--confirm", action="store_true", help="confirm removing the local copy (with --off)")
+    p.add_argument("--move-to", metavar="CRYSTAL", help="a personal crystal for records that are not sent (with --off)")
+    p.add_argument("--resend-lost", action="store_true",
+                   help="send again the revisions the server lost (after it was restored from a backup)")
+    add(inner, shared, "status", "Show the exchange state of the connected team crystals.", run_status)
 
 
 def _person(ctx) -> None:
@@ -79,4 +94,56 @@ def run_remove(ctx, args) -> int:
     gone = remote.remove(ctx.connect(), args.name)
     ctx.emit(gone, lambda g: f"Removed {g['name']}" + ("" if g["token_revoked"] else
                                                      " (the server did not confirm the token revocation)"))
+    return 0
+
+
+def _status_line(r: dict) -> str:
+    s = r["remote"]
+    state = s["state"] or ("off" if not s["sync"] else "not yet exchanged")
+    extra = [f"{s['unsent']} unsent"] if s["unsent"] else []
+    extra += [f"{s['rejected']} refused by the server"] if s["rejected"] else []
+    extra += [f"{s['diverged']} diverged"] if s["diverged"] else []
+    extra += [f"{s['parked']} set aside: {s['parked_reasons'][0]['reason']}"] if s.get("parked") else []
+    extra += [f"incomplete: {', '.join(s['incomplete'][:5])}"] if s.get("incomplete") else []
+    extra += [f"{s['lost']} lost by the server (--resend-lost)"] if s.get("lost") else []
+    tail = f" ({', '.join(extra)})" if extra else ""
+    return f"{s['name']}  {r['name']}  {s['role'] or '?'}  {state}{tail}" + (f"  — {s['error']}" if s["error"] and
+                                                                         state not in ("in_sync",) else "")
+
+
+def run_status(ctx, args) -> int:
+    from ... import api
+
+    rows = [c for c in api.crystal_list(ctx.connect())["crystals"] if c.get("remote")]
+    ctx.emit(rows, lambda rs: "\n".join(map(_status_line, rs)) or "No team crystals.")
+    return 0
+
+
+def run_sync(ctx, args) -> int:
+    from ... import sync
+
+    conn = ctx.connect()
+    if args.resend_lost:
+        _person(ctx)
+        if not args.name:
+            raise CliError("name the crystal whose lost revisions to send again", exit=USAGE, code="usage")
+        done = sync.resend_lost(conn, args.name, agent=ctx.settings.agent)
+        ctx.emit(done, lambda d: f"{d['name']}: sent again {', '.join(d['resent']) or 'nothing'}")
+        return 0
+    if args.on or args.off:
+        _person(ctx)
+        if not args.name:
+            raise CliError("name the crystal to turn synchronisation on or off", exit=USAGE, code="usage")
+        if args.on:
+            done = sync.enable(conn, args.name, store=ctx.store())
+        else:
+            done = sync.disable(conn, args.name, confirm=args.confirm, move_to=args.move_to, agent=ctx.settings.agent)
+        ctx.emit(done, lambda d: f"{d['name']}: synchronisation {'on' if args.on else 'off'}")
+        return 0
+    names = [args.name] if args.name else [n for (n,) in conn.execute(
+        "SELECT name FROM remote WHERE sync ORDER BY name").fetchall()]
+    results = [sync.exchange(conn, name, store=ctx.store()) for name in names]
+    ctx.emit(results, lambda rs: "\n".join(
+        f"{r['name']}: sent {r.get('sent', 0)}, accepted {r.get('accepted', 0)}, refused {r.get('rejected', 0)}, "
+        f"received {r.get('applied', 0)} documents — {r['state']}" for r in rs) or "No team crystals to exchange.")
     return 0

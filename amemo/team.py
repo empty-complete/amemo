@@ -169,12 +169,22 @@ def init(conn: psycopg.Connection, *, days: int | None = None) -> dict:
     """Включить режим команды и создать первое приглашение администратора (код — в ответе, один раз). Режим уже
     включён и есть действующий администратор или ждущее приглашение администратора — ничего нового: состояние."""
     db.require_autocommit(conn)
+    fresh = False
     with conn.transaction():
         _lock(conn)
         if not initialised(conn):
             conn.execute("INSERT INTO meta (key, value) VALUES ('team', %s)",
                          (Jsonb({"since": datetime.now(timezone.utc).isoformat(timespec="seconds")}),))
             _log(conn, "team_init")
+            fresh = True
+    if fresh and conn.execute("SELECT to_regproc('amemo_sync_backfill')").fetchone()[0] is not None:
+        # записи, которые уже были в базе, — в журнал синхронизации (0036), отдельной транзакцией после того, как
+        # режим команды зафиксирован: запись, зафиксированная в это время, журналирует себя сама (триггер уже видит
+        # meta.team), а не теряется между снимком заполнения и фиксацией режима. Повтор строки журнала безвреден
+        with conn.transaction():
+            conn.execute("SELECT amemo_sync_backfill()")
+    with conn.transaction():
+        _lock(conn)
         now = state(conn)
         if now["admins"] or now["admin_invitations"]:
             return {**now, "created": False}

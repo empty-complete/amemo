@@ -197,6 +197,7 @@ class CheckCode(str, Enum):
     retired_record = "retired_record"
     record_error = "record_error"
     revision_stale = "revision_stale"
+    base_revision_required = "base_revision_required"
     source_unresolved = "source_unresolved"
     version_missing = "version_missing"
     digest_mismatch = "digest_mismatch"
@@ -242,6 +243,7 @@ class ReviewReason(str, Enum):
     audit = "audit"
     calibration = "calibration"
     imported = "imported"
+    divergence = "divergence"
 
 
 class ReviewItemState(str, Enum):

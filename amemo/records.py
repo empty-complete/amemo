@@ -41,9 +41,11 @@ entity переводится в атом (legacy_entities.as_atom_payload).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -52,7 +54,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
-from . import attachments, canon, identity, search, verbatim
+from . import attachments, canon, identity, numbering, search, verbatim
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -122,10 +124,43 @@ class _Planned:
     body: dict | None = None
     content_hash: str | None = None
     verbatim: dict = field(default_factory=dict)   # exact strings NFC changed (amemo.verbatim), by body path
+    crystal: uuid.UUID | None = None   # кристалл записи: в нём сначала ищутся ключи ссылок тела (resolve)
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class Preset:
+    """id, заданные участником, для push синхронизации (amemo.sync_docs.push): пакет, новые записи по @имени,
+    их ревизии (id и номер) и связи по (вид, начало, конец). Только для новых записей и связей; занятый id —
+    RecordError, ничего не перезаписывается. Вне push не задан — id выдаёт uuid7."""
+    changeset: uuid.UUID
+    records: dict[str, uuid.UUID] = field(default_factory=dict)                 # @имя → id записи
+    revisions: dict[uuid.UUID, tuple[uuid.UUID, int]] = field(default_factory=dict)   # id записи → (id ревизии, n)
+    links: dict[tuple[str, uuid.UUID, uuid.UUID], uuid.UUID] = field(default_factory=dict)
+
+
+_PRESET: contextvars.ContextVar[Preset | None] = contextvars.ContextVar("amemo_preset", default=None)
+
+
+@contextlib.contextmanager
+def preset(value: Preset) -> Iterator[Preset]:
+    """Записи внутри блока получают id из value (push синхронизации)."""
+    token = _PRESET.set(value)
+    try:
+        yield value
+    finally:
+        _PRESET.reset(token)
+
+
+def _taken(conn, table: str, value: uuid.UUID, what: str) -> uuid.UUID:
+    if not UUID7.fullmatch(str(value)):
+        raise RecordError(f"the {what} id {value} is not a UUIDv7")
+    if conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (value,)).fetchone() is not None:
+        raise RecordError(f"id_taken: the {what} id {value} is already taken")
+    return value
 
 
 def check_target(target: str) -> None:
@@ -168,7 +203,8 @@ def _new_changeset(conn, *, agent, activity, reason, state, check_report, at) ->
     if activity is not None and conn.execute("SELECT 1 FROM activity WHERE id = %s", (activity,)).fetchone() is None:
         raise RecordError(f"no such activity {activity}")
     person = identity.for_changeset(conn, agent, activity)       # человек пакета — только здесь
-    cs = uuid7()
+    given = _PRESET.get()
+    cs = _taken(conn, "changeset", given.changeset, "changeset") if given is not None else uuid7()
     conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at, person) "
                  "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                  (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at,
@@ -230,20 +266,36 @@ def parse_ref(ref) -> tuple[Target, uuid.UUID | None, str | None]:
     raise RecordError(f"ref {ref!r}: a reference atm:<UUID or key> or ent:<UUID or key> is required")
 
 
-def resolve(conn: psycopg.Connection, ref: str) -> tuple[Target, uuid.UUID]:
+# порядок поиска по ключу после кристалла ссылки и основного: сначала личные кристаллы, копии командных — последними:
+# участник, задавший своей записи придуманный id, не перехватит ключ личной записи (план синхронизации, M4)
+def _team_last(conn) -> str:
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:      # база до 0036
+        return "true"
+    return "(crystal IN (SELECT r.crystal FROM remote r WHERE r.crystal IS NOT NULL)) IS TRUE"
+
+
+def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
     objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
-    текущей ревизии (atom.key): старый ключ записи не находится."""
+    текущей ревизии (atom.key): старый ключ записи не находится.
+
+    Ключ уникален внутри кристалла (миграция 0036): одинаковый ключ в двух кристаллах находится сначала в кристалле
+    crystal (кристалл ссылающейся записи), затем в основном, затем в личных, затем в копиях командных кристаллов,
+    при равенстве — запись с наименьшим id."""
     _, record_id, key = parse_ref(ref)
-    column, value = ("id", record_id) if record_id is not None else ("key", key)
-    row = conn.execute(f"SELECT id FROM atom WHERE {column} = %s", (value,)).fetchone()
+    if record_id is not None:
+        row = conn.execute("SELECT id FROM atom WHERE id = %s", (record_id,)).fetchone()
+    else:
+        row = conn.execute(f"SELECT id FROM atom WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+                           f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
+                           (key, crystal)).fetchone()
     if row is None:
         raise RecordNotFound(f"{ref}: no such record" if record_id is not None
                              else f"{ref}: no record with the key {key}")
     return "atom", row[0]
 
 
-def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str:
+def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crystal: uuid.UUID | None = None) -> str:
     """@имя, ключ или UUID → каноническая ссылка atm:<UUID> (и для ent:); цель должна существовать.
 
     obj: — объект должен быть в базе (amemo/objects.py); версию и digest проверяет запись ревизии."""
@@ -256,18 +308,18 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str
         if not UUID7.fullmatch(rest) or conn.execute("SELECT 1 FROM object WHERE id = %s", (rest,)).fetchone() is None:
             raise RecordError(f"{ref}: no such object")
         return ref
-    target, record_id = resolve(conn, ref)
+    target, record_id = resolve(conn, ref, crystal)
     return f"{PREFIX[target]}:{record_id}"
 
 
-def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str]) -> dict:
+def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], crystal=None) -> dict:
     body = {**payload}
     for path in canon.ref_fields(target):
-        _replace(conn, body, path.split("."), refs, "")
+        _replace(conn, body, path.split("."), refs, "", crystal)
     return body
 
 
-def _replace(conn, node, parts, refs, where):
+def _replace(conn, node, parts, refs, where, crystal=None):
     name, each = parts[0].removesuffix("[]"), parts[0].endswith("[]")
     if not isinstance(node, dict) or node.get(name) is None:
         return
@@ -279,20 +331,20 @@ def _replace(conn, node, parts, refs, where):
                 resolved = []
                 for i, ref in enumerate(values):
                     here = f"{where}.{name}[{i}]" if where else f"{name}[{i}]"
-                    resolved.append(resolve_ref(conn, ref, refs))
+                    resolved.append(resolve_ref(conn, ref, refs, crystal))
                 node[name] = resolved
             else:
-                node[name] = resolve_ref(conn, node[name], refs)
+                node[name] = resolve_ref(conn, node[name], refs, crystal)
         except RecordError as e:
             raise RecordError(f"{here}: {e}") from e
         return
     if each:
         node[name] = [{**element} for element in node[name]]
         for i, element in enumerate(node[name]):
-            _replace(conn, element, parts[1:], refs, f"{here}[{i}]")
+            _replace(conn, element, parts[1:], refs, f"{here}[{i}]", crystal)
     else:
         node[name] = {**node[name]}
-        _replace(conn, node[name], parts[1:], refs, here)
+        _replace(conn, node[name], parts[1:], refs, here, crystal)
 
 
 def _ids(body: dict, path: str) -> list[str]:
@@ -337,7 +389,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     """Ссылки тела → UUID, каноническая форма, хэш; ошибка — с меткой записи."""
     target = plan.item.target
     try:
-        resolved = _resolve_payload(conn, target, plan.item.payload, refs)
+        resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal)
         resolved = attachments.pin(conn, resolved)
         body = canon.canonical(resolved, target)
         plan.content_hash = canon.content_hash(body)
@@ -351,7 +403,66 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     if f"atm:{plan.record_id}" in body.get("derived_from", []):
         raise RecordError(f"{plan.label}: derived_from: an atom cannot be derived from itself")
     _check_sources(conn, body, plan.label)
+    _check_closed(conn, body, plan.crystal, plan.label)
     plan.body = body
+
+
+TEAM_PAYLOAD_MAX = 1 << 20      # байт тела записи командного кристалла: больше участник не примет (sync.PAYLOAD_MAX)
+
+
+def _closed(conn, crystal: uuid.UUID | None) -> tuple[str, uuid.UUID | None] | None:
+    """Закрыт ли кристалл записи для ссылок наружу: ("client", id подключения) — копия командного кристалла в своём
+    amemo; ("server", None) — командный (основной) кристалл сервера команды; None — личный кристалл."""
+    if conn.execute("SELECT to_regclass('sync_object')").fetchone()[0] is None:
+        return None
+    from . import crystals, team
+    home = crystal or crystals.main_id(conn)
+    row = conn.execute("SELECT id FROM remote WHERE crystal = %s", (home,)).fetchone()
+    if row is not None:
+        return "client", row[0]
+    if home == crystals.main_id(conn) and team.initialised(conn):
+        return "server", None
+    return None
+
+
+def _body_refs(body: dict) -> list[str]:
+    out = [ref for path in canon.ref_fields("atom") for _, ref in canon.values_at(body, path) if isinstance(ref, str)]
+    out += [a["object"] for a in body.get("attachments") or [] if isinstance(a, dict) and isinstance(a.get("object"), str)]
+    return out
+
+
+def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> None:
+    """Запись командного кристалла ссылается только внутрь него (спецификация синхронизации, «Связи между
+    кристаллами»): записи (about, derived_from, edition_of, проект, редакция источника) — того же кристалла; объекты
+    источников и вложений — в копии участника только объекты копии (sync_object), на сервере — не объекты, на которые
+    ссылаются записи других кристаллов. На сервере тело — не больше TEAM_PAYLOAD_MAX."""
+    scope = _closed(conn, crystal)
+    if scope is None:
+        return
+    from . import crystals
+    home = crystal or crystals.main_id(conn)
+    for ref in _body_refs(body):
+        prefix, _, rest = ref.partition(":")
+        if prefix in ("atm", "ent"):
+            row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (rest,)).fetchone()
+            if row is None or row[0] != home:
+                raise RecordError(f"{label}: cross_crystal: {ref} is not a record of this team crystal — publish it "
+                                  "into the team crystal first")
+        elif prefix == "obj":
+            if scope[0] == "client":
+                owned = conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
+                                     (rest, scope[1])).fetchone()
+                if owned is None:
+                    raise RecordError(f"{label}: {ref} is a personal file: cite the file by its path so that the team "
+                                      "crystal gets its own copy")
+            elif conn.execute(
+                    "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a "
+                    "ON a.id = r.atom_id WHERE s.object_id = %s AND a.crystal <> %s LIMIT 1", (rest, home)).fetchone():
+                raise RecordError(f"{label}: cross_crystal: {ref} is a file of another crystal of this server")
+    if scope[0] == "server":
+        import json
+        if len(json.dumps(body, ensure_ascii=False).encode()) > TEAM_PAYLOAD_MAX:
+            raise RecordError(f"{label}: the body is larger than {TEAM_PAYLOAD_MAX} bytes — members could not take it")
 
 
 def _check_sources(conn, body: dict, label: str) -> None:
@@ -429,6 +540,21 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     n = conn.execute(f"SELECT coalesce(max(n), 0) + 1 FROM {target}_revision WHERE {target}_id = %s",
                      (record_id,)).fetchone()[0]
     revision_id = uuid7()
+    given = _PRESET.get()
+    if given is not None and record_id in given.revisions:
+        wanted_n = given.revisions[record_id][1]
+        if not plan.new and wanted_n != n:
+            # своя ревизия существующей записи (отправка снова после восстановления сервера) — только с номером,
+            # которого сервер ждёт: ни одна ревизия не переписывается, номера не перескакивают
+            raise RecordError(f"revision_number: {plan.label}: revision {wanted_n} is not the next one on this "
+                              f"server ({n})")
+        revision_id, n = given.revisions[record_id]
+        _taken(conn, f"{target}_revision", revision_id, "revision")
+        if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+            raise RecordError(f"{plan.label}: the revision number must be a whole number from 1")
+    if n > numbering.N_MAX:
+        raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
+                          f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
         "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -484,7 +610,7 @@ def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
             conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
                          (record_id, edition_of, valid))
     except psycopg.errors.UniqueViolation as e:
-        raise RecordError(f"the key {body.get('key')!r} is already taken by another record") from e
+        raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") from e
     except psycopg.errors.ExclusionViolation as e:
         raise RecordError("the validity period overlaps another edition of the same document") from e
 
@@ -509,13 +635,14 @@ class _LinkPlan:
     ends: list[tuple[str, str]]        # у симметричной — оба направления
 
 
-def _plan_link(conn, payload: dict, refs: dict, label: str) -> _LinkPlan:
-    """Концы связи → UUID, проверка вида связи и пары концов; ошибка — с меткой links[i]."""
+def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _LinkPlan:
+    """Концы связи → UUID, проверка вида связи и пары концов; ошибка — с меткой links[i]. Ключи концов ищутся
+    сначала в кристалле пакета crystal."""
     rel = payload["rel"]
     try:
         try:
-            src_kind, src = _node(resolve_ref(conn, payload["src"], refs))
-            dst_kind, dst = _node(resolve_ref(conn, payload["dst"], refs))
+            src_kind, src = _node(resolve_ref(conn, payload["src"], refs, crystal))
+            dst_kind, dst = _node(resolve_ref(conn, payload["dst"], refs, crystal))
         except RecordError as e:
             raise RecordError(f"link {rel}: {e}") from e
         concept = conn.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = %s", (rel,)).fetchone()
@@ -528,6 +655,11 @@ def _plan_link(conn, payload: dict, refs: dict, label: str) -> _LinkPlan:
             raise RecordError(f"link {rel}: {src_kind} → {dst_kind} is not allowed (allowed: {', '.join(pairs)})")
         if src == dst:
             raise RecordError(f"link {rel}: a record cannot point to itself")
+        homes = conn.execute("SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id = %s::uuid DESC",
+                             ([src, dst], src)).fetchall()
+        if len(homes) == 2 and homes[0][0] != homes[1][0] and _closed(conn, homes[0][0]) is not None:
+            raise RecordError(f"link {rel}: cross_crystal: a record of a team crystal cannot link to a record of "
+                              "another crystal — publish it into the team crystal first")
     except RecordError as e:
         raise RecordError(f"{label}: {e}") from e
     ends = [(src, dst)] + ([(dst, src)] if concept[0].get("symmetric") else [])
@@ -552,7 +684,12 @@ def _write_link(conn, plan: _LinkPlan, cs: uuid.UUID, agent: str, at: datetime, 
     existing = _active_link(conn, rel, plan.ends)
     if existing is not None:
         return existing
-    link_id = _link_id(conn, payload, keep_id, label)
+    given = _PRESET.get()
+    key = (rel, uuid.UUID(str(plan.src)), uuid.UUID(str(plan.dst)))
+    if given is not None and key in given.links:
+        link_id = _taken(conn, "link", given.links[key], "link")
+    else:
+        link_id = _link_id(conn, payload, keep_id, label)
     try:
         with conn.transaction():             # точка сохранения: одновременный дубль не обрывает весь пакет
             conn.execute(
@@ -611,7 +748,16 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
                 _check_new_id(conn, item.target, record_id, label)
                 new = True
         else:
-            record_id, label = uuid7(), ref or f"items[{i}]"
+            given = _PRESET.get()
+            if given is not None and ref in given.records:
+                record_id = given.records[ref]
+                if not UUID7.fullmatch(str(record_id)):
+                    raise RecordError(f"{ref}: the id of a new record is not a UUIDv7")
+                if conn.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is not None:
+                    raise RecordError(f"id_taken: {ref}: the record id {record_id} is already taken")
+            else:
+                record_id = uuid7()
+            label = ref or f"items[{i}]"
         if ref:
             if ref in refs:
                 raise RecordError(f"{ref}: twice in one batch")
@@ -639,8 +785,11 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
             if p.new:
                 _insert_record(conn, p.item, p.record_id, agent, at, crystal)
         for p in planned:
+            p.crystal = crystal if p.new else conn.execute("SELECT crystal FROM atom WHERE id = %s",
+                                                           (p.record_id,)).fetchone()[0]
             _prepare_body(conn, p, refs)
-        link_plans = [_plan_link(conn, payload, refs, f"links[{i}]") for i, payload in enumerate(links)]
+        home = crystal or (planned[0].crystal if planned else None)
+        link_plans = [_plan_link(conn, payload, refs, f"links[{i}]", home) for i, payload in enumerate(links)]
         for p in planned:
             result.revisions.append(_write_revision(conn, p, cs, agent, reason, at))
         order = sorted(range(len(link_plans)), key=lambda i: (link_plans[i].payload["rel"], min(link_plans[i].ends)))

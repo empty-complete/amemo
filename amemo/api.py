@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, migrate, notes_md, verbatim
+from . import attachments, crystals, identity, link_review, migrate, notes_md, team, verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1382,8 +1382,53 @@ def _person_crystals(agent: str, what: str) -> None:
 
 
 def crystal_list(conn: psycopg.Connection) -> dict:
-    """CrystalList: действующие кристаллы, основной первым; читает любой."""
-    return {"crystals": crystals.listing(conn)}
+    """CrystalList: действующие кристаллы, основной первым; читает любой. У подключённого командного кристалла —
+    remote: имя подключения, адрес, роль, синхронизация, состояние связи, неотправленные, отклонённые,
+    расхождения (sync.summary); у остальных — null."""
+    listed = crystals.listing(conn)
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
+        from . import sync
+        for c in listed:
+            c["remote"] = sync.summary(conn, c["id"])
+    return {"crystals": listed}
+
+
+def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
+                 store=None) -> dict:
+    """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
+    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to)."""
+    from . import sync
+
+    if action not in ("now", "enable", "disable"):
+        raise BadRequest("action: now, enable or disable")
+    if action != "now":
+        _person_crystals(agent, "turns synchronisation on and off")
+    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
+    if remote is None:
+        raise BadRequest("this crystal is not connected to a team server")
+    if action == "enable":
+        return sync.enable(conn, remote.name, store=store)
+    if action == "disable":
+        if not isinstance(confirm, bool):
+            raise BadRequest("confirm: true or false")
+        return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent)
+    return sync.exchange(conn, remote.name, store=store)
+
+
+def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False) -> dict:
+    """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
+    публикует сам, а показывает список и спрашивает."""
+    from . import sync
+
+    _person_crystals(agent, "publishes records into a team crystal")
+    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
+        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    if not isinstance(with_links, bool):
+        raise BadRequest("with_links: true or false")
+    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
+    if remote is None:
+        raise BadRequest("this crystal is not connected to a team server")
+    return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
 def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:
@@ -1425,7 +1470,7 @@ def crystal_merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> 
 REVIEW_LIMIT = 500                  # пунктов в ответе списка, не больше
 STATS_DAYS = 36500                  # окно метрик, дней: дальше начало окна уходит за пределы дат
 OUTCOMES = tuple(sorted(review.HUMAN_OUTCOMES | review.MODEL_OUTCOMES))
-COMPARED = ("edit", "imported")     # у пункта этих причин — текущая и предложенная ревизии
+COMPARED = ("edit", "imported", "divergence")     # у пункта этих причин — текущая и предложенная ревизии
 
 
 def _item_id(value) -> uuid.UUID:
@@ -1578,10 +1623,33 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
     return records.revert(conn, cs, agent=agent, reason=_note(reason))
 
 
-def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None) -> dict:
+def _catch_up(conn: psycopg.Connection, remote, store) -> None:
+    """После действия на сервере — сразу получить его итог в копию; сбой обмена не отменяет сделанное на сервере
+    (состояние связи покажет причину, следующий обмен догонит)."""
+    from . import sync
+    try:
+        sync.pull(conn, remote.name, sync.transport_for(conn, remote.name), store=store)
+    except sync.SyncError:
+        pass
+
+
+def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
+                   store=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
-    человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence."""
+    человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence.
+    Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу."""
     iid = _item_id(item_id)
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
+        from . import sync
+        row = conn.execute("SELECT a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id WHERE i.id = %s",
+                           (iid,)).fetchone()
+        remote = sync.by_crystal(conn, row[0]) if row else None
+        if remote is not None:
+            body = {"outcome": outcome, **({"note": note} if note is not None else {}),
+                    **({"confidence": confidence} if confidence is not None else {})}
+            result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/resolve", body, agent=agent)
+            _catch_up(conn, remote, store)
+            return result
     if outcome in (None, ""):
         raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
     result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
@@ -1975,8 +2043,60 @@ def _no_forged_origin(payload, record_id, where: str) -> None:
                          "bundle import, not by a new record")
 
 
+def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
+    """Куда идёт пачка, если она пишет в подключённый командный кристалл (спецификация синхронизации, «Отправка
+    изменений»): (remote, True) — правка записи, которую знает сервер: пачка уходит на сервер; (remote, False) —
+    только новые записи или правки неотправленных: локально, как «не отправлено»; None — не командный кристалл.
+    Пачка пишет в один кристалл: командный вперемешку с другим — BadRequest. Связь из командной записи на запись
+    другого кристалла — BadRequest до отправки (её отверг бы и сервер)."""
+    from . import sync
+
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None or \
+            conn.execute("SELECT 1 FROM remote WHERE crystal IS NOT NULL LIMIT 1").fetchone() is None:
+        return None
+    homes: set = set()
+    forward = False
+    if crystal is not None:
+        homes.add(crystal)
+    for proposal in proposals if isinstance(proposals, list) else []:
+        record_id = proposal.get("record_id") if isinstance(proposal, dict) else None
+        if record_id is None:
+            homes.add(crystal or crystals.main_id(conn))
+            continue
+        try:
+            row = conn.execute("SELECT a.crystal, EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) FROM atom a "
+                               "WHERE a.id = %s", (uuid.UUID(str(record_id)),)).fetchone()
+        except ValueError:
+            continue
+        if row is not None:
+            homes.add(row[0])
+            forward = forward or row[1]
+    remotes = {h: sync.by_crystal(conn, h) for h in homes}
+    team_homes = [h for h, r in remotes.items() if r is not None]
+    if not team_homes:
+        return None
+    if len(homes) > 1:
+        raise BadRequest("a batch writes into one crystal: a team crystal cannot be written together with another")
+    remote = remotes[team_homes[0]]
+    for i, link in enumerate(links if isinstance(links, list) else []):
+        for end in ("dst", "src"):
+            ref = link.get(end) if isinstance(link, dict) else None
+            if not isinstance(ref, str) or not ref.startswith(("atm:", "ent:")):
+                continue
+            try:
+                _, target = records.resolve(conn, ref, remote.crystal)
+            except records.RecordError:
+                continue
+            home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (target,)).fetchone()[0]
+            if home != remote.crystal:
+                raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
+                                 "crystal — publish that record into the team crystal first")
+    return remote, forward
+
+
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
-           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None) -> dict:
+           reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
+           routed: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -1987,6 +2107,29 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     crystal = _crystal(conn, crystal)
     if crystal is not None:
         crystals.require_active(conn, crystal)
+    route = None if routed else _sync_route(conn, crystal, proposals, links)
+    if route is not None:
+        from . import sync
+        remote, forward = route
+        if forward:
+            # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
+            # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
+            for i, proposal in enumerate(proposals):
+                payload = proposal.get("payload") if isinstance(proposal, dict) else None
+                for j, source in enumerate((payload or {}).get("sources") or []):
+                    if isinstance(source, dict) and source.get("path") and not source.get("object"):
+                        raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
+                                         "server cites files of the team crystal (obj:), not a path on this device — "
+                                         "a new file goes with a new record")
+            # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
+            body = {"proposals": proposals, "links": links or [], "reason": reason,
+                    **({"client_key": client_key} if client_key else {})}
+            result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent)
+            _catch_up(conn, remote, store)
+            return result
+        with sync.local_writes(conn, remote):
+            return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
+                          activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True)
     if client_key is None:
         return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                        activity=activity, provider=provider, crystal=crystal)
@@ -2069,8 +2212,10 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         if kinds := private.secret_like(cleaned):
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
+    # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
+    on_stale = "diverge" if team.initialised(conn) else "reject"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
-                          provider=provider, on_semantic_error="skip", crystal=crystal)
+                          provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]

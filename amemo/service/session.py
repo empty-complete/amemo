@@ -205,6 +205,10 @@ class Guard:
                 if media != "multipart/form-data":
                     return problems.response(415, "unsupported_media_type",
                                              f"{UPLOADS[path]}: multipart/form-data is required")
+            elif path.startswith("/api/v1/sync/objects/") and method == "PUT":
+                if media != "application/octet-stream":     # файл участника для push (http_sync.sync_upload)
+                    return problems.response(415, "unsupported_media_type",
+                                             "a file for a push is sent as application/octet-stream")
             elif (media or _has_body(headers)) and media != "application/json":
                 return problems.response(415, "unsupported_media_type",
                                          "writing accepts only application/json, not "

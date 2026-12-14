@@ -1149,6 +1149,7 @@
         "retired_record",
         "record_error",
         "revision_stale",
+        "base_revision_required",
         "source_unresolved",
         "version_missing",
         "digest_mismatch",
@@ -2458,7 +2459,8 @@
         "source_changed",
         "audit",
         "calibration",
-        "imported"
+        "imported",
+        "divergence"
       ],
       "title": "ReviewReason",
       "type": "string"

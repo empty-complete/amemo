@@ -60,7 +60,7 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 44, "member": 8, "admin": 27, "off": 49}
+    assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 47, "member": 10, "admin": 27, "off": 51}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools)} == {"reader": 13, "member": 11, "off": 10}
 
@@ -134,7 +134,8 @@ def test_without_a_token_only_health_ui_and_join(server_):
         url = url.replace("{", "").replace("}", "")
         response = client.request(method, url, headers=ORIGIN)
         if response.status_code == 415:               # загрузка и диктовка: тип тела проверяется раньше входа
-            assert path in (f"{V1}/objects", f"{V1}/bundles/inspect", f"{V1}/speech/transcribe"), path
+            assert path in (f"{V1}/objects", f"{V1}/bundles/inspect", f"{V1}/speech/transcribe",
+                            f"{V1}/sync/objects/{{digest}}"), path
             continue
         assert response.status_code == 401, (method, path, response.status_code)
         assert response.json()["code"] == "auth_required"

@@ -118,9 +118,31 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         n += 1
         final = f"{wanted[:60]}-{n}"
     member = made.get("member") or {}
+    old = conn.execute("SELECT name FROM remote WHERE crystal = %s", (crystal.get("id"),)).fetchone() \
+        if crystal.get("id") else None
+    if old is not None:
+        # тот же кристалл уже был подключён (копия осталась, подключение отключено amemo remote remove): копия
+        # подключается заново. Всё, что она знала, — неподтверждённое: сервер мог потерять это при восстановлении;
+        # первая порция подтверждает то, что у сервера есть, а неподтверждённое копия не удаляет никогда
+        with conn.transaction():
+            conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
+                         "member = %s, checked_at = now(), state = 'connected', sync = true, base = NULL, cursor = 0, "
+                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL WHERE name = %s",
+                         (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
+                          member.get("uid"), old[0]))
+            # всё, что копия помнила о прежнем журнале (номера позиций по записям, отложенные документы, паузы
+            # скачивания), — из журнала, который сервер мог потерять: после восстановления номера начинаются ниже, и
+            # прежние позиции молча пропускали бы новые изменения. Копия забывает их; полный обмен с нуля восстановит
+            conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = (SELECT id FROM remote "
+                         "WHERE name = %s)", (old[0],))
+            conn.execute("DELETE FROM sync_parked WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
+            conn.execute("DELETE FROM sync_fetch WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
+        return get(conn, old[0])
     rid = uuid7()
+    # синхронизация включена по умолчанию (спецификация синхронизации, решение 8): копию заводит первый обмен
+    # (sync.exchange → sync.enable), сеть здесь не нужна
     conn.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, "
-                 "checked_at, state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'connected')",
+                 "checked_at, state, sync) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'connected', true)",
                  (rid, final, url, made["token"], made.get("token_id"), crystal.get("id"), crystal.get("name"),
                   member.get("role"), member.get("uid")))
     return get(conn, final)
@@ -180,5 +202,14 @@ def remove(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
             revoked = True
         except RemoteError:
             revoked = False
+    copy = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom a JOIN remote r ON r.crystal = a.crystal WHERE r.name = %s)",
+        (name,)).fetchone()[0] if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] else False
+    if copy:
+        # у кристалла есть локальная копия: подключение отключается, но остаётся — копия по-прежнему охраняется
+        # (её записи не правятся мимо сервера), а amemo remote add для того же кристалла подключает её снова
+        conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
+                     "state = 'removed' WHERE name = %s", (name,))
+        return {"name": name, "removed": True, "token_revoked": revoked, "copy_kept": True}
     conn.execute("DELETE FROM remote WHERE name = %s", (name,))
     return {"name": name, "removed": True, "token_revoked": revoked}

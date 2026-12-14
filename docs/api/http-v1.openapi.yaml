@@ -36,6 +36,7 @@ tags:
 
   - { name: speech }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
+  - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
   /speech:
@@ -2103,6 +2104,100 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamLog" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/sync:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: syncCrystal
+      summary: "A connected team crystal on the member's own amemo: now — exchange now; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [now, enable, disable] }
+                confirm: { type: boolean, default: false }
+                move_to: { type: [string, "null"], format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: publishToCrystal
+      summary: "Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1 }
+                with_links: { type: boolean, default: false }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/state:
+    get:
+      tags: [sync]
+      operationId: getSyncState
+      summary: "Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/changes:
+    get:
+      tags: [sync]
+      operationId: getSyncChanges
+      summary: "Team server: the changes of the team crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader"
+      parameters:
+        - { name: after, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: mark, in: query, required: false, schema: { type: string, format: uuid }, description: "The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt)" }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncChanges" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/objects/{digest}:
+    parameters:
+      - { name: digest, in: path, required: true, schema: { type: string, pattern: "^sha256:[0-9a-f]{64}$" } }
+    get:
+      tags: [sync]
+      operationId: getSyncObject
+      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader"
+      responses:
+        "200": { description: OK, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [sync]
+      operationId: putSyncObject
+      summary: "Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member"
+      requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, stored], properties: { digest: { type: string }, stored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/push:
+    post:
+      tags: [sync]
+      operationId: postSyncPush
+      summary: "Team server: new records and links of a member with their ids, each unit checked like POST /submit by the holder of the token. A unit already written is answered again (replayed). Member"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SyncPush" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncPushed" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
@@ -2157,6 +2252,72 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    SyncState:
+      type: object
+      required: [format, base, crystal, last, mark, role]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        base: { type: string, format: uuid }
+        crystal: { type: string, format: uuid }
+        last: { type: integer }
+        mark: { type: [string, "null"], format: uuid }
+        role: { type: [string, "null"], enum: [reader, member, admin, null] }
+    SyncDocument:
+      type: object
+      required: [type]
+      description: "A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a)"
+      properties:
+        type: { type: string, enum: [person, changeset, object, folder, record, revision, link, review] }
+      additionalProperties: true
+    SyncChanges:
+      type: object
+      required: [format, base, crystal, after, next, mark, more, documents]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        base: { type: string, format: uuid }
+        crystal: { type: string, format: uuid }
+        after: { type: integer }
+        next: { type: integer }
+        mark: { type: [string, "null"], format: uuid }
+        more: { type: boolean }
+        documents: { type: array, items: { $ref: "#/components/schemas/SyncDocument" } }
+    SyncPush:
+      type: object
+      required: [format, base, crystal, units]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        base: { type: string, format: uuid }
+        crystal: { type: string, format: uuid }
+        units:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [id]
+            additionalProperties: false
+            properties:
+              id: { type: string, format: uuid }
+              reason: { type: [string, "null"] }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1 }, payload: { type: object } } } }
+              links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
+              objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
+    SyncPushed:
+      type: object
+      required: [format, units]
+      properties:
+        format: { type: string, const: "amem.sync/1" }
+        units:
+          type: array
+          items:
+            type: object
+            required: [id, state, replayed, report, records]
+            properties:
+              id: { type: string, format: uuid }
+              state: { type: string, enum: [accepted, rejected] }
+              replayed: { type: boolean }
+              report: { type: [object, "null"] }
+              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string } } } }
     SpeechSettings:
       type: object
       required: [model, language, runtime, models, downloading, failure]
@@ -2390,6 +2551,30 @@ components:
         main: { type: boolean }
         atoms: { type: integer, description: "Records in the crystal" }
         created_at: { type: string, format: date-time }
+        remote:
+          description: "A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server"
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CrystalRemote"
+
+    CrystalRemote:
+      type: object
+      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
+        state: { type: [string, "null"], enum: [in_sync, partial, offline, revoked, other_server, history_changed, format_newer, conflict, detached, null], description: "partial — everything is received but the copy is incomplete (documents set aside); the reason is in error" }
+        error: { type: [string, "null"] }
+        unsent: { type: integer, description: "Records written here that the server does not have yet" }
+        rejected: { type: integer, description: "Unsent records the server refused, with the reason in the outbox" }
+        diverged: { type: integer, description: "Records with an open divergence item" }
+        parked: { type: integer, description: "Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried when a page brings documents" }
+        parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
+        incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
+        lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
+        synced_at: { type: [string, "null"], format: date-time }
 
     CrystalList:
       type: object
@@ -2439,7 +2624,7 @@ components:
 
     ReviewReason:
       type: string
-      enum: [semantic, warning, high_risk, semantic_doubt, edit, source_changed, audit, calibration, imported]
+      enum: [semantic, warning, high_risk, semantic_doubt, edit, source_changed, audit, calibration, imported, divergence]
 
     ReviewItemState:
       type: string
