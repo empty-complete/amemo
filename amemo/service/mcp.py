@@ -777,10 +777,10 @@ def build(runtime: Runtime) -> MCPServer:
     # --- the keeper's memory (agents.memory): its own short notes, never an edit of the owner's records ---
 
     @server.tool(annotations=WRITE, description=(
-        "Save one short note of your own as Catalyst: a conclusion from the owner's records, an agreement with the "
-        "owner or an observation about the owner's material, in the owner's language and plain words. Never about "
-        "tools, ids, offsets or your own mistakes (use amemo_keeper_lesson). At most 3 per pass. It never changes "
-        "the owner's notes. Catalyst (linker) runs only; refused (keeper_writes_off) when the owner turned it off."))
+        "Save one short note as Catalyst: a conclusion from the owner's records, an agreement with the owner or an "
+        "observation about the owner's material, in the owner's language. Never about tools, ids, offsets or your "
+        "mistakes (use amemo_keeper_lesson). At most 3 per pass; it never changes the owner's notes. Linker runs "
+        "only; keeper_writes_off when the owner turned it off."))
     async def amemo_keeper_note(
             text: Annotated[str, Field(description="the note, 1-1000 characters, in the owner's language")],
             ctx: Context,
@@ -797,6 +797,45 @@ def build(runtime: Runtime) -> MCPServer:
             text: Annotated[str, Field(description="the lesson, 1-300 characters")], ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.keeper_lesson(conn, principal=caller.run_principal, text=text))
 
+    # --- the review stage of Catalyst's pass (maintenance.verify): a verifier run's own tools; staged, applied by the
+    # runner after the run finishes; amemo_review_resolve stays closed to run credentials (can_write is false) ---
+
+    @server.tool(annotations=WRITE, description=(
+        "Your batch of the review queue (verifier runs only): the oldest semantic items, claimed for this run, and "
+        "the oldest items for the owner, each with the record and its source fragments. Call it once; a repeat call "
+        "returns the items not answered yet."))
+    async def amemo_verify_queue(ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.verify_queue(conn, principal=caller.run_principal))
+
+    @server.tool(annotations=WRITE, description=(
+        "Record your verdict on a semantic item of your batch: confirmed, refuted, doubt (a one-sentence question "
+        "for the owner) or no_source. For confirmed and refuted give place {source: position, quote: a short exact "
+        "quote of that fragment}. It takes effect after the run; nothing is decided now."))
+    async def amemo_verify_record(
+            item: Annotated[str, Field(description="item id from amemo_verify_queue")],
+            outcome: Annotated[Literal["confirmed", "refuted", "doubt", "no_source"], Field(description="verdict")],
+            confidence: Annotated[float, Field(ge=0, le=1, description="0-1, honestly")],
+            reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
+            ctx: Context,
+            place: Annotated[dict[str, Any] | None,
+                             Field(description="{source: int, quote: exact text from that fragment}")] = None
+    ) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.verify_record(
+            conn, principal=caller.run_principal, item=item, outcome=outcome, confidence=confidence, reason=reason,
+            place=place))
+
+    @server.tool(annotations=WRITE, description=(
+        "Recommend a decision on a non-semantic item of your batch: accept or reject, sure true or false, one plain "
+        "sentence of reason. It changes nothing; the owner decides."))
+    async def amemo_review_recommend(
+            item: Annotated[str, Field(description="item id from amemo_verify_queue")],
+            recommendation: Annotated[Literal["accept", "reject"], Field(description="what the owner should do")],
+            sure: Annotated[bool, Field(description="true only when the record and its source leave no doubt")],
+            reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
+            ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.review_recommend(
+            conn, principal=caller.run_principal, item=item, recommendation=recommendation, sure=sure, reason=reason))
+
     return server
 
 
@@ -807,7 +846,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
          "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
-         "amemo_keeper_lesson")
+         "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")
 
 
 # --- /mcp службы ---

@@ -1,0 +1,186 @@
+"""Стадия проверки обхода (спецификация 2026-12-15, раздел 1; план, Р1–Р4): Каталист берёт порцию очереди, ставит
+вердикты и рекомендации, а применяет их сервер только после конца запуска; рекомендация ничего не меняет; своя запись
+и несмысловая причина Каталисту не решаются ни одним инструментом."""
+from datetime import datetime, timezone
+
+import pytest
+
+from amemo import api, authorship, check, db, link_review, records, review
+from amemo.check import Proposal
+from amemo.maintenance import runs, verify
+from check_support import CHECK_PACK, PDF, atom, source_pdf
+
+AUTHOR = "model:writer"
+KEEPER = authorship.KEEPER_AGENT
+PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
+PLACE = {"source": 1, "quote": "w0 = 0,30 кПа"}
+
+
+@pytest.fixture
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
+    db.prepare(pg)
+    return pg
+
+
+def send(conn, store, docs, n, agent=AUTHOR) -> check.Submitted:
+    body = atom(f"@a{n}", label={"ru": f"Нормативное ветровое давление района II, запись {n}"},
+                sources=[source_pdf(PDF, 2, PAGE2)])
+    result = check.submit(conn, store, docs, [Proposal("atom", body, None)], agent=agent)
+    assert result.state == "approved", result.report["issues"]
+    return result
+
+
+def semantic(result) -> str:
+    return str(next(q["id"] for q in result.queued if q["reason"] == "semantic"))
+
+
+def person_item(conn, result, reason="warning") -> str:
+    rec = result.records[0]
+    with conn.transaction():
+        records._ensure_agent(conn, "person:ann")
+        item = review.insert_item(conn, "atom", rec["record_id"], rec["revision_id"], reason,
+                                  changeset_id=result.changeset_id, details={}, agent="person:ann",
+                                  at=datetime.now(timezone.utc))
+    return str(item["id"])
+
+
+def verifier(conn, semantic_n=5, other_n=5):
+    run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
+                     flags=[f"semantic:{semantic_n}", f"other:{other_n}"])
+    return runs.RunPrincipal(run_id=run, role="verifier", agent="model:claude-code", model=None,
+                             model_source="unknown")
+
+
+def finish(conn, p, state="done"):
+    conn.execute("UPDATE maintenance_run SET observed_model = 'claude-opus-5-5', model_source = 'observed' "
+                 "WHERE id = %s", (p.run_id,))
+    runs.finish(conn, p.run_id, state=state, reason=None if state == "done" else "timeout")
+    return verify.seal(conn, p.run_id)
+
+
+def status(conn, result) -> str:
+    return conn.execute("SELECT status FROM atom WHERE id = %s", (result.records[0]["record_id"],)).fetchone()[0]
+
+
+def item_state(conn, item) -> str:
+    return conn.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0]
+
+
+def test_split_shares_the_budget():
+    assert verify.split(100, 586, 310) == (60, 40)
+    assert verify.split(100, 10, 310) == (10, 90)
+    assert verify.split(100, 586, 5) == (95, 5)
+    assert verify.split(25, 0, 0) == (0, 0)
+
+
+def test_stage_text_is_english_and_exact():
+    assert verify.STAGE.startswith("Review stage. You are Catalyst, checking the owner's review queue.")
+    assert "Never guess: not sure is a fine answer." in verify.STAGE
+    assert not any("Ѐ" <= c <= "ӿ" for c in verify.STAGE)
+    assert verify.prompt(15, 10).endswith("This batch: up to 15 semantic items and up to 10 other items.")
+
+
+def test_batch_is_oldest_first_and_never_catalysts_own(kb, store, docs):
+    first, second = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    own = send(kb, store, docs, 3, agent=KEEPER)
+    warn = person_item(kb, first)
+    own_warn = person_item(kb, own)
+    out = verify.queue(kb, principal=verifier(kb, 5, 5))
+    got = [i["item"] for i in out["items"]]
+    assert got == [semantic(first), semantic(second), warn]
+    assert semantic(own) not in got and own_warn not in got
+    assert out["items"][0]["sources"][0]["quote"] == PAGE2
+    assert item_state(kb, semantic(first)) == "claimed" and item_state(kb, warn) == "queued"
+
+
+def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
+    ok, bad, unsure, none = (send(kb, store, docs, n) for n in range(4))
+    p = verifier(kb, 4, 0)
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(ok), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    verify.record(kb, principal=p, item=semantic(bad), outcome="refuted", confidence=0.9,
+                  reason="В источнике другое значение.", place=PLACE)
+    verify.record(kb, principal=p, item=semantic(unsure), outcome="doubt", confidence=0.4,
+                  reason="Это значение для района II или для всех районов?")
+    verify.record(kb, principal=p, item=semantic(none), outcome="no_source", confidence=0.0,
+                  reason="Файл источника не читается.")
+    assert status(kb, ok) == "draft" and item_state(kb, semantic(ok)) == "claimed"     # пока ничего не решено
+    counts = finish(kb, p)
+    assert counts == {"verified": 1, "rejected": 1, "to_person": 2, "recommended": 0, "void": 0}
+    assert (status(kb, ok), status(kb, bad), status(kb, unsure), status(kb, none)) == (
+        "auto_verified", "rejected", "needs_review", "needs_review")
+    row = kb.execute("SELECT agent, run_id, model, place->>'quote', place->>'model_source' FROM verification "
+                     "WHERE review_item_id = %s", (semantic(ok),)).fetchone()
+    assert row == (KEEPER, p.run_id, "claude-opus-5-5", "w0 = 0,30 кПа", "observed")
+    doubt = kb.execute("SELECT details->>'note' FROM review_item WHERE reason = 'semantic_doubt' AND record_id = %s",
+                       (unsure.records[0]["record_id"],)).fetchone()[0]
+    assert doubt == "Это значение для района II или для всех районов?"
+    assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s",
+                      (bad.records[0]["record_id"],)).fetchone()[0] == 1
+
+
+def test_an_unfinished_run_changes_nothing(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    p = verifier(kb, 1, 0)
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    assert finish(kb, p, state="failed")["void"] == 1
+    assert status(kb, s) == "draft" and item_state(kb, semantic(s)) == "queued"
+
+
+def test_a_recommendation_changes_nothing(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    warn = person_item(kb, s)
+    p = verifier(kb, 0, 1)
+    verify.queue(kb, principal=p)
+    verify.recommend(kb, principal=p, item=warn, recommendation="accept", sure=True,
+                     reason="Замечание автопроверки не касается смысла.")
+    assert finish(kb, p)["recommended"] == 1
+    assert item_state(kb, warn) == "queued" and status(kb, s) == "draft"
+    assert kb.execute("SELECT state, recommend, sure FROM catalyst_verdict WHERE review_item_id = %s",
+                      (warn,)).fetchone() == ("published", "accept", True)
+    assert verify.queue(kb, principal=verifier(kb, 0, 5))["items"] == []        # повторно не выдаётся
+
+
+def test_wrong_kind_of_answer_and_foreign_items_are_refused(kb, store, docs):
+    s, other = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    warn = person_item(kb, s)
+    p = verifier(kb, 1, 1)
+    verify.queue(kb, principal=p)
+    with pytest.raises(api.Rejected) as e:
+        verify.record(kb, principal=p, item=warn, outcome="confirmed", confidence=0.9, reason="Всё верно тут.",
+                      place=PLACE)
+    assert e.value.code == "semantic_only"
+    with pytest.raises(api.Rejected) as e:
+        verify.recommend(kb, principal=p, item=semantic(s), recommendation="accept", sure=True, reason="Всё верно.")
+    assert e.value.code == "not_semantic"
+    with pytest.raises(api.Rejected) as e:
+        verify.record(kb, principal=p, item=semantic(other), outcome="confirmed", confidence=0.9,
+                      reason="Всё верно тут.", place=PLACE)
+    assert e.value.code == "not_in_batch"
+    with pytest.raises(api.Rejected) as e:
+        verify.record(kb, principal=p, item=semantic(s), outcome="refuted", confidence=0.9,
+                      reason="Значение другое.", place={"source": 1, "quote": "w0 = 0,38 кПа"})
+    assert e.value.code == "place_mismatch"
+
+
+def test_other_roles_and_tools_cannot_decide(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    linker = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    lp = runs.RunPrincipal(run_id=linker, role="linker", agent="model:claude-code", model=None,
+                           model_source="unknown")
+    with pytest.raises(api.Forbidden):
+        verify.queue(kb, principal=lp)
+    with pytest.raises(api.RunCredentialRequired):
+        verify.queue(kb, principal=None)
+    p = verifier(kb, 1, 0)
+    with pytest.raises(link_review.Denied):                         # инструменты связей роли verifier закрыты
+        link_review.propose(kb, principal=p, rel="answers", src={}, dst={}, reason="The note answers it well",
+                            rules_version="linking/1")
+    verify.queue(kb, principal=p)
+    assert status(kb, s) == "draft"

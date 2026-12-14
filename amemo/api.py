@@ -1859,6 +1859,29 @@ def keeper_lesson(conn: psycopg.Connection, *, principal, text) -> dict:
     return lessons.add(conn, text, run_id=run.run_id)
 
 
+def verify_queue(conn: psycopg.Connection, *, principal) -> dict:
+    """amemo_verify_queue: порция запуска проверки (maintenance.verify)."""
+    from .maintenance import verify
+
+    return verify.queue(conn, principal=principal)
+
+
+def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confidence, reason, place=None) -> dict:
+    """amemo_verify_record: вердикт Каталиста по смысловому пункту; применяется после конца запуска."""
+    from .maintenance import verify
+
+    return verify.record(conn, principal=principal, item=item, outcome=outcome, confidence=confidence,
+                         reason=reason, place=place)
+
+
+def review_recommend(conn: psycopg.Connection, *, principal, item, recommendation, sure, reason) -> dict:
+    """amemo_review_recommend: рекомендация Каталиста по пункту человека; ничего не меняет."""
+    from .maintenance import verify
+
+    return verify.recommend(conn, principal=principal, item=item, recommendation=recommendation, sure=sure,
+                            reason=reason)
+
+
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
 
 ENRICH_QUEUE_MAX = 20

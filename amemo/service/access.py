@@ -155,7 +155,8 @@ TOOLS: dict[str, Rule] = {
     **{name: RUN for name in ("amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_resolve",
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
-                              "amemo_keeper_note", "amemo_keeper_lesson")},
+                              "amemo_keeper_note", "amemo_keeper_lesson", "amemo_verify_queue",
+                              "amemo_verify_record", "amemo_review_recommend")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
