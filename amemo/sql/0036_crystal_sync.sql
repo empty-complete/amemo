@@ -319,3 +319,7 @@ CREATE TRIGGER folder_log_sync_guard BEFORE INSERT ON folder_log
 
 -- Сервер команды, который уже работал до этой миграции: журнал начинается со всей истории командного кристалла.
 SELECT amemo_sync_backfill() WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'team');
+
+-- Последний номер ревизии записи (amemo/numbering.py, N_MAX — тот же предел, тест сверяет): ни один путь записи не
+-- создаст ревизию, которую участник командного кристалла не примет.
+ALTER TABLE atom_revision ADD CONSTRAINT atom_revision_n_max CHECK (n <= 100000);

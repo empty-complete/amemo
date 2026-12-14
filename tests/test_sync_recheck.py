@@ -521,3 +521,121 @@ def test_a_status_and_folder_change_reaches_a_device_whose_clock_is_ahead(two, m
     folders.move(server, f"atm:{record_id}", "Архив", agent="person:anna")
     a.exchange()
     assert a.conn.execute("SELECT folder FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "Архив"
+
+
+# --- R3-3: номер ревизии — один предел на сервере и у участника ---
+
+def test_the_server_and_the_client_share_one_revision_limit(kb):
+    import inspect
+
+    from amemo import db, numbering, records, sync_docs
+    db.prepare(kb)
+    check = kb.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'atom_revision_n_max'"
+                       ).fetchone()[0]
+    assert str(numbering.N_MAX) in check                    # ограничение базы — тот же предел
+    for module in (sync, sync_docs, records):
+        source = inspect.getsource(module)
+        assert "numbering.N_MAX" in source and "100_000" not in source and "100000" not in source
+
+
+def test_every_revision_write_path_goes_through_the_limit():
+    """Ревизию в базу пишут только records._write_revision (submit, MCP, push, решения очереди, подборки, перенос —
+    все через records.commit) и применение порции участником (sync, предел numbering.N_MAX в проверке документа)."""
+    import pathlib
+    import re
+
+    import amemo
+    root = pathlib.Path(amemo.__file__).parent
+    writers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+                     if re.search(r"INSERT INTO (atom_revision|\{target\}_revision)", p.read_text(encoding="utf-8")))
+    assert writers == ["records.py", "sync.py"]
+
+
+def test_a_new_record_over_the_cap_is_refused_and_stays_editable_and_movable(two, monkeypatch):
+    from amemo import crystals, numbering
+    a, server = two["a"], two["server"]
+    monkeypatch.setattr(numbering, "NEW_N_MAX", 1)
+    a.transport.cut = True
+    record_id = rid(a.write(doc("Первая")))
+    a.write(records=[(record_id, 1, doc("Вторая правка до отправки"))])
+    a.transport.cut = False
+    a.exchange()
+    state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
+                                   (record_id,)).fetchone()
+    assert state == "rejected" and reason["issues"][0]["code"] == "revision_too_high"
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is None
+    a.write(records=[(record_id, 2, doc("Третья"))])          # правится у автора
+    with sync.local_writes(a.conn):                          # и выносится в личный кристалл
+        crystals.move(a.conn, a.personal, [f"atm:{record_id}"], agent=a.agent)
+    assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == a.personal
+
+
+def test_a_record_at_the_last_revision_number_is_refused_on_every_write_path(two, monkeypatch):
+    from amemo import numbering, records
+    from test_service_write import fact
+    from test_team_service import _call_tool, _mcp_session, auth
+    http, world, server = two["http"], two["world"], two["server"]
+    monkeypatch.setattr(numbering, "N_MAX", 4)
+    made = http.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": fact(label="n1")}]},
+                     headers=auth(world, "admin")).json()
+    record_id = made["records"][0]["record_id"]
+
+    def edit(role, base, label):
+        return http.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "record_id": record_id,
+                                                              "base_revision": base,
+                                                              "payload": fact(label=label)}]},
+                         headers=auth(world, role))
+
+    assert edit("member", 1, "n2").status_code == 200
+    assert edit("admin", 1, "n3 расходится").status_code == 200           # ждущая n3, пункт divergence
+    assert edit("member", 2, "n4").status_code == 200                     # n4 — последний номер
+    # HTTP
+    refused = edit("member", 4, "n5")
+    assert refused.status_code == 422 and "revision_limit" in refused.text
+    # MCP
+    headers = auth(world, "member")
+    sid = _mcp_session(http, headers)
+    answer = _call_tool(http, headers, sid, "amemo_submit", {"proposals": [
+        {"target": "atom", "record_id": record_id, "base_revision": 4, "payload": fact(label="n5 mcp")}]})
+    assert "revision_limit" in answer.text
+    # push с основанием
+    from test_sync_server import body
+    from amemo.ids import uuid7
+    unit = {"id": str(uuid7()), "links": [], "records": [{"id": record_id, "revision": str(uuid7()), "n": 5,
+                                                          "base": 4, "payload": fact(label="n5 push")}]}
+    pushed = http.post(f"{V1}/sync/push", json=body(server, unit), headers=auth(world, "member")).json()
+    assert pushed["units"][0]["state"] == "rejected" and "revision_limit" in json.dumps(pushed)
+    # решение очереди, которое пишет ревизию (принять расхождение после более новой правки)
+    item = server.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'divergence'",
+                          (record_id,)).fetchone()[0]
+    taken = http.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed"},
+                      headers=auth(world, "member"))
+    assert taken.status_code >= 400 and "revision_limit" in taken.text
+    assert server.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0] == 4
+    assert records  # путь подборок и переноса — через records.commit (test_every_revision_write_path_…)
+
+
+def test_a_based_unit_takes_only_the_next_number_and_only_from_the_current_revision(two):
+    from amemo.ids import uuid7
+    from test_service_write import fact
+    from test_sync_server import body
+    from test_team_service import auth
+    http, world, server = two["http"], two["world"], two["server"]
+    made = http.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": fact(label="n1")}]},
+                     headers=auth(world, "member")).json()
+    record_id = made["records"][0]["record_id"]
+
+    def based(n, base):
+        unit = {"id": str(uuid7()), "links": [], "records": [{"id": record_id, "revision": str(uuid7()), "n": n,
+                                                              "base": base, "payload": fact(label=f"n{n}")}]}
+        return http.post(f"{V1}/sync/push", json=body(server, unit), headers=auth(world, "member")).json()
+
+    assert based(3, 1)["units"][0]["state"] == "rejected"               # не следующий номер
+    http.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "record_id": record_id, "base_revision": 1,
+                                                   "payload": fact(label="другая правка")}]},
+              headers=auth(world, "member"))
+    assert based(3, 1)["units"][0]["state"] == "rejected"               # основание уже не текущее
+    labels = [r[0] for r in server.execute("SELECT payload->'label'->>'ru' FROM atom_revision WHERE atom_id = %s "
+                                           "ORDER BY n", (record_id,))]
+    assert labels == ["n1", "другая правка"]                            # ничего не переписано
+    assert based(3, 2)["units"][0]["state"] == "accepted"               # следующий номер от текущей

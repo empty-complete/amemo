@@ -54,7 +54,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
-from . import attachments, canon, identity, search, verbatim
+from . import attachments, canon, identity, numbering, search, verbatim
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -543,12 +543,15 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     given = _PRESET.get()
     if given is not None and record_id in given.revisions:
         wanted_n = given.revisions[record_id][1]
-        if not plan.new and not n <= wanted_n <= n + 1000:
-            # своя ревизия существующей записи (отправка снова после восстановления сервера) — только с номером
-            # больше всех ревизий записи: ни одна ревизия не переписывается
-            raise RecordError(f"id_taken: {plan.label}: revision {wanted_n} is taken on this server or too far ahead "
-                              f"(the next is {n})")
+        if not plan.new and wanted_n != n:
+            # своя ревизия существующей записи (отправка снова после восстановления сервера) — только с номером,
+            # которого сервер ждёт: ни одна ревизия не переписывается, номера не перескакивают
+            raise RecordError(f"revision_number: {plan.label}: revision {wanted_n} is not the next one on this "
+                              f"server ({n})")
         revision_id, n = given.revisions[record_id]
+    if n > numbering.N_MAX:
+        raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
+                          f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
         _taken(conn, f"{target}_revision", revision_id, "revision")
         if not isinstance(n, int) or isinstance(n, bool) or n < 1:
             raise RecordError(f"{plan.label}: the revision number must be a whole number from 1")

@@ -42,7 +42,7 @@ DOCS_MAX = 20_000
 PAYLOAD_MAX = 1 << 20
 STRING_MAX = 100_000
 BODY_MAX = 64 << 20
-N_MAX = 100_000                         # номер ревизии: больше — не принимается ни с сервера, ни в push
+from . import numbering                    # noqa: E402 — номер ревизии: общий предел сервера и участника
 STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict", "detached")
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
@@ -377,8 +377,8 @@ def _check_doc(d: dict, remote: Remote, inside: set, objects_: set) -> None:
         mine(d.get("record"), "revision.record")
         _uuid(d.get("changeset"), "revision.changeset")
         _enum(d.get("review_state"), REVIEW_STATES, "revision.review_state")
-        if not isinstance(d.get("n"), int) or isinstance(d.get("n"), bool) or not 1 <= d["n"] <= N_MAX:
-            raise SyncError(f"revision.n: a whole number from 1 to {N_MAX}")
+        if not isinstance(d.get("n"), int) or isinstance(d.get("n"), bool) or not 1 <= d["n"] <= numbering.N_MAX:
+            raise SyncError(f"revision.n: a whole number from 1 to {numbering.N_MAX}")
         payload = d.get("payload")
         if not isinstance(payload, dict) or len(json.dumps(payload, ensure_ascii=False)) > PAYLOAD_MAX:
             raise SyncError(f"revision {d['id']}: the body is missing or larger than {PAYLOAD_MAX}",

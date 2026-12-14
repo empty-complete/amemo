@@ -340,7 +340,7 @@ def _uuid(value, what: str) -> uuid.UUID:
 
 
 ID_SINCE = 1704067200000                 # мс: 2024-01-01 — раньше UUIDv7 записей amemo не бывало
-N_MAX = 100_000                          # номер ревизии новой записи
+from . import numbering                   # noqa: E402 — общие пределы номеров ревизий
 STAGED_AGE = 24 * 3600                   # с: присланный файл без push удаляется через сутки
 
 
@@ -382,10 +382,10 @@ def _check_unit(unit) -> dict:
     for r in records_:
         if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
-                or isinstance(r.get("n"), bool) or not 1 <= r["n"] <= N_MAX \
+                or isinstance(r.get("n"), bool) or not 1 <= r["n"] <= numbering.N_MAX \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
                                                    or not 1 <= r["base"] < r["n"])):
-            raise SyncError(f"units[].records[]: {{id, revision, n (1…{N_MAX}), payload, base?}} is required",
+            raise SyncError(f"units[].records[]: {{id, revision, n (1…{numbering.N_MAX}), payload, base?}} is required",
                             code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base")})
@@ -656,6 +656,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
             proposals, wanted = [], set()
             try:
                 for i, r in enumerate(unit["records"]):
+                    if r["base"] is None and r["n"] > numbering.NEW_N_MAX:
+                        raise SyncError(f"the record {r['id']} is new and its revision {r['n']} is above "
+                                        f"{numbering.NEW_N_MAX}: a new record is sent with at most revision {numbering.NEW_N_MAX} — copy "
+                                        "its text into a new record", code="revision_too_high")
                     if r["base"] is not None:
                         outside.add(r["id"])            # правка — только записи командного кристалла
                     for ref in _refs_in(r["payload"]):
@@ -682,7 +686,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
             except SyncError as e:
                 given = records.Preset(changeset=uid)
                 with records.preset(given):
-                    records.reject(conn, agent=agent, check_report=_report("bad_unit", str(e)))
+                    records.reject(conn, agent=agent, check_report=_report(
+                        e.code if e.code != "bad_request" else "bad_unit", str(e)))
                 out.append(_answer(conn, uid, replayed=False))
                 continue
             foreign = conn.execute("SELECT count(*) FROM unnest(%s::uuid[]) x WHERE NOT EXISTS "
