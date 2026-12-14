@@ -26,6 +26,7 @@ import { folderApi } from "../../api/folders";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ExportForm } from "../../features/bundles/ExportForm";
+import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
@@ -560,6 +561,7 @@ export function Library() {
         <Icon name="stack" />
         <span>{t("folders.all")}</span>
       </Link>
+      <DraftsEntry />
       {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
           заметка, папка, импорт; перетаскивание сюда — в корень */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}

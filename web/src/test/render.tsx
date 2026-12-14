@@ -27,6 +27,7 @@ export async function renderWithApp(ui: ReactNode, path = "/") {
     "/base",
     "/new",
     "/records",
+    "/drafts",
   ].map((p) => createRoute({ getParentRoute: () => root, path: p, component: () => <>{ui}</> }));
   const router = createRouter({
     routeTree: root.addChildren(routes),

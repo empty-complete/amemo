@@ -1,0 +1,250 @@
+// Drafts in one place (the library's «Черновики»): the browser's quick-capture drafts of this vault and login and
+// the thoughts the service kept on the device (held/) after a delivery it could not finish. The draft being typed
+// in a capture field stays out: it is kept automatically and shown only where it is typed.
+import { type QueryClient, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { auth } from "../../api/auth";
+import { api } from "../../api/client";
+import { ApiError } from "../../api/errors";
+import { q } from "../../api/queries";
+import { newNoteFolder } from "../../app/shell/folderTree";
+import { langOf, textLang } from "../../ui/lang";
+import { clearCaptureFiles } from "../write/captureFileStore";
+import { submitCapture } from "../write/captureSubmission";
+import {
+  continueInHome,
+  type DeviceDraft,
+  dropHeld,
+  dropQuickDraft,
+  forgetOnDevice,
+  type HeldDraft,
+  homeDraftId,
+  inCaptureScope,
+  isHeld,
+  isOpen,
+  newQuickDraft,
+  onDraftsChange,
+  publicDraftText,
+  publicText,
+  type QuickDraft,
+  readDevice,
+  readQuickDrafts,
+  storeQuickDraft,
+} from "../write/quickDrafts";
+import { resolveDraft } from "../write/resolve";
+import { titleOf } from "../write/title";
+
+/** The vault and login a browser draft belongs to (the home capture's scope). */
+export const captureScope = (session: { base: unknown; agent: unknown }) =>
+  JSON.stringify([session.base, session.agent]);
+
+/** Why a draft is still a draft, when there is a reason: an i18n key under drafts.reason. */
+export type Reason =
+  | "unconfirmed"
+  | "private"
+  | "public_saved"
+  | "conflict"
+  | "rejected"
+  | "changed"
+  | "held";
+
+export type DraftRow = {
+  key: string;
+  /** The first line, the first file's name, or null for a private text (the list names it). */
+  title: string | null;
+  updated: string | null;
+  reason: Reason | null;
+  /** Opens in the home capture field. */
+  canContinue: boolean;
+  /** Can be sent from the list: a public text without files. */
+  canRemember: boolean;
+} & ({ local: QuickDraft; held?: never } | { held: HeldDraft; local?: never });
+
+const HELD: Reason[] = ["conflict", "rejected", "changed"];
+
+function localRow(d: QuickDraft): DraftRow {
+  const published = d.delivery === "published";
+  const hidden = !!d.privateRemoved || publicText(d.text) !== d.text;
+  const title =
+    publicDraftText(d).trim().split("\n")[0]?.slice(0, 120) || (!hidden && d.files?.[0]?.name) || null;
+  return {
+    key: `local:${d.id}`,
+    local: d,
+    title,
+    updated: d.updated ?? null,
+    reason: published
+      ? "public_saved"
+      : hidden
+        ? "private"
+        : d.delivery === "unconfirmed"
+          ? "unconfirmed"
+          : null,
+    canContinue: true,
+    canRemember: !published && !hidden && !d.files?.length && !!d.text.trim(),
+  };
+}
+
+function heldRow(h: HeldDraft): DraftRow {
+  return {
+    key: `held:${h.file}`,
+    held: h,
+    title: h.text.trim().split("\n")[0]?.slice(0, 120) || null,
+    updated: h.updated,
+    reason: HELD.includes(h.state as Reason) ? (h.state as Reason) : "held",
+    canContinue: true,
+    canRemember: !!h.text.trim(),
+  };
+}
+
+const byUpdated = (a: DraftRow, b: DraftRow) => (b.updated ?? "").localeCompare(a.updated ?? "");
+
+/** This vault's browser drafts not open in a capture field. */
+function readLocal(scope: string): QuickDraft[] {
+  const current = homeDraftId(scope);
+  try {
+    return readQuickDrafts().filter(
+      (d) =>
+        inCaptureScope(d, scope, true) &&
+        !isOpen(d.id) &&
+        !(d.id === current && d.delivery !== "published") &&
+        (d.text.length > 0 || !!d.files?.length),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** The drafts of this vault and login, newest first; `ready` once the device's answer is known. */
+export function useDrafts() {
+  const session = useQuery(q.session());
+  const scope = session.data ? captureScope(session.data) : null;
+  // the device keeps drafts only for the person of the local service: elsewhere the list is the browser's
+  const device = useQuery({
+    queryKey: ["drafts"],
+    queryFn: readDevice,
+    enabled: !!session.data?.agent.startsWith("person:"),
+    retry: false,
+  });
+  const [tick, setTick] = useState(0);
+  useEffect(() => onDraftsChange(() => setTick((n) => n + 1)), []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick — the browser drafts changed
+  const local = useMemo(() => (scope ? readLocal(scope) : []), [scope, tick]);
+  const rows = useMemo(() => {
+    const recovering = new Set(local.flatMap((d) => (d.recover ? [d.recover] : [])));
+    const held = (device.data ?? []).filter((d): d is HeldDraft => isHeld(d) && !recovering.has(d.file));
+    return [...local.map(localRow), ...held.map(heldRow)].sort(byUpdated);
+  }, [local, device.data]);
+  return { rows, scope, ready: !!session.data && !device.isPending, device: device.data };
+}
+
+/** The draft as a browser draft of this scope: a held thought goes again under a new ID (its own key is taken). */
+function asLocal(row: DraftRow, scope: string, lang: string): QuickDraft {
+  if (row.local) return { ...row.local, homeScope: row.local.homeScope ?? scope };
+  return {
+    ...newQuickDraft(null, langOf(lang)),
+    text: row.held.text,
+    recover: row.held.file,
+    homeScope: scope,
+  };
+}
+
+/** Open the draft in the home capture field. */
+export function continueDraft(row: DraftRow, scope: string, lang: string) {
+  const d = asLocal(row, scope, lang);
+  if (!row.local?.homeScope) storeQuickDraft(d);
+  continueInHome(d.id, scope);
+}
+
+/** Forget the device copy the service would deliver at its next start (the current generation of this ID). */
+async function forgetDeviceCopy(id: string, device: readonly DeviceDraft[] | undefined) {
+  const copy = device?.find((d) => d.file === `${id}.json`);
+  if (copy?.updated) await forgetOnDevice(id, copy.updated).catch(() => {});
+}
+
+/** Delete for good: the browser copy, its files, its device copy and the held thought it recovers. */
+export async function deleteDraft(
+  row: DraftRow,
+  device: readonly DeviceDraft[] | undefined,
+  qc: QueryClient,
+) {
+  if (row.held) {
+    await dropHeld(row.held.file);
+  } else {
+    const d = row.local;
+    dropQuickDraft(d.id);
+    if (d.files?.length) void clearCaptureFiles(d.id, d.files).catch(() => {});
+    await forgetDeviceCopy(d.id, device);
+    if (d.recover) await dropHeld(d.recover).catch(() => {});
+  }
+  await qc.invalidateQueries({ queryKey: ["drafts"] });
+}
+
+/** Send the draft now as the capture field does: the same note, the same key, the same crystal rule. */
+export async function rememberDraft(
+  row: DraftRow,
+  ctx: {
+    scope: string;
+    lang: string;
+    markKind: string;
+    crystal: string | null;
+    device: readonly DeviceDraft[] | undefined;
+    qc: QueryClient;
+  },
+) {
+  const { qc } = ctx;
+  const before = asLocal(row, ctx.scope, ctx.lang);
+  const epoch = auth.generation();
+  const checkSession = () => {
+    if (epoch !== auth.generation()) throw new ApiError(403, "session changed");
+  };
+  const body = before.text;
+  const slot = textLang(body, before.lang ?? ctx.lang);
+  const label = { [slot]: titleOf(body.trim()) };
+  // the page's context first, then the records named with @; #tags; +[[links]] as see_also from the new note
+  const found = await resolveDraft(before, ctx.markKind, qc);
+  const about = [...new Set([before.about, ...found.about].filter((ref): ref is string => !!ref))];
+  const links = found.links.map((dst) => ({ rel: "see_also", src: "@n0", dst }));
+  const payload = {
+    ref: "@n0",
+    kind: "note",
+    basis: "author",
+    label,
+    summary_plain: label,
+    body: { [slot]: body },
+    ...(about.length ? { about } : {}),
+    ...(found.tags.length ? { tags: found.tags } : {}),
+  };
+  const folder = newNoteFolder();
+  await qc.fetchQuery(q.session());
+  checkSession();
+  const sending: QuickDraft = { ...before, delivery: "unconfirmed" };
+  storeQuickDraft(sending);
+  try {
+    const result = await submitCapture(
+      sending.id,
+      body,
+      payload,
+      [],
+      checkSession,
+      undefined,
+      links,
+      ctx.crystal,
+    );
+    const made = (result.records[0] as { ref?: string } | undefined)?.ref;
+    if (!made) throw new Error("Missing record in the submission response");
+    dropQuickDraft(sending.id);
+    await forgetDeviceCopy(sending.id, ctx.device);
+    if (sending.recover) await dropHeld(sending.recover).catch(() => {});
+    if (folder) await api.POST("/records/move", { body: { refs: [made], folder } }).catch(() => {});
+    void qc.invalidateQueries();
+    return made;
+  } catch (error) {
+    // a refusal resolves nothing: the draft is as it was; a lost answer stays "not confirmed" (the retry is safe)
+    // a held thought stays where it was until it is sent
+    if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+      if (row.local) storeQuickDraft(before);
+      else dropQuickDraft(sending.id);
+    }
+    throw error;
+  }
+}

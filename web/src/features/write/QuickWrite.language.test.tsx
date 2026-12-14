@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { TopBar } from "../../app/shell/TopBar";
 import { server } from "../../mocks/node";
+import { continueFromList } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { readQuickDrafts } from "./quickDrafts";
 import { titleOf } from "./title";
@@ -86,11 +87,8 @@ test("an interface switch before saving and a reload do not move the draft to an
   await act(async () => {
     await i18n.changeLanguage("ru");
   });
-  await renderWithApp(<TopBar />);
-  await openCapture();
-  await userEvent.click(screen.getByText("Черновики", { exact: true }));
-  await userEvent.click(screen.getByRole("button", { name: "12:30" }));
-  const reopened = within(screen.getByRole("dialog")).getByRole("textbox");
+  // reopened from the drafts list, in the home capture field
+  const { field: reopened } = await continueFromList("12:30");
   expect(reopened).toHaveValue("12:30");
   fireEvent.keyDown(reopened, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(requests).toHaveLength(1));
