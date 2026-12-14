@@ -539,17 +539,63 @@ def test_the_server_and_the_client_share_one_revision_limit(kb):
         assert "N_MAX =" not in source                       # и нигде не заданы своим числом
 
 
-def test_every_revision_write_path_goes_through_the_limit():
-    """Ревизию в базу пишут только records._write_revision (submit, MCP, push, решения очереди, подборки, перенос —
-    все через records.commit) и применение порции участником (sync, предел numbering.N_MAX в проверке документа)."""
+# Пути записи ревизии: каждый вызывает records.commit, а тот — единственный INSERT ревизии (records._write_revision).
+# Проверены вызовом против записи на последнем номере: check (HTTP /submit, MCP amemo_submit, push) и review (решение
+# очереди) — в test_a_record_at_the_last_revision_number_is_refused_on_every_write_path; остальные вызывающие
+# (подборки, обновление прежних объектов, разбиение, обогащение — все с готовыми Item) — тем же вызовом records.commit
+# с их агентами в test_records_commit_refuses_a_revision_past_the_limit_for_every_caller. sync_docs пишет через
+# records.commit только связи. Применение порции участником (sync) проверяет номер до вставки.
+WRITE_PATHS = {"check/__init__.py", "review.py", "bundle.py", "legacy_entities.py", "derived.py", "enrichment.py",
+               "sync_docs.py"}
+
+
+def test_the_list_of_revision_write_paths_is_complete():
+    """Текстовый поиск — только проверка, что список путей полон: новый вызывающий records.commit или новая вставка
+    ревизии требует теста вызовом."""
     import pathlib
     import re
 
     import amemo
     root = pathlib.Path(amemo.__file__).parent
-    writers = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
-                     if re.search(r"INSERT INTO (atom_revision|\{target\}_revision)", p.read_text(encoding="utf-8")))
-    assert writers == ["records.py", "sync.py"]
+    inserts = sorted(str(p.relative_to(root)) for p in root.rglob("*.py")
+                     if re.search(r"INSERT INTO\s+(atom_revision|\{\w+\}_revision)", p.read_text(encoding="utf-8")))
+    assert inserts == ["records.py", "sync.py"]
+    assert len(re.findall(r"INSERT INTO\s+\{target\}_revision", (root / "records.py").read_text(encoding="utf-8"))) == 1
+    callers = {str(p.relative_to(root)) for p in root.rglob("*.py")
+               if p.name != "records.py" and "records.commit(" in p.read_text(encoding="utf-8")}
+    assert callers == WRITE_PATHS
+
+
+@pytest.mark.parametrize("agent", ["person:anna", "model:claude", "model:amemo-migration", "model:amemo-import"])
+def test_records_commit_refuses_a_revision_past_the_limit_for_every_caller(kb, monkeypatch, agent):
+    """Тот же вызов, что делают подборки, обновление прежних объектов, разбиение и обогащение: правка записи на
+    последнем номере — отказ revision_limit, ревизии не прибавилось."""
+    from amemo import db, numbering, records
+    db.prepare(kb)
+    monkeypatch.setattr(numbering, "N_MAX", 2)
+    made = records.commit(kb, [records.Item("atom", doc("n1"))], agent="person:anna").revisions[0]
+    records.commit(kb, [records.Item("atom", doc("n2"), made.record_id, checkpoint=True)], agent="person:anna")
+    with pytest.raises(records.RecordError, match="revision_limit"):
+        records.commit(kb, [records.Item("atom", doc("n3"), made.record_id, checkpoint=True)], agent=agent)
+    assert kb.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (made.record_id,)).fetchone()[0] == 2
+
+
+def test_the_database_refuses_a_revision_past_the_limit_on_any_path(kb):
+    """Страховка для путей мимо records (восстановление копии COPY, ручная вставка): ограничение базы."""
+    import psycopg
+
+    from amemo import db, numbering, records
+    db.prepare(kb)
+    made = records.commit(kb, [records.Item("atom", doc("n1"))], agent="person:anna").revisions[0]
+    row = kb.execute("SELECT schema_version, payload, content_hash, changeset_id FROM atom_revision WHERE id = %s",
+                     (made.revision_id,)).fetchone()
+    from psycopg.types.json import Jsonb
+
+    from amemo.ids import uuid7
+    with pytest.raises(psycopg.errors.CheckViolation):
+        kb.execute("INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
+                   "recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, now(), 'none')",
+                   (uuid7(), made.record_id, numbering.N_MAX + 1, row[0], Jsonb(row[1]), row[2], row[3]))
 
 
 def test_a_new_record_over_the_cap_is_refused_and_stays_editable_and_movable(two, monkeypatch):
