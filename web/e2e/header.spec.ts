@@ -166,3 +166,24 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
   await page.keyboard.press("Escape");
   await expect(search).toBeFocused();
 });
+
+test("the capture button stays in the header on every screen but the capture home, settings open or not", async ({
+  page,
+  isMobile,
+}) => {
+  const write = page.locator(".bar .bar__write");
+  // the capture home has its own «Запомнить» under the field: the header one steps aside there, as before
+  await page.goto("./");
+  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  await expect(write).toBeHidden();
+  for (const path of ["./records", "./search?q=датчик", "./?view=map"]) {
+    await page.goto(path);
+    await expect(write).toBeVisible();
+    await expect(write).toHaveAttribute("aria-label", "Запомнить");
+  }
+  await page.goto("./records");
+  if (isMobile) await page.locator(".bar__menu").click();
+  await page.locator(".profile-link").click();
+  await expect(page.locator(".setwin .setview")).toBeVisible();
+  await expect(write).toBeVisible();
+});

@@ -723,7 +723,14 @@ const scenes = {
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(600);
-    await shot(page, "30-crystal-search-one", { url: page.url() });
+    // a choice made with the mouse leaves no focus ring on the trigger
+    await shot(page, "30-crystal-search-one", {
+      url: page.url(),
+      triggerFocusVisible: await page
+        .locator(".crysel__btn")
+        .first()
+        .evaluate((el) => el.matches(":focus-visible")),
+    });
   },
   // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами
   async "31-crystal-records-home"(page) {
@@ -741,7 +748,26 @@ const scenes = {
     // K-08: one crystal chosen — the composer names where the note goes
     await page.locator("textarea[data-home-input]").fill(lines[0]);
     await page.locator(".crystal-target").waitFor();
-    await shot(page, "31-crystal-home-one", { target: await box(page.locator(".crystal-target")) });
+    const target = page.locator(".crystal-target");
+    const compact = (await target.getAttribute("data-compact")) !== null;
+    await shot(page, "31-crystal-home-one", {
+      target: await box(target),
+      compact,
+      cut: await target.evaluate((el) =>
+        [...el.querySelectorAll(":scope > .crylabel .crylabel__name")].some(
+          (n) => n.scrollWidth > n.clientWidth,
+        ),
+      ),
+    });
+    if (compact) {
+      // the glyph alone: its tooltip from the keyboard
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press("Tab");
+        if (await page.locator(".crystal-target__glyph:focus").count()) break;
+      }
+      await page.locator(".icontip").waitFor();
+      await shot(page, "31-crystal-home-one-tip", { tip: await box(page.locator(".icontip")) });
+    }
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
@@ -874,6 +900,18 @@ const scenes = {
       await page.locator(".migr__rejected").waitFor();
       await shot(page, "36-migration-rejected");
     }
+  },
+  // 37. кнопка «Запомнить» в шапке: на «Все записи» и поверх открытых настроек (на главной её заменяет кнопка поля)
+  async "37-capture-button"(page) {
+    await open(page, "/ui/records");
+    const write = page.locator(".bar .bar__write");
+    await write.waitFor();
+    await shot(page, "37-capture-button-records", { button: await box(write) });
+    await openSettings(page);
+    await shot(page, "37-capture-button-settings", {
+      button: await box(write),
+      visible: await write.isVisible(),
+    });
   },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };

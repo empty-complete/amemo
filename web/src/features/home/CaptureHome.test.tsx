@@ -95,7 +95,7 @@ describe("the crystal of a new note", () => {
     const saved = vi.fn();
     await renderWithApp(composer("one", saved));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "мысль для работы" } });
-    expect(await screen.findByTitle("Запись попадёт в кристалл «Работа»")).toHaveTextContent("Работа");
+    expect(await screen.findByTitle("Запись пойдёт в кристалл Работа")).toHaveTextContent("Работа");
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(bodies.at(-1)?.crystal).toBe(WORK);
@@ -115,6 +115,6 @@ describe("the crystal of a new note", () => {
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(bodies.at(-1)).not.toHaveProperty("crystal");
-    expect(screen.queryByTitle(/Запись попадёт в кристалл/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle(/Запись пойдёт в кристалл/)).not.toBeInTheDocument();
   });
 });

@@ -758,12 +758,6 @@ textarea.fld {
 }
 
 /* where the note goes (Figma K-08): the chosen crystal, just before the save button */
-.quick__foot .crystal-target {
-  display: inline-flex;
-  align-self: center;
-  min-width: 0;
-  flex: 0 1 auto;
-}
 .quick__foot .crystal-target + .pillbtn {
   margin-left: 0;
 }

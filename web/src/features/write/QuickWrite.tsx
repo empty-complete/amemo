@@ -23,6 +23,7 @@ import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
+import { CrystalTarget } from "../crystals/CrystalTarget";
 import { useCrystal } from "../crystals/choice";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
 import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
@@ -847,11 +848,7 @@ export function QuickWrite({
             ? t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")
             : ""}
         </span>
-        {target && (
-          <span className="crystal-target">
-            <CrystalLabel name={target.name} title={t("crystals.target", { name: target.name })} />
-          </span>
-        )}
+        {target && <CrystalTarget name={target.name} />}
         {(!home || Boolean(draft.text.trim()) || files.length > 0) && (
           <button
             type="button"

@@ -1801,7 +1801,7 @@
     "others_few": "Other crystals: {{count}}",
     "others_many": "Other crystals: {{count}}",
     "others_other": "Other crystals: {{count}}",
-    "target": "The note goes to the crystal “{{name}}”",
+    "target": "The note goes to the crystal {{name}}",
     "intro": "A crystal is a separate store of atoms. Work with all of them at once or pick one in the switcher next to the author filter.",
     "only_main": "You have one crystal so far. A second one helps for a separate topic, a project or notes moved from another program.",
     "list": "Crystals",
