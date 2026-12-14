@@ -39,7 +39,7 @@ export function canWave(): boolean {
 /** Starts the wave over `root` from `from` (a viewport rectangle, taken before the button went away). */
 export function playSaveWave(root: HTMLElement, content: HTMLElement, from: DOMRect): WaveRun {
   if (!canWave()) return { started: Promise.resolve(false) };
-  const started = import("distortion-waves")
+  const started = import("./lazy/WaveLive")
     .then(({ WaveController }) => {
       running?.destroy();
       const box = root.getBoundingClientRect();

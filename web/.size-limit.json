@@ -24,26 +24,28 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
-      "!python/amemo_web/dist/assets/fx-*.js"
+      "!python/amemo_web/dist/assets/VoiceRingLive-*.js",
+      "!python/amemo_web/dist/assets/WaveLive-*.js",
+      "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js"
     ],
     "limit": "485 kB",
     "gzip": true
   },
   {
     "name": "Лениво: кольцо диктовки (voice-ring)",
-    "path": "python/amemo_web/dist/assets/fx-voice-*.js",
+    "path": "python/amemo_web/dist/assets/VoiceRingLive-*.js",
     "limit": "26 kB",
     "gzip": true
   },
   {
     "name": "Лениво: волна сохранения (distortion-waves)",
-    "path": "python/amemo_web/dist/assets/fx-wave-*.js",
+    "path": "python/amemo_web/dist/assets/WaveLive-*.js",
     "limit": "34 kB",
     "gzip": true
   },
   {
     "name": "Лениво: знак ожидания Каталиста (thinking-orbs)",
-    "path": "python/amemo_web/dist/assets/fx-orbs-*.js",
+    "path": "python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
     "limit": "10 kB",
     "gzip": true
   },

@@ -43,19 +43,12 @@ export default defineConfig({
       output: {
         // CodeMirror делят исходник и редактор тела — один ленивый кусок с понятным именем для бюджета;
         // docx-preview с jszip — свой ленивый кусок: грузится, только когда открыт источник DOCX
-        // эффекты (web/src/ui/motion): каждый — свой ленивый кусок fx-*, грузится, когда нужен впервые
         manualChunks: (id) =>
           /node_modules\/(@codemirror|@lezer|crelt|style-mod|w3c-keyname)\//.test(id)
             ? "codemirror"
             : /node_modules\/(docx-preview|jszip|pako|lie|immediate|setimmediate)\//.test(id)
               ? "docx"
-              : /node_modules\/voice-ring\/|motion\/lazy\/VoiceRingLive/.test(id)
-                ? "fx-voice"
-                : /node_modules\/distortion-waves\//.test(id)
-                  ? "fx-wave"
-                  : /node_modules\/thinking-orbs\/|motion\/lazy\/ThinkingOrbLive/.test(id)
-                    ? "fx-orbs"
-                    : undefined,
+              : undefined,
       },
     },
   },
