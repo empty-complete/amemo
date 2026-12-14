@@ -2,8 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { DictationEffect } from "../../ui/motion/DictationEffect";
 import { EffectBoundary } from "../../ui/motion/EffectBoundary";
-import { VoiceRingMark } from "../../ui/motion/VoiceRingMark";
+import { effectsLevel } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
 import { errorCode, speechSettings, transcribe } from "./api";
 import { pcmWav, recordingSeconds } from "./audio";
@@ -25,6 +26,9 @@ export function DictationButton({
   const [phase, setPhase] = useState<Phase>("idle");
   const [notice, setNotice] = useState("");
   const [stream, setStream] = useState<MediaStream | null>(null);
+  // what has been recognised so far, shown in the dictation scene while the person speaks
+  const [interim, setInterim] = useState("");
+  const mic = useRef<HTMLButtonElement>(null);
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const callbacks = useRef({ onTranscript, onBusyChange });
@@ -58,6 +62,7 @@ export function DictationButton({
         recorder.current = null;
         setPhase("idle");
         setStream(null);
+        setInterim("");
         callbacks.current.onBusyChange?.(false);
       }
     };
@@ -97,7 +102,33 @@ export function DictationButton({
       rec.ondataavailable = (event) => {
         if (event.data.size) chunks.push(event.data);
       };
+      // while the scene is up, the recording so far is transcribed every few seconds (first minute only) for
+      // the line under the ring; one request at a time, dropped when dictation stops
+      const interimOn = effectsLevel() !== "off";
+      let interimRun: AbortController | null = null;
+      const interimTimer = interimOn
+        ? window.setInterval(() => {
+            if (interimRun || !chunks.length || chunks.length > 60 || rec.state !== "recording") return;
+            const run = new AbortController();
+            interimRun = run;
+            void pcmWav(new Blob(chunks, { type: rec.mimeType }))
+              .then((wav) => transcribe(wav, run.signal))
+              .then((text) => {
+                if (!run.signal.aborted && !signal.aborted) setInterim(text.trim());
+              })
+              .catch(() => {})
+              .finally(() => {
+                if (interimRun === run) interimRun = null;
+              });
+          }, 3500)
+        : 0;
+      const dropInterim = () => {
+        clearInterval(interimTimer);
+        interimRun?.abort();
+        interimRun = null;
+      };
       const stop = () => {
+        dropInterim();
         if (rec.state !== "inactive") rec.stop();
       };
       const timer = window.setTimeout(stop, recordingSeconds * 1000);
@@ -117,6 +148,7 @@ export function DictationButton({
       };
       rec.onstop = async () => {
         clearTimeout(timer);
+        dropInterim();
         release();
         if (signal.aborted) return;
         setPhase("transcribing");
@@ -134,9 +166,11 @@ export function DictationButton({
         }
       };
       try {
-        rec.start();
+        if (interimOn) rec.start(1000);
+        else rec.start();
       } catch (error) {
         clearTimeout(timer);
+        dropInterim();
         throw error;
       }
       setPhase("recording");
@@ -160,6 +194,7 @@ export function DictationButton({
       <span className="dictation__micwrap">
         <button
           type="button"
+          ref={mic}
           className="dictation__mic"
           title={label}
           aria-label={label}
@@ -176,7 +211,13 @@ export function DictationButton({
         {(phase === "recording" || phase === "transcribing") && (
           // decorative: whatever happens to the ring, dictation goes on
           <EffectBoundary fallback={null}>
-            <VoiceRingMark phase={phase} stream={stream} />
+            <DictationEffect
+              phase={phase}
+              stream={stream}
+              text={interim}
+              anchor={mic.current}
+              onStop={() => recorder.current?.stop()}
+            />
           </EffectBoundary>
         )}
       </span>

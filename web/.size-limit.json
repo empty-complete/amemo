@@ -24,7 +24,7 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
-      "!python/amemo_web/dist/assets/VoiceRingLive-*.js",
+      "!python/amemo_web/dist/assets/DictationSceneLive-*.js",
       "!python/amemo_web/dist/assets/WaveLive-*.js",
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js"
     ],
@@ -32,9 +32,9 @@
     "gzip": true
   },
   {
-    "name": "Лениво: кольцо диктовки (voice-ring)",
-    "path": "python/amemo_web/dist/assets/VoiceRingLive-*.js",
-    "limit": "21 kB",
+    "name": "Лениво: сцена диктовки (voice-ring и спектр)",
+    "path": "python/amemo_web/dist/assets/DictationSceneLive-*.js",
+    "limit": "24 kB",
     "gzip": true
   },
   {

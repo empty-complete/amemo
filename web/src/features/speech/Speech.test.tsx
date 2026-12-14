@@ -4,14 +4,14 @@ import { HttpResponse, http } from "msw";
 import { changeLocale } from "../../app/i18n";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { resetWebGL2Probe } from "../../ui/motion/effects";
+import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
 import type { SpeechSettings } from "./api";
 import { DictationButton } from "./DictationButton";
 import { SpeechSection } from "./SpeechSection";
 
-// the ring's chunk throws: dictation must not notice
-vi.mock("../../ui/motion/lazy/VoiceRingLive", () => ({
+// the dictation scene's chunk throws: dictation must not notice
+vi.mock("../../ui/motion/lazy/DictationSceneLive", () => ({
   default: () => {
     throw new Error("ring failed");
   },
@@ -139,26 +139,29 @@ it("only downloads the custom repository on explicit request and saves the langu
   await waitFor(() => expect(models).toEqual(["other/voice"]));
 });
 
-it("records and transcribes when the voice ring fails", async () => {
-  resetWebGL2Probe(true);
+it("records and transcribes when the dictation scene fails", async () => {
+  resetCanvas2DProbe(true);
   vi.spyOn(console, "error").mockImplementation(() => {});
   state();
   const stop = vi.fn();
   const onTranscript = vi.fn();
   device(async () => ({ getTracks: () => [{ stop }], getAudioTracks: () => [{ stop }] }));
   server.use(
-    http.post("/api/v1/speech/transcribe", () => HttpResponse.json({ text: "Кольцо упало", language: "ru" })),
+    http.post("/api/v1/speech/transcribe", () => HttpResponse.json({ text: "Сцена упала", language: "ru" })),
   );
   try {
-    const { container } = await renderWithApp(<DictationButton onTranscript={onTranscript} />);
+    const { container } = await renderWithApp(
+      <form className="thought-composer">
+        <DictationButton onTranscript={onTranscript} />
+      </form>,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
     const finish = await screen.findByRole("button", { name: "Finish dictation" });
-    await waitFor(() =>
-      expect(container.querySelector('[data-testid="fx-level-meter"]')).toBeInTheDocument(),
-    );
+    await act(async () => {});
+    expect(container.querySelector(".thought-composer")).not.toHaveAttribute("data-scene");
     await userEvent.click(finish);
-    await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Кольцо упало"));
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Сцена упала"));
   } finally {
-    resetWebGL2Probe(null);
+    resetCanvas2DProbe(null);
   }
 });

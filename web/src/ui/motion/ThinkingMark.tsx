@@ -9,7 +9,7 @@ const ThinkingOrbLive = lazy(() => import("./lazy/ThinkingOrbLive"));
 export type ThinkingWhat = "searching" | "composing" | "solving" | "connecting" | "working";
 
 /**
- * Catalyst's waiting mark (frame D-04): `thinking-orbs` at 20 px in the place of the coming answer. The text is
+ * Catalyst's waiting mark (frame D-04): `thinking-orbs` at 32 px in the place of the coming answer. The text is
  * always there for assistive technology; with effects off it is shown instead of the orb, as before.
  */
 export function ThinkingMark({ what, label }: { what: ThinkingWhat; label: string }) {

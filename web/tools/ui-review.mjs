@@ -1165,9 +1165,11 @@ const scenes = {
     });
   },
 
-  // 39–41. эффекты: кольцо диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены».
+  // 39–41. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
+  // (диктовка — ещё и при «спокойных»).
   // amemo.effects.still=1 держит каждый эффект одним неподвижным кадром, чтобы снимок не зависел от времени.
   ...fxScenes("all"),
+  "39-fx-dictation-calm": fxScenes("calm")["39-fx-dictation-calm"],
   ...fxScenes("off"),
 };
 
@@ -1192,7 +1194,7 @@ const routeJson = (body) => (route) =>
 
 async function fxSpeech(page) {
   await page.addInitScript(FAKE_MIC);
-  // в CI модели распознавания нет: настройки — как с моделью; распознавание не отвечает («обрабатывает»)
+  // в CI модели распознавания нет: настройки — как с моделью
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/speech"),
     routeJson({
@@ -1204,10 +1206,17 @@ async function fxSpeech(page) {
       models: [{ id: "Systran/faster-whisper-tiny", label: "Whisper Tiny", installed: true, size_mb: 78 }],
     }),
   );
+  // what has been said so far comes back quickly; once `hang` is set, the final one never answers («обрабатывает»)
+  const control = { hang: false };
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/speech/transcribe"),
-    () => {},
+    async (route) => {
+      if (control.hang) return;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await routeJson({ text: lines[0], language: "ru" })(route);
+    },
   );
+  return control;
 }
 
 async function fxCatalyst(page) {
@@ -1272,7 +1281,7 @@ async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]
 function fxScenes(level) {
   return {
     async [`39-fx-dictation-${level}`](page) {
-      await fxSpeech(page);
+      const speech = await fxSpeech(page);
       await open(page, "/ui/");
       const field = page.locator(".thought-composer");
       await field.waitFor();
@@ -1285,11 +1294,13 @@ function fxScenes(level) {
       await page.evaluate(() => {
         window.__fxGain.gain.value = 0.5;
       });
-      await page.waitForTimeout(900);
+      // the line under the ring: the recording so far is transcribed every few seconds
+      await page.waitForTimeout(4200);
       await shot(page, `39-fx-dictation-${level}-speaking`, {
         state: await page.locator(".fx-voice").getAttribute("data-state"),
         drawn: await page.locator(".fx-voice").getAttribute("data-fx"),
       });
+      speech.hang = true;
       await page.getByRole("button", { name: t("speech.recording") }).click();
       await page.getByText(t("speech.status_transcribing")).waitFor();
       await page.waitForTimeout(700);
@@ -1347,6 +1358,7 @@ const STORAGE = {
       ["39-fx-dictation", "40-fx-save", "41-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
     ),
   ),
+  "39-fx-dictation-calm": FX("calm"),
 };
 
 for (const [name, scene] of Object.entries(scenes)) {

@@ -1,4 +1,5 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { EffectBoundary } from "./EffectBoundary";
 import {
   effectsLevel,
@@ -14,10 +15,11 @@ const drawn = (name: string) => () => {
   if (lazyMode.throw) throw new Error(`${name} failed`);
   return <canvas data-testid={name} />;
 };
-vi.mock("./lazy/VoiceRingLive", () => ({ default: drawn("voice-ring") }));
+vi.mock("./lazy/DictationSceneLive", () => ({ default: drawn("dictation-scene") }));
 vi.mock("./lazy/ThinkingOrbLive", () => ({ default: drawn("thinking-orb") }));
 
-const { VoiceRingMark } = await import("./VoiceRingMark");
+const { DictationEffect } = await import("./DictationEffect");
+const { drawFrame, stillLanes, laneCount } = await import("./spectrum");
 const { ThinkingMark } = await import("./ThinkingMark");
 const { CatalystAvatar } = await import("./CatalystAvatar");
 const { canWave, playSaveWave } = await import("./saveWave");
@@ -89,42 +91,114 @@ describe("error boundary", () => {
   });
 });
 
-describe("voice ring", () => {
-  it("draws the ring with effects on", async () => {
-    render(<VoiceRingMark phase="recording" stream={null} />);
-    expect(await screen.findByTestId("voice-ring")).toBeInTheDocument();
+/** The capture card with its microphone button, as the home page has it. */
+function Card({
+  level = "recording" as const,
+  onStop = () => {},
+}: {
+  level?: "recording";
+  onStop?: () => void;
+}) {
+  const [mic, setMic] = useState<HTMLButtonElement | null>(null);
+  return (
+    <form className="thought-composer" data-testid="card">
+      <textarea aria-label="Мысль" />
+      <button type="button" ref={setMic}>
+        mic
+      </button>
+      <DictationEffect phase={level} stream={null} text="" anchor={mic} onStop={onStop} />
+    </form>
+  );
+}
+
+describe("dictation scene", () => {
+  it("covers the capture card with effects on", async () => {
+    render(<Card />);
+    expect(await screen.findByTestId("dictation-scene")).toBeInTheDocument();
+    expect(screen.getByTestId("card")).toContainElement(screen.getByTestId("dictation-scene"));
   });
 
-  it("stays on under «calm»", async () => {
+  it("stays under «calm»", async () => {
     setEffectsChoice("calm");
-    render(<VoiceRingMark phase="recording" stream={null} />);
-    expect(await screen.findByTestId("voice-ring")).toBeInTheDocument();
+    render(<Card />);
+    expect(await screen.findByTestId("dictation-scene")).toBeInTheDocument();
   });
 
-  it("is a plain level meter with effects off", () => {
+  it("is the ordinary level meter with effects off", () => {
     setEffectsChoice("off");
-    render(<VoiceRingMark phase="recording" stream={null} />);
+    render(<Card />);
     expect(screen.getByTestId("fx-level-meter")).toBeInTheDocument();
-    expect(screen.queryByTestId("voice-ring")).toBeNull();
+    expect(screen.queryByTestId("dictation-scene")).toBeNull();
   });
 
-  it("is a plain level meter without WebGL2", () => {
-    resetWebGL2Probe(false);
-    render(<VoiceRingMark phase="recording" stream={null} />);
+  it("is the level meter where no canvas draws", () => {
+    resetCanvas2DProbe(false);
+    render(<Card />);
     expect(screen.getByTestId("fx-level-meter")).toBeInTheDocument();
   });
 
-  it("falls back to the meter when the ring throws", async () => {
+  it("leaves the field as it was when the scene throws", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     lazyMode.throw = true;
-    render(<VoiceRingMark phase="recording" stream={null} />);
-    expect(await screen.findByTestId("fx-level-meter")).toBeInTheDocument();
+    render(<Card />);
+    await act(async () => {});
+    expect(screen.queryByTestId("dictation-scene")).toBeNull();
+    expect(screen.getByTestId("card")).not.toHaveAttribute("data-scene");
+    expect(screen.getByRole("textbox", { name: "Мысль" })).toBeVisible();
   });
 
-  it("is hidden from assistive technology", () => {
-    const { container } = render(<VoiceRingMark phase="transcribing" stream={null} />);
-    expect(container.querySelector(".fx-voice")).toHaveAttribute("aria-hidden", "true");
-    expect(container.querySelector(".fx-voice")).toHaveAttribute("data-state", "processing");
+  it("stops on Esc", async () => {
+    const onStop = vi.fn();
+    render(<Card onStop={onStop} />);
+    await screen.findByTestId("dictation-scene");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("spectrum", () => {
+  /** A 2D context that records where bars are drawn. */
+  function recorder() {
+    const xs: number[] = [];
+    const gradient = { addColorStop: () => {} };
+    const ctx = {
+      clearRect: () => {},
+      beginPath: () => {},
+      moveTo: (x: number) => xs.push(x),
+      lineTo: () => {},
+      quadraticCurveTo: () => {},
+      stroke: () => {},
+      arc: () => {},
+      fill: () => {},
+      fillRect: () => {},
+      createRadialGradient: () => gradient,
+      createLinearGradient: () => gradient,
+    } as unknown as CanvasRenderingContext2D;
+    return { ctx, xs };
+  }
+  const geo = { width: 640, height: 110, cx: 320, cy: 50, r: 30, foot: 26 };
+
+  it("never draws a bar inside the core, however loud the voice", () => {
+    for (const loud of [0, 0.5, 1]) {
+      const { ctx, xs } = recorder();
+      drawFrame(ctx, geo, stillLanes(laneCount(geo.width), 1), loud, 1, {
+        ink: "#000",
+        core: "#111",
+        pull: true,
+      });
+      expect(xs.length).toBeGreaterThan(50);
+      for (const x of xs) expect(Math.abs(x - geo.cx)).toBeGreaterThanOrEqual(geo.r * 0.9 - 1e-9);
+    }
+  });
+
+  it("draws only the level line under «calm»", () => {
+    const { ctx, xs } = recorder();
+    drawFrame(ctx, geo, stillLanes(laneCount(geo.width), 1), 0.5, 1, {
+      ink: "#000",
+      core: "#111",
+      pull: false,
+    });
+    expect(xs).toHaveLength(2);
   });
 });
 
