@@ -143,6 +143,9 @@ class Preset:
 
 
 _PRESET: contextvars.ContextVar[Preset | None] = contextvars.ContextVar("amemo_preset", default=None)
+# ссылки тела и концы связей — ровно как названы, без переадресации объединённых записей: так пишут подборки (keep_ids)
+# и отправка участника (Preset) — их тела уже записаны в другой базе, и хэш тела должен сойтись
+_EXACT: contextvars.ContextVar[bool] = contextvars.ContextVar("amemo_exact_refs", default=False)
 
 
 @contextlib.contextmanager
@@ -274,14 +277,38 @@ def _team_last(conn) -> str:
     return "(crystal IN (SELECT r.crystal FROM remote r WHERE r.crystal IS NOT NULL)) IS TRUE"
 
 
-def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None) -> tuple[Target, uuid.UUID]:
+REDIRECT_HOPS = 8          # переадресаций merged_into подряд, не больше (цепочек не бывает: защита от цикла)
+
+
+def merged_into(conn: psycopg.Connection, record_id) -> uuid.UUID | None:
+    """Запись, с которой объединена эта (действующая связь merged_into, amemo/merges.py); не объединена — None."""
+    row = conn.execute("SELECT dst_atom FROM link WHERE rel = 'merged_into' AND src_atom = %s AND retired_at IS NULL "
+                       "ORDER BY created_at DESC LIMIT 1", (record_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def follow(conn: psycopg.Connection, record_id: uuid.UUID) -> uuid.UUID:
+    """Конец переадресации: объединённая запись ведёт на остающуюся (спецификация дубликатов)."""
+    for _ in range(REDIRECT_HOPS):
+        nxt = merged_into(conn, record_id)
+        if nxt is None:
+            return record_id
+        record_id = nxt
+    return record_id
+
+
+def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None, *,
+            follow_merge: bool = False) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
     objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
     текущей ревизии (atom.key): старый ключ записи не находится.
 
     Ключ уникален внутри кристалла (миграция 0036): одинаковый ключ в двух кристаллах находится сначала в кристалле
     crystal (кристалл ссылающейся записи), затем в основном, затем в личных, затем в копиях командных кристаллов,
-    при равенстве — запись с наименьшим id."""
+    при равенстве — запись с наименьшим id.
+
+    follow_merge — ключ или id объединённой записи ведёт на остающуюся (merged_into, amemo/merges.py): так
+    разрешаются ссылки новых тел и концы новых связей; страница записи и её история зовут без него."""
     _, record_id, key = parse_ref(ref)
     if record_id is not None:
         row = conn.execute("SELECT id FROM atom WHERE id = %s", (record_id,)).fetchone()
@@ -292,7 +319,7 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     if row is None:
         raise RecordNotFound(f"{ref}: no such record" if record_id is not None
                              else f"{ref}: no record with the key {key}")
-    return "atom", row[0]
+    return "atom", (follow(conn, row[0]) if follow_merge else row[0])
 
 
 def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crystal: uuid.UUID | None = None) -> str:
@@ -308,7 +335,7 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crysta
         if not UUID7.fullmatch(rest) or conn.execute("SELECT 1 FROM object WHERE id = %s", (rest,)).fetchone() is None:
             raise RecordError(f"{ref}: no such object")
         return ref
-    target, record_id = resolve(conn, ref, crystal)
+    target, record_id = resolve(conn, ref, crystal, follow_merge=not _EXACT.get())
     return f"{PREFIX[target]}:{record_id}"
 
 
@@ -770,6 +797,17 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
     created = [p.record_id for p in planned if p.new]
     if len(set(created)) < len(created):
         raise RecordError("a new record with the same id twice in one batch")
+    exact = _EXACT.set(keep_ids or _PRESET.get() is not None)
+    try:
+        return _commit_planned(conn, planned, links, refs, created, agent=agent, activity=activity, reason=reason,
+                               check_report=check_report, keep_ids=keep_ids, crystal=crystal)
+    finally:
+        _EXACT.reset(exact)
+
+
+def _commit_planned(conn, planned: list[_Planned], links, refs: dict, created: list, *, agent: str, activity,
+                    reason, check_report, keep_ids: bool, crystal) -> Committed:
+    """Транзакция commit (шаги 2–7 описания модуля) над уже спланированной пачкой."""
     with conn.transaction():
         _ensure_agent(conn, agent)
         if crystal is not None and created:
