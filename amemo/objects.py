@@ -74,6 +74,14 @@ def _team_object(conn, remote, kind: str, *, digest=None, column=None, value=Non
                         f"WHERE o.kind = %s AND o.{column} = %s ORDER BY o.id LIMIT 1", (remote, kind, value)).fetchone()
 
 
+def personal_first(conn, column: str = "object_id") -> str:
+    """Порядок поиска своего объекта по содержимому: личные объекты раньше объектов копий командных кристаллов
+    (sync_object), при равенстве — наименьший id. Личный файл не привязывается к объекту копии, если есть личный."""
+    if conn.execute("SELECT to_regclass('sync_object')").fetchone()[0] is None:          # база до 0036
+        return f"{column}"
+    return f"({column} IN (SELECT object_id FROM sync_object)) IS TRUE, {column}"
+
+
 def _own(conn, remote, object_id) -> None:
     conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local') "
                  "ON CONFLICT (object_id) DO NOTHING", (object_id, remote))
@@ -218,7 +226,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
             # командная запись: свой объект копии; путь документов остаётся за личным объектом
             return _team_file(conn, store, team, file, name, digest, size, at, agent)
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
-                             "ORDER BY object_id LIMIT 1", (digest,)).fetchone()
+                           f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
             _add_path(conn, key, row[0], at)
             return Version(row[0], row[1], digest, "file", created=False)
@@ -279,7 +287,7 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
         if team is not None:
             return _team_file(conn, store, team, Path(file), name, digest, size, at, agent)
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
-                             "ORDER BY object_id LIMIT 1", (digest,)).fetchone()
+                           f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
             return Version(row[0], row[1], digest, "file", created=False)
         object_id = uuid7()
@@ -463,7 +471,7 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                 else:
                     if digest is not None:
                         owner = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
-                             "ORDER BY object_id LIMIT 1",
+                                             f"ORDER BY {personal_first(conn)} LIMIT 1",
                                              (digest,)).fetchone()
                         if owner is not None:
                             raise ObjectError(f"{label}: the digest of version {n} already belongs to the object obj:{owner[0]} "
@@ -507,7 +515,8 @@ def _without_file(conn, kind: str, value: str, retrieved_at: date | None) -> Ver
         if team is not None:
             row = _team_object(conn, team, kind, column=column, value=value)
         else:
-            row = conn.execute(f"SELECT id FROM object WHERE kind = %s AND {column} = %s ORDER BY id LIMIT 1",
+            row = conn.execute(f"SELECT id FROM object WHERE kind = %s AND {column} = %s "
+                               f"ORDER BY {personal_first(conn, 'id')} LIMIT 1",
                                (kind, value)).fetchone()
         if row is not None:
             return Version(row[0], 1, None, kind, created=False)

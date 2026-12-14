@@ -113,3 +113,25 @@ def test_a_record_committed_while_team_init_runs_is_logged(pg2, monkeypatch):
         writer.close()
     logged = pg2.execute("SELECT count(*) FROM sync_log WHERE kind = 'atom' AND ref = %s", (atom,)).fetchone()[0]
     assert logged >= 1
+
+
+# --- N7: свой файл по содержимому — сначала личный объект, объект копии — последним ---
+
+def test_a_personal_file_prefers_a_personal_object_over_a_team_copy_object(two):
+    import hashlib
+
+    from amemo import objects
+    a = two["a"]
+    content = "# Общий\n\n## Пункт\n\nОдин текст.\n"
+    (a.docs / "личный.md").write_text(content, encoding="utf-8")
+    mine = objects.ingest(a.conn, a.store, a.docs, "личный.md", agent=a.agent)
+    early = uuid.UUID("01900000-0000-7000-8000-000000000001")   # объект копии с ранним id (2024 год)
+    digest = "sha256:" + hashlib.sha256(content.encode()).hexdigest()
+    a.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'общий.md', now())",
+                   (early,))
+    a.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                   "VALUES (%s, 'file', 1, %s, %s, now())", (early, digest, len(content.encode())))
+    a.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'pulled' FROM remote", (early,))
+    (a.docs / "ещё.md").write_text(content, encoding="utf-8")
+    again = objects.ingest(a.conn, a.store, a.docs, "ещё.md", agent=a.agent)
+    assert again.object_id == mine.object_id != early
