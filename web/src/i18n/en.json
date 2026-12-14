@@ -1322,7 +1322,16 @@
       "bundle_object_conflict": "A file of the bundle does not match the crystal",
       "maintenance_running": "A pass is already running.",
       "model_unpinned": "An exact model ID is needed, not an alias.",
-      "executor_unsupported": "This agent does not run background work."
+      "executor_unsupported": "This agent does not run background work.",
+      "agent_missing": "The agent program was not found on the computer where amemo runs. Install it there, or add its folder to the PATH of the amemo service, then try again.",
+      "agent_signed_out": "The agent is not signed in on the computer where amemo runs. Sign in there (for Claude Code: run claude, then /login), not inside WSL or on another computer, then try again.",
+      "agent_key_ignored": "Claude Code here signs in only with a key that amemo does not pass to the agent: from Claude Code's own settings or ANTHROPIC_API_KEY of the service. Sign in on this computer (claude, then /login), or add the key as an account in Catalyst settings.",
+      "agent_key_refused": "The provider refused the chosen account or API key. Check the key, or choose another account.",
+      "agent_model_unavailable": "This model is not available to the account the agent uses here. Choose another model.",
+      "agent_limit": "The agent hit a rate or usage limit. Try again later, or choose another model.",
+      "agent_timeout": "The agent did not answer within 60 seconds. Try again.",
+      "agent_bad_output": "The agent printed something other than the result amemo expects. Update the agent program, then try again.",
+      "agent_failed": "The agent stopped with an error. Try again; the service log has the details."
     }
   },
   "roles": {
@@ -1784,7 +1793,15 @@
     "keys_one": "{{count}} key",
     "keys_few": "{{count}} keys",
     "keys_many": "{{count}} keys",
-    "keys_other": "{{count}} keys"
+    "keys_other": "{{count}} keys",
+    "model_check_failed": "Could not check the model “{{model}}”.",
+    "client_said": "The program said:",
+    "exit_code": "exit code {{code}}",
+    "retry": "Try again",
+    "note": {
+      "settings_key": "Not signed in: Catalyst does not use the key from Claude Code's settings",
+      "env_key": "Not signed in: Catalyst does not pass on ANTHROPIC_API_KEY of the service"
+    }
   },
   "titleProposal": {
     "title": "Catalyst suggests a title",

@@ -1088,7 +1088,7 @@ export interface paths {
         get: operations["getChatAgents"];
         /**
          * Choose the keeper or, with checking by another model on, the second model.
-         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model.
+         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
          */
         put: operations["configureChatAgent"];
         post?: never;
@@ -3258,6 +3258,11 @@ export interface components {
                 label: string | null;
                 /** @description Subscription plan when the CLI reports it (Claude: max, pro, …) */
                 plan?: string | null;
+                /**
+                 * @description With signed_out (Claude): a sign-in exists that the headless turn will not have — settings_key, a key from Claude Code's own settings (env or apiKeyHelper), which the turn does not load; env_key, ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN of the service, which amemo never passes on
+                 * @enum {string}
+                 */
+                note?: "settings_key" | "env_key";
             };
             /** @description The system login first, then the API-key accounts the owner added */
             accounts: components["schemas"]["KeeperAccount"][];

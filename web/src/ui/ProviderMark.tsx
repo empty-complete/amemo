@@ -1,6 +1,6 @@
-// The mark of an AI provider or agent (Figma ProviderMark): a 32 px tile in the settings rows, 20 px beside a model
-// name. The drawing is the provider's own file web/src/assets/providers/<id>.svg (README there); a provider without
-// a file gets the neutral agent mark. A <id>.dark.svg replaces it in the dark theme.
+// Значок провайдера ИИ или агента (Figma ProviderMark): плитка 32 px в строках настроек, 20 px рядом с именем модели
+// (выбор агента, автор записи). Рисунок — собственный файл провайдера web/src/assets/providers/<id>.svg (там README и
+// NOTICE.md); провайдер без файла получает нейтральный знак агента. <id>.dark.svg заменяет его в тёмной теме.
 import { Icon } from "./icons";
 import "./ui.css";
 
@@ -19,11 +19,24 @@ const marks = new Map<string, string>(
   ]),
 );
 
-export function ProviderMark({ id, size = 32 }: { id: string; size?: 32 | 20 }) {
+export function ProviderMark({
+  id,
+  size = 32,
+  className,
+}: {
+  id: string;
+  size?: 32 | 20;
+  className?: string;
+}) {
   const light = marks.get(id);
   const dark = marks.get(`${id}.dark`);
   return (
-    <span className="provmark" data-size={size} aria-hidden="true">
+    <span
+      className={className ? `provmark ${className}` : "provmark"}
+      data-size={size}
+      data-provider={light ? id : undefined}
+      aria-hidden="true"
+    >
       {light ? (
         <>
           <span
@@ -45,4 +58,22 @@ export function ProviderMark({ id, size = 32 }: { id: string; size?: 32 | 20 }) 
       )}
     </span>
   );
+}
+
+/** Провайдер модели-автора по имени агента (model:claude-code → claude); не определить — null, и значка нет. */
+export function providerOfAgent(agent: string | null | undefined): string | null {
+  if (!agent?.startsWith("model:")) return null;
+  const name = agent.slice("model:".length).toLowerCase();
+  if (name.startsWith("claude")) return "claude";
+  if (name.startsWith("codex-api") || name.startsWith("openai")) return "openai";
+  if (name.startsWith("codex") || name.startsWith("chatgpt") || /^(gpt-|o[0-9])/.test(name)) return "chatgpt";
+  if (name.startsWith("opencode")) return "opencode";
+  if (name.startsWith("antigravity") || name === "agy") return "antigravity";
+  return null;
+}
+
+/** Значок провайдера перед именем модели-автора; агент не модель или провайдер неизвестен — ничего. */
+export function AuthorMark({ agent }: { agent: string | null | undefined }) {
+  const id = providerOfAgent(agent);
+  return id ? <ProviderMark id={id} size={20} className="provmark--inline" /> : null;
 }

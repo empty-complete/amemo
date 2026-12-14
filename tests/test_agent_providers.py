@@ -38,7 +38,7 @@ def test_nothing_installed_lists_the_main_providers_as_missing(tmp_path):
 
 
 def test_claude_account_comes_from_auth_status(tmp_path):
-    tool(tmp_path, "claude", "assert args == ['auth', 'status']\n"
+    tool(tmp_path, "claude", "assert args == ['--setting-sources=', 'auth', 'status']\n"
                              "print(json.dumps({'loggedIn': True, 'authMethod': 'claude.ai', "
                              "'email': 'ann@example.com'}))\n")
     claude = listed(tmp_path)["claude"]
@@ -153,7 +153,8 @@ def test_antigravity_is_listed_only_with_a_supported_isolating_cli(tmp_path, mon
 
 def test_a_claude_alias_is_saved_as_the_exact_model_one_minimal_run_reports(tmp_path):
     tool(tmp_path, "claude", "assert args[args.index('--model') + 1] == 'opus'\n"
-                             "assert args[args.index('--tools') + 1] == ''\n"
+                             "assert '--tools=' in args and '--setting-sources=' in args and '' not in args\n"
+                             "assert json.load(open(args[args.index('--mcp-config') + 1])) == {'mcpServers': {}}\n"
                              "assert '-p' in args and sys.stdin.read()\n"
                              "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': False,\n"
                              "    'modelUsage': {'claude-opus-5-5': {'canonicalModel': 'claude-opus-5-5'}}}))\n")
@@ -170,3 +171,122 @@ def test_an_alias_that_names_two_models_is_refused(tmp_path):
     with pytest.raises(providers.ProviderError) as e:
         providers.exact("claude-code", "opus", env_for(tmp_path))
     assert (e.value.status, e.value.code) == (503, "model_unresolved")
+
+
+# ---------- почему выбранная модель не запустилась (класс на причину) и правдивая строка входа ----------
+
+def failing_claude(tmp_path, body):
+    """Claude Code, у которого ход без окна (-p) выполняет body; `auth status` говорит: вход не выполнен."""
+    tool(tmp_path, "claude", "if '-p' not in args:\n"
+                             "    print(json.dumps({'loggedIn': False, 'authMethod': 'none'})); sys.exit(1)\n"
+                             "sys.stdin.read()\n" + body)
+
+
+def check_fails(tmp_path, **extra):
+    with pytest.raises(providers.ProviderError) as e:
+        providers.exact("claude-code", "opus", env_for(tmp_path, **extra))
+    return e.value
+
+
+def result_error(text):
+    return ("print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': True, "
+            f"'result': {text!r}}}))\nsys.exit(1)\n")
+
+
+def test_a_missing_client_says_where_to_install_it(tmp_path):
+    e = check_fails(tmp_path)
+    assert (e.status, e.code) == (503, "agent_missing")
+    assert "computer where amemo runs" in str(e) and "PATH" in str(e)
+    assert e.extra["client_output"] and "claude" in e.extra["client_output"]
+
+
+def test_a_signed_out_client_says_to_sign_in_on_this_computer(tmp_path):
+    failing_claude(tmp_path, result_error("Not logged in · Please run /login"))
+    e = check_fails(tmp_path)
+    assert e.code == "agent_signed_out" and "not inside WSL" in str(e)
+    assert e.extra == {"client_output": "Not logged in · Please run /login", "exit_code": 1}
+    assert "Not logged in · Please run /login" in str(e)
+
+
+def test_a_key_only_in_claude_settings_is_named_as_not_passed_on(tmp_path):
+    tool(tmp_path, "claude", "if '-p' in args or '--setting-sources=' in args:\n"
+                             "    sys.stdin.read() if '-p' in args else None\n"
+                             "    print(json.dumps({'type': 'result', 'is_error': True, "
+                             "'result': 'Invalid API key · Please run /login'})); sys.exit(1)\n"
+                             "print(json.dumps({'loggedIn': True, 'authMethod': 'api_key', "
+                             "'apiKeySource': 'ANTHROPIC_API_KEY'}))\n")
+    e = check_fails(tmp_path)
+    assert e.code == "agent_key_ignored" and e.extra["note"] == "settings_key"
+    assert "its own settings" in str(e)
+
+
+def test_an_api_key_of_the_service_is_named_as_not_passed_on(tmp_path):
+    failing_claude(tmp_path, result_error("Invalid API key · Please run /login"))
+    e = check_fails(tmp_path, ANTHROPIC_API_KEY="sk-ant-api03-servicekey0000")
+    assert e.code == "agent_key_ignored" and e.extra["note"] == "env_key"
+    assert "ANTHROPIC_API_KEY of the amemo service" in str(e)
+    assert "servicekey" not in str(e) and "servicekey" not in repr(e.extra)
+
+
+def test_a_refused_account_key_is_its_own_class(tmp_path):
+    failing_claude(tmp_path, "import os\nassert os.environ['ANTHROPIC_API_KEY'] == 'sk-ant-api03-chosen00000'\n"
+                   + result_error("Invalid API key · Please run /login"))
+    e = check_fails(tmp_path, **{accounts.CLAUDE_KEY: "sk-ant-api03-chosen00000"})
+    assert e.code == "agent_key_refused" and "chosen00000" not in str(e)
+
+
+def test_a_model_the_account_cannot_use_is_its_own_class(tmp_path):
+    failing_claude(tmp_path, result_error("There's an issue with the selected model (opus). It may not exist or you "
+                                          "may not have access to it."))
+    assert check_fails(tmp_path).code == "agent_model_unavailable"
+
+
+def test_a_usage_limit_is_its_own_class(tmp_path):
+    failing_claude(tmp_path, result_error("Claude AI usage limit reached|1765000000"))
+    assert check_fails(tmp_path).code == "agent_limit"
+
+
+def test_a_client_that_does_not_finish_in_time_is_a_timeout(tmp_path, monkeypatch):
+    monkeypatch.setattr(providers, "CHECK_TIMEOUT", 1)
+    failing_claude(tmp_path, "import time\ntime.sleep(30)\n")
+    e = check_fails(tmp_path)
+    assert e.code == "agent_timeout" and "1 seconds" in str(e)
+
+
+def test_output_that_is_not_the_expected_json_is_its_own_class(tmp_path):
+    failing_claude(tmp_path, "print('Welcome to Claude Code! Choose a theme')\n")
+    e = check_fails(tmp_path)
+    assert e.code == "agent_bad_output" and e.extra["client_output"] == "Welcome to Claude Code! Choose a theme"
+
+
+def test_any_other_failure_names_the_exit_code_and_what_the_client_said(tmp_path, caplog):
+    failing_claude(tmp_path, "sys.stderr.write('panic: Bearer abc.def at C:/x\\n')\nsys.exit(9)\n")
+    with caplog.at_level("WARNING", logger="amemo.agents"):
+        e = check_fails(tmp_path, AMEMO_DSN="postgresql://u:secretpw@h/db")
+    assert e.code == "agent_failed" and e.extra["exit_code"] == 9 and "exit code 9" in str(e)
+    assert e.extra["client_output"] == "panic: [redacted] at C:/x"
+    logged = caplog.text
+    assert "agent_failed" in logged and "exit_9" in logged and "panic: [redacted]" in logged
+    assert "secretpw" not in logged and "secretpw" not in str(e)
+
+
+def test_claude_signed_in_only_through_its_settings_is_shown_signed_out_with_the_reason(tmp_path):
+    tool(tmp_path, "claude", "if '--setting-sources=' in args:\n"
+                             "    print(json.dumps({'loggedIn': False, 'authMethod': 'none'})); sys.exit(1)\n"
+                             "print(json.dumps({'loggedIn': True, 'authMethod': 'api_key_helper', "
+                             "'apiKeySource': 'apiKeyHelper'}))\n")
+    assert listed(tmp_path)["claude"]["account"] == {"state": "signed_out", "label": None, "note": "settings_key"}
+
+
+def test_claude_signed_out_with_a_service_key_says_the_key_is_not_passed_on(tmp_path):
+    tool(tmp_path, "claude", "import os\nassert 'ANTHROPIC_API_KEY' not in os.environ\n"
+                             "print(json.dumps({'loggedIn': False, 'authMethod': 'none'})); sys.exit(1)\n")
+    account = listed(tmp_path, ANTHROPIC_API_KEY="sk-ant-api03-ambient0000")["claude"]["account"]
+    assert account == {"state": "signed_out", "label": None, "note": "env_key"}
+
+
+def test_claude_signed_in_for_the_headless_turn_is_not_flagged(tmp_path):
+    tool(tmp_path, "claude", "assert '--setting-sources=' in args\n"
+                             "print(json.dumps({'loggedIn': True, 'authMethod': 'claude.ai', 'email': 'a@b.c'}))\n")
+    account = listed(tmp_path, ANTHROPIC_API_KEY="sk-ant-api03-ambient0000")["claude"]["account"]
+    assert account == {"state": "signed_in", "label": "a@b.c", "plan": None}

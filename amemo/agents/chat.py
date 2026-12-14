@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 import uuid
@@ -37,10 +38,13 @@ KEEPER = ("You are Catalyst, the owner's assistant in their amemo crystal (their
           "never present them as the owner's words, and prefer the owner's notes when they disagree.")
 
 
+log = logging.getLogger("amemo.agents")
+
+
 class ChatError(ValueError):
-    def __init__(self, status, code, message):
+    def __init__(self, status, code, message, **extra):
         super().__init__(message)
-        self.status, self.code = status, code
+        self.status, self.code, self.extra = status, code, extra
 
 
 class Activity:
@@ -140,7 +144,7 @@ def resolve(spec, env):
     try:
         return client + ":" + providers.exact(client, model, env)
     except providers.ProviderError as e:
-        raise ChatError(e.status, e.code, str(e)) from e
+        raise ChatError(e.status, e.code, str(e), **e.extra) from e
 
 
 def configure(conn, slot, spec, env):
@@ -278,11 +282,11 @@ def completion(client, model, prompt, env):
             cmd = opencode.command(model)
             child_env = opencode.environment(child_env, cwd)
         else:
-            cmd = ["claude", "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
-                   "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config",
-                   "--mcp-config", '{"mcpServers":{}}', "--tools", ""]
+            cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd))
         result = executors.spawn(cmd, env=child_env, timeout=TIMEOUT, cwd=cwd, input_text=prompt)
         if result.state != "done":
+            log.warning("the %s reply failed: reason %s, exit code %s; client said: %s", client, result.reason,
+                        result.exit_code, result.tail or "nothing")
             raise ChatError(503, result.reason or "client_error", "the agent could not complete its reply")
         try:
             if client in ("codex", "codex-api"):

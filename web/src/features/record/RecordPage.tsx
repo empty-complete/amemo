@@ -10,6 +10,7 @@ import type { components } from "../../api/schema";
 import { agentName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
+import { AuthorMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { useCopy } from "../../ui/useCopy";
@@ -417,6 +418,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         )}
         <footer className="foot">
           <span>
+            <AuthorMark agent={view.agent} />
             {agentName(view.agent, lang, view.person)} · {formatDate(view.recorded_at, lang)}
           </span>
           <span>{t("record.foot", { revision: view.revision })}</span>

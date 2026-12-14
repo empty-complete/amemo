@@ -31,13 +31,25 @@ function serve() {
   return { calls };
 }
 
+async function chooseAgent(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByRole("button", { name: /Агент по умолчанию/ }));
+  await user.click(await screen.findByRole("option", { name }));
+}
+
 test("владелец выбирает агента и модель из списка провайдера, без ручного ввода", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
-  const agent = await screen.findByRole("combobox", { name: "Агент по умолчанию" });
-  expect(within(agent).queryByRole("option", { name: "OpenCode" })).toBeNull(); // не установлен
-  await user.selectOptions(agent, "chatgpt");
+  await user.click(await screen.findByRole("button", { name: /Агент по умолчанию/ }));
+  expect(screen.queryByRole("option", { name: "OpenCode" })).toBeNull(); // не установлен
+  // значок провайдера перед именем в списке
+  const chatgpt = await screen.findByRole("option", { name: "ChatGPT" });
+  expect(chatgpt.querySelector(".provmark[data-provider='chatgpt'] svg")).not.toBeNull();
+  await user.click(chatgpt);
+  // и в самом поле
+  const trigger = screen.getByRole("button", { name: /Агент по умолчанию/ });
+  expect(trigger).toHaveTextContent("ChatGPT");
+  expect(trigger.querySelector(".provmark[data-provider='chatgpt']")).not.toBeNull();
   const model = await screen.findByRole("combobox", { name: "Модель" });
   await waitFor(() =>
     expect(within(model).getByRole("option", { name: "GPT-5.5 Codex" })).toBeInTheDocument(),
@@ -140,7 +152,7 @@ test("Claude предлагает псевдонимы и говорит, что
   const user = userEvent.setup();
   serve();
   await renderWithApp(<KeeperSettings />);
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Агент по умолчанию" }), "claude");
+  await chooseAgent(user, "Claude");
   expect(await screen.findByRole("option", { name: "Opus" })).toBeInTheDocument();
   // пояснение за «i»: текст в DOM, связан с кнопкой
   expect(screen.getByText("Точная версия определится при сохранении.")).toHaveAttribute("role", "tooltip");
@@ -193,4 +205,76 @@ test("опрос чаще во время прохода, подпись при�
   expect(pollEvery({ state: "idle" } as MaintenanceStatus)).toBe(60_000);
   expect(reasonBase("exit_3")).toBe("exit");
   expect(reasonBase("timeout:linker")).toBe("timeout");
+});
+
+test("модель, которую служба не смогла запустить, остаётся выбранной: рядом причина, ответ программы и «Повторить»", async () => {
+  const user = userEvent.setup();
+  const { calls } = serve();
+  let tries = 0;
+  server.use(
+    http.put("/api/v1/chat/agents", () => {
+      tries += 1;
+      if (tries > 1) return undefined; // второй раз отвечает обычный обработчик: модель подключена
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Service Unavailable",
+          status: 503,
+          code: "agent_signed_out",
+          detail: "Claude Code is not signed in on the computer where amemo runs.",
+          client_output: "Not logged in · Please run /login",
+          exit_code: 1,
+        },
+        { status: 503, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<KeeperSettings />);
+  await chooseAgent(user, "Claude");
+  const model = await screen.findByRole("combobox", { name: "Модель" });
+  await waitFor(() => expect(within(model).getByRole("option", { name: "Opus" })).toBeInTheDocument());
+  await user.selectOptions(model, "opus");
+  const alert = await screen.findByText(/Не удалось проверить модель «Opus»/);
+  const box = alert.closest("[role='alert']") as HTMLElement;
+  // выбор не сброшен к «Выберите модель»
+  expect(model).toHaveValue("opus");
+  expect(model).toHaveAttribute("aria-invalid", "true");
+  expect(box).toHaveTextContent("Агент не вошёл в аккаунт на компьютере, где работает amemo");
+  expect(box).toHaveTextContent("не в WSL");
+  expect(within(box).getByText("Not logged in · Please run /login")).toBeInTheDocument();
+  expect(box).toHaveTextContent("код выхода 1");
+  // список моделей по-прежнему работает
+  expect(within(model).getByRole("option", { name: "Sonnet" })).toBeInTheDocument();
+  await user.click(within(box).getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(screen.queryByText(/Не удалось проверить модель/)).toBeNull());
+  expect(calls.filter((c) => c.path === "/chat/agents")).toHaveLength(1); // первый ответ дал тестовый обработчик
+  expect(tries).toBe(2);
+});
+
+test("строка Claude говорит, что вход из настроек Claude Code Катализу не достанется", async () => {
+  serve();
+  server.use(
+    http.get("/api/v1/chat/providers", () =>
+      HttpResponse.json({
+        providers: [
+          {
+            id: "claude",
+            name: "Claude",
+            client: "claude-code",
+            installed: true,
+            account: { state: "signed_out", label: null, note: "settings_key" },
+            accounts: [{ id: "system", kind: "system", label: null, hint: null, active: true }],
+            api_keys: true,
+            login: "claude /login",
+          },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<KeeperSettings />);
+  const claude = await screen.findByRole("region", { name: "Claude" });
+  expect(
+    within(claude).getByText("Вход не выполнен: ключ из настроек Claude Code Катализ не использует"),
+  ).toBeInTheDocument();
+  expect(within(claude).queryByText("Ключ API")).toBeNull();
 });

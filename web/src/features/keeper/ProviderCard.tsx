@@ -23,6 +23,8 @@ function systemLine(t: TFunction, p: Provider) {
     const who = a.label ?? t("keeper.account.signed_in");
     return a.plan ? `${who} · ${plan(a.plan)}` : who;
   }
+  // вход есть, но не тот, что будет у Катализа: ключ из настроек Claude Code или ANTHROPIC_API_KEY службы
+  if (a.state === "signed_out" && a.note) return t(`keeper.note.${a.note}`);
   return t(`keeper.account.${a.state}`);
 }
 

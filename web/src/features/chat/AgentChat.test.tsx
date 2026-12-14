@@ -28,7 +28,8 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
       <AgentStatusBar />
     </>,
   );
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Default agent" }), "chatgpt");
+  await user.click(await screen.findByRole("button", { name: /Default agent/ }));
+  await user.click(await screen.findByRole("option", { name: "ChatGPT" }));
   const model = await screen.findByRole("combobox", { name: "Model" });
   await waitFor(() =>
     expect(within(model).getByRole("option", { name: "GPT-5.5 Codex" })).toBeInTheDocument(),
