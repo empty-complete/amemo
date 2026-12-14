@@ -814,15 +814,13 @@ const scenes = {
     await page.waitForTimeout(600);
     await page.locator(".kprov").first().scrollIntoViewIfNeeded();
     await shot(page, "17-keeper-provider-marks", {
-      marks: await page
-        .locator(".kprov .provmark")
-        .evaluateAll((els) =>
-          els.map((el) => ({
-            provider: el.getAttribute("data-provider"),
-            w: el.clientWidth,
-            h: el.clientHeight,
-          })),
-        ),
+      marks: await page.locator(".kprov .provmark").evaluateAll((els) =>
+        els.map((el) => ({
+          provider: el.getAttribute("data-provider"),
+          w: el.clientWidth,
+          h: el.clientHeight,
+        })),
+      ),
     });
     const picker = page.getByRole("button", { name: new RegExp(t("keeper.agent")) });
     await picker.scrollIntoViewIfNeeded();
