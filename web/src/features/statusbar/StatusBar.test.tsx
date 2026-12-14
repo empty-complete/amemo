@@ -144,7 +144,7 @@ test("usage per provider: mark, bar, percent and time to reset; refresh reads ag
   expect(claude).toHaveAccessibleName(
     "2% 3h 30m · 33% 6d · 33% Fable: Claude limit usage. Session: 2%, resets in 3h 30m. Week: 33%, resets in 6d. Week, Fable: 33%, resets in 6d",
   );
-  expect(within(footer).getByRole("button", { name: /ChatGPT limit usage/ })).toHaveTextContent("44% 4d 13h");
+  expect(within(footer).getByRole("button", { name: /OpenAI limit usage/ })).toHaveTextContent("44% 4d 13h");
   await user.click(within(footer).getByRole("button", { name: "Refresh limit usage" }));
   await waitFor(() => expect(refreshed).toBe(1));
 });
@@ -270,7 +270,7 @@ test("a person who is not the owner gets no status bar", async () => {
 });
 
 test("the account row figure: bar, percent of the fullest window and its reset", async () => {
-  await renderWithApp(<UsageFigure provider="chatgpt" />);
+  await renderWithApp(<UsageFigure provider="openai" />);
   expect(await screen.findByText("44%")).toBeInTheDocument();
   expect(screen.getByText("resets in 4d 13h")).toBeInTheDocument();
 });

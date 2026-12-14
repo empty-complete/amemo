@@ -23,15 +23,14 @@ import "./statusbar.css";
 
 const PROVIDER: Record<string, string> = {
   "claude-code": "claude",
-  codex: "chatgpt",
+  codex: "openai",
   "codex-api": "openai",
   opencode: "opencode",
   antigravity: "antigravity",
 };
 const NAME: Record<string, string> = {
   claude: "Claude",
-  chatgpt: "ChatGPT",
-  openai: "OpenAI API",
+  openai: "OpenAI",
   opencode: "OpenCode",
   antigravity: "Antigravity",
 };

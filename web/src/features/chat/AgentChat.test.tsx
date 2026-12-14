@@ -28,13 +28,10 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
       <StatusBar onChat={() => {}} />
     </>,
   );
-  await user.click(await screen.findByRole("button", { name: /Default agent/ }));
-  await user.click(await screen.findByRole("option", { name: "ChatGPT" }));
-  const model = await screen.findByRole("combobox", { name: "Model" });
-  await waitFor(() =>
-    expect(within(model).getByRole("option", { name: "GPT-5.5 Codex" })).toBeInTheDocument(),
-  );
-  await user.selectOptions(model, "gpt-5.5-codex");
+  await user.click(await screen.findByRole("button", { name: /Provider/ }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  await user.click(await screen.findByRole("button", { name: /Model/ }));
+  await user.click(await screen.findByRole("option", { name: /GPT-5\.5 Codex/ }));
   const panel = await screen.findByRole("region", { name: "Catalyst" });
   const conversation = within(panel);
   const input = await conversation.findByRole("textbox");
@@ -45,7 +42,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument();
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
   expect(
-    within(bar).getByRole("button", { name: /^Catalyst model: ChatGPT, gpt-5.5-codex/ }),
+    within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),
   ).toBeInTheDocument();
   expect(within(bar).queryByRole("button", { name: /^Catalyst model: Claude/ })).toBeNull();
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();

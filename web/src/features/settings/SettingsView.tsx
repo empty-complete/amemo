@@ -425,7 +425,7 @@ function useSections(onMine: () => void): Section[] {
         {
           id: "keeper",
           label: t("keeper.title"),
-          hint: `${t("keeper.agent")} ${t("keeper.independent")} ${t("keeper.background")}`,
+          hint: `${t("keeper.provider")} ${t("keeper.model")} ${t("keeper.effort")} ${t("keeper.independent")} ${t("keeper.background")}`,
           bare: true,
           render: () => <KeeperSettings />,
         },

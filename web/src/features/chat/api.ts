@@ -15,8 +15,8 @@ export const keeperOf = (connections?: Connections) =>
   connections?.agents.find((a) => a.slot === "linker" && a.connected);
 const clientNames: Record<string, string> = {
   "claude-code": "Claude",
-  codex: "ChatGPT",
-  "codex-api": "OpenAI API",
+  codex: "OpenAI",
+  "codex-api": "OpenAI",
   opencode: "OpenCode",
 };
 export const clientName = (client: string) => clientNames[client] ?? client;

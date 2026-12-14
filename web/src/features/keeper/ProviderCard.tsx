@@ -1,22 +1,21 @@
-// Строка провайдера по образцу Orca (Figma ProviderRow): значок провайдера, имя и одна строка пояснения, состояние
-// входа и действия-значки — «Проверить вход» (или «Войти»), «Добавить аккаунт или ключ», «Ещё». Учётные записи —
-// под «Ещё»: первая «Системный вход» (вход самой программы на этом компьютере, у Claude — подписка Claude Code), затем
-// ключи API владельца. Активна одна запись; ключ не показывается, только его конец. На телефоне действия уходят в «Ещё»,
-// состояние входа остаётся видно.
+// Провайдер по образцу настроек Orca: значок, имя, одна строка о том, что это. Под ним аккаунты строками: первым —
+// вход самой программы на этом компьютере (у Claude — Claude Code, у OpenAI — Codex), затем ключи API владельца.
+// Активный аккаунт отмечен; ключ не показывается, только его конец. Поля нового ключа появляются только после
+// «Добавить аккаунт». Программа не установлена — одна строка «Не установлен».
 import { Button } from "@heroui/react";
 import type { TFunction } from "i18next";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
-import { Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { IconButton } from "../../ui/IconButton";
 import { InfoTip } from "../../ui/InfoTip";
-import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
-import { type Account, type Provider, useAccounts, useRefresh } from "./api";
+import { UsageFigure } from "../statusbar/UsageFigure";
+import { type Account, type Provider, useAccounts } from "./api";
 
 const plan = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
 
+/** Строка входа программы: кто вошёл и тариф, или почему входа нет. */
 function systemLine(t: TFunction, p: Provider) {
   const a = p.account;
   if (a.state === "signed_in") {
@@ -86,7 +85,6 @@ function AccountRow({
   account,
   name,
   line,
-  info,
   canUse,
   action,
 }: {
@@ -94,7 +92,6 @@ function AccountRow({
   account: Account;
   name: string;
   line: string;
-  info?: string;
   canUse: boolean;
   action?: ReactNode;
 }) {
@@ -106,12 +103,12 @@ function AccountRow({
       <span className="kacc__main">
         <span className="kacc__name">
           {name}
-          {info && <InfoTip>{info}</InfoTip>}
+          {account.active && canUse && <span className="kacc__badge">{t("keeper.active")}</span>}
         </span>
         <span className="kacc__line">{line}</span>
       </span>
       <span className="kacc__acts">
-        {account.active && canUse && <span className="kacc__badge">{t("keeper.active")}</span>}
+        {account.kind === "system" && <UsageFigure provider={provider.id} />}
         {action}
         {!account.active && canUse && (
           <Button
@@ -124,16 +121,12 @@ function AccountRow({
           </Button>
         )}
         {account.kind === "api_key" && (
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label={t("keeper.remove", { name })}
+          <IconButton
+            icon="cross"
+            label={t("keeper.remove", { name })}
             isDisabled={busy}
             onPress={() => remove.mutate({ provider: provider.id, account: account.id })}
-          >
-            <Icon name="cross" size={14} />
-          </Button>
+          />
         )}
       </span>
     </li>
@@ -143,11 +136,8 @@ function AccountRow({
 export function ProviderCard({ provider: p }: { provider: Provider }) {
   const { t } = useTranslation();
   const { login, choose, remove } = useAccounts();
-  const refresh = useRefresh();
   const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState(false);
   const head = useId();
-  const listId = useId();
   const signedIn = p.account.state === "signed_in" || p.account.state === "api_key";
   const system = p.accounts.find((a) => a.kind === "system") ?? {
     id: "system",
@@ -159,81 +149,31 @@ export function ProviderCard({ provider: p }: { provider: Provider }) {
   const keys = p.accounts.filter((a) => a.kind === "api_key");
   const opened = login.data;
   const error = choose.error ?? remove.error ?? login.error;
-  // the sign-in state: the program is missing, the system login, or the owner's keys when one of them is used
-  const state = !p.installed
-    ? t("keeper.account.missing")
-    : keys.some((a) => a.active) && !signedIn
-      ? t("keeper.keys", { count: keys.length })
-      : systemLine(t, p);
   const canLogin = p.installed && !!p.login && p.account.state === "signed_out";
-  const check = () => (canLogin ? login.mutate(p.id) : void refresh.providers());
-  const canAdd = p.api_keys || canLogin;
-  const add = () => {
-    if (p.api_keys) {
-      setAdding(true);
-      setOpen(true);
-    } else if (canLogin) login.mutate(p.id);
-  };
-  const checkLabel = canLogin ? t("keeper.login") : t("keeper.check");
+  const client = t(`keeper.client.${p.id}`, { defaultValue: p.name });
   return (
     <section className="kprov" aria-labelledby={head}>
       <div className="kprov__row">
         <ProviderMark id={p.id} />
         <span className="kprov__names">
           <h4 id={head}>{p.name}</h4>
-          <span className="kprov__desc">{t(`keeper.desc.${p.id}`, { defaultValue: p.name })}</span>
+          <span className="kprov__desc">
+            {p.installed ? t(`keeper.desc.${p.id}`, { defaultValue: "" }) : t("keeper.account.missing")}
+          </span>
         </span>
-        <span className="kprov__state">{state}</span>
-        <span className="kprov__acts">
-          <IconButton
-            icon="refresh"
-            label={checkLabel}
-            className="kprov__wide"
-            isDisabled={login.isPending}
-            onPress={check}
-          />
-          <IconButton
-            icon="plus"
-            label={t("keeper.add_account")}
-            className="kprov__wide"
-            isDisabled={!canAdd}
-            onPress={add}
-          />
-          <MenuTrigger>
-            <IconButton icon="more" label={t("keeper.more")} aria-expanded={open || undefined} />
-            <Popover className="crymenu" placement="bottom end" offset={4}>
-              <Menu
-                className="crymenu__list"
-                aria-label={t("keeper.more")}
-                onAction={(key) => {
-                  if (key === "check") check();
-                  if (key === "add") add();
-                  if (key === "accounts") setOpen(!open);
-                }}
-                disabledKeys={canAdd ? [] : ["add"]}
-              >
-                <MenuItem id="check" className="crymenu__item">
-                  {checkLabel}
-                </MenuItem>
-                <MenuItem id="add" className="crymenu__item">
-                  {t("keeper.add_account")}
-                </MenuItem>
-                <MenuItem id="accounts" className="crymenu__item">
-                  {open ? t("keeper.accounts_hide") : t("keeper.accounts_show")}
-                </MenuItem>
-              </Menu>
-            </Popover>
-          </MenuTrigger>
-        </span>
+        {p.installed && p.api_keys && !adding && (
+          <Button size="sm" variant="outline" className="kprov__addbtn" onPress={() => setAdding(true)}>
+            {t("keeper.add_account")}
+          </Button>
+        )}
       </div>
-      {open && (
-        <ul className="kprov__list" id={listId} aria-label={t("keeper.h_accounts")}>
+      {p.installed && (
+        <ul className="kprov__list" aria-label={t("keeper.accounts_of", { name: p.name })}>
           <AccountRow
             provider={p}
             account={system}
-            name={t("keeper.system")}
+            name={t("keeper.system", { client })}
             line={systemLine(t, p)}
-            info={p.id === "claude" ? t("keeper.system_info") : undefined}
             canUse={signedIn || p.account.state === "unknown"}
             action={
               canLogin && (

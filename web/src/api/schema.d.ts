@@ -1088,7 +1088,7 @@ export interface paths {
         get: operations["getChatAgents"];
         /**
          * Choose the keeper or, with checking by another model on, the second model.
-         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
+         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
          */
         put: operations["configureChatAgent"];
         post?: never;
@@ -3228,6 +3228,8 @@ export interface components {
             client: string;
             /** @description Exact model ID passed with --model */
             model: string;
+            /** @description Effort level passed on every run (Claude Code --effort, Codex model_reasoning_effort); null — the client's default */
+            effort?: string | null;
             /**
              * @description keeper — the keeper reviews its own proposals (checking by another model is off)
              * @enum {string}
@@ -3264,10 +3266,10 @@ export interface components {
         /** @enum {string} */
         ChatSlot: "linker" | "reviewer";
         AgentProvider: {
-            /** @description claude | chatgpt | openai | opencode | antigravity */
+            /** @description claude | openai | opencode | antigravity — one provider per company */
             id: string;
             name: string;
-            /** @description Executor client: claude-code | codex | codex-api | opencode */
+            /** @description Executor client: claude-code | codex | codex-api | opencode. OpenAI follows its active account: codex for the Codex sign-in, codex-api for an API-key account */
             client: string;
             installed: boolean;
             /** @description The system login: the client's own sign-in on this computer (for Claude, the Claude Code subscription, read without ANTHROPIC_API_KEY) */
@@ -3342,13 +3344,29 @@ export interface components {
         };
         ProviderModels: {
             provider: string;
-            /** @enum {string} */
-            source: "cli" | "api" | "aliases";
+            /** @description The client the list is for (OpenAI: codex or codex-api) */
+            client: string;
+            /**
+             * @description cli — the client's own list; api — the provider's models API with the chosen key; fallback — the dated list shipped with amemo
+             * @enum {string}
+             */
+            source: "cli" | "api" | "fallback";
+            /** @description true — the client gave no list; the list is the fallback and may be out of date */
+            stale: boolean;
+            /** @description Date the fallback list was checked (fallback only) */
+            checked: string | null;
             models: {
+                /** @description Exact model ID, stored as the choice */
                 id: string;
+                /** @description Display name the client or provider gives */
                 label: string;
-                /** @description false — an alias; saving it stores the exact ID one minimal run reports */
                 exact: boolean;
+                /** @description Aliases that point to this model now (Claude Code: opus, fable, default, …) */
+                aliases: string[];
+                /** @description Effort levels the model accepts; empty — the model has no effort setting here */
+                efforts: string[];
+                /** @description The client's default level when the client names it (Codex) */
+                default_effort: string | null;
             }[];
         };
         ChatAgents: {
@@ -6143,6 +6161,8 @@ export interface operations {
                     slot: components["schemas"]["ChatSlot"];
                     /** @description client:model from the provider's list, or null to disconnect */
                     profile: string | null;
+                    /** @description One level from the model's efforts, or null (omitted) for the client's default */
+                    effort?: string | null;
                     /** @description Enable processing after save and the vault schedule. Omitting this keeps the existing choice. */
                     process_new?: boolean;
                 };

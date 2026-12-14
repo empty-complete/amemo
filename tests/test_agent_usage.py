@@ -103,9 +103,9 @@ def test_claude_windows_come_from_the_usage_report_of_the_slash_command(tmp_path
 
 def test_codex_windows_come_from_the_app_server_rate_limits_read(tmp_path):
     codex_cli(tmp_path)
-    chatgpt = by_id(usage.summary(env_for(tmp_path)))["chatgpt"]
-    assert chatgpt["state"] == "ok"
-    assert chatgpt["windows"] == [{"kind": "week", "percent": 44, "resets_at": "2026-12-19T05:51:34+00:00",
+    openai = by_id(usage.summary(env_for(tmp_path)))["openai"]
+    assert openai["state"] == "ok"
+    assert openai["windows"] == [{"kind": "week", "percent": 44, "resets_at": "2026-12-19T05:51:34+00:00",
                                    "minutes": 10080, "scope": None}]
 
 
@@ -141,13 +141,13 @@ def test_a_client_without_a_report_is_unavailable_and_keeps_the_last_read(tmp_pa
 
 def test_a_refused_codex_read_is_unavailable(tmp_path):
     codex_cli(tmp_path, answer=False)
-    chatgpt = by_id(usage.summary(env_for(tmp_path)))["chatgpt"]
-    assert chatgpt == {"provider": "chatgpt", "name": "ChatGPT", "client": "codex", "state": "unavailable",
+    openai = by_id(usage.summary(env_for(tmp_path)))["openai"]
+    assert openai == {"provider": "openai", "name": "OpenAI", "client": "codex", "state": "unavailable",
                        "windows": [], "read_at": None}
 
 
 def test_providers_without_a_supported_way_have_no_figure(tmp_path):
-    """OpenAI API (ключ), Codex с ключом, OpenCode: поддерживаемого чтения лимита нет — unsupported, клиент не
+    """OpenAI с ключом API, OpenCode: поддерживаемого чтения лимита нет — unsupported, клиент не
     спрашивается."""
     tool(tmp_path, "opencode", "print('anthropic/claude-opus-5-5')\n")
     calls = tmp_path / "calls.txt"
@@ -155,7 +155,7 @@ def test_providers_without_a_supported_way_have_no_figure(tmp_path):
          "if args == ['login', 'status']:\n    print('Logged in using an API key')\n")
     out = by_id(usage.summary(env_for(tmp_path, OPENAI_API_KEY="sk-test")))
     assert out["opencode"]["state"] == "unsupported" and out["opencode"]["windows"] == []
-    assert out["openai"]["state"] == "unsupported" and out["chatgpt"]["state"] == "unsupported"
+    assert out["openai"]["state"] == "unsupported"
     assert "app-server" not in calls.read_text()
 
 
@@ -184,7 +184,7 @@ def test_http_usage_is_owner_only_and_reads_the_clients(serve, tmp_path, monkeyp
     assert r.status_code == 200, r.text
     out = by_id(r.json())
     assert [w["percent"] for w in out["claude"]["windows"]] == [13, 34, 36]
-    assert [w["percent"] for w in out["chatgpt"]["windows"]] == [44]
+    assert [w["percent"] for w in out["openai"]["windows"]] == [44]
     assert c.get(V1 + "/chat/usage?refresh=true").status_code == 200
     added = c.post(V1 + "/chat/providers/claude/accounts", json={"label": "Work", "key": "sk-ant-account-key-9876"},
                    headers=SAME)

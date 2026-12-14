@@ -102,14 +102,20 @@ def skill_prompt(skill: str, task: str) -> str:
     return f"{skill_text(skill).rstrip()}\n\n---\n\n{task}"
 
 
-def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path) -> list[str]:
+def _effort(flag: str, effort: str | None) -> list[str]:
+    return [flag, effort] if effort else []
+
+
+def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path, effort: str | None = None) -> list[str]:
     """Headless, pinned, nothing saved, no user settings or hooks, no built-in tools, only the amemo MCP server.
 
-    The permission mode stays the default: the amemo MCP tools are pre-approved and nothing else exists.
+    The permission mode stays the default: the amemo MCP tools are pre-approved and nothing else exists. effort —
+    the owner's level for this model (`--effort`); None — the client's default.
     """
     return [claude, "-p",
             "--output-format", "json",
             "--model", pin(model),
+            *_effort("--effort", effort),
             "--no-session-persistence",
             "--setting-sources=",
             "--strict-mcp-config", "--mcp-config", str(mcp_config),
@@ -118,13 +124,21 @@ def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path) -> li
             "--", prompt]
 
 
-def claude_turn_argv(claude: str, *, model: str, mcp_config: Path) -> list[str]:
+def claude_turn_argv(claude: str, *, model: str, mcp_config: Path, effort: str | None = None) -> list[str]:
     """Один ход Claude Code без окна, запрос — в stdin: без инструментов, серверов MCP, настроек пользователя и
     slash-команд, ничего не сохраняется (чат Катализа и проверка выбранной модели). Ни одного пустого аргумента:
     cmd.exe их теряет или дробит."""
-    return [claude, "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
-            "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config", "--mcp-config", str(mcp_config),
-            "--tools="]
+    return [claude, "-p", "--model", model, *_effort("--effort", effort), "--output-format", "json",
+            "--no-session-persistence", "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config",
+            "--mcp-config", str(mcp_config), "--tools="]
+
+
+def claude_init_argv(claude: str, *, mcp_config: Path) -> list[str]:
+    """Claude Code без окна, который ждёт управляющие сообщения в stdin: на initialize он отвечает своим списком
+    моделей (SDKControlInitializeResponse.models) и, получив конец ввода, выходит без хода модели."""
+    return [claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            "--no-session-persistence", "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config",
+            "--mcp-config", str(mcp_config), "--tools="]
 
 
 def empty_mcp_config(folder: Path) -> Path:
@@ -134,12 +148,21 @@ def empty_mcp_config(folder: Path) -> Path:
     return path
 
 
-def codex_tool_limits(cwd, model, instructions):
-    """Apply the same shell-free, tool-limited catalog to interactive and API-backed maintenance turns."""
+def codex_effort(effort: str | None) -> list[str]:
+    """Усилие хода Codex (developers.openai.com/codex/config-reference, model_reasoning_effort); None — по умолчанию
+    модели."""
+    return ["-c", "model_reasoning_effort=" + json.dumps(effort)] if effort else []
+
+
+def codex_tool_limits(cwd, model, instructions, effort: str | None = None):
+    """Apply the same shell-free, tool-limited catalog to interactive and API-backed maintenance turns. The catalog
+    names the chosen effort as the model's only level, so Codex sends exactly it."""
     catalog = cwd / "models.json"
+    levels = [{"effort": effort, "description": effort}] if effort else []
     catalog.write_text(json.dumps({"models": [{
         "slug": model, "display_name": model, "description": "Catalyst", "base_instructions": instructions,
-        "supported_reasoning_levels": [], "support_verbosity": False, "shell_type": "disabled",
+        "supported_reasoning_levels": levels, **({"default_reasoning_level": effort} if effort else {}),
+        "support_verbosity": False, "shell_type": "disabled",
         "apply_patch_tool_type": None, "experimental_supported_tools": [], "node_repl_disabled": True,
         "supports_search_tool": False, "input_modalities": ["text"], "supported_in_api": True,
         "priority": 1, "visibility": "list", "truncation_policy": {"mode": "tokens", "limit": 16000},
@@ -153,10 +176,10 @@ def codex_tool_limits(cwd, model, instructions):
     return cmd + ["--enable", "skip_host_skill_discovery", "-c", "suppress_unstable_features_warning=true",
                   "-c", 'approval_policy="never"',
                   "-c", 'web_search="disabled"', "-c", "project_doc_max_bytes=0",
-                  "-c", "model_catalog_json=" + json.dumps(str(catalog))]
+                  "-c", "model_catalog_json=" + json.dumps(str(catalog))] + codex_effort(effort)
 
 
-def codex_argv(codex: str, *, model: str, prompt: str, amemo: list[str]) -> list[str]:
+def codex_argv(codex: str, *, model: str, prompt: str, amemo: list[str], effort: str | None = None) -> list[str]:
     """Ephemeral, read-only, without user config or rules, with only the amemo stdio MCP server."""
     if not amemo:
         raise ValueError("the amemo command is required")
@@ -168,6 +191,7 @@ def codex_argv(codex: str, *, model: str, prompt: str, amemo: list[str]) -> list
             "-c", f"mcp_servers.amemo.command={json.dumps(amemo[0])}",
             "-c", f"mcp_servers.amemo.args={json.dumps([*amemo[1:], 'mcp'])}",
             "-c", f"mcp_servers.amemo.env_vars={env_vars}",
+            *codex_effort(effort),
             "--", prompt]
 
 
