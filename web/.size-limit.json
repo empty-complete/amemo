@@ -76,19 +76,13 @@
   },
   {
     "name": "Лениво: DOCX (docx-preview, jszip; источник DOCX)",
-    "path": [
-      "python/amemo_web/dist/assets/docx-*.js",
-      "python/amemo_web/dist/assets/DocxView-*.js"
-    ],
+    "path": ["python/amemo_web/dist/assets/docx-*.js", "python/amemo_web/dist/assets/DocxView-*.js"],
     "limit": "120 kB",
     "gzip": true
   },
   {
     "name": "Лениво: KaTeX (формулы)",
-    "path": [
-      "python/amemo_web/dist/assets/katex-*.js",
-      "python/amemo_web/dist/assets/katex-*.css"
-    ],
+    "path": ["python/amemo_web/dist/assets/katex-*.js", "python/amemo_web/dist/assets/katex-*.css"],
     "limit": "90 kB",
     "gzip": true
   },
