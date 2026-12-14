@@ -469,7 +469,7 @@ def test_migrations_0008_0009_over_base_with_data(pg, before_folders):
     page = lookup.list_records(pg)
     assert {i["ref"] for i in page["items"]} == refs and page["total"] == 2
     assert all(i["folder"] is None for i in page["items"])
-    assert folders.tree(pg) == {"folders": [], "unfiled": 2, "total": 2}
+    assert folders.tree(pg) == {"folders": [], "unfiled": 2, "total": 2, "keeper": 0}
 
 
 def _old_atom(pg, label: str) -> str:
