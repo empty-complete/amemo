@@ -1235,7 +1235,45 @@ def _gaps(conn, remote: Remote) -> list[str]:
                           {"r": remote.id}).fetchone()
     if parked[0]:
         out.append(f"{parked[0]} documents of the server are set aside and not applied (for example: {parked[1]})")
+    lost = len(lost_revisions(conn, remote))
+    if lost:
+        out.append(f"{lost} revisions the server had are not on it any more (restored from a backup?): they stay "
+                   "here — send them again with amemo remote sync NAME --resend-lost")
     return out
+
+
+def lost_revisions(conn, remote: Remote) -> list[tuple[uuid.UUID, uuid.UUID]]:
+    """(запись, ревизия) — последняя по записи ревизия, которую сервер знал до переподключения (sync_known
+    confirmed = false), а обмен после него её не принёс: сервер её потерял (пока полный обмен идёт, она может ещё
+    прийти — тогда снова confirmed). Сама не отправляется: только resend_lost по просьбе человека."""
+    rows = conn.execute(
+        "SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id FROM sync_known k JOIN atom_revision r ON r.id = k.ref "
+        "JOIN atom a ON a.id = r.atom_id WHERE k.remote = %s AND k.kind = 'revision' AND NOT k.confirmed "
+        "AND a.crystal = %s ORDER BY r.atom_id, r.n DESC", (remote.id, remote.crystal)).fetchall()
+    return [(a, r) for a, r in rows]
+
+
+def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: Transport | None = None) -> dict:
+    """Отправить снова ревизии, которые сервер потерял: тело последней такой ревизии записи — правкой на сервер от
+    его текущей ревизии (она станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не
+    удаляется) и перестаёт числиться потерянной."""
+    remote = get(conn, name)
+    transport = transport or transport_for(conn, name)
+    sent = []
+    for atom_id, rev_id in lost_revisions(conn, remote):
+        payload = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()[0]
+        base = conn.execute(
+            "SELECT max(r.n) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+            "WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
+        body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
+                               "payload": payload}],
+                "reason": f"sent again after the server lost revision {rev_id}"}
+        forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, transport=transport)
+        conn.execute("DELETE FROM sync_known WHERE remote = %s AND kind = 'revision' AND NOT confirmed AND ref IN "
+                     "(SELECT id FROM atom_revision WHERE atom_id = %s)", (remote.id, atom_id))
+        sent.append(f"atm:{atom_id}")
+    pull(conn, name, transport)
+    return {"name": name, "resent": sent}
 
 
 def settle(conn: psycopg.Connection, remote: Remote) -> str:
@@ -1276,6 +1314,7 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
+            "lost": len(lost_revisions(conn, remote)),
             "synced_at": row[0].isoformat() if row[0] else None}
 
 

@@ -36,6 +36,8 @@ def register(sub, shared) -> None:
     switch.add_argument("--off", action="store_true", help="turn synchronisation off and remove the local copy")
     p.add_argument("--confirm", action="store_true", help="confirm removing the local copy (with --off)")
     p.add_argument("--move-to", metavar="CRYSTAL", help="a personal crystal for records that are not sent (with --off)")
+    p.add_argument("--resend-lost", action="store_true",
+                   help="send again the revisions the server lost (after it was restored from a backup)")
     add(inner, shared, "status", "Show the exchange state of the connected team crystals.", run_status)
 
 
@@ -103,6 +105,7 @@ def _status_line(r: dict) -> str:
     extra += [f"{s['diverged']} diverged"] if s["diverged"] else []
     extra += [f"{s['parked']} set aside: {s['parked_reasons'][0]['reason']}"] if s.get("parked") else []
     extra += [f"incomplete: {', '.join(s['incomplete'][:5])}"] if s.get("incomplete") else []
+    extra += [f"{s['lost']} lost by the server (--resend-lost)"] if s.get("lost") else []
     tail = f" ({', '.join(extra)})" if extra else ""
     return f"{s['name']}  {r['name']}  {s['role'] or '?'}  {state}{tail}" + (f"  — {s['error']}" if s["error"] and
                                                                          state not in ("in_sync",) else "")
@@ -120,6 +123,13 @@ def run_sync(ctx, args) -> int:
     from ... import sync
 
     conn = ctx.connect()
+    if args.resend_lost:
+        _person(ctx)
+        if not args.name:
+            raise CliError("name the crystal whose lost revisions to send again", exit=USAGE, code="usage")
+        done = sync.resend_lost(conn, args.name, agent=ctx.settings.agent)
+        ctx.emit(done, lambda d: f"{d['name']}: sent again {', '.join(d['resent']) or 'nothing'}")
+        return 0
     if args.on or args.off:
         _person(ctx)
         if not args.name:

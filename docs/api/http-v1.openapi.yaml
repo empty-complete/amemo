@@ -2559,7 +2559,7 @@ components:
 
     CrystalRemote:
       type: object
-      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, synced_at]
+      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
       properties:
         name: { type: string }
         url: { type: string }
@@ -2573,6 +2573,7 @@ components:
         parked: { type: integer, description: "Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried when a page brings documents" }
         parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
+        lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
 
     CrystalList:

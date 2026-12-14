@@ -2347,6 +2347,8 @@ export interface components {
             }[];
             /** @description Records of the copy that lack a document from the server (atm:<id>), up to 50 */
             incomplete: string[];
+            /** @description Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost) */
+            lost: number;
             /** Format: date-time */
             synced_at: string | null;
         };

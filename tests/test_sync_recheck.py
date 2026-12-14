@@ -331,3 +331,30 @@ def test_parked_documents_make_the_copy_partial_and_say_which_records(two, tmp_p
     b.conn.execute("DELETE FROM sync_parked")
     b.exchange()
     assert sync.get(b.conn, "team").state == "in_sync"
+
+
+# --- M2 (остаток): ревизия, которую сервер потерял, видна и отправляется снова только по просьбе ---
+
+def test_a_revision_the_server_lost_is_shown_and_sent_again_only_on_request(two):
+    from amemo import records
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Было на сервере")))
+    a.exchange()
+    # ревизия, которую сервер знал до восстановления из копии: у сервера её больше нет
+    with sync.applying(a.conn):
+        lost = records.commit(a.conn, [records.Item("atom", doc("Потеряно сервером"), record_id, checkpoint=True)],
+                              agent=a.agent).revisions[0].revision_id
+        a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                       "FROM remote", (lost,))
+    a.exchange()
+    assert sync.get(a.conn, "team").state == "partial"
+    assert sync.summary(a.conn, a.crystal)["lost"] == 1
+    on_server = "SELECT count(*) FROM atom_revision WHERE atom_id = %s"
+    assert server.execute(on_server, (record_id,)).fetchone()[0] == 1          # само не отправлено
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert done["resent"] == [f"atm:{record_id}"]
+    texts = [r[0] for r in server.execute("SELECT payload->'label'->>'ru' FROM atom_revision WHERE atom_id = %s "
+                                          "ORDER BY n", (record_id,))]
+    assert texts[-1] == "Потеряно сервером"
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+    assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone() is not None
