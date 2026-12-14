@@ -86,7 +86,16 @@ def world(kb):
 
 
 @pytest.fixture
-def server_(start, world):
+def server_(start, world, kb, docs, tmp_path):
+    """Сервер команды. Файлы папки документов сервера приняты службой заранее (как загрузка через интерфейс): на
+    сервере команды источник по пути — только принятый файл (objects._resolve_path)."""
+    from amemo import objects
+    from amemo.ocfl_store import ObjectStore
+
+    store = ObjectStore(tmp_path / "objects")
+    for path in sorted(p for p in docs.rglob("*") if p.is_file()):
+        objects.ingest(kb, store, docs, path.relative_to(docs).as_posix(), agent="person:operator")
+
     def run(env=None, **kw):
         return start({"AMEMO_PUBLIC_URL": PUBLIC_URL, **(env or {})}, **kw)
     return run

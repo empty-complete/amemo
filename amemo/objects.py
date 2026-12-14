@@ -531,6 +531,11 @@ def message(conn: psycopg.Connection, title: str) -> Version:
     return _without_file(conn, "message", title, None)
 
 
+def _team_server(conn) -> bool:
+    from . import team
+    return team.initialised(conn)
+
+
 def _resolve_path(conn, store, docs, path: str, agent: str) -> Version:
     """Существующий файл или путь, похожий на файл, — файл (нет файла — ошибка); адрес — сайт; иначе — переписка.
 
@@ -539,6 +544,14 @@ def _resolve_path(conn, store, docs, path: str, agent: str) -> Version:
     docs, raw, path = Path(docs).resolve(), path.strip(), _clean(path)
     _check_relative(path)
     if _locate(docs, path) is not None or sources.looks_like_file(path):
+        if _team_server(conn):
+            # сервер команды не читает файл с диска по пути, который прислал участник: только файл, уже принятый
+            # службой (загрузка через интерфейс, object_path). Иначе участник заставил бы сервер выдать читателям
+            # любой файл из папки документов сервера
+            key = _nfc(posixpath.normpath(path))
+            if conn.execute("SELECT 1 FROM object_path WHERE path = %s", (key,)).fetchone() is None:
+                raise ObjectError(f"{path}: on a team server a source names a file uploaded to the server, and this "
+                                  "path is not one — upload the file, or cite an object (obj:)")
         return ingest(conn, store, docs, path, agent=agent)
     for suffix in GUESS_SUFFIXES:
         if _locate(docs, path + suffix) is not None:

@@ -126,8 +126,10 @@ def test_a_team_record_citing_personal_content_gets_its_own_object_and_sends_not
                            "WHERE c.atom_id = %s", (record_id,)).fetchone()[0]
     assert cited != mine
     a.exchange()
-    on_server = server.execute("SELECT id, original_name FROM object").fetchall()
+    on_server = server.execute("SELECT id, original_name FROM object WHERE id = %s", (cited,)).fetchall()
     assert on_server == [(cited, "копия.md")]
+    assert server.execute("SELECT count(*) FROM object WHERE original_name = 'договор.md' OR id = %s",
+                          (mine,)).fetchone()[0] == 0
     assert server.execute("SELECT n FROM object_version WHERE object_id = %s", (cited,)).fetchall() == [(1,)]
     drafts = {d for (d,) in a.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n < 3",
                                            (mine,))}

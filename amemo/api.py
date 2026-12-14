@@ -2111,6 +2111,15 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         from . import sync
         remote, forward = route
         if forward:
+            # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
+            # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
+            for i, proposal in enumerate(proposals):
+                payload = proposal.get("payload") if isinstance(proposal, dict) else None
+                for j, source in enumerate((payload or {}).get("sources") or []):
+                    if isinstance(source, dict) and source.get("path") and not source.get("object"):
+                        raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
+                                         "server cites files of the team crystal (obj:), not a path on this device — "
+                                         "a new file goes with a new record")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
             body = {"proposals": proposals, "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}

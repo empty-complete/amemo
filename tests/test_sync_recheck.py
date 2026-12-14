@@ -34,3 +34,30 @@ def test_a_push_failing_with_5xx_does_not_stop_the_pull(two):
     with pytest.raises(sync.SyncError):
         a.exchange()
     assert a.conn.execute("SELECT 1 FROM atom WHERE id = %s", (later,)).fetchone() is not None
+
+
+# --- P1: путь источника не заставляет сервер читать файл ---
+
+def test_a_member_cannot_make_the_team_server_read_a_file_by_path(two, docs):
+    from test_service_write import fact
+    from test_team_service import auth
+    http, world, server = two["http"], two["world"], two["server"]
+    (docs / "Заметки").mkdir(exist_ok=True)
+    (docs / "Заметки" / "секрет.md").write_text("# Секрет\n\n## Пункт\n\nТайна оператора.\n", encoding="utf-8")
+    payload = fact(label="Ссылка на файл сервера",
+                   sources=[{"path": "Заметки/секрет.md", "selectors": [{"type": "heading", "value": "Пункт"}],
+                             "quote": "Тайна оператора."}])
+    response = http.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": payload}]},
+                         headers=auth(world, "member"))
+    assert response.status_code == 422
+    assert any(i["code"] == "source_unresolved" for i in response.json()["issues"])
+    assert server.execute("SELECT 1 FROM object_path WHERE path = 'Заметки/секрет.md'").fetchone() is None
+
+
+def test_a_forwarded_edit_does_not_send_a_local_path(two):
+    from amemo import api
+    a = two["a"]
+    record_id = rid(a.write(doc("На сервере")))
+    a.exchange()
+    with pytest.raises(api.BadRequest, match="not a path on this device"):
+        a.write(records=[(record_id, 1, {**doc("Правка с файлом"), "sources": [{"path": "мой.md", "quote": "x"}]})])
