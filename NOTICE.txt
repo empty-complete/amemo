@@ -27,6 +27,6 @@ The provider marks in web/src/assets/providers (Claude, OpenAI, OpenCode) are
 trademarks of their owners, used only to identify the services amemo connects
 to; their sources and terms are listed in web/src/assets/providers/NOTICE.md.
 
-The web app's motion effects use four MIT-licensed packages from libraries.dev
-(voice-ring, distortion-waves, thinking-orbs, bot-avatars); their versions and
+The web app's motion effects use three MIT-licensed packages from libraries.dev
+(voice-ring, distortion-waves, thinking-orbs); their versions and
 license text are in web/THIRD_PARTY_NOTICES.md.

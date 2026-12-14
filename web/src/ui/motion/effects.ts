@@ -1,7 +1,7 @@
 // Effects setting (Settings → Оформление → «Эффекты») and the conditions every effect checks before it runs.
 // «all»: every effect; «calm»: no save wave and no glass, the voice ring and the thinking orbs stay; «off»: only
 // the static forms. With no choice saved, the system's "reduce motion" selects «calm».
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 export type EffectsLevel = "all" | "calm" | "off";
 export type EffectsChoice = EffectsLevel | "system";
@@ -124,17 +124,6 @@ export function resetWebGL2Probe(value: boolean | null = null) {
   gl2 = value;
 }
 
-/** True for `ms` after `key` changes, then false: a figure moves after a change and then holds still. */
-export function useLiveAfterChange(key: string, ms: number): boolean {
-  const [live, setLive] = useState({ key, on: true });
-  if (live.key !== key) setLive({ key, on: true });
-  useEffect(() => {
-    const timer = window.setTimeout(() => setLive((s) => (s.key === key ? { key, on: false } : s)), ms);
-    return () => clearTimeout(timer);
-  }, [key, ms]);
-  return live.key === key ? live.on : true;
-}
-
 /** The theme in force on <html> (data-theme), followed live. */
 export function useDarkTheme(): boolean {
   return useSyncExternalStore(
@@ -149,7 +138,7 @@ export function useDarkTheme(): boolean {
 }
 
 let c2d: boolean | null = null;
-/** A 2D canvas draws here (the orbs and the avatar need nothing more). Checked once. */
+/** A 2D canvas draws here (the orbs need nothing more). Checked once. */
 export function hasCanvas2D(): boolean {
   if (c2d !== null) return c2d;
   try {

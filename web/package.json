@@ -41,7 +41,6 @@
     "@tanstack/react-router": "^1.170.46",
     "@tanstack/react-virtual": "^3.14.26",
     "3d-force-graph": "^1.80.2",
-    "bot-avatars": "0.2.2",
     "distortion-waves": "0.1.0",
     "docx-preview": "0.4.1",
     "dompurify": "^3.4.17",

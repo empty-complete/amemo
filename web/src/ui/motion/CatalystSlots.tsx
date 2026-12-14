@@ -2,7 +2,6 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { type AvatarState, CatalystAvatar } from "./CatalystAvatar";
-import { useLiveAfterChange } from "./effects";
 import { ThinkingMark, type ThinkingWhat } from "./ThinkingMark";
 import "./motion.css";
 
@@ -15,7 +14,7 @@ const THINKING: Record<string, ThinkingWhat> = {
 const BUSY = new Set(["working", "searching", "organizing", "statistics", "reviewing"]);
 const SLEEP_AFTER = 10 * 60_000;
 
-/** Panel head: working while Catalyst works, sleeping after a long idle, else looking; still unless it changed. */
+/** Panel head: working while Catalyst works, sleeping after a long idle, else looking. */
 export function CatalystHeadAvatar({
   scope,
   activity,
@@ -33,15 +32,14 @@ export function CatalystHeadAvatar({
     return () => clearTimeout(timer);
   }, [working]);
   const state: AvatarState = working ? "working" : asleep ? "sleeping" : "default";
-  const live = useLiveAfterChange(state, 4000);
-  return <CatalystAvatar size={32} state={state} live={state === "working" || live} />;
+  return <CatalystAvatar size={32} state={state} />;
 }
 
-/** An answer of Catalyst with its still avatar to the left (frame D-04). */
+/** An answer of Catalyst with its avatar to the left (frame D-04). */
 export function CatalystReply({ children }: { children: ReactNode }) {
   return (
     <div className="fx-reply">
-      <CatalystAvatar state="default" live={false} />
+      <CatalystAvatar state="default" />
       <div className="fx-reply__body">{children}</div>
     </div>
   );

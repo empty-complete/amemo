@@ -55,9 +55,7 @@ export default defineConfig({
                   ? "fx-wave"
                   : /node_modules\/thinking-orbs\/|motion\/lazy\/ThinkingOrbLive/.test(id)
                     ? "fx-orbs"
-                    : /node_modules\/bot-avatars\/|motion\/lazy\/BotAvatarLive/.test(id)
-                      ? "fx-avatar"
-                      : undefined,
+                    : undefined,
       },
     },
   },

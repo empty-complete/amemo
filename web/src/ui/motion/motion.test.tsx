@@ -16,7 +16,6 @@ const drawn = (name: string) => () => {
 };
 vi.mock("./lazy/VoiceRingLive", () => ({ default: drawn("voice-ring") }));
 vi.mock("./lazy/ThinkingOrbLive", () => ({ default: drawn("thinking-orb") }));
-vi.mock("./lazy/BotAvatarLive", () => ({ default: drawn("bot-avatar") }));
 
 const { VoiceRingMark } = await import("./VoiceRingMark");
 const { ThinkingMark } = await import("./ThinkingMark");
@@ -154,28 +153,13 @@ describe("thinking mark", () => {
 });
 
 describe("Catalyst avatar", () => {
-  it("is a still avatar where no canvas draws", () => {
-    resetCanvas2DProbe(false);
-    const { container } = render(<CatalystAvatar state="working" />);
-    expect(container.querySelector(".fx-avatar__still")).toHaveAttribute("data-state", "working");
-  });
-
-  it("draws the figure", async () => {
-    render(<CatalystAvatar state="working" />);
-    expect(await screen.findByTestId("bot-avatar")).toBeInTheDocument();
-  });
-
-  it("is a still avatar with effects off or on an error", async () => {
-    setEffectsChoice("off");
-    const { container, unmount } = render(<CatalystAvatar state="sleeping" />);
-    expect(container.querySelector(".fx-avatar__still")).toHaveAttribute("data-state", "sleeping");
-    unmount();
-    setEffectsChoice("all");
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    lazyMode.throw = true;
-    const again = render(<CatalystAvatar state="default" />);
-    await act(async () => {});
-    expect(again.container.querySelector(".fx-avatar__still")).toBeInTheDocument();
+  it("is the crystal glyph, still, with its state for the figure that replaces it", () => {
+    const { container } = render(<CatalystAvatar size={32} state="working" />);
+    const face = container.querySelector(".fx-avatar");
+    expect(face).toHaveAttribute("data-state", "working");
+    expect(face).toHaveAttribute("aria-hidden", "true");
+    expect(face?.querySelector("svg")).toBeInTheDocument();
+    expect(container.querySelector("canvas")).toBeNull();
   });
 });
 

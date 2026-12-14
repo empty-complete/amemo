@@ -48,12 +48,6 @@
     "gzip": true
   },
   {
-    "name": "Лениво: аватар Каталиста (bot-avatars)",
-    "path": "python/amemo_web/dist/assets/fx-avatar-*.js",
-    "limit": "68 kB",
-    "gzip": true
-  },
-  {
     "name": "Лениво: текст записи (Markdown и очистка HTML)",
     "path": "python/amemo_web/dist/assets/markdownRenderer-*.js",
     "limit": "55 kB",

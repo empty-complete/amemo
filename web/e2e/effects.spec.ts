@@ -100,7 +100,7 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   // the wave goes away on its own
   await expect(page.locator("main > canvas")).toHaveCount(0, { timeout: 5000 });
 
-  // Catalyst: avatar and orbs are 2D canvas, they draw either way
+  // Catalyst: the orbs are 2D canvas, they draw either way; the avatar is the still crystal glyph
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).fill("Что с мачтой?");
@@ -127,6 +127,6 @@ test("«Выключены» leaves only the static forms", async ({ page }) => 
   await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).fill("Что с мачтой?");
   await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).press("Enter");
   await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "text");
-  await expect(panel.locator(".fx-avatar__still").first()).toBeVisible();
+  await expect(panel.locator(".fx-avatar svg").first()).toBeVisible();
   await expect(panel.locator("canvas")).toHaveCount(0);
 });
