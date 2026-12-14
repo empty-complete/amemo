@@ -2,6 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { EffectBoundary } from "../../ui/motion/EffectBoundary";
+import { VoiceRingMark } from "../../ui/motion/VoiceRingMark";
 import { settingsWindow } from "../settings/store";
 import { errorCode, speechSettings, transcribe } from "./api";
 import { pcmWav, recordingSeconds } from "./audio";
@@ -22,6 +24,7 @@ export function DictationButton({
   const client = useQueryClient();
   const [phase, setPhase] = useState<Phase>("idle");
   const [notice, setNotice] = useState("");
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const callbacks = useRef({ onTranscript, onBusyChange });
@@ -54,6 +57,7 @@ export function DictationButton({
         session.current = null;
         recorder.current = null;
         setPhase("idle");
+        setStream(null);
         callbacks.current.onBusyChange?.(false);
       }
     };
@@ -87,6 +91,7 @@ export function DictationButton({
         return;
       }
       const rec = new MediaRecorder(stream);
+      setStream(stream);
       const chunks: Blob[] = [];
       recorder.current = rec;
       rec.ondataavailable = (event) => {
@@ -152,21 +157,29 @@ export function DictationButton({
   const label = t(`speech.${phase}`);
   return (
     <span className="dictation">
-      <button
-        type="button"
-        className="dictation__mic"
-        title={label}
-        aria-label={label}
-        aria-pressed={phase === "recording"}
-        disabled={phase === "starting" || phase === "transcribing" || (disabled && phase !== "recording")}
-        onClick={() => (phase === "recording" ? recorder.current?.stop() : void begin())}
-      >
-        {phase === "recording" ? (
-          <span className="dictation__stop" aria-hidden="true" />
-        ) : (
-          <Icon name="mic" size={20} />
+      <span className="dictation__micwrap">
+        <button
+          type="button"
+          className="dictation__mic"
+          title={label}
+          aria-label={label}
+          aria-pressed={phase === "recording"}
+          disabled={phase === "starting" || phase === "transcribing" || (disabled && phase !== "recording")}
+          onClick={() => (phase === "recording" ? recorder.current?.stop() : void begin())}
+        >
+          {phase === "recording" ? (
+            <span className="dictation__stop" aria-hidden="true" />
+          ) : (
+            <Icon name="mic" size={20} />
+          )}
+        </button>
+        {(phase === "recording" || phase === "transcribing") && (
+          // decorative: whatever happens to the ring, dictation goes on
+          <EffectBoundary fallback={null}>
+            <VoiceRingMark phase={phase} stream={stream} />
+          </EffectBoundary>
         )}
-      </button>
+      </span>
       {phase !== "idle" && (
         <>
           <span role="status">{t(`speech.status_${phase}`)}</span>

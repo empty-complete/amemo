@@ -22,6 +22,8 @@
 .chat-header h2 {
   font-size: 1.14rem;
   margin: 0;
+  flex: 1;
+  min-width: 0;
 }
 .chat-log {
   flex: 1;
@@ -51,6 +53,31 @@
 }
 .chat-turn__answer {
   margin-block: 0.7rem;
+}
+/* Catalyst's avatar to the left of its answer, its top on the answer's first line (frame D-04) */
+.chat-turn__reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.chat-turn__reply > .fx-avatar {
+  margin-block-start: calc(0.7rem - 2px);
+}
+.chat-turn__reply > .chat-turn__answer {
+  flex: 1;
+  min-width: 0;
+}
+.chat-turn__reply--waiting {
+  align-items: center;
+  margin-block: 0.7rem;
+}
+.chat-turn__reply--waiting > .fx-avatar {
+  margin: 0;
+}
+.fx-thinking {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
 }
 .chat-sources {
   padding-inline-start: 1.4rem;

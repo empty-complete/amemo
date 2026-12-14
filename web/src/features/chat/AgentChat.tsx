@@ -1,10 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { type AvatarState, CatalystAvatar } from "../../ui/motion/CatalystAvatar";
+import { useLiveAfterChange } from "../../ui/motion/effects";
+import { ThinkingMark, type ThinkingWhat } from "../../ui/motion/ThinkingMark";
 import { reasonBase, useMaintenanceActions } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import {
@@ -25,7 +28,10 @@ function Exchange({ turn, agent, onApplied }: { turn: Turn; agent: Agent; onAppl
   return (
     <li className="chat-turn">
       <p className="chat-turn__question">{turn.question}</p>
-      <p className="chat-turn__answer">{turn.answer}</p>
+      <div className="chat-turn__reply">
+        <CatalystAvatar state="default" live={false} />
+        <p className="chat-turn__answer">{turn.answer}</p>
+      </div>
       {turn.statistics && (
         <dl className="keeper-counts" aria-label={t("chat.statistics")}>
           {Object.entries(turn.statistics).map(([field, count]) => (
@@ -58,6 +64,31 @@ function Exchange({ turn, agent, onApplied }: { turn: Turn; agent: Agent; onAppl
       )}
     </li>
   );
+}
+
+/** The orb's state for each task Catalyst is asked to do. */
+const THINKING: Record<KeeperTask, ThinkingWhat> = {
+  ask: "searching",
+  statistics: "solving",
+  organize: "connecting",
+};
+const BUSY = new Set(["working", "searching", "organizing", "statistics", "reviewing"]);
+const SLEEP_AFTER = 10 * 60_000;
+
+/** Catalyst's face in the panel head: working while it works, sleeping after a long idle, else looking. */
+function HeadAvatar({ scope, activity }: { scope: (string | number | undefined)[]; activity?: string }) {
+  const sending = useIsMutating({ mutationKey: ["keeper-work", ...scope] }) > 0;
+  const working = sending || BUSY.has(activity ?? "");
+  const [asleep, setAsleep] = useState(false);
+  useEffect(() => {
+    setAsleep(false);
+    if (working) return;
+    const timer = window.setTimeout(() => setAsleep(true), SLEEP_AFTER);
+    return () => clearTimeout(timer);
+  }, [working]);
+  const state: AvatarState = working ? "working" : asleep ? "sleeping" : "default";
+  const live = useLiveAfterChange(state, 4000);
+  return <CatalystAvatar size={32} state={state} live={state === "working" || live} />;
 }
 
 function Thread({
@@ -142,7 +173,10 @@ function Thread({
         {send.isPending && (
           <>
             <p className="chat-turn__question">{send.variables.text}</p>
-            <p role="status">{t("chat.thinking")}</p>
+            <div className="chat-turn__reply chat-turn__reply--waiting">
+              <CatalystAvatar state="working" />
+              <ThinkingMark what={THINKING[send.variables.task]} label={t("chat.thinking")} />
+            </div>
           </>
         )}
       </div>
@@ -270,6 +304,7 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
   return (
     <section className="agent-chat" aria-label={t("chat.title")}>
       <header className="chat-header">
+        {selected && <HeadAvatar scope={scope} activity={query.data?.activity?.state} />}
         <h2 ref={heading} tabIndex={-1}>
           {t("chat.title")}
         </h2>
