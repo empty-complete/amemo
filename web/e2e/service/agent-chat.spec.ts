@@ -22,7 +22,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const ref = saved.records[0].ref;
   const bar = page.locator(".keeper-status");
   await expect(bar).toContainText("Агент не подключён");
-  await expect(bar.getByRole("button", { name: /^Катализ: Агент не подключён/ })).toBeVisible();
+  await expect(bar.getByRole("button", { name: /^Каталист: Агент не подключён/ })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Разделы" })
     .getByRole("button", { name: "Катализ", exact: true })
@@ -33,8 +33,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await settings.getByRole("button", { name: /Агент по умолчанию/ }).click();
   await page.getByRole("option", { name: "ChatGPT" }).click();
   await settings.getByRole("combobox", { name: "Модель" }).selectOption("gpt-5.5-codex");
-  await expect(bar).toContainText("ChatGPT");
-  await expect(bar).not.toContainText("Claude");
+  await expect(bar.getByRole("button", { name: /^Модель Каталиста: ChatGPT/ })).toBeVisible();
+  await expect(bar.getByRole("button", { name: /^Модель Каталиста: Claude/ })).toHaveCount(0);
   // Escape must start inside the dialog, where a person's focus would be
   const model = settings.getByRole("combobox", { name: "Модель" });
   await model.focus();

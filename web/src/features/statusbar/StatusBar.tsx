@@ -1,4 +1,4 @@
-// Строка состояния внизу окна, как у Orca: слева Катализ (состояние, провайдер и модель) и расход лимитов
+// Строка состояния внизу окна, как у Orca: слева Каталист (состояние, провайдер и модель) и расход лимитов
 // провайдеров, справа то, что ждёт человека: обмен кристаллов команды, записи на проверке, обновление, перенос
 // заметок. Каждый пункт — кнопка с подсказкой словами; пусто — пункта нет. Высота строки постоянная.
 import { useQuery } from "@tanstack/react-query";
@@ -90,7 +90,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
         tone={state.endsWith("error") ? "danger" : undefined}
       >
         <span aria-hidden="true" className="sbar__light" data-state={state} />
-        <span className="sbar__name">{t("chat.title")}</span>
+        <span className="sbar__name">{t("statusbar.catalyst")}</span>{" "}
         <span className="sbar__state">{label}</span>
       </Item>
       <span role="status" className="sr-only">
@@ -123,8 +123,10 @@ function Usage() {
       </span>
       {shown.map((p: ProviderUsage) => {
         const top = fullest(p);
+        const short = p.windows.map((w) => windowShort(t, w, now)).join(" · ");
+        // подпись начинается с видимого текста: чтец и голосовое управление называют пункт так же, как видно
         const words = [
-          t("statusbar.usage_tip", { provider: p.name }),
+          t("statusbar.usage_tip", { provider: p.name, short }),
           ...p.windows.map((w) => windowWords(t, w, now)),
           ...(p.state === "unavailable" ? [t("statusbar.usage_stale")] : []),
         ].join(". ");
@@ -135,7 +137,7 @@ function Usage() {
               <span style={{ width: `${top.percent}%` }} />
             </span>
             <span className="sbar__text" data-stale={p.state === "unavailable" || undefined}>
-              {p.windows.map((w) => windowShort(t, w, now)).join(" · ")}
+              {short}
             </span>
           </Item>
         );
@@ -248,7 +250,7 @@ function Update() {
       tone={kind === "failed" ? "danger" : "accent"}
     >
       <Icon name={kind === "failed" ? "warn" : "down"} />
-      {s.latest && kind !== "failed" ? <span className="sbar__count">{s.latest.version}</span> : null}
+      {s.latest && kind !== "failed" ? <span className="sbar__count sbar__version">{s.latest.version}</span> : null}
     </Item>
   );
 }
@@ -263,7 +265,7 @@ function Background() {
   const percent = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
   return (
     <Item
-      label={t("statusbar.migration", { name: r.crystal.name, done, total })}
+      label={t("statusbar.migration", { name: r.crystal.name, done, total, percent })}
       onPress={() => settingsWindow.open("storage")}
       attention
     >

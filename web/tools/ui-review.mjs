@@ -1041,7 +1041,11 @@ const scenes = {
     await open(page, "/ui/records");
     const boxes = page.locator(".row__chk");
     await boxes.first().waitFor();
-    for (const i of [1, 2, 3]) await boxes.nth(i).click({ force: true });
+    // флажок — в середину окна: у нижнего края его закрывает строка состояния, а у неё теперь есть кнопки
+    for (const i of [1, 2, 3]) {
+      await boxes.nth(i).evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await boxes.nth(i).click({ force: true });
+    }
     await page.locator(".selbar").waitFor();
     await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
     await page.getByRole("button", { name: t("crystals.move_menu") }).click();
@@ -1164,7 +1168,7 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
-  // 39. строка состояния (как у Orca): Катализ, расход лимитов провайдеров, справа обмен кристалла команды, записи на
+  // 39. строка состояния (как у Orca): Каталист, расход лимитов провайдеров, справа обмен кристалла команды, записи на
   // проверке, обновление и перенос заметок. В CI клиентов и сервера команды нет: ответы служб подменяются по
   // контракту. Замер: строка одной высоты, пустая и полная, и main над ней не сдвигается (layout-shift.json).
   async "39-status-bar"(page) {
@@ -1350,6 +1354,7 @@ const scenes = {
     await shot(page, "39-status-bar-full", { bar: full });
     await crop("39-status-bar-full-crop");
     if (!phone) {
+      await page.mouse.move(10, 10);
       await page.locator(".sbar__usage .sbar__item").nth(1).hover();
       await page.locator(".icontip").waitFor();
       await shot(page, "39-status-bar-usage-tip", { tip: await box(page.locator(".icontip")) });

@@ -72,6 +72,7 @@
   color: var(--danger);
 }
 .sbar__catalyst {
+  flex-shrink: 0;
   padding-inline-start: 0.3rem;
 }
 .sbar__name {
@@ -167,14 +168,16 @@
     transform: rotate(360deg);
   }
 }
-/* на узком экране — только состояние Катализа и то, что требует внимания */
+/* на узком экране — только состояние Каталиста и то, что требует внимания */
 @media (max-width: 60rem) {
   .sbar {
     padding-inline: var(--s-xs);
   }
   .sbar__model,
   .sbar__usage,
-  .sbar__item:not([data-attention]) {
+  .sbar__item:not([data-attention]),
+  .sbar__right .sbar__meter,
+  .sbar__version {
     display: none;
   }
 }

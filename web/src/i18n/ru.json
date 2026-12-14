@@ -2046,10 +2046,10 @@
     }
   },
   "statusbar": {
-    "catalyst_tip": "Катализ: {{state}}. Открыть панель Катализа",
-    "model_tip": "Модель Катализа: {{provider}}, {{model}}. Открыть настройки Катализа",
+    "catalyst_tip": "Каталист: {{state}}. Открыть панель Каталиста",
+    "model_tip": "Модель Каталиста: {{provider}}, {{model}}. Открыть настройки Каталиста",
     "used": "Расход",
-    "usage_tip": "Расход лимита {{provider}}",
+    "usage_tip": "{{short}}: расход лимита {{provider}}",
     "usage_stale": "Клиент не ответил: цифры с прошлого чтения",
     "window_session": "Сессия",
     "window_week": "Неделя",
@@ -2065,7 +2065,7 @@
     "update_available": "Есть обновление {{version}}. Открыть раздел обновлений",
     "update_ready": "Обновление {{version}} установлено: нужен перезапуск. Открыть раздел обновлений",
     "update_failed": "Обновление не установилось. Открыть раздел обновлений",
-    "migration": "Перенос заметок в «{{name}}»: {{done}} из {{total}}. Открыть кристаллы",
+    "migration": "{{percent}}%: перенос заметок в «{{name}}», {{done}} из {{total}}. Открыть кристаллы",
     "crystal_in_sync": "«{{name}}»: синхронизирован",
     "crystal_unsent": "«{{name}}»: не отправлено {{count}}",
     "crystal_diverged": "«{{name}}»: расхождения {{count}}",
@@ -2075,6 +2075,7 @@
     "crystal_stopped": "«{{name}}»: обмен остановлен",
     "polling": "Расход лимитов в строке состояния",
     "polling_hint": "amemo спрашивает Claude Code и Codex раз в 5 минут. Для ключей API и OpenCode цифр нет.",
-    "resets_in": "сброс через {{time}}"
+    "resets_in": "сброс через {{time}}",
+    "catalyst": "Каталист"
   }
 }

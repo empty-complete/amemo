@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
+import base from "../../mocks/fixtures/base.json";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { resetUpdates } from "../../mocks/handlers-u";
@@ -135,14 +136,12 @@ test("usage per provider: mark, bar, percent and time to reset; refresh reads ag
   const user = userEvent.setup();
   const { bar: footer } = await bar();
   expect(await within(footer).findByText("Used")).toBeInTheDocument();
-  const claude = within(footer).getByRole("button", { name: /^Claude limit usage/ });
+  const claude = within(footer).getByRole("button", { name: /Claude limit usage/ });
   expect(claude).toHaveTextContent("2% 3h 30m · 33% 6d · 33% Fable");
   expect(claude).toHaveAccessibleName(
-    "Claude limit usage. Session: 2%, resets in 3h 30m. Week: 33%, resets in 6d. Week, Fable: 33%, resets in 6d",
+    "2% 3h 30m · 33% 6d · 33% Fable: Claude limit usage. Session: 2%, resets in 3h 30m. Week: 33%, resets in 6d. Week, Fable: 33%, resets in 6d",
   );
-  expect(within(footer).getByRole("button", { name: /^ChatGPT limit usage/ })).toHaveTextContent(
-    "44% 4d 13h",
-  );
+  expect(within(footer).getByRole("button", { name: /ChatGPT limit usage/ })).toHaveTextContent("44% 4d 13h");
   await user.click(within(footer).getByRole("button", { name: "Refresh limit usage" }));
   await waitFor(() => expect(refreshed).toBe(1));
 });
@@ -186,6 +185,7 @@ test("reading off asks nothing", async () => {
 });
 
 test("records waiting for review: the count opens the review queue", async () => {
+  server.use(http.get("/api/v1/base", () => HttpResponse.json({ ...base, review_open: 3 })));
   const user = userEvent.setup();
   const { bar: footer, router } = await bar();
   const review = await within(footer).findByRole("button", { name: "Waiting for review: 3. Open review" });
@@ -255,7 +255,7 @@ test("a migration in progress shows its progress", async () => {
   );
   const { bar: footer } = await bar();
   const item = await within(footer).findByRole("button", {
-    name: "Moving notes into “Vault”: 30 of 120. Open crystals",
+    name: "25%: moving notes into “Vault”, 30 of 120. Open crystals",
   });
   expect(item).toHaveTextContent("25%");
 });
