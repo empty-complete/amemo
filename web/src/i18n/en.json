@@ -48,8 +48,7 @@
       "review_open_hint": "Records and edits that a person must check.",
       "pending_proposals": "Catalyst's proposals",
       "pending_proposals_hint": "Links and fields that Catalyst proposed and has not yet checked in a separate run.",
-      "open_review": "Open the review",
-      "independent": "Check with another model"
+      "open_review": "Open the review"
     },
     "activity": {
       "disconnected": "No agent connected",

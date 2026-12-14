@@ -539,9 +539,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "enrichment proposals that wait for Catalyst's own separate check. Use only these figures. You "
                     "have no evidence of trends over time. "
                     f"When review_open is over {REVIEW_LARGE}, say in one sentence that the queue is large and what "
-                    "most of it is, then offer two actions: open the review queue, and turn on checking by another "
-                    "model in the Catalyst settings (a second model of another family then checks Catalyst's "
-                    "proposals). Do not invent other actions.")
+                    "most of it is, and offer one action: open the review queue. Offer no other action for it.")
         return reply, [], totals, None
     if task == "organize":
         stage("organizing")

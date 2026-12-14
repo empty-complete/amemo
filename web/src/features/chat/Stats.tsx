@@ -1,5 +1,5 @@
 // Числа кристалла в ответе Каталиста: каждое — ссылка туда, где с ним работают, подпись — слово из словаря,
-// пояснение в одно предложение — по наведению. Большая очередь проверки — две кнопки, которые её уменьшают.
+// пояснение в одно предложение — по наведению. Большая очередь проверки — ссылка на неё.
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { settingsWindow } from "../settings/store";
@@ -56,10 +56,6 @@ export function StatsCard({ stats }: { stats: Stats }) {
           <Link className="chat-textbtn" to="/review">
             {t("chat.counts.open_review")}
           </Link>
-          <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
-            {t("chat.counts.independent")}
-          </button>
-          <span className="chat-note">{t("keeper.independent_info")}</span>
         </div>
       )}
     </>
