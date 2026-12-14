@@ -37,8 +37,8 @@ def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude
     if naming == "none":
         return []
     keys = _keys(payload, naming)
-    if not keys:
-        return []
+    if not keys or conn.execute("SELECT to_regclass('distinct_pair')").fetchone()[0] is None:
+        return []                         # база до 0039: названий для поиска ещё нет
     rows = conn.execute(
         "SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "

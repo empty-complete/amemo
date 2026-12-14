@@ -141,6 +141,12 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
+def _has_record_name(conn: psycopg.Connection) -> bool:
+    """Есть ли таблица record_name (0039): база, подготовленная до неё (миграция ещё не применена), пишет поиск без
+    названий — их построит перестройка после миграции (PROJECTION)."""
+    return conn.execute("SELECT to_regclass('record_name')").fetchone()[0] is not None
+
+
 def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
     """Проекция одной записи из её текущей ревизии; вызывается в транзакции записи и при перестройке."""
     if target not in ("atom", "entity"):
@@ -150,7 +156,9 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         row = conn.execute(
             "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
             (record_id,)).fetchone()
-        conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
+        names_ = _has_record_name(conn)
+        if names_:
+            conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
         if row is None:
             conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
             conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = %s", (target, record_id))
@@ -182,8 +190,9 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)",
                             [(target, record_id, code) for code in text.codes])
-            cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                            [(record_id, key) for key in sorted(names.keys(payload))])
+            if names_:
+                cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                                [(record_id, key) for key in sorted(names.keys(payload))])
 
 
 def projection_version(conn: psycopg.Connection) -> int:
@@ -212,7 +221,8 @@ def rebuild_search(conn: psycopg.Connection) -> int:
             "SELECT atom_id FROM atom_current ORDER BY atom_id").fetchall()]
         conn.execute("DELETE FROM search_code")
         conn.execute("DELETE FROM search_document")
-        conn.execute("DELETE FROM record_name")
+        if _has_record_name(conn):
+            conn.execute("DELETE FROM record_name")
         for target, record_id in rows:
             refresh_record(conn, target, record_id)
         return len(rows)
