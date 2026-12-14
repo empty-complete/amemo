@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import records
+from . import authorship, records
 from .ids import uuid7
 from .records import as_target
 
@@ -224,8 +224,9 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
           lease: timedelta = LEASE, now: datetime | None = None) -> list[dict]:
     """Захватить самые старые пункты, которые агент вправе решать (разд. 8.4): queued или с истёкшей арендой.
 
-    Модель получает только semantic и не свой: модель не подтверждает свой же текст; человек свои пункты получает
-    (разд. 8.2). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE SKIP
+    Модель получает только semantic и не свой: модель не подтверждает свой же текст — ни пакет, который написала, ни
+    запись, исходный автор которой она сама (Каталист не проверяет свои заметки, даже правленные потом другими);
+    человек свои пункты получает (разд. 8.2). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE SKIP
     LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
     пункт закрывается obsolete и не выдаётся — вместо него берётся следующий."""
     _require_autocommit(conn)
@@ -252,6 +253,9 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 f"{_ITEM} WHERE (ri.state = 'queued' OR (ri.state = 'claimed' AND ri.claimed_until < %(now)s)) "
                 "AND ri.reason = ANY(%(reasons)s) "
                 "AND NOT (ri.reason = 'semantic' AND %(model)s AND cs.agent IS NOT DISTINCT FROM %(agent)s) "
+                # модель не проверяет и запись, которую написала сама (исходный автор — ревизия 1), даже правленную
+                f"AND NOT (%(model)s AND {authorship.origin_sql('atom', 'ri.record_id')} "
+                "IS NOT DISTINCT FROM %(agent)s) "
                 "AND NOT ri.id = ANY(%(taken)s) "
                 "ORDER BY ri.created_at, ri.id LIMIT %(limit)s FOR UPDATE OF ri SKIP LOCKED",
                 {"now": now, "reasons": wanted, "agent": agent, "model": _kind(agent) == "llm_judge",
@@ -310,8 +314,16 @@ def _record_error(message: str, e: records.RecordError) -> ReviewError:
 # --- решение ---
 
 def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *, agent: str,
-            confidence: float | None = None, note: str | None = None, now: datetime | None = None) -> dict:
+            confidence: float | None = None, note: str | None = None, now: datetime | None = None,
+            reject_refuted: bool = False, run_id: uuid.UUID | None = None, model: str | None = None,
+            place: dict | None = None) -> dict:
     """Решить пункт (разд. 8.5): вердикт, закрытие done, последствия по причине и исходу.
+
+    run_id, model, place — кто проверял и по какому месту источника (проход Каталиста, maintenance.verify):
+    запуск, модель и {source, quote} пишутся в verification и видны в истории записи. reject_refuted — только
+    проход Каталиста (спецификация 2026-12-15, раздел 1): его опровержение смыслового черновика с местом в источнике
+    и уверенностью не ниже SEMANTIC_MIN_CONFIDENCE отклоняет запись (rejected; текст и ревизии остаются). Ни один
+    инструмент MCP и ни один маршрут HTTP его не передают; без него опровержение модели уходит человеку.
 
     Порядок: пункт без блокировки (узнать запись) → агент → запись FOR NO KEY UPDATE → пункт FOR UPDATE
     и перепроверка. Последствие срабатывает только при ожидаемом статусе записи, иначе вердикт пишется без смены
@@ -329,6 +341,12 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
                           code="bad_outcome")
     if confidence is not None and not 0 <= confidence <= 1:
         raise ReviewError(f"confidence {confidence}: a share from 0 to 1 is required", code="bad_outcome")
+    if reject_refuted and (agent != authorship.KEEPER_AGENT or outcome != "refuted" or not place
+                           or confidence is None or confidence < SEMANTIC_MIN_CONFIDENCE):
+        raise ReviewError("a rejection by Catalyst's pass needs the refuted outcome, a source place and a confidence "
+                          f"of at least {SEMANTIC_MIN_CONFIDENCE}", code="bad_outcome")
+    if place is not None and not isinstance(place, dict):
+        raise ReviewError("place: an object {source, quote} is required", code="invalid")
     now = _now(now)
     head = conn.execute("SELECT target, record_id FROM review_item WHERE id = %s", (item_id,)).fetchone()
     if head is None:
@@ -348,8 +366,9 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
             if stale:
                 _close(conn, item_id, "obsolete", at)     # закрытие фиксируется: ошибка — уже после транзакции
             else:
-                _check(item, agent, method, now)
-                result = _apply(conn, item, outcome, method, agent=agent, confidence=confidence, note=note, at=at)
+                _check(conn, item, agent, method, now)
+                result = _apply(conn, item, outcome, method, agent=agent, confidence=confidence, note=note, at=at,
+                                reject_refuted=reject_refuted, run_id=run_id, model=model, place=place)
     except records.RecordError as e:
         raise _record_error(f"item {item_id}: {e}", e) from e
     if stale:
@@ -358,7 +377,7 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
     return result
 
 
-def _check(item: dict, agent: str, method: str, now: datetime) -> None:
+def _check(conn, item: dict, agent: str, method: str, now: datetime) -> None:
     """Перепроверка под блокировкой: аренда и права на причину (закрытый и устаревший отсеяны раньше)."""
     if item["state"] == "claimed" and item["claimed_by"] != agent and item["claimed_until"] >= now:
         raise ReviewError(f"the item {item['id']} is claimed by {item['claimed_by']} until {item['claimed_until']}",
@@ -369,18 +388,24 @@ def _check(item: dict, agent: str, method: str, now: datetime) -> None:
     if method == "llm_judge" and item["author"] == agent:
         raise ReviewError(f"item {item['id']}: the model is the author of the batch and does not confirm its own text",
                           code="forbidden")
+    if method == "llm_judge" and conn.execute(
+            f"SELECT {authorship.origin_sql(item['target'], '%s')}", (item["record_id"],)).fetchone()[0] == agent:
+        raise ReviewError(f"item {item['id']}: the model is the author of the record and does not verify its own text",
+                          code="forbidden")
 
 
 def _review_state(conn, target: str, revision_id: uuid.UUID) -> str:
     return conn.execute(f"SELECT review_state FROM {target}_revision WHERE id = %s", (revision_id,)).fetchone()[0]
 
 
-def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidence, note, at: datetime) -> dict:
+def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidence, note, at: datetime,
+           reject_refuted: bool = False, run_id=None, model=None, place=None) -> dict:
     t, record_id, revision_id, reason = item["target"], item["record_id"], item["revision_id"], item["reason"]
     verification_id = uuid7()
-    conn.execute("INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, note, created_at) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                 (verification_id, item["id"], method, outcome, confidence, agent, note, at))
+    conn.execute("INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, note, created_at, "
+                 "run_id, model, place) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (verification_id, item["id"], method, outcome, confidence, agent, note, at, run_id, model,
+                  Jsonb(place) if place is not None else None))
     _close(conn, item["id"], "done", at)
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     new: list[dict] = []
@@ -401,6 +426,10 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                 set_status("auto_verified")
                 if in_audit(revision_id, AUDIT_RATE):
                     put("audit", {"verification": str(verification_id)})
+            elif reject_refuted:
+                # опровержение прохода Каталиста по месту в источнике: запись отклоняется, её текст остаётся
+                set_status("rejected")
+                final = True
             else:
                 set_status("needs_review")
                 put("semantic_doubt", {**item["details"], "verification": str(verification_id),
