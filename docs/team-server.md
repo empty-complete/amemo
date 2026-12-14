@@ -81,12 +81,18 @@ amemo remote add https://team.example.org          # asks for the code without e
 Passing the code as an argument also works (`amemo remote add <address> <code>`), but then it lands in the shell
 history and, while the command runs, in the process list that other local users can read.
 
+In the amemo app the same is **Settings → Кристаллы → Подключить кристалл**: type the server address and the code (or
+paste the whole invitation link), check what the server says (the crystal and your role), choose the name the
+crystal has on your device, and connect. The first exchange starts at once and its progress is shown. The app shows
+the state of the exchange on the crystal's row and the records that did not reach the server.
+
 From the browser you enter a name; the server issues a person id and shows it. Run
 `amemo identity adopt <id>` in your own amemo later to use the same id there.
 
 ## Invitations
 
-Administrators invite people through the API (`POST /api/v1/team/invitations` with `{"role": "member"}`; the
+Administrators invite people in the app (Settings → Кристаллы → the team icon of the crystal, or Settings →
+Команда when the app is opened on the server itself), through the API (`POST /api/v1/team/invitations` with `{"role": "member"}`; the
 answer carries the code and the link once) or on the server:
 
 ```sh
