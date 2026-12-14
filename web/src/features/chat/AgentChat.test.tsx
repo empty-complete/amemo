@@ -48,14 +48,18 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(bar).not.toHaveTextContent("Claude");
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
-  await user.click(conversation.getByRole("button", { name: "Clear conversation" }));
-  await user.click(conversation.getByRole("button", { name: "Cancel" }));
-  expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
-  await user.click(conversation.getByRole("button", { name: "Clear conversation" }));
-  await user.click(conversation.getByRole("button", { name: "Clear conversation" }));
-  await waitFor(() =>
-    expect(conversation.queryByText("Where did I record the time?")).not.toBeInTheDocument(),
-  );
+  // the answer offers the predicted next question; choosing it sends it in the same chat
+  await user.click(await conversation.findByRole("button", { name: "Next? / Дальше?" }));
+  expect(await conversation.findByText("Next? / Дальше?", { selector: ".chat-q" })).toBeInTheDocument();
+  expect(conversation.getAllByText("Sample reply / Ответ на примере")).toHaveLength(2);
+  // a new chat is empty and offers the starter questions from the service
+  await user.click(conversation.getByRole("button", { name: "New chat" }));
+  expect(conversation.queryByText("Where did I record the time?")).not.toBeInTheDocument();
+  expect(await conversation.findByRole("button", { name: "Where do I start?" })).toBeInTheDocument();
+  // the list of chats opens the earlier one
+  await user.click(conversation.getByRole("button", { name: "Chats" }));
+  await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
+  expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 });
 
 test("shows source links on replies and leaves private history hidden from other users", async () => {
@@ -86,8 +90,21 @@ test("shows source links on replies and leaves private history hidden from other
         ],
       }),
     ),
+    http.get("/api/v1/chat/threads/:slot", () =>
+      HttpResponse.json({
+        threads: [
+          {
+            id: "0193b7c2-5e1a-7d40-9f2e-0000000000aa",
+            title: "What time?",
+            created_at: "2026-12-05T05:10:00Z",
+            updated_at: "2026-12-05T05:10:00Z",
+          },
+        ],
+      }),
+    ),
     http.get("/api/v1/chat/conversations/:slot", () =>
       HttpResponse.json({
+        thread: null,
         turns: [
           {
             id: "0193b7c2-5e1a-7d40-9f2e-00000000000f",
@@ -95,6 +112,9 @@ test("shows source links on replies and leaves private history hidden from other
             question: "What time?",
             answer: "At nine [1].",
             sources: [{ ref: source, revision: 1, label: "Seminar", snippet: "At nine" }],
+            task: "ask",
+            thread: "0193b7c2-5e1a-7d40-9f2e-0000000000aa",
+            followups: [],
           },
         ],
       }),
@@ -128,6 +148,9 @@ test("the keeper shows the proposed revisions and reports when confirmation find
     created_at: new Date().toISOString(),
     sources,
     grouping: group,
+    task: "organize" as const,
+    thread: crypto.randomUUID(),
+    followups: [],
   };
   const submitted: unknown[] = [];
   server.use(

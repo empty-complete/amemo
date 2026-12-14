@@ -1,21 +1,18 @@
 {
   "chat": {
     "title": "Catalyst",
-    "connect": "Connect an agent",
+    "connect": "Connect a model",
     "offline": "The service is offline",
     "owner": "Agent connections and conversations are available to the crystal owner.",
     "loading": "Loading…",
-    "agent": "Agent",
     "conversation": "Conversation",
     "thinking": "Catalyst is working…",
-    "question": "Ask about your crystal…",
+    "question": "Ask about your records",
     "send": "Send message",
-    "clear": "Clear conversation",
-    "confirmClear": "Delete the messages in this chat?",
     "cancel": "Cancel",
-    "empty": "Connect an agent to find thoughts, see statistics and tidy up notes. Catalyst suggests links with a reason — you decide.",
+    "empty": "Catalyst has no model yet.",
     "close": "Close Catalyst",
-    "sources": "Notes consulted",
+    "sources": "Other records of the answer",
     "errors": {
       "private_message": "Remove private spans before sending the message to your agent.",
       "stale_grouping": "A proposed note changed or became unavailable. Ask Catalyst for a new grouping.",
@@ -25,13 +22,13 @@
       "usage_limit": "This model has reached its limit. Try again later or choose another agent.",
       "model_unavailable": "This model is unavailable. Choose another in the Catalyst settings.",
       "agent_changed": "The connection changed. Open the Catalyst settings.",
-      "chat_busy": "The agent is already answering in this chat. Try again when it finishes.",
+      "chat_busy": "Catalyst is already answering. Try again after the answer.",
       "client_error": "The agent did not reply. Check the provider sign-in.",
-      "timeout": "The agent took too long to reply. Try sending again."
+      "timeout": "The agent took too long to reply. Try sending again.",
+      "thread_full": "This chat is full. Start a new chat.",
+      "no_thread": "This chat no longer exists. Start a new chat."
     },
-    "tasks": "Crystal tasks",
     "statistics": "Crystal statistics",
-    "organize": "Suggest groupings",
     "group": {
       "proposal": "Proposed group",
       "revision": "revision {{n}}",
@@ -49,10 +46,6 @@
       "review_open": "Open review items",
       "pending_proposals": "Pending proposals"
     },
-    "prompt": {
-      "statistics": "Show my crystal statistics.",
-      "organize": "How could I organize my recent notes?"
-    },
     "activity": {
       "disconnected": "No agent connected",
       "offline": "Offline",
@@ -65,10 +58,30 @@
       "reviewing": "Checking links…",
       "background_error": "Last crystal pass failed"
     },
-    "runPass": "Run a crystal pass",
-    "passHelp": "Looks for links between notes and checks them in a separate run.",
-    "passRequested": "Pass requested.",
-    "width": "Catalyst panel width"
+    "runPass": "Find and check links",
+    "passHelp": "Catalyst looks for links between records in the background. The links it finds come to you for review.",
+    "passRequested": "The search for links has started.",
+    "width": "Catalyst panel width",
+    "greeting": "Hello. I am Catalyst, and I answer from your records.",
+    "new": "New chat",
+    "threads": "Chats",
+    "threads_empty": "No chats yet.",
+    "help": "Questions",
+    "faq": "Frequent questions",
+    "words": "Words",
+    "back": "Back to the chat",
+    "rename": "Rename",
+    "save": "Save",
+    "delete": "Delete",
+    "delete_confirm": "Delete this chat?",
+    "copy": "Copy the answer",
+    "copied": "The answer is copied.",
+    "copy_failed": "Copy failed.",
+    "retry": "Ask again",
+    "retry_send": "Try again",
+    "record": "record",
+    "suggestions": "What to ask",
+    "followups": "Ask next"
   },
   "speech": {
     "title": "Dictation",

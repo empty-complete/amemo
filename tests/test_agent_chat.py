@@ -76,12 +76,15 @@ def test_real_local_client_search_history_retry_and_clear(client, pg):
     assert [s["label"] for s in r.json()["sources"]] == ["violet widget"]
     assert client.post(SLOT, json=msg).json() == r.json()
     assert client.post(SLOT, json={**msg, "message": "Changed"}).status_code == 409
-    params = {"profile": PROFILE}
+    thread = r.json()["thread"]
+    params = {"profile": PROFILE, "thread": thread}
     assert client.get(SLOT, params=params).json()["turns"] == [r.json()]
-    follow = client.post(SLOT, json={**msg, "message": "Again?", "client_key": str(uuid.uuid4())})
-    assert follow.json()["answer"] == "I remember."
-    assert client.delete(SLOT, params=params).json() == {"turns": []}
-    assert client.get(SLOT, params=params).json() == {"turns": []}
+    follow = client.post(SLOT, json={**msg, "message": "Again?", "client_key": str(uuid.uuid4()), "thread": thread})
+    assert follow.json()["answer"] == "I remember." and follow.json()["thread"] == thread
+    threads = V1 + "/chat/threads/linker"
+    assert [t["id"] for t in client.get(threads).json()["threads"]] == [thread]
+    assert client.delete(threads + "/" + thread).json() == {"threads": []}
+    assert client.get(SLOT, params={"profile": PROFILE}).json() == {"thread": None, "turns": []}
 
 
 def test_only_owner_and_current_profile_can_invoke_an_agent(client):
@@ -137,9 +140,9 @@ def test_grouping_is_owner_confirmed_with_exact_saved_members_and_an_idempotent_
     assert molecule["version"] == 1 and molecule["name"] == "Workshop"
     assert {m["ref"] for m in molecule["members"]} == {m["ref"] for m in turn["grouping"]["members"]}
     assert client.post(url, json=body).json() == created.json()
-    assert client.get(SLOT, params={"profile": PROFILE}).json()["turns"] == [created.json()]
+    assert client.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]}).json()["turns"] == [created.json()]
     assert pg.execute("SELECT count(*) FROM molecule_event").fetchone()[0] == 1
-    client.delete(SLOT, params={"profile": PROFILE})
+    client.delete(V1 + "/chat/threads/linker/" + turn["thread"])
     assert client.post(url, json=body).status_code == 404
     assert client.get(V1 + "/molecules/" + mid).status_code == 200
     client.cookies.clear()
@@ -187,10 +190,13 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
     def ask(conn, *, login, text):
         return chat.respond(conn, login=login, owner="person:ann", slot="linker", profile=PROFILE, key=uuid.uuid4(),
                             question=text, env=os.environ, complete=lambda *_: text + "!")
-    ask(pg, login="token_a", text="Ann")
-    assert chat.history(pg, "token_b", "linker", PROFILE, os.environ) == {"turns": []}
+    thread = ask(pg, login="token_a", text="Ann")["thread"]
+    assert chat.threads(pg, "token_b", "linker") == {"threads": []}
+    with pytest.raises(chat.ChatError, match="does not exist"):
+        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread)
     chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
-    assert chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ) == {"turns": []}
+    # the chat stays the owner's after a model change; the next answer comes from the new model
+    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread)["turns"]) == 1
 
 
 def test_one_connected_codex_also_reviews_in_a_separate_run(client, pg):
@@ -262,10 +268,11 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
     totals = chat.respond(pg, key=uuid.uuid4(), question="How many atoms?", **args)
     assert totals["statistics"] == {"atoms": 2, "entities": 0, "objects": 0, "links": 0,
                                    "review_open": 0, "pending_proposals": 0}
-    org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", **args)
+    org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", thread=totals["thread"],
+                       **args)
     assert org["statistics"] is None and org["sources"][0]["revision"] == 1
     assert stages == ["working", "statistics", "organizing"]
-    assert chat.history(pg, "test", "linker", PROFILE, os.environ)["turns"] == [totals, org]
+    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"])["turns"] == [totals, org]
     with pytest.raises(chat.ChatError, match="message key"):
         chat.respond(pg, key=org["id"], question=org["question"], task="statistics", **args)
 

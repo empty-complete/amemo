@@ -91,8 +91,20 @@ export function chatHandlers() {
       reason: "agent_not_connected",
     })),
   };
-  const threads = new Map<string, Turn[]>();
+  // чаты: по одному списку обменов на чат; заголовок — первый вопрос (как у службы)
+  type Thread = components["schemas"]["ChatThread"];
+  const threads: { meta: Thread; turns: Turn[] }[] = [];
   const path = "/api/v1/chat/conversations/:slot";
+  const list = () => ({
+    threads: [...threads]
+      .sort((a, b) => b.meta.updated_at.localeCompare(a.meta.updated_at))
+      .map((x) => x.meta),
+  });
+  const problem = (status: number, code: string) =>
+    HttpResponse.json(
+      { type: "about:blank", title: code, status, code, detail: code },
+      { status, headers: { "Content-Type": "application/problem+json" } },
+    );
   return [
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
@@ -160,34 +172,61 @@ export function chatHandlers() {
       if (typeof body.process_new === "boolean") state.enabled = body.process_new;
       return HttpResponse.json(state);
     }),
-    http.get(path, ({ request, params }) =>
-      HttpResponse.json({
-        turns: threads.get(`${params.slot}/${new URL(request.url).searchParams.get("profile")}`) ?? [],
-      }),
-    ),
-    http.delete(path, ({ request, params }) => {
-      threads.delete(`${params.slot}/${new URL(request.url).searchParams.get("profile")}`);
-      return HttpResponse.json({ turns: [] });
+    http.get(path, ({ request }) => {
+      const id = new URL(request.url).searchParams.get("thread");
+      if (!id) return HttpResponse.json({ thread: null, turns: [] });
+      const found = threads.find((x) => x.meta.id === id);
+      return found
+        ? HttpResponse.json({ thread: found.meta, turns: found.turns })
+        : problem(404, "no_thread");
     }),
-    http.post(path, async ({ request, params }) => {
-      const { message, client_key, profile } = (await request.json()) as {
+    http.post(path, async ({ request }) => {
+      const { message, client_key, thread, task } = (await request.json()) as {
         message: string;
         client_key: string;
-        profile: string;
+        thread?: string;
+        task?: Turn["task"];
       };
-      const key = `${params.slot}/${profile}`;
-      const turns = threads.get(key) ?? [];
-      const replay = turns.find((t) => t.id === client_key);
+      const replay = threads.flatMap((x) => x.turns).find((t) => t.id === client_key);
       if (replay) return HttpResponse.json(replay);
+      let target = threads.find((x) => x.meta.id === thread);
+      const now = new Date().toISOString();
+      if (!target) {
+        target = {
+          meta: { id: crypto.randomUUID(), title: message.slice(0, 60), created_at: now, updated_at: now },
+          turns: [],
+        };
+        threads.push(target);
+      }
+      target.meta = { ...target.meta, updated_at: now };
       const turn: Turn = {
         id: client_key,
         question: message,
         answer: "Sample reply / Ответ на примере",
-        created_at: new Date().toISOString(),
+        created_at: now,
         sources: [],
+        task: task ?? "ask",
+        thread: target.meta.id,
+        followups: ["Next? / Дальше?"],
       };
-      threads.set(key, [...turns, turn]);
+      target.turns.push(turn);
       return HttpResponse.json(turn);
     }),
+    http.get("/api/v1/chat/threads/:slot", () => HttpResponse.json(list())),
+    http.patch("/api/v1/chat/threads/:slot/:id", async ({ params, request }) => {
+      const found = threads.find((x) => x.meta.id === params.id);
+      if (!found) return problem(404, "no_thread");
+      found.meta = { ...found.meta, title: ((await request.json()) as { title: string }).title.trim() };
+      return HttpResponse.json(found.meta);
+    }),
+    http.delete("/api/v1/chat/threads/:slot/:id", ({ params }) => {
+      const at = threads.findIndex((x) => x.meta.id === params.id);
+      if (at < 0) return problem(404, "no_thread");
+      threads.splice(at, 1);
+      return HttpResponse.json(list());
+    }),
+    http.get("/api/v1/chat/starters", () =>
+      HttpResponse.json({ starters: ["start", "kinds", "import", "can"] }),
+    ),
   ];
 }

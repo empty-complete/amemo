@@ -78,16 +78,49 @@ async def conversation(request: Request) -> JSONResponse:
     if request.method == "POST":
         body = await _body(request)
         required = {"profile", "client_key", "message"}
-        if not required <= body.keys() or body.keys() - required - {"task"}:
+        if not required <= body.keys() or body.keys() - required - {"task", "thread"}:
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
         activity = _activity(request)
         return await _operate(request, lambda c: chat.respond(
             c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
-            docs=request.app.state.settings.docs))
-    operation = chat.clear if request.method == "DELETE" else chat.history
-    return await _operate(request, lambda c: operation(c, login, slot, request.query_params.get("profile"), os.environ))
+            docs=request.app.state.settings.docs, thread=body.get("thread")))
+    thread = request.query_params.get("thread") or None
+    return await _operate(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
+                                                          os.environ, thread=thread))
+
+
+def _slot(request):
+    slot = request.path_params["slot"]
+    if slot not in chat.SLOTS:
+        raise problems.Problem(404, "not_found", "unknown agent slot")
+    return slot
+
+
+async def thread_list(request: Request) -> JSONResponse:
+    """Чаты этого человека с Каталистом, свежие первыми (только локальная база)."""
+    _owner(request)
+    slot, login = _slot(request), _login(request)
+    return await _operate(request, lambda c: chat.threads(c, login, slot))
+
+
+async def thread_item(request: Request) -> JSONResponse:
+    """PATCH {title} — переименовать чат; DELETE — удалить чат со всеми его обменами."""
+    _owner(request)
+    slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
+    if request.method == "DELETE":
+        return await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread))
+    body = await _body(request)
+    if set(body) != {"title"}:
+        raise problems.Problem(400, "bad_request", "expected title")
+    return await _operate(request, lambda c: chat.rename_thread(c, login, slot, thread, body["title"]))
+
+
+async def starters(request: Request) -> JSONResponse:
+    """Первые вопросы пустого чата по состоянию кристалла — без вызова модели."""
+    _owner(request)
+    return await _operate(request, chat.starters)
 
 
 async def apply_grouping(request: Request) -> JSONResponse:
@@ -187,5 +220,8 @@ ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers/{provider}/accounts", provider_accounts, methods=["POST", "PUT"]),
           Route(API + "/chat/providers/{provider}/accounts/{account}", provider_account, methods=["DELETE"]),
           Route(API + "/chat/providers/{provider}/login", provider_login, methods=["POST"]),
-          Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST", "DELETE"]),
+          Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST"]),
+          Route(API + "/chat/threads/{slot}", thread_list, methods=["GET"]),
+          Route(API + "/chat/threads/{slot}/{thread_id:uuid}", thread_item, methods=["PATCH", "DELETE"]),
+          Route(API + "/chat/starters", starters, methods=["GET"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

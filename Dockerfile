@@ -13,6 +13,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 COPY docs/api /src/docs/api
+COPY amemo/agents/glossary.json /src/amemo/agents/glossary.json
 RUN npm run build
 
 
