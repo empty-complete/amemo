@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
@@ -54,6 +54,13 @@ test("имя → вход: токен сохранён, идентификато
   expect(await screen.findByDisplayValue(JOINED.member.uid)).toBeInTheDocument();
   expect(body).toEqual({ code: CODE, name: "Вера", device: "browser" });
   expect(auth.token()).toBe(JOINED.token);
+  expect(screen.getByText(`${ru.join.role.replace("{{role}}", ru.join.roles.member)}`)).toBeInTheDocument();
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  // fireEvent, а не userEvent: userEvent ставит свою заглушку буфера обмена поверх этой
+  fireEvent.click(screen.getByRole("button", { name: ru.join.copy }));
+  expect(writeText).toHaveBeenCalledWith(JOINED.token);
+  expect(await screen.findByRole("button", { name: ru.join.copied })).toBeInTheDocument();
 });
 
 test("отказ приглашения — одно сообщение, токена нет", async () => {

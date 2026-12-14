@@ -1985,6 +1985,13 @@
     "adopt": "To use the same id in your own amemo, run: amemo identity adopt {{uid}}",
     "token": "Token of this browser",
     "token_once": "The token is shown once. This browser remembers it; for your agents (/mcp) copy it now.",
-    "open": "Open the crystal"
+    "open": "Open the crystal",
+    "copy": "Copy the token",
+    "copied": "Copied",
+    "roles": {
+      "reader": "reader",
+      "member": "member",
+      "admin": "administrator"
+    }
   }
 }

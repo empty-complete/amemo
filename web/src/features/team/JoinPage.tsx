@@ -29,6 +29,16 @@ export function JoinPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [joined, setJoined] = useState<Joined | null>(null);
+  const [copied, setCopied] = useState(false);
+  // токен остаётся скрытым (поле пароля), а из поля пароля браузер не копирует — копирование кнопкой
+  const copy = async (token: string) => {
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -61,7 +71,7 @@ export function JoinPage() {
       <main className="signin">
         <div className="signin__box">
           <h1 className="title">{t("join.done", { crystal: joined.crystal.name ?? "" })}</h1>
-          <p className="muted">{t("join.role", { role: joined.member.role })}</p>
+          <p className="muted">{t("join.role", { role: t(`join.roles.${joined.member.role}`) })}</p>
           <label className="fl">
             <span>{t("join.uid")}</span>
             <input className="fld" readOnly value={joined.member.uid} />
@@ -71,6 +81,9 @@ export function JoinPage() {
             <span>{t("join.token")}</span>
             <input className="fld" readOnly type="password" value={joined.token} />
           </label>
+          <Button type="button" className="pillbtn" onPress={() => void copy(joined.token)}>
+            {copied ? t("join.copied") : t("join.copy")}
+          </Button>
           <p className="muted">{t("join.token_once")}</p>
           <a className="pillbtn" href="/ui/">
             {t("join.open")}
