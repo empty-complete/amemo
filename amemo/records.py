@@ -549,12 +549,12 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
             raise RecordError(f"revision_number: {plan.label}: revision {wanted_n} is not the next one on this "
                               f"server ({n})")
         revision_id, n = given.revisions[record_id]
-    if n > numbering.N_MAX:
-        raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
-                          f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
         _taken(conn, f"{target}_revision", revision_id, "revision")
         if not isinstance(n, int) or isinstance(n, bool) or n < 1:
             raise RecordError(f"{plan.label}: the revision number must be a whole number from 1")
+    if n > numbering.N_MAX:
+        raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
+                          f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
         "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",

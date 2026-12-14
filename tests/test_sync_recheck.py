@@ -533,9 +533,10 @@ def test_the_server_and_the_client_share_one_revision_limit(kb):
     check = kb.execute("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'atom_revision_n_max'"
                        ).fetchone()[0]
     assert str(numbering.N_MAX) in check                    # ограничение базы — тот же предел
-    for module in (sync, sync_docs, records):
+    for module, name in ((sync, "numbering.N_MAX"), (records, "numbering.N_MAX"), (sync_docs, "numbering.NEW_N_MAX")):
         source = inspect.getsource(module)
-        assert "numbering.N_MAX" in source and "100_000" not in source and "100000" not in source
+        assert name in source                                # пределы берутся из одного места
+        assert "N_MAX =" not in source                       # и нигде не заданы своим числом
 
 
 def test_every_revision_write_path_goes_through_the_limit():

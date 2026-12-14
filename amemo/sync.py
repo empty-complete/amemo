@@ -792,11 +792,12 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
             raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
                             "exchange stops here — nothing is dropped; update amemo or ask the administrator",
                             code="too_many_parked")
-        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = %s, synced_at = now() WHERE id = %s",
-                     (batch["next"], batch.get("mark"), remote.id))
+        # пустая порция на той же отметке (повтор отложенного) не стирает отпечаток отметки
+        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now() "
+                     "WHERE id = %s", (batch["next"], batch.get("mark"), remote.id))
         settle(conn, remote)
     remote.cursor = batch["next"]
-    remote.cursor_mark = batch.get("mark")
+    remote.cursor_mark = batch.get("mark") or remote.cursor_mark
     return applied
 
 

@@ -382,10 +382,12 @@ def _check_unit(unit) -> dict:
     for r in records_:
         if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
-                or isinstance(r.get("n"), bool) or not 1 <= r["n"] <= numbering.N_MAX \
+                or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
                                                    or not 1 <= r["base"] < r["n"])):
-            raise SyncError(f"units[].records[]: {{id, revision, n (1…{numbering.N_MAX}), payload, base?}} is required",
+            # предел номера — не здесь: новая запись — numbering.NEW_N_MAX (отказ единицы revision_too_high), правка —
+            # records._write_revision (следующий номер, не больше numbering.N_MAX: отказ revision_limit)
+            raise SyncError("units[].records[]: {id, revision, n (from 1), payload, base?} is required",
                             code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base")})

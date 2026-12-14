@@ -647,7 +647,8 @@ def test_l2_a_rebuilt_server_gets_no_push(two):
 def test_l4_a_huge_revision_number_is_refused(two):
     rec = _record(doc("Огромный номер"))
     rec["n"] = 2_147_483_647
-    assert _push(two, _unit(rec)).status_code == 400
+    got = _push(two, _unit(rec)).json()["units"][0]                     # новая запись выше NEW_N_MAX — отказ единицы
+    assert got["state"] == "rejected" and got["report"]["issues"][0]["code"] == "revision_too_high"
 
 
 def test_l6_a_batch_of_links_only_is_refused_for_every_crystal(two):
