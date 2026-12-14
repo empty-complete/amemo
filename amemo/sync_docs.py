@@ -3,7 +3,7 @@
 
 Журнал sync_log пишут отложенные триггеры миграции 0036 при фиксации, под блокировкой SYNC_LOCK: номер, меньший
 уже видимого, принадлежит зафиксированной и видимой или откаченной транзакции. read_log читает строки «после N»
-одним снимком (REPEATABLE READ) и не режет последнюю транзакцию (до TX_MAX строк).
+одним снимком (REPEATABLE READ); порция может разрезать транзакцию сервера — её документы замкнуты сами.
 
 changes строит по строкам журнала документы из текущего состояния сервера — в том же снимке. Порция замкнута:
 всё, на что ссылаются её документы (записи ревизий, пакеты, люди, объекты источников, ревизии пунктов), в ней
@@ -22,7 +22,6 @@ import psycopg
 FORMAT = "amem.sync/1"
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
-TX_MAX = 5000                           # строк одной транзакции, которые порция дотягивает сверх limit
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
 REPORT_MAX = 256 * 1024                 # отчёт проверки пакета больше — null
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
@@ -61,14 +60,12 @@ def _rows(conn, sql: str, params) -> list[LogRow]:
 
 
 def read_log(conn: psycopg.Connection, after: int, limit: int = LIMIT_DEFAULT) -> tuple[list[LogRow], bool]:
-    """Строки журнала с номером больше after по порядку: не больше limit, и последняя транзакция — до конца (не
-    больше TX_MAX строк сверх limit). Вызывать в транзакции со снимком (changes). Вернуть строки и more."""
+    """Строки журнала с номером больше after по порядку, не больше limit. Вызывать в транзакции со снимком (changes).
+    Вернуть строки и more."""
     rows = _rows(conn, "SELECT seq, tx, mark, kind, ref FROM sync_log WHERE seq > %s ORDER BY seq LIMIT %s",
                  (after, limit))
-    if rows:
-        last = rows[-1]
-        rows += _rows(conn, "SELECT seq, tx, mark, kind, ref FROM sync_log WHERE tx = %s::xid8 AND seq > %s "
-                            "ORDER BY seq LIMIT %s", (last.tx, last.seq, TX_MAX))
+    # транзакция сервера может разойтись по порциям: документы порции замкнуты сами (build), а предел порции задаёт
+    # клиент — иначе одна большая транзакция (импорт) дала бы порцию, которую не примет ни один участник
     end = rows[-1].seq if rows else after
     more = conn.execute("SELECT EXISTS (SELECT 1 FROM sync_log WHERE seq > %s)", (end,)).fetchone()[0]
     return rows, more
@@ -163,9 +160,12 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) ->
         agents |= {s["agent"] for s in rec["status_log"]} | {s["agent"] for s in rec["folder_log"]}
     for r in reviews:
         agents |= {r["created_by"], r["claimed_by"]} | ({r["verification"]["agent"]} if r["verification"] else set())
-    people = set(refs.get("person", ())) | {c["person"] for c in cs_rows}
+    # люди — только те, на кого ссылаются документы порции (авторы пакетов, агенты журналов и пунктов): не все,
+    # кого знает сервер
+    people = {c["person"] for c in cs_rows}
     person_rows = _person_rows(conn, _ids(people), sorted(a for a in agents if a and a.startswith("person:")))
     folders = sorted({rec["folder"] for rec in records if rec["folder"]})
+    _scrub_candidates(conn, crystal, [c.get("check_report") for c in cs_rows] + [r.get("details") for r in reviews])
     docs = (person_rows + cs_rows + _object_rows(conn, _ids(objects_))
             + _folder_rows(conn, folders) + records + rev_rows + links + reviews)
     for d in docs:
@@ -174,6 +174,38 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) ->
                 d[key] = str(value)
     rank = {t: i for i, t in enumerate(ORDER)}
     return sorted(docs, key=lambda d: rank[d["type"]])
+
+
+def _scrub_candidates(conn, crystal: uuid.UUID, blobs: list) -> None:
+    """Кандидаты уровней 3–4 проверки (дубли, противоречия) в отчётах и пунктах очереди — только записи командного
+    кристалла: ссылка на запись другого кристалла сервера и её подпись не уходят участникам."""
+    found: list[list] = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "candidates" and isinstance(value, list):
+                    found.append(value)
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for blob in blobs:
+        walk(blob)
+    refs = {c.get("ref", "")[4:] for lst in found for c in lst if isinstance(c, dict) and isinstance(c.get("ref"), str)
+            and c["ref"].startswith(("atm:", "ent:"))}
+    ids = []
+    for r in refs:
+        try:
+            ids.append(uuid.UUID(r))
+        except ValueError:
+            continue
+    inside = {str(r[0]) for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND crystal = %s",
+                                              (ids, crystal)).fetchall()}
+    for lst in found:
+        lst[:] = [c for c in lst if isinstance(c, dict) and isinstance(c.get("ref"), str)
+                  and c["ref"][:4] in ("atm:", "ent:") and c["ref"][4:] in inside]
 
 
 def _person_rows(conn, uids: list, agents: list[str]) -> list[dict]:
@@ -290,6 +322,22 @@ def _uuid(value, what: str) -> uuid.UUID:
     return out
 
 
+ID_SINCE = 1704067200000                 # мс: 2024-01-01 — раньше UUIDv7 записей amemo не бывало
+N_MAX = 100_000                          # номер ревизии новой записи
+STAGED_AGE = 24 * 3600                   # с: присланный файл без push удаляется через сутки
+
+
+def _fresh(value, what: str) -> uuid.UUID:
+    """id, который участник задаёт сам: UUIDv7 со временем не раньше 2024 года и не позже суток вперёд — иначе
+    придуманный id (00000000-0000-7000-…) перехватывал бы поиск «наименьший id» у других участников."""
+    import time
+    out = _uuid(value, what)
+    ms = out.int >> 80
+    if ms < ID_SINCE or ms > time.time() * 1000 + 86_400_000:
+        raise SyncError(f"{what}: the time inside the UUIDv7 is not plausible", code="bad_request")
+    return out
+
+
 def _atm(value, what: str) -> uuid.UUID:
     if not isinstance(value, str) or not value.startswith("atm:"):
         raise SyncError(f"{what}: atm:<UUID> is required", code="bad_request")
@@ -303,7 +351,7 @@ def _check_unit(unit) -> dict:
     extra = set(unit) - {"id", "reason", "records", "links", "objects"}
     if extra:
         raise SyncError(f"units[]: fields that a push does not carry: {', '.join(sorted(extra))}", code="bad_request")
-    out = {"id": _uuid(unit.get("id"), "units[].id"), "reason": unit.get("reason")}
+    out = {"id": _fresh(unit.get("id"), "units[].id"), "reason": unit.get("reason")}
     if out["reason"] is not None and (not isinstance(out["reason"], str) or len(out["reason"]) > 2000):
         raise SyncError("units[].reason: a string up to 2000 characters", code="bad_request")
     records_, links_, objects_ = unit.get("records") or [], unit.get("links") or [], unit.get("objects") or []
@@ -316,33 +364,42 @@ def _check_unit(unit) -> dict:
     out["records"] = []
     for r in records_:
         if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload"} or not isinstance(r.get("payload"), dict) \
-                or not isinstance(r.get("n"), int) or isinstance(r.get("n"), bool) or r["n"] < 1:
-            raise SyncError("units[].records[]: {id, revision, n, payload} is required", code="bad_request")
-        out["records"].append({"id": _uuid(r["id"], "records[].id"), "revision": _uuid(r["revision"],
+                or not isinstance(r.get("n"), int) or isinstance(r.get("n"), bool) or not 1 <= r["n"] <= N_MAX:
+            raise SyncError(f"units[].records[]: {{id, revision, n (1…{N_MAX}), payload}} is required",
+                            code="bad_request")
+        out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"]})
     out["links"] = []
     for link in links_:
         if not isinstance(link, dict) or set(link) - {"id", "rel", "src", "dst", "note", "qualifiers", "confidence"} \
                 or not isinstance(link.get("rel"), str):
             raise SyncError("units[].links[]: {id, rel, src, dst, note?, qualifiers?, confidence?}", code="bad_request")
-        out["links"].append({**link, "id": _uuid(link.get("id"), "links[].id")})
+        out["links"].append({**link, "id": _fresh(link.get("id"), "links[].id")})
     out["objects"] = []
     for o in objects_:
         if not isinstance(o, dict) or set(o) - {"id", "kind", "original_name", "media_type", "url", "retrieved_at",
                                                 "versions"} or o.get("kind") not in ("file", "web", "message"):
             raise SyncError("units[].objects[]: {id, kind, original_name, media_type, url, retrieved_at, versions}",
                             code="bad_request")
-        out["objects"].append({**o, "id": _uuid(o.get("id"), "objects[].id")})
+        for v in o.get("versions") or []:
+            digest = v.get("digest") if isinstance(v, dict) else None
+            if not isinstance(v, dict) or not isinstance(v.get("n"), int) or \
+                    (digest is not None and (not isinstance(digest, str) or not DIGEST.fullmatch(digest))):
+                raise SyncError("units[].objects[].versions[]: {n, digest: sha256:<64 hex> or null}",
+                                code="bad_request")
+        out["objects"].append({**o, "id": _fresh(o.get("id"), "objects[].id")})
     return out
 
 
-def _refs_in(payload, prefixes=("atm",)) -> list[str]:
-    from . import canon
+def _refs_in(payload) -> list[str]:
+    """Ссылки тела на записи в любой форме (atm:, ent:) — как их разрешит records.commit; ключи — отказ: push несёт
+    канонические тела с UUID."""
+    from .records import _body_refs
     out = []
-    for path in canon.ref_fields("atom"):
-        for _, ref in canon.values_at(payload, path):
-            if isinstance(ref, str) and ref.split(":", 1)[0] in prefixes:
-                out.append(ref)
+    for ref in _body_refs(payload):
+        prefix, _, rest = ref.partition(":")
+        if prefix in ("atm", "ent"):
+            out.append(f"atm:{rest}")
     return out
 
 
@@ -361,6 +418,11 @@ def _rewrite(payload: dict, names: dict[str, str]) -> dict:
                 node[name] = [names.get(v, v) if isinstance(v, str) else v for v in node[name]]
             elif isinstance(node[name], str):
                 node[name] = names.get(node[name], node[name])
+            if each and isinstance(node[name], list):
+                node[name] = [names.get("atm:" + v[4:], v) if isinstance(v, str) and v.startswith("ent:") else v
+                              for v in node[name]]
+            elif isinstance(node[name], str) and node[name].startswith("ent:"):
+                node[name] = names.get("atm:" + node[name][4:], node[name])
             return
         if each and isinstance(node[name], list):
             node[name] = [{**e} if isinstance(e, dict) else e for e in node[name]]
@@ -389,33 +451,57 @@ def _answer(conn, unit_id: uuid.UUID, *, replayed: bool) -> dict:
             "records": [{"id": str(a), "revision": str(r), "status": s} for a, r, s in rows]}
 
 
+DIGEST = __import__("re").compile(r"sha256:[0-9a-f]{64}")
+
+
 def _staged(state_dir, digest: str):
+    """Путь присланного файла; digest — только sha256:<64 hex>, иначе путь вёл бы куда угодно."""
     from pathlib import Path
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise SyncError("digest: sha256:<64 hex> is required", code="bad_request")
     return Path(state_dir) / UPLOADS / digest.removeprefix("sha256:")
 
 
-def stage_upload(state_dir, digest: str, stream) -> None:
-    """Файл участника для будущего push (PUT /sync/objects/{digest}): во временную папку, со сверкой sha256 и
-    пределом размера. Объект не создаётся: его создаёт push, если источник ревизии единицы на него ссылается."""
-    import hashlib
-    import os
-    import re
-    import tempfile
+def sweep_uploads(state_dir, *, age: float = STAGED_AGE, now: float | None = None) -> int:
+    """Удалить присланные файлы и недописанные части старше age секунд (их не взял ни один push)."""
+    import time
+    from pathlib import Path
+    root = Path(state_dir) / UPLOADS
+    now = time.time() if now is None else now
+    removed = 0
+    if not root.is_dir():
+        return 0
+    for path in root.iterdir():
+        try:
+            if path.is_file() and now - path.stat().st_mtime > age:
+                path.unlink()
+                removed += 1
+        except OSError:
+            continue
+    return removed
 
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        raise SyncError("digest: sha256:<64 hex> is required", code="bad_request")
+
+def stage_open(state_dir, digest: str):
+    """Начать приём файла: (открытый временный файл, его путь). Его дописывает служба потоком, проверяет stage_finish."""
+    import tempfile
     target = _staged(state_dir, digest)
     target.parent.mkdir(parents=True, exist_ok=True)
-    h, size = hashlib.sha256(), 0
+    sweep_uploads(state_dir)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".part-")
+    import os
+    return os.fdopen(fd, "wb"), tmp
+
+
+def stage_finish(state_dir, digest: str, tmp: str) -> None:
+    """Сверить sha256 дописанного файла и положить его под digest; не тот — удалить, SyncError."""
+    import hashlib
+    import os
+    target = _staged(state_dir, digest)
     try:
-        with os.fdopen(fd, "wb") as f:
-            for chunk in stream:
-                size += len(chunk)
-                if size > UPLOAD_MAX:
-                    raise SyncError(f"the file is larger than {UPLOAD_MAX} bytes", code="too_large", status=413)
+        h = hashlib.sha256()
+        with open(tmp, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
-                f.write(chunk)
         if "sha256:" + h.hexdigest() != digest:
             raise SyncError("the content does not match its digest", code="digest_mismatch", status=400)
         os.replace(tmp, target)
@@ -424,14 +510,37 @@ def stage_upload(state_dir, digest: str, stream) -> None:
             os.unlink(tmp)
 
 
+def stage_upload(state_dir, digest: str, stream) -> None:
+    """Файл участника целиком (итератор кусков): во временный файл, с пределом размера и сверкой sha256."""
+    out, tmp = stage_open(state_dir, digest)
+    size = 0
+    try:
+        with out:
+            for chunk in stream:
+                size += len(chunk)
+                if size > UPLOAD_MAX:
+                    raise SyncError(f"the file is larger than {UPLOAD_MAX} bytes", code="too_large", status=413)
+                out.write(chunk)
+    except BaseException:
+        import os
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    stage_finish(state_dir, digest, tmp)
+
+
 def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tuple[uuid.UUID, int]], *,
-                    agent: str) -> str | None:
-    """Объекты источников единицы — с id участника. Есть с тем же id — версии сверяются по digest; нет — создаются
-    (у файла — из присланного файла, со сверкой хэша при записи в хранилище). Вернуть код отказа или None."""
+                    agent: str) -> tuple[str | None, list]:
+    """Объекты источников единицы — с id участника. Версия уже есть — сверка digest. Объекта нет — он создаётся
+    (у файла — из присланного файла, со сверкой хэша при записи в хранилище). К существующему объекту новые версии не
+    добавляются: участник не переписывает чужой объект. Вернуть (код отказа или None, использованные присланные
+    файлы — их удаляют после фиксации)."""
     from . import objects as objects_mod
 
     given = {o["id"]: o for o in objects_}
     objects_mod._lock(conn)
+    used = []
+    created: set = set()
     for object_id, n in sorted(wanted):
         version = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                                (object_id, n)).fetchone()
@@ -439,11 +548,13 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         want = next((v for v in (o or {}).get("versions") or [] if isinstance(v, dict) and v.get("n") == n), None)
         if version is not None:
             if want is not None and want.get("digest") != version[0]:
-                return "object_conflict"
+                return "object_conflict", used
             continue
         if o is None or want is None:
-            return "object_missing"
+            return "object_missing", used
         exists = conn.execute("SELECT kind FROM object WHERE id = %s", (object_id,)).fetchone()
+        if exists is not None and object_id not in created:
+            return "object_conflict", used
         if exists is None:
             try:
                 with conn.transaction():
@@ -453,21 +564,33 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
                         (object_id, o["kind"], o.get("original_name"), o.get("media_type"), o.get("url"),
                          o.get("retrieved_at")))
             except psycopg.Error:
-                return "object_conflict"
+                return "object_conflict", used
+            created.add(object_id)
         kind = exists[0] if exists else o["kind"]
         digest = want.get("digest")
         if kind == "file":
-            path = _staged(state_dir, digest) if isinstance(digest, str) else None
-            if path is None or not path.is_file():
-                return "file_missing"
+            if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+                return "object_missing", used
+            path = _staged(state_dir, digest)
+            if not path.is_file():
+                return "file_missing", used
             conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                          "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, path.stat().st_size))
             store.add_version(object_id, n, path, o.get("original_name") or "file", digest, user=agent,
                               message=f"amemo sync: obj:{object_id}")
+            used.append(path)
         else:
             conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
                          (object_id, kind, n))
-    return None
+    return None, used
+
+
+class _Undo(Exception):
+    """Единица отклонена после того, как её объекты уже вставлены: откатить их вместе с пакетом-отказом."""
+
+    def __init__(self, report: dict):
+        super().__init__("undo")
+        self.report = report
 
 
 def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, person: uuid.UUID,
@@ -486,6 +609,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     if not isinstance(units, list) or not 1 <= len(units) <= UNITS_MAX:
         raise SyncError(f"units: from 1 to {UNITS_MAX}", code="bad_request")
     checked = [_check_unit(u) for u in units]
+    sweep_uploads(state_dir)
     out = []
     for unit in checked:
         uid = unit["id"]
@@ -509,7 +633,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         target = _atm(ref, "payload reference")
                         if target not in siblings:
                             outside.add(target)
-                    for s in r["payload"].get("sources") or []:
+                    for s in list(r["payload"].get("sources") or []) + list(r["payload"].get("attachments") or []):
                         if isinstance(s, dict) and isinstance(s.get("object"), str):
                             wanted.add((_uuid(s["object"].removeprefix("obj:"), "sources[].object"),
                                         s.get("object_version")))
@@ -531,27 +655,38 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
             foreign = conn.execute("SELECT count(*) FROM unnest(%s::uuid[]) x WHERE NOT EXISTS "
                                    "(SELECT 1 FROM atom a WHERE a.id = x AND a.crystal = %s)",
                                    (sorted(outside), crystal)).fetchone()[0]
-            failure = None
-            if foreign:
-                failure = _report("cross_crystal", "a team record refers to a record outside the team crystal "
-                                                   "(publish it first)")
-            elif wanted and (code := _ensure_objects(conn, store, state_dir, unit["objects"],
-                                                     {(o, n) for o, n in wanted if isinstance(n, int)},
-                                                     agent=agent)):
-                failure = _report(code, "the files of the sources are missing or differ: send them first")
             given = records.Preset(
                 changeset=uid, records={f"@s{i}": r["id"] for i, r in enumerate(unit["records"])},
                 revisions={r["id"]: (r["revision"], r["n"]) for r in unit["records"]}, links=link_ids)
-            with records.preset(given):
-                if failure is not None:
-                    records.reject(conn, agent=agent, check_report=failure, reason=unit["reason"])
-                elif proposals or links:
+            used: list = []
+            try:
+                with conn.transaction(), records.preset(given):    # точка сохранения: отказ откатывает и объекты
+                    if foreign:
+                        raise _Undo(_report("cross_crystal", "a team record refers to a record outside the team "
+                                                             "crystal (publish it first)"))
+                    if wanted:
+                        code, used = _ensure_objects(conn, store, state_dir, unit["objects"],
+                                                     {(o, n) for o, n in wanted if isinstance(n, int)}, agent=agent)
+                        if code:
+                            raise _Undo(_report(code, "the files of the sources are missing or differ: send them "
+                                                      "first"))
                     if proposals:
-                        check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
-                                     provider=provider, on_semantic_error="skip", crystal=crystal)
+                        result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
+                                              provider=provider, on_semantic_error="skip", crystal=crystal)
+                        if result.state == "rejected":
+                            raise _Undo(result.report)
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
+            except _Undo as undo:
+                used = []
+                with records.preset(given):
+                    records.reject(conn, agent=agent, check_report=undo.report, reason=unit["reason"])
             out.append(_answer(conn, uid, replayed=False))
+            for path in used:                    # файл стал объектом: присланная копия больше не нужна
+                try:
+                    path.unlink()
+                except OSError:
+                    pass
     return {"format": FORMAT, "units": out}
 
 
@@ -561,6 +696,7 @@ def _links_only(conn, links: list[dict], *, agent: str, reason, crystal) -> None
     from . import records
 
     try:
-        records.commit(conn, [], links, agent=agent, reason=reason, crystal=crystal)
+        with conn.transaction():
+            records.commit(conn, [], links, agent=agent, reason=reason, crystal=crystal)
     except records.RecordError as e:
-        records.reject(conn, agent=agent, check_report=_report("record_error", str(e)), reason=reason)
+        raise _Undo(_report("record_error", str(e))) from None

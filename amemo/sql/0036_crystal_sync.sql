@@ -71,7 +71,40 @@ BEGIN
     PERFORM pg_advisory_xact_lock(7020378912966311943);           -- SYNC_LOCK: «amemo» + 7
     INSERT INTO sync_log (seq, tx, mark, kind, ref)
     VALUES (nextval('sync_seq'), pg_current_xact_id(), gen_random_uuid(), TG_ARGV[0], ref);
+    -- запись перенесли в другой кристалл (crystals.move/merge): её история раньше не отдавалась участникам, если
+    -- кристалл был не командный, — журнал получает строки всех её ревизий, связей и пунктов очереди
+    IF TG_TABLE_NAME = 'atom' AND TG_OP = 'UPDATE' AND OLD.crystal IS DISTINCT FROM NEW.crystal THEN
+        PERFORM amemo_sync_history(ARRAY[NEW.id]);
+    END IF;
     RETURN NULL;
+END $$;
+
+-- Строки журнала всей истории записей atoms (ревизии, связи из них и в них, пункты очереди, объекты источников).
+-- Вызывается под SYNC_LOCK — из amemo_sync_note и amemo_sync_backfill.
+CREATE FUNCTION amemo_sync_history(atoms uuid[]) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(7020378912966311943);
+    INSERT INTO sync_log (seq, tx, mark, kind, ref)
+    SELECT nextval('sync_seq'), pg_current_xact_id(), gen_random_uuid(), kind, ref FROM (
+        SELECT 1 AS k, 'atom' AS kind, a.id AS ref, a.id AS o FROM atom a WHERE a.id = ANY(atoms)
+        UNION ALL SELECT 2, 'object', s.object_id, s.object_id FROM source s JOIN atom_revision r
+            ON r.id = s.atom_revision_id WHERE r.atom_id = ANY(atoms)
+        UNION ALL SELECT 3, 'revision', r.id, r.id FROM atom_revision r WHERE r.atom_id = ANY(atoms)
+        UNION ALL SELECT 4, 'link', l.id, l.id FROM link l WHERE l.src_atom = ANY(atoms) OR l.dst_atom = ANY(atoms)
+        UNION ALL SELECT 5, 'review', i.id, i.id FROM review_item i WHERE i.record_id = ANY(atoms)
+    ) rows ORDER BY k, o;
+END $$;
+
+-- База, которая стала сервером команды с записями (amemo team init на непустой базе, 0036 на работающем сервере):
+-- журнал получает строки всех записей командного кристалла и людей, иначе участник, читающий с начала, их не увидел
+-- бы. Вызывают team.init и конец этой миграции.
+CREATE FUNCTION amemo_sync_backfill() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(7020378912966311943);
+    INSERT INTO sync_log (seq, tx, mark, kind, ref)
+    SELECT nextval('sync_seq'), pg_current_xact_id(), gen_random_uuid(), 'person', uid FROM person ORDER BY uid;
+    PERFORM amemo_sync_history(coalesce((SELECT array_agg(id ORDER BY id) FROM atom
+                                         WHERE crystal = amemo_main_crystal()), '{}'));
 END $$;
 
 CREATE CONSTRAINT TRIGGER atom_sync AFTER INSERT OR UPDATE ON atom
@@ -101,7 +134,7 @@ ALTER TABLE remote
     ADD COLUMN sync boolean NOT NULL DEFAULT false,
     ADD COLUMN cursor bigint NOT NULL DEFAULT 0 CHECK (cursor >= 0),
     ADD COLUMN cursor_mark uuid,
-    ADD COLUMN sync_state text CHECK (sync_state IN ('in_sync', 'offline', 'revoked', 'other_server',
+    ADD COLUMN sync_state text CHECK (sync_state IN ('in_sync', 'offline', 'revoked', 'other_server', 'detached',
                                                      'history_changed', 'format_newer', 'conflict')),
     ADD COLUMN sync_error text,
     ADD COLUMN synced_at timestamptz;
@@ -110,9 +143,13 @@ CREATE UNIQUE INDEX remote_crystal ON remote (crystal) WHERE crystal IS NOT NULL
 -- Что сервер знает: записи и связи, которые принесла порция или сервер принял от этого устройства. Командная запись
 -- не отсюда — «не отправлено»; известную серверу запись меняет только применение порции (сторож ниже).
 CREATE TABLE sync_known (
-    ref    uuid PRIMARY KEY,
-    remote uuid NOT NULL REFERENCES remote (id) ON DELETE CASCADE,
-    kind   text NOT NULL CHECK (kind IN ('atom', 'link'))
+    ref       uuid PRIMARY KEY,
+    remote    uuid NOT NULL REFERENCES remote (id) ON DELETE CASCADE,
+    kind      text NOT NULL CHECK (kind IN ('atom', 'link', 'revision')),
+    -- false — известно было до переподключения (amemo remote add после remove): сервер мог потерять это при
+    -- восстановлении; следующая порция с этим документом снова ставит true. Удаление копии не трогает того, что
+    -- сервер не подтвердил
+    confirmed boolean NOT NULL DEFAULT true
 );
 CREATE INDEX sync_known_remote ON sync_known (remote);
 
@@ -133,6 +170,37 @@ CREATE TABLE sync_outbox (
     answered_at timestamptz
 );
 CREATE INDEX sync_outbox_open ON sync_outbox (remote, created_at) WHERE state IN ('unsent', 'sent');
+
+-- Объекты (файлы, страницы, переписка) копии командного кристалла: пришедшие с сервера и заведённые для командных
+-- записей этого устройства. Командная запись ссылается только на них; push отправляет только их — личный объект с
+-- тем же содержимым (его имя, версии, черновики) не уходит никогда.
+CREATE TABLE sync_object (
+    object_id uuid PRIMARY KEY REFERENCES object (id),
+    remote    uuid NOT NULL REFERENCES remote (id) ON DELETE CASCADE,
+    origin    text NOT NULL CHECK (origin IN ('pulled', 'local'))
+);
+
+-- Документ порции, который нельзя применить (ссылка вне кристалла, нарушение ограничений): откладывается здесь
+-- целиком, обмен идёт дальше; при каждом следующем обмене отложенные пробуются снова. Число — в GET /crystals.
+CREATE TABLE sync_parked (
+    id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    remote    uuid NOT NULL REFERENCES remote (id) ON DELETE CASCADE,
+    doc       jsonb NOT NULL,
+    reason    text NOT NULL,
+    parked_at timestamptz NOT NULL DEFAULT now(),
+    attempts  integer NOT NULL DEFAULT 1
+);
+CREATE INDEX sync_parked_remote ON sync_parked (remote, id);
+
+-- Файлы копии, которые не скачались: следующая попытка — не раньше next_at (пауза растёт), остальные качаются.
+CREATE TABLE sync_fetch (
+    remote   uuid NOT NULL REFERENCES remote (id) ON DELETE CASCADE,
+    digest   text NOT NULL CHECK (digest ~ '^sha256:[0-9a-f]{64}$'),
+    attempts integer NOT NULL,
+    next_at  timestamptz NOT NULL,
+    error    text,
+    PRIMARY KEY (remote, digest)
+);
 
 -- Сторож копии: запись подключённого кристалла (и её ревизии, связи из неё, пункты очереди, журналы статуса и папок,
 -- источники) меняется только при amemo.sync = 'apply' (применение порции) или 'local' (своя запись, которой
@@ -181,6 +249,16 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the crystal ' || r.name
                 || ' is synchronised with a team server: change its records through the server';
         END IF;
+        IF r.role = 'reader' AND (TG_OP = 'INSERT' OR old_home IS DISTINCT FROM home) THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the role in the crystal ' || r.name
+                || ' is reader: a reader does not write into the team crystal';
+        END IF;
+        -- запись в единице, ушедшей без ответа: сервер, может быть, уже принял её — правка ждёт обмена
+        IF EXISTS (SELECT 1 FROM sync_outbox o WHERE o.remote = r.id AND o.state = 'sent'
+                   AND (rid = ANY(o.records) OR (TG_TABLE_NAME = 'link' AND NEW.id = ANY(o.links)))) THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the record ' || rid
+                || ' was sent and the server has not answered yet: exchange first';
+        END IF;
         IF r.sync_state = 'revoked' AND (TG_OP = 'INSERT' OR old_home IS DISTINCT FROM home) THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: access to the crystal ' || r.name
                 || ' was revoked: new records are not accepted';
@@ -212,3 +290,6 @@ CREATE TRIGGER status_log_sync_guard BEFORE INSERT ON status_log
     FOR EACH ROW EXECUTE FUNCTION amemo_sync_guard();
 CREATE TRIGGER folder_log_sync_guard BEFORE INSERT ON folder_log
     FOR EACH ROW EXECUTE FUNCTION amemo_sync_guard();
+
+-- Сервер команды, который уже работал до этой миграции: журнал начинается со всей истории командного кристалла.
+SELECT amemo_sync_backfill() WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'team');

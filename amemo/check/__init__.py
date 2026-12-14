@@ -92,6 +92,15 @@ class _Stale(Exception):
         self.item, self.base, self.current = item, base, current
 
 
+class _NoBase(Exception):
+    """Сервер команды: правка без base_revision — неизвестно, от какой ревизии она начата (последняя правка не
+    побеждает молча: спецификация синхронизации, «Расхождение»)."""
+
+    def __init__(self, item: Prepared):
+        super().__init__(item.label)
+        self.item = item
+
+
 class _Retired(Exception):
     """Запись вывели из оборота между уровнями проверки и блокировкой: правка невозможна, транзакция откатывается."""
 
@@ -139,6 +148,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
                    "(amemo_get) and repeat the edit on it", base_revision=e.base, current_revision=e.current)
+    except _NoBase as e:
+        report.add(1, "violation", "base_revision_required", e.item.label,
+                   "On a team server an edit names the revision it starts from: base_revision (the n from "
+                   "amemo_get or the record view)")
     except _Retired as e:
         report.add(1, "violation", "retired_record", e.item.label,
                    f"The record was retired (status {e.status}) during the check: restore its status first",
@@ -240,6 +253,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         row = conn.execute(f"SELECT status FROM {t} WHERE id = %s FOR NO KEY UPDATE", (p.item.record_id,)).fetchone()
         if row is None:
             raise records.RecordError(f"{p.item.label}: no such record")
+        if p.item.base_revision is None and on_stale == "diverge":
+            raise _NoBase(p.item)
         if p.item.base_revision is not None:
             now = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (p.item.record_id,)).fetchone()
             if now is None or now[0] != p.item.base_revision:

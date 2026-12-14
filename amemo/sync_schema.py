@@ -33,7 +33,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "maintenance_state": (LOCAL, None), "maintenance_run": (LOCAL, None), "run_credential": (LOCAL, None),
     "keeper_account": (LOCAL, None), "agent_chat_turn": (LOCAL, None), "activity": (LOCAL, None),
     "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
-    "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None),
+    "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
+    "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),

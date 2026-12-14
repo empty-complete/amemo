@@ -266,19 +266,29 @@ def parse_ref(ref) -> tuple[Target, uuid.UUID | None, str | None]:
     raise RecordError(f"ref {ref!r}: a reference atm:<UUID or key> or ent:<UUID or key> is required")
 
 
+# порядок поиска по ключу после кристалла ссылки и основного: сначала личные кристаллы, копии командных — последними:
+# участник, задавший своей записи придуманный id, не перехватит ключ личной записи (план синхронизации, M4)
+def _team_last(conn) -> str:
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:      # база до 0036
+        return "true"
+    return "(crystal IN (SELECT r.crystal FROM remote r WHERE r.crystal IS NOT NULL)) IS TRUE"
+
+
 def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
     objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
     текущей ревизии (atom.key): старый ключ записи не находится.
 
     Ключ уникален внутри кристалла (миграция 0036): одинаковый ключ в двух кристаллах находится сначала в кристалле
-    crystal (кристалл ссылающейся записи), затем в основном, затем — запись с наименьшим id."""
+    crystal (кристалл ссылающейся записи), затем в основном, затем в личных, затем в копиях командных кристаллов,
+    при равенстве — запись с наименьшим id."""
     _, record_id, key = parse_ref(ref)
     if record_id is not None:
         row = conn.execute("SELECT id FROM atom WHERE id = %s", (record_id,)).fetchone()
     else:
-        row = conn.execute("SELECT id FROM atom WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
-                           "crystal = amemo_main_crystal() IS TRUE DESC, id LIMIT 1", (key, crystal)).fetchone()
+        row = conn.execute(f"SELECT id FROM atom WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+                           f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
+                           (key, crystal)).fetchone()
     if row is None:
         raise RecordNotFound(f"{ref}: no such record" if record_id is not None
                              else f"{ref}: no record with the key {key}")
@@ -393,7 +403,66 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     if f"atm:{plan.record_id}" in body.get("derived_from", []):
         raise RecordError(f"{plan.label}: derived_from: an atom cannot be derived from itself")
     _check_sources(conn, body, plan.label)
+    _check_closed(conn, body, plan.crystal, plan.label)
     plan.body = body
+
+
+TEAM_PAYLOAD_MAX = 1 << 20      # байт тела записи командного кристалла: больше участник не примет (sync.PAYLOAD_MAX)
+
+
+def _closed(conn, crystal: uuid.UUID | None) -> tuple[str, uuid.UUID | None] | None:
+    """Закрыт ли кристалл записи для ссылок наружу: ("client", id подключения) — копия командного кристалла в своём
+    amemo; ("server", None) — командный (основной) кристалл сервера команды; None — личный кристалл."""
+    if conn.execute("SELECT to_regclass('sync_object')").fetchone()[0] is None:
+        return None
+    from . import crystals, team
+    home = crystal or crystals.main_id(conn)
+    row = conn.execute("SELECT id FROM remote WHERE crystal = %s", (home,)).fetchone()
+    if row is not None:
+        return "client", row[0]
+    if home == crystals.main_id(conn) and team.initialised(conn):
+        return "server", None
+    return None
+
+
+def _body_refs(body: dict) -> list[str]:
+    out = [ref for path in canon.ref_fields("atom") for _, ref in canon.values_at(body, path) if isinstance(ref, str)]
+    out += [a["object"] for a in body.get("attachments") or [] if isinstance(a, dict) and isinstance(a.get("object"), str)]
+    return out
+
+
+def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> None:
+    """Запись командного кристалла ссылается только внутрь него (спецификация синхронизации, «Связи между
+    кристаллами»): записи (about, derived_from, edition_of, проект, редакция источника) — того же кристалла; объекты
+    источников и вложений — в копии участника только объекты копии (sync_object), на сервере — не объекты, на которые
+    ссылаются записи других кристаллов. На сервере тело — не больше TEAM_PAYLOAD_MAX."""
+    scope = _closed(conn, crystal)
+    if scope is None:
+        return
+    from . import crystals
+    home = crystal or crystals.main_id(conn)
+    for ref in _body_refs(body):
+        prefix, _, rest = ref.partition(":")
+        if prefix in ("atm", "ent"):
+            row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (rest,)).fetchone()
+            if row is None or row[0] != home:
+                raise RecordError(f"{label}: cross_crystal: {ref} is not a record of this team crystal — publish it "
+                                  "into the team crystal first")
+        elif prefix == "obj":
+            if scope[0] == "client":
+                owned = conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
+                                     (rest, scope[1])).fetchone()
+                if owned is None:
+                    raise RecordError(f"{label}: {ref} is a personal file: cite the file by its path so that the team "
+                                      "crystal gets its own copy")
+            elif conn.execute(
+                    "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a "
+                    "ON a.id = r.atom_id WHERE s.object_id = %s AND a.crystal <> %s LIMIT 1", (rest, home)).fetchone():
+                raise RecordError(f"{label}: cross_crystal: {ref} is a file of another crystal of this server")
+    if scope[0] == "server":
+        import json
+        if len(json.dumps(body, ensure_ascii=False).encode()) > TEAM_PAYLOAD_MAX:
+            raise RecordError(f"{label}: the body is larger than {TEAM_PAYLOAD_MAX} bytes — members could not take it")
 
 
 def _check_sources(conn, body: dict, label: str) -> None:
@@ -579,6 +648,11 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
             raise RecordError(f"link {rel}: {src_kind} → {dst_kind} is not allowed (allowed: {', '.join(pairs)})")
         if src == dst:
             raise RecordError(f"link {rel}: a record cannot point to itself")
+        homes = conn.execute("SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id = %s::uuid DESC",
+                             ([src, dst], src)).fetchall()
+        if len(homes) == 2 and homes[0][0] != homes[1][0] and _closed(conn, homes[0][0]) is not None:
+            raise RecordError(f"link {rel}: cross_crystal: a record of a team crystal cannot link to a record of "
+                              "another crystal — publish it into the team crystal first")
     except RecordError as e:
         raise RecordError(f"{label}: {e}") from e
     ends = [(src, dst)] + ([(dst, src)] if concept[0].get("symmetric") else [])

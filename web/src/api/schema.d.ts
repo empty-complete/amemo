@@ -2307,7 +2307,7 @@ export interface components {
             /** @description Synchronisation is on: the records of the crystal are in this base and follow the server */
             sync: boolean;
             /** @enum {string|null} */
-            state: "in_sync" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | null;
+            state: "in_sync" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | null;
             error: string | null;
             /** @description Records written here that the server does not have yet */
             unsent: number;
@@ -2315,6 +2315,8 @@ export interface components {
             rejected: number;
             /** @description Records with an open divergence item */
             diverged: number;
+            /** @description Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried at every exchange */
+            parked: number;
             /** Format: date-time */
             synced_at: string | null;
         };

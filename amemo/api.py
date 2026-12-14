@@ -2116,7 +2116,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent)
             _catch_up(conn, remote, store)
             return result
-        with sync.local_writes(conn):
+        with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True)
     if client_key is None:

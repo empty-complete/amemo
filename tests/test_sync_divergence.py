@@ -75,7 +75,9 @@ def test_declining_keeps_the_server_version_and_the_declined_text(diverged, worl
     assert labels(kb, record_id)[3] == ("Правка администратора", "declined")
 
 
-def test_a_later_edit_does_not_close_the_divergence_and_taking_it_writes_on_top(diverged, world, kb):
+def test_a_later_edit_does_not_close_the_divergence_and_taking_it_does_not_overwrite_it(diverged, world, kb):
+    """После расхождения вышла ещё одна правка (n=4): «принять» расходящуюся (n=3) не пишет её поверх n=4 молча —
+    её тело встаёт новой ждущей ревизией с новым пунктом divergence (решение после проверки, M3)."""
     record_id = diverged["record_id"]
     edit(diverged["client"], world, "member", record_id, 2, "Ещё правка участника")
     assert current(kb, record_id) == 4
@@ -83,8 +85,17 @@ def test_a_later_edit_does_not_close_the_divergence_and_taking_it_writes_on_top(
     assert state == "queued"
     resolve(diverged, world, "confirmed")
     texts = labels(kb, record_id)
-    assert current(kb, record_id) == 5 and texts[5][0] == "Правка администратора"
-    assert texts[3] == ("Правка администратора", "accepted") and texts[4][0] == "Ещё правка участника"
+    assert current(kb, record_id) == 4 and texts[4][0] == "Ещё правка участника"
+    assert texts[5] == ("Правка администратора", "pending") and texts[3] == ("Правка администратора", "accepted")
+    again = kb.execute("SELECT details FROM review_item WHERE record_id = %s AND reason = 'divergence' "
+                       "AND state = 'queued'", (record_id,)).fetchone()[0]
+    assert (again["base_revision"], again["current_revision"]) == (2, 4)
+
+
+def test_taking_a_divergent_edit_right_after_it_writes_on_top(diverged, world, kb):
+    """Текущая — та, от которой правка разошлась: принятие делает правку текущей (n=3 > текущей 2)."""
+    resolve(diverged, world, "confirmed")
+    assert current(kb, diverged["record_id"]) == 3
 
 
 def test_a_reader_does_not_resolve(diverged, world):

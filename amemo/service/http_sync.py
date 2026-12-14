@@ -93,17 +93,30 @@ async def sync_object(request: Request) -> FileResponse:
 
 
 async def sync_upload(request: Request) -> JSONResponse:
+    """Файл участника для push: потоком во временный файл (в памяти — только текущий кусок), с пределом размера;
+    затем сверка sha256. Присланное и не взятое push удаляется через сутки (sync_docs.sweep_uploads)."""
     _team(request)
     digest = request.path_params["digest"]
+    if not DIGEST.fullmatch(digest):
+        raise problems.Problem(400, "bad_request", "digest: sha256:<64 hex> is required")
     state_dir = request.app.state.settings.state
-    chunks = []
-    async for chunk in _stream(request, total=PUSH_TOTAL):
-        chunks.append(chunk)
-        if sum(len(c) for c in chunks) > sync_docs.UPLOAD_MAX:
-            raise problems.Problem(413, "too_large", f"the file is larger than {sync_docs.UPLOAD_MAX} bytes")
     from starlette.concurrency import run_in_threadpool
+    out, tmp = await run_in_threadpool(sync_docs.stage_open, state_dir, digest)
+    size = 0
     try:
-        await run_in_threadpool(sync_docs.stage_upload, state_dir, digest, chunks)
+        with out:
+            async for chunk in _stream(request, total=PUSH_TOTAL):
+                size += len(chunk)
+                if size > sync_docs.UPLOAD_MAX:
+                    raise problems.Problem(413, "too_large", f"the file is larger than {sync_docs.UPLOAD_MAX} bytes")
+                out.write(chunk)
+    except BaseException:
+        import os
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    try:
+        await run_in_threadpool(sync_docs.stage_finish, state_dir, digest, tmp)
     except sync_docs.SyncError as e:
         raise _problem(e) from None
     return JSONResponse({"digest": digest, "stored": True})

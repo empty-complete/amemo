@@ -38,7 +38,7 @@ class AppTransport(sync.Transport):
         self.calls.append((method, path))
         if self.drop_answer and method in ("POST", "PUT") and path.endswith("/sync/push"):
             self.drop_answer -= 1
-            raise sync.TransportError("the answer was lost")
+            raise sync.TransportError("the answer was lost", sent=True)
         answer = sync.Answer(response.status_code, response.content, response.headers.get("content-type", ""))
         return self.rewrite(method, path, answer) if self.rewrite else answer
 
@@ -53,6 +53,7 @@ class Member:
     name: str = "team"
     crystal: object = None
     personal: object = None
+    docs: object = None
     extra: dict = field(default_factory=dict)
 
     def write(self, *payloads, links=None, crystal="team", records=None):
@@ -63,7 +64,7 @@ class Member:
             proposals.append({"target": "atom", "record_id": str(record_id), "base_revision": base,
                               "payload": payload})
         target = self.crystal if crystal == "team" else crystal
-        return api.submit(self.conn, self.store, None, agent=self.agent, proposals=proposals, links=links,
+        return api.submit(self.conn, self.store, self.docs, agent=self.agent, proposals=proposals, links=links,
                           crystal=str(target) if target else None)
 
     def exchange(self):
@@ -87,7 +88,9 @@ def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") 
                  (uuid7(), joined["token"], joined["token_id"], crystal["id"], crystal["name"], role,
                   joined["member"]["uid"]))
     transport = AppTransport(http, joined["token"])
-    member = Member(conn, ObjectStore(tmp_path / f"objects-{who}"), transport, agent, me["uid"],
+    docs = tmp_path / f"docs-{who}"
+    docs.mkdir(parents=True, exist_ok=True)
+    member = Member(conn, ObjectStore(tmp_path / f"objects-{who}"), transport, agent, me["uid"], docs=docs,
                     extra={"token_id": joined["token_id"]})
     sync.enable(conn, "team", transport, store=member.store)
     member.crystal = sync.get(conn, "team").crystal
@@ -119,7 +122,7 @@ def snapshot(conn) -> dict:
     out = {}
     for table in ("atom", "atom_revision", "changeset", "link", "status_log", "folder_log", "review_item",
                   "verification", "source", "object", "object_version", "person", "agent", "sync_known",
-                  "atom_about", "revision_verbatim", "folder"):
+                  "atom_about", "revision_verbatim", "folder", "sync_object"):
         rows = conn.execute(f"SELECT to_jsonb(t)::text FROM {table} t ORDER BY 1").fetchall()
         out[table] = [r[0] for r in rows]
     return out

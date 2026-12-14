@@ -140,8 +140,10 @@ def by_key(conn: psycopg.Connection, target: Target, key: str, crystal=None) -> 
     """Ключ → каноническая ссылка atm:<UUID> или None. Ключ уникален внутри кристалла (0036): сначала crystal,
     затем основной кристалл, затем наименьший id — как records.resolve."""
     target = as_target(target)
+    from .records import _team_last
     row = conn.execute(f"SELECT id FROM {target} WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
-                       "crystal = amemo_main_crystal() IS TRUE DESC, id LIMIT 1", (key, crystal)).fetchone()
+                       f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
+                       (key, crystal)).fetchone()
     return f"{PREFIX[target]}:{row[0]}" if row else None
 
 

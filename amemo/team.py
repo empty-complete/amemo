@@ -175,6 +175,9 @@ def init(conn: psycopg.Connection, *, days: int | None = None) -> dict:
             conn.execute("INSERT INTO meta (key, value) VALUES ('team', %s)",
                          (Jsonb({"since": datetime.now(timezone.utc).isoformat(timespec="seconds")}),))
             _log(conn, "team_init")
+            # записи, которые уже были в базе, — в журнал синхронизации (0036): участник читает его с начала
+            if conn.execute("SELECT to_regproc('amemo_sync_backfill')").fetchone()[0] is not None:
+                conn.execute("SELECT amemo_sync_backfill()")
         now = state(conn)
         if now["admins"] or now["admin_invitations"]:
             return {**now, "created": False}

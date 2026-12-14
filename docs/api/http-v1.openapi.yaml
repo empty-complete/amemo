@@ -2544,17 +2544,18 @@ components:
 
     CrystalRemote:
       type: object
-      required: [name, url, role, sync, state, error, unsent, rejected, diverged, synced_at]
+      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, synced_at]
       properties:
         name: { type: string }
         url: { type: string }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
         sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
-        state: { type: [string, "null"], enum: [in_sync, offline, revoked, other_server, history_changed, format_newer, conflict, null] }
+        state: { type: [string, "null"], enum: [in_sync, offline, revoked, other_server, history_changed, format_newer, conflict, detached, null] }
         error: { type: [string, "null"] }
         unsent: { type: integer, description: "Records written here that the server does not have yet" }
         rejected: { type: integer, description: "Unsent records the server refused, with the reason in the outbox" }
         diverged: { type: integer, description: "Records with an open divergence item" }
+        parked: { type: integer, description: "Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried at every exchange" }
         synced_at: { type: [string, "null"], format: date-time }
 
     CrystalList:

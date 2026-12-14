@@ -66,12 +66,16 @@ def test_a_failure_inside_a_batch_rolls_back_rows_and_cursor(two):
     remote = sync.get(b.conn, "team")
     batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     revision = next(d for d in batch["documents"] if d["type"] == "revision")
-    batch["documents"].append({**revision, "id": str(uuid7())})            # тот же номер ревизии другим id
-    before = snapshot(b.conn)
-    with pytest.raises(sync.SyncError):
-        sync.apply_batch(b.conn, remote, batch)
-    assert snapshot(b.conn) == before
-    assert sync.get(b.conn, "team").cursor == remote.cursor
+    bad = {**revision, "id": str(uuid7())}                                  # тот же номер ревизии другим id
+    batch["documents"].append(bad)
+    sync.apply_batch(b.conn, remote, batch)
+    # документ, который нельзя применить, отложен целиком; остальное применено; отметка сдвинута
+    parked = b.conn.execute("SELECT doc->>'id', reason FROM sync_parked").fetchall()
+    assert [p[0] for p in parked] == [bad["id"]] and "another revision" in parked[0][1]
+    assert b.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (revision["id"],)).fetchone()
+    assert b.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (bad["id"],)).fetchone() is None
+    assert sync.get(b.conn, "team").cursor == batch["next"]
+    assert sync.summary(b.conn, b.crystal)["parked"] == 1
 
 
 def test_push_answer_lost_then_resent_is_replayed(two):
@@ -198,11 +202,11 @@ def test_a_pulled_document_for_a_personal_record_is_refused(two):
     batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     record = next(d for d in batch["documents"] if d["type"] == "record")
     batch["documents"].append({**record, "id": str(personal), "status": "rejected", "status_log": []})
-    before = snapshot(b.conn)
-    with pytest.raises(sync.SyncError):
-        sync.apply_batch(b.conn, remote, batch)
-    assert snapshot(b.conn) == before
-    assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (personal,)).fetchone()[0] == "verified"
+    sync.apply_batch(b.conn, remote, batch)
+    assert b.conn.execute("SELECT status, crystal::text FROM atom WHERE id = %s", (personal,)).fetchone() == \
+        ("verified", b.personal)
+    assert b.conn.execute("SELECT count(*) FROM sync_parked WHERE doc->>'id' = %s", (str(personal),)).fetchone()[0] == 1
+    assert b.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (personal,)).fetchone() is None
 
 
 def test_a_body_that_does_not_match_its_hash_is_refused(two):
@@ -213,8 +217,9 @@ def test_a_body_that_does_not_match_its_hash_is_refused(two):
     batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     revision = next(d for d in batch["documents"] if d["type"] == "revision")
     revision["payload"] = {**revision["payload"], "label": {"ru": "Подменённая"}}
-    with pytest.raises(sync.SyncError):
-        sync.apply_batch(b.conn, remote, batch)
+    sync.apply_batch(b.conn, remote, batch)
+    assert b.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (revision["id"],)).fetchone() is None
+    assert b.conn.execute("SELECT reason FROM sync_parked").fetchone()[0].endswith("does not match its content hash")
 
 
 # --- состояние связи ---
@@ -365,6 +370,7 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
                    (oid,))
     b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                    "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
+    b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'pulled' FROM remote", (oid,))
     with sync.applying(b.conn):
         made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
             {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "file"}]})], agent=b.agent,
@@ -375,3 +381,7 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
     from amemo.ocfl_store import StoreError
     with pytest.raises(StoreError):
         b.store.content(oid, 1)
+    attempts = b.conn.execute("SELECT attempts FROM sync_fetch WHERE digest = %s", (digest,)).fetchone()
+    assert attempts == (1,)
+    assert sync.fetch_files(b.conn, sync.get(b.conn, "team"), b.transport, b.store) == 0     # пауза: не качает
+    assert b.conn.execute("SELECT attempts FROM sync_fetch WHERE digest = %s", (digest,)).fetchone() == (1,)

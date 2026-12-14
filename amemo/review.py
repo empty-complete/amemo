@@ -410,7 +410,7 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         # оба текста остаются в истории. Объединённый текст пишут новой ревизией, затем отклоняют пункт
         if _review_state(conn, t, revision_id) == "pending":
             if outcome == "confirmed":
-                _take_divergent(conn, t, record_id, revision_id, agent=agent)
+                new += _take_divergent(conn, t, record_id, revision_id, agent=agent, item=item, at=at)
             else:
                 records.decide(conn, t, revision_id, False, agent=agent)
             final = True
@@ -442,16 +442,31 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
     return {"verification_id": verification_id, "status": status, "queued": new}
 
 
-def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, *, agent: str) -> None:
-    """Принять расходящуюся правку. Если после неё вышла другая ревизия (номер ждущей меньше текущего), принятие не
-    сделало бы её текущей: тело правки сначала пишется новой ревизией поверх (checkpoint), затем ждущая
-    принимается — так текущей становится текст правки, а ни одна ревизия не переписана."""
+def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, *, agent: str, item: dict,
+                    at: datetime) -> list[dict]:
+    """Принять расходящуюся правку. Её номер больше текущего — она становится текущей. Иначе после неё вышла другая
+    ревизия: если это та самая, с которой правка разошлась (details.current_revision), тело правки пишется новой
+    ревизией поверх и ждущая принимается; если с тех пор вышла ещё одна правка, её текст не переписывается молча —
+    тело принятой правки встаёт новой ждущей ревизией с новым пунктом divergence. Вернуть новые пункты."""
     n = conn.execute(f"SELECT n, payload FROM {t}_revision WHERE id = %s", (revision_id,)).fetchone()
     current = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
+    added: list[dict] = []
     if current is not None and n[0] < current[0]:
-        records.commit(conn, [records.Item(t, n[1], record_id, checkpoint=True)], agent=agent,
-                       reason=f"divergence: the edit of revision {n[0]} is taken")
+        seen = (item.get("details") or {}).get("current_revision")
+        if seen is not None and seen != current[0]:
+            made = records.commit(conn, [records.Item(t, n[1], record_id, review_state="pending", checkpoint=True)],
+                                  agent=agent, reason=f"divergence: the edit of revision {n[0]} is taken again after "
+                                                      f"revision {current[0]}")
+            rev = made.revisions[0]
+            again = insert_item(conn, t, record_id, rev.revision_id, "divergence", changeset_id=made.changeset_id,
+                                details={"base_revision": seen, "current_revision": current[0]}, agent=agent, at=at)
+            if again is not None:
+                added.append(again)
+        else:
+            records.commit(conn, [records.Item(t, n[1], record_id, checkpoint=True)], agent=agent,
+                           reason=f"divergence: the edit of revision {n[0]} is taken")
     records.decide(conn, t, revision_id, True, agent=agent)
+    return added
 
 
 # --- ручная постановка и список ---
