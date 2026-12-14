@@ -10,6 +10,9 @@
 агент токена, если это модель, иначе AMEMO_MODEL_AGENT; person: и прочее в заголовке — 400, а заголовок, который
 спорит с агентом-моделью токена, — 403. У stdio агент — из --agent model:… или окружения агента (amemo/cli).
 Токен только для чтения пускается в /mcp, но инструменты записи ему отвечают ошибкой read_only.
+Сервер команды: X-Amemo-Agent задаёт модель участника (без него — AMEMO_MODEL_AGENT), владелец вызова — человек
+участника; какой инструмент кому доступен, решает таблица access.TOOLS (_Server.call_tool, до инструмента): нет
+строки — отказ, читатель не пишет.
 
 Задача сессии (usefulness.session_activity): у stdio — одна на процесс, у /mcp — на сессию SDK (Mcp-Session-Id).
 Клиент протокола 2026-07-28 и новее сессий не открывает: его задача — на вход (токен или локальная служба) и агента,
@@ -228,6 +231,9 @@ class _Server(MCPServer):
     форме, что прочие ошибки (failure: problem+json bad_request), а не голым текстом SDK."""
 
     async def call_tool(self, name, arguments, context=None):
+        refusal = _team_refusal(name, context)
+        if refusal is not None:
+            return failure(_Refused(refusal.status, refusal.code, refusal.detail))
         try:
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError:
@@ -241,6 +247,18 @@ class _Server(MCPServer):
             if cause is None and self._tool_manager.get_tool(name) is None:
                 return failure(api.BadRequest(f"no tool {name!r}: there are {', '.join(TOOLS)}"))
             raise
+
+
+def _team_refusal(name: str, context):
+    """Режим команды: решение таблицы access.TOOLS для этого инструмента и входа запроса /mcp; иначе None."""
+    from . import access
+
+    request = getattr(getattr(context, "request_context", None), "request", None)
+    state = getattr(request, "scope", {}).get("state") if request is not None else None
+    if not state or state.get("team") is None:
+        return None
+    model = state.get("mcp_agent") != state["team"].agent
+    return access.tool_refusal(name, state["team"], model=model)
 
 
 @contextlib.contextmanager
@@ -844,7 +862,7 @@ class ServiceRuntime(Runtime):
             raise _Refused(500, "internal", "an MCP request without an agent")
         can_write = bool(state.get("can_write"))
         run = state.get("run_principal")
-        owner = None if state.get("token") else self.settings.agent       # как app.owner у HTTP
+        owner = state.get("owner")                 # как app.owner у HTTP: его решил session.Guard
         sid = request.headers.get(SESSION_HEADER)
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
             return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner)
@@ -880,9 +898,10 @@ class HttpMcp:
             yield
 
     def agent(self, scope: Scope) -> str | problems.Problem:
-        """Агент /mcp: X-Amemo-Agent (только model:), иначе агент-модель токена, иначе AMEMO_MODEL_AGENT."""
+        """Агент /mcp: X-Amemo-Agent (только model:), иначе агент-модель токена, иначе AMEMO_MODEL_AGENT. На сервере
+        команды токен принадлежит человеку: агент — модель из заголовка или AMEMO_MODEL_AGENT."""
         state = scope.get("state") or {}
-        token_agent = state.get("agent") if state.get("token") else None
+        token_agent = state.get("agent") if state.get("token") and state.get("team") is None else None
         token_model = token_agent if token_agent and token_agent.startswith("model:") else None
         header = Headers(scope=scope).get(AGENT_HEADER)
         if header is None:

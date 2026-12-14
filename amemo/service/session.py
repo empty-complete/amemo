@@ -20,6 +20,19 @@
   /ui/…; запросы интерфейса к API — по токену, как у всех). Токен только для чтения может экспортировать подборку,
   проверить загрузку и сделать пробный импорт (READ_ONLY_POSTS); настоящий импорт — 403 read_only в обработчике.
 
+Сервер команды (amemo team init, amemo/team.py): app.state.team — режим включён. Тогда файл токенов не читается, а
+решение о каждом запросе принимает amemo/service/access.py: маршрут ищется так же, как его найдёт маршрутизатор, его
+строка таблицы называет наименьшую роль; без строки — отказ. Без входа — только строки NONE (/health, статика, /join
+и POST /api/v1/join — с ограничением частоты попыток). Остальное — Bearer-токен участника (team.authenticate при
+каждом запросе, без кэша: отзыв и исключение действуют на следующий запрос); отказ во входе считается по адресу
+клиента (access.client_address), после порога — 429 с Retry-After. Агент запроса — человек участника или, с
+X-Amemo-Agent: model:…, его модель; владелец вызова (owner, amemo.identity) — всегда человек участника. Host и
+Origin — по public_url (и AMEMO_UI_ORIGINS). Ключи прогонов обслуживания в режиме команды не принимаются: обслуживание
+выключено. Токен, код приглашения и заголовок Authorization в журнал службы не пишутся.
+
+Служба без режима команды раз в TEAM_PROBE секунд сверяет базу: если тем временем выполнили amemo team init, она
+отвечает 503 team_restart, пока её не перезапустят (файл токенов после init не действует).
+
 Cookie выдаёт обработчик вызовом grant(request) — GET /api/v1/session и /ui/index.html, — если запрос пришёл со своей
 страницы (Sec-Fetch-Site: same-origin) или с источника из AMEMO_UI_ORIGINS. Сама выдача — здесь, в заголовке ответа:
 секрет не выходит из промежуточного слоя. Записи GET-ом служба не делает, поэтому проверки записи — по методу.
@@ -37,7 +50,8 @@ from starlette.requests import HTTPConnection, Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .. import settings as settings_
-from . import problems
+from .. import team as team_
+from . import access, problems
 
 COOKIE = "amemo_session"
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -67,7 +81,12 @@ RUN_ROUTES = (("POST", re.compile(r"/mcp")), ("GET", re.compile(r"/mcp")), ("DEL
 
 def run_route(method: str, path: str) -> bool:
     return any(m == method and pattern.fullmatch(path) for m, pattern in RUN_ROUTES)
+
+
 RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call__; never in request.state
+TEAM_SECRET = "amemo.team_secret"        # то же для токена участника: между _refusal и _team_principal
+AGENT_HEADER = "x-amemo-agent"
+TEAM_PROBE = 5.0                         # с между сверками «не включили ли режим команды» у службы без него
 
 
 def _bracketed(host: str) -> str:
@@ -104,8 +123,8 @@ def grant(request: Request) -> bool:
 
 
 def owner(request: Request) -> str:
-    """Чьи подборки и загрузки (AMEMO_STATE): в общей службе — токена (у двух токенов одного агента — свои), в
-    локальной — агента запроса (человек с cookie и модель без неё не видят чужого)."""
+    """Чьи подборки и загрузки (AMEMO_STATE): в общей службе и на сервере команды — токена (у двух токенов одного
+    агента — свои), в локальной — агента запроса (человек с cookie и модель без неё не видят чужого)."""
     token = getattr(request.state, "token", None)
     return f"token:{token}" if token else f"agent:{request.state.agent}"
 
@@ -113,14 +132,15 @@ def owner(request: Request) -> str:
 class Guard:
     """Промежуточный слой: защита Host/Origin/тела записи, затем агент запроса в scope["state"]."""
 
-    def __init__(self, app: ASGIApp, *, settings: settings_.Settings, secret: str,
-                 tokens: tuple[settings_.Token, ...] | None) -> None:
+    def __init__(self, app: ASGIApp, *, settings: settings_.Settings, secret: str) -> None:
         self.app = app
         self.settings = settings
         self.secret = secret
-        self.tokens = tokens
-        self.hosts = allowed_hosts(settings.host, settings.allowed_hosts)
+        public = urlsplit(settings.public_url).hostname if settings.public_url else None
+        self.hosts = allowed_hosts(settings.host, settings.allowed_hosts + ((public,) if public else ()))
         self.origins = frozenset(settings.ui_origins)
+        self.public_origin = settings.public_url
+        self.trusted = access.networks(settings.trusted_proxies)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":          # веб-сокетов у службы нет: рукопожатие отклоняется сразу
@@ -129,9 +149,17 @@ class Guard:
         if scope["type"] != "http":               # lifespan
             await self.app(scope, receive, send)
             return
-        refusal = self._refusal(scope)
+        app_state = getattr(scope.get("app"), "state", None)
+        team = bool(getattr(app_state, "team", False))
+        if not team and app_state is not None and await _team_switched(app_state):
+            refusal = problems.response(503, "team_restart", "team mode was initialised (amemo team init): restart "
+                                        "the service — the tokens file no longer applies")
+        else:
+            refusal = self._refusal(scope, team=team, tokens=getattr(app_state, "tokens", None))
         if refusal is None and RUN_SECRET in scope:
             refusal = await self._run_principal(scope)
+        if refusal is None and team:
+            refusal = await self._team_principal(scope)
         if refusal is not None:
             await refusal(scope, receive, send)
             return
@@ -145,8 +173,9 @@ class Guard:
 
         await self.app(scope, receive, send_with_cookie)
 
-    def _refusal(self, scope: Scope):
-        """Ответ-отказ или None; при None агент запроса уже записан в scope["state"]."""
+    def _refusal(self, scope: Scope, *, team: bool = False, tokens: tuple[settings_.Token, ...] | None = None):
+        """Ответ-отказ или None; при None агент запроса уже записан в scope["state"] (в режиме команды — после
+        _team_principal)."""
         headers = Headers(scope=scope)
         method, path = scope["method"], scope["path"]
         host = headers.get("host")
@@ -154,7 +183,7 @@ class Guard:
             return problems.response(421, "bad_host", f"the service does not answer to the address {host!r}: allowed "
                                      f"are {', '.join(sorted(self.hosts))} (a guard against DNS rebinding)")
         origin = headers.get("origin")
-        if origin is not None and not self._own_origin(origin, scope, host):
+        if origin is not None and not self._own_origin(origin, scope, host, team=team):
             return problems.response(403, "bad_origin", f"a request from the page {origin!r}: the service accepts "
                                      f"only its own origin and AMEMO_UI_ORIGINS")
         site = headers.get("sec-fetch-site", "").strip().lower()
@@ -181,35 +210,92 @@ class Guard:
                                          "writing accepts only application/json, not "
                                          f"{media or 'a body without a type'}")
         state = scope.setdefault("state", {})
-        state["run_principal"] = None
+        state.update(run_principal=None, team=None, role=None)
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip()
+        if team:
+            state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None, owner=None)
+            scope[TEAM_SECRET] = bearer if scheme.lower() == "bearer" else ""
+            return None
         if scheme.lower() == "bearer" and bearer.startswith(RUN_PREFIX):
             if not run_route(method, path):
                 return problems.response(403, "forbidden", "a maintenance run credential reaches only /mcp and "
                                          "the link maintenance routes")
-            state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None)
+            state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None, owner=None)
             scope[RUN_SECRET] = bearer
             return None
-        if self.tokens is not None:
+        if tokens is not None:
             if path in PUBLIC or (method not in WRITE_METHODS and _ui_path(path)):
-                state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None)
+                state.update(agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None,
+                             owner=None)
                 return None
             scheme, _, token = headers.get("authorization", "").partition(" ")
-            entry = settings_.match_token(self.tokens, token.strip()) if scheme.lower() == "bearer" and token else None
+            entry = settings_.match_token(tokens, token.strip()) if scheme.lower() == "bearer" and token else None
             if entry is None:
                 detail = ("sign-in is required: the header Authorization: Bearer <token>" if not token
                           else "the token did not match")
                 return problems.response(401, "auth_required", detail, headers={"WWW-Authenticate": "Bearer"})
             if method in WRITE_METHODS and not entry.write and path not in READ_ONLY_POSTS and path != MCP:
                 return problems.response(403, "read_only", f"the token of {entry.agent} is read-only")
-            state.update(agent=entry.agent, can_write=entry.write, grant_agent=None, token=entry.hash)
+            state.update(agent=entry.agent, can_write=entry.write, grant_agent=None, token=entry.hash, owner=None)
             return None
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
-                     grant_agent=self.settings.agent if own_page else None, token=None)
+                     grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent)
+        return None
+
+    async def _team_principal(self, scope: Scope):
+        """Режим команды: строка таблицы маршрута, частота, вход по токену участника и решение access.decide."""
+        secret = scope.pop(TEAM_SECRET, "")
+        app = scope["app"]
+        state = scope["state"]
+        limits: access.Limits = app.state.limits
+        key, params = access.route_of(app, scope)
+        if key is None:                    # ни один маршрут не совпал: ответит маршрутизатор (404 или 405)
+            return None
+        rule = access.http_rule(key)
+        address = access.client_address(scope, self.trusted)
+        state["address"] = address
+        what = f"{key[0]} {key[1]}"
+        if rule is not None and rule.role == access.NONE:
+            if key == JOIN:
+                wait = limits.join.blocked(address)
+                if wait is not None:
+                    return _too_many(wait, "too many attempts to accept an invitation from this address")
+                limits.join.hit(address)
+            return None
+        wait = limits.auth.blocked(address)
+        if wait is not None:
+            return _too_many(wait, "too many failed sign-ins from this address")
+        principal = None
+        if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:
+            principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
+        if principal is None:
+            # отказом во входе считается предъявленный неверный токен; запрос без токена (интерфейс до входа) —
+            # нет: иначе страница, открытая до входа, сама исчерпала бы порог своего адреса
+            if secret:
+                limits.auth.hit(address)
+                await anyio.to_thread.run_sync(_refused, app, address, key)
+            detail = ("sign-in is required: the header Authorization: Bearer <token>" if not secret
+                      else "the token is not valid")
+            return problems.response(401, "auth_required", detail, headers={"WWW-Authenticate": "Bearer"})
+        model = None
+        header = Headers(scope=scope).get(AGENT_HEADER)
+        if header is not None and key[1] != MCP:          # /mcp: агента модели задаёт HttpMcp
+            model = header.strip()
+            if not settings_.MODEL.fullmatch(model):
+                return problems.response(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: model:<name> is required "
+                                         "(lowercase Latin letters, digits, «_.-»)")
+        refusal = access.decide(rule, principal, model=model is not None, what=what)
+        if refusal is None and rule.scope == "own_changeset":
+            refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
+        if refusal is not None:
+            return problems.response(refusal.status, refusal.code, refusal.detail)
+        state.update(agent=model or principal.agent, can_write=access.ROLE[principal.role] >= access.MEMBER,
+                     grant_agent=None, token=f"team:{principal.token_id}", owner=principal.agent, team=principal,
+                     role=principal.role)
         return None
 
     async def _run_principal(self, scope: Scope):
@@ -224,9 +310,47 @@ class Guard:
                               token=f"run:{principal.run_id}")
         return None
 
-    def _own_origin(self, origin: str, scope: Scope, host: str) -> bool:
+    def _own_origin(self, origin: str, scope: Scope, host: str, *, team: bool = False) -> bool:
         value = _origin(origin)
-        return value in self.origins or value == f"{scope['scheme']}://{host.strip().lower()}"
+        if value in self.origins or (self.public_origin is not None and value == self.public_origin):
+            return True
+        # сервер команды за прокси: свой источник — только public_url (схема запроса у службы — http прокси)
+        return not team and value == f"{scope['scheme']}://{host.strip().lower()}"
+
+
+JOIN = ("POST", "/api/v1/join")
+
+
+def _too_many(wait: int, detail: str):
+    return problems.response(429, "too_many_requests", f"{detail}: try again in {wait} s",
+                             headers={"Retry-After": str(wait)})
+
+
+def _authenticate(app, secret: str):
+    with app.state.pool.connection() as conn:
+        return team_.authenticate(conn, secret)
+
+
+def _refused(app, address: str, key) -> None:
+    """Отказ во входе — в журнал доступа (адрес и маршрут, без токена); сбой записи не меняет ответ."""
+    try:
+        with app.state.pool.connection() as conn:
+            team_.log_refusal(conn, "sign_in_refused", address=address, detail={"route": f"{key[0]} {key[1]}"})
+    except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
+        pass
+
+
+def _own_changeset(app, principal, changeset_id):
+    with app.state.pool.connection() as conn:
+        return access.own_changeset(conn, principal, changeset_id)
+
+
+async def _team_switched(app_state) -> bool:
+    """Служба без режима команды: не включили ли его в базе (amemo team init) — не чаще раза в TEAM_PROBE с."""
+    probe = getattr(app_state, "team_probe", None)
+    if probe is None:
+        return False
+    return await probe()
 
 
 def _resolve_run(app, secret: str):

@@ -1,0 +1,303 @@
+"""Кто что может на сервере команды (спецификация 2026-12-13-amemo-team-crystal-service-design, таблица ролей) —
+единственное место, где решаются права в режиме команды.
+
+HTTP — таблица HTTP: (метод, шаблон пути маршрута Starlette) → Rule; MCP — таблица TOOLS: имя инструмента → Rule.
+Rule.role — наименьшая роль: NONE (без входа), READER, MEMBER, ADMIN или OFF (выключено для всех, Rule.why — почему).
+Запрет по умолчанию: маршрут или инструмент, которого нет в таблице, отвергается (session.Guard, mcp._Server);
+tests/test_team_access.py перечисляет настоящие маршруты и инструменты приложения и падает, если у кого-то нет строки.
+
+Rule.person — только сам человек: запрос с X-Amemo-Agent (его модель) получает 403 (управление командой и
+действия администратора — не дело модели). Rule.scope — проверка по данным: own_changeset (участник отменяет только
+свой пакет — changeset.person — он сам; администратор — любой). Решения, которым нужно тело запроса (приглашение
+устройства, отзыв токена, все токены), — may_invite, may_revoke, may_see_all здесь же; обработчики их только зовут.
+
+Адрес клиента — client_address: прямой собеседник, а если это доверенный прокси (Settings.trusted_proxies) — правый
+адрес X-Forwarded-For (его дописал прокси). Ограничение частоты — Limiter: отказы во входе и попытки принять
+приглашение по адресу; после порога — 429 с Retry-After до конца окна. Состояние — в памяти процесса.
+"""
+from __future__ import annotations
+
+import collections
+import ipaddress
+import math
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+
+from starlette.datastructures import Headers
+from starlette.routing import Match
+
+from .. import team
+
+NONE, READER, MEMBER, ADMIN, OFF = 0, 1, 2, 3, 99
+ROLE = {"reader": READER, "member": MEMBER, "admin": ADMIN}
+NAMES = {NONE: "none", READER: "reader", MEMBER: "member", ADMIN: "admin", OFF: "off"}
+
+CATALYST = ("Catalyst is off on a team server: its chat accounts, provider keys, agent runs and maintenance passes "
+            "would bill one shared account and keep provider keys on the server (spec decision 3)")
+OWNER = ("an owner-only feature of a personal crystal (splits, groups, kind overrides, enrichment review, link "
+         "withdrawal): a team server has no owner, and the role table does not give it to anyone")
+DEVICE = "drafts and dictation belong to the device of a local service, not to a team server"
+RUNS = ("one-run maintenance credentials exist only while maintenance runs, and maintenance is off on a team server "
+        "(link review history belongs to Catalyst)")
+HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
+
+
+@dataclass(frozen=True)
+class Rule:
+    role: int
+    person: bool = False            # только сам человек, без X-Amemo-Agent
+    scope: str | None = None        # own_changeset
+    why: str | None = None          # у OFF — почему выключено
+
+
+def _r(role: int, **kw) -> Rule:
+    return Rule(role, **kw)
+
+
+R, M, A = _r(READER), _r(MEMBER), _r(ADMIN, person=True)
+PUBLIC = _r(NONE)
+CAT, OWN, DEV, RUN = _r(OFF, why=CATALYST), _r(OFF, why=OWNER), _r(OFF, why=DEVICE), _r(OFF, why=RUNS)
+V = "/api/v1"
+
+HTTP: dict[tuple[str, str], Rule] = {
+    # без входа: живость, статика интерфейса, страница и API приглашения
+    ("GET", "/health"): PUBLIC, ("GET", "/"): PUBLIC, ("GET", "/ui"): PUBLIC, ("GET", "/ui/{path:path}"): PUBLIC,
+    ("GET", "/join"): PUBLIC, ("POST", f"{V}/join"): PUBLIC,
+    # читать, искать, карта и история
+    ("GET", f"{V}/session"): R, ("GET", f"{V}/search"): R, ("POST", f"{V}/thought-suggestions"): R,
+    ("GET", f"{V}/similar"): R, ("GET", f"{V}/crystals"): R, ("GET", f"{V}/folders"): R, ("GET", f"{V}/records"): R,
+    ("GET", f"{V}/records/{{ref}}"): R, ("GET", f"{V}/records/{{ref}}/history"): R,
+    ("GET", f"{V}/records/{{ref}}/links"): R, ("GET", f"{V}/records/{{ref}}/properties"): R,
+    ("GET", f"{V}/entities/{{ref}}/card"): R, ("GET", f"{V}/graph"): R, ("GET", f"{V}/graph/roles"): R,
+    ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
+    ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
+    ("GET", f"{V}/objects/{{id}}/versions/{{n}}/text"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/sheet"): R,
+    ("GET", f"{V}/review/queue"): R, ("GET", f"{V}/review/items"): R, ("GET", f"{V}/review/items/{{id}}"): R,
+    ("GET", f"{V}/review/stats"): R, ("GET", f"{V}/tasks"): R, ("GET", f"{V}/vocab/{{scheme}}"): R,
+    ("GET", f"{V}/tags"): R, ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
+    ("GET", f"{V}/openapi.json"): R, ("GET", f"{V}/records/{{ref}}/derived"): R, ("GET", f"{V}/molecules/{{id}}"): R,
+    ("GET", f"{V}/records/{{ref}}/kind"): R,
+    # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
+    ("POST", f"{V}/bundles/export"): R, ("GET", f"{V}/bundles/{{id}}/download"): R,
+    ("GET", f"{V}/bundles/{{id}}/report"): R,
+    # MCP: транспорт — читателю, каждый инструмент — по TOOLS
+    ("GET", "/mcp"): R, ("POST", "/mcp"): R, ("DELETE", "/mcp"): R,
+    # писать записи и связи, раскладывать по папкам, проверять черновики моделей
+    ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
+    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M, ("POST", f"{V}/review/enqueue"): M,
+    ("POST", f"{V}/tasks"): M,
+    # отменить пакет: участник — свой, администратор — любой
+    ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
+    # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
+    ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
+    ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
+    ("DELETE", f"{V}/folders/{{path:path}}"): A, ("PATCH", f"{V}/folders/{{path:path}}"): A,
+    ("PUT", f"{V}/packs/mine/templates/{{code}}"): A, ("DELETE", f"{V}/packs/mine/templates/{{code}}"): A,
+    ("POST", f"{V}/bundles/inspect"): A, ("POST", f"{V}/bundles/import"): A, ("POST", f"{V}/migrations/inspect"): A,
+    ("POST", f"{V}/migrations"): A, ("GET", f"{V}/migrations/{{id}}"): A,
+    ("GET", f"{V}/updates"): A, ("PUT", f"{V}/updates"): A, ("POST", f"{V}/updates/check"): A,
+    ("POST", f"{V}/updates/install"): A, ("GET", f"{V}/backups"): A,
+    # команда: свои устройства — любой участник; состав, приглашения и журнал — администратор
+    ("GET", f"{V}/team/members"): A, ("PATCH", f"{V}/team/members/{{uid}}"): A,
+    ("DELETE", f"{V}/team/members/{{uid}}"): A, ("GET", f"{V}/team/invitations"): A,
+    ("POST", f"{V}/team/invitations"): _r(READER, person=True), ("DELETE", f"{V}/team/invitations/{{id}}"): A,
+    ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
+    ("GET", f"{V}/team/log"): A,
+    # выключено: Катализ и обслуживание
+    ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,
+    ("GET", f"{V}/chat/providers/{{provider}}/models"): CAT, ("POST", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
+    ("PUT", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
+    ("DELETE", f"{V}/chat/providers/{{provider}}/accounts/{{account}}"): CAT,
+    ("POST", f"{V}/chat/providers/{{provider}}/login"): CAT, ("GET", f"{V}/chat/conversations/{{slot}}"): CAT,
+    ("POST", f"{V}/chat/conversations/{{slot}}"): CAT, ("DELETE", f"{V}/chat/conversations/{{slot}}"): CAT,
+    ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
+    ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
+    # выключено: ключи прогонов обслуживания и история проверки связей
+    ("GET", f"{V}/link-proposals"): RUN, ("POST", f"{V}/link-proposals"): RUN, ("GET", f"{V}/link-proposals/{{id}}"): RUN,
+    ("POST", f"{V}/link-proposals/{{id}}/resolve"): RUN, ("POST", f"{V}/link-proposals/{{id}}/release"): RUN,
+    ("POST", f"{V}/link-reviews/claim"): RUN, ("GET", f"{V}/link-changes"): RUN, ("GET", f"{V}/link-vetoes"): RUN,
+    # выключено: решения владельца личного кристалла
+    ("POST", f"{V}/links/{{id}}/withdraw"): OWN, ("POST", f"{V}/link-vetoes/{{id}}/restore"): OWN,
+    ("POST", f"{V}/records/{{ref}}/split/preview"): OWN, ("POST", f"{V}/records/{{ref}}/split"): OWN,
+    ("POST", f"{V}/splits/{{id}}/undo"): OWN, ("POST", f"{V}/molecules"): OWN, ("PATCH", f"{V}/molecules/{{id}}"): OWN,
+    ("POST", f"{V}/molecules/{{id}}/members/add"): OWN, ("POST", f"{V}/molecules/{{id}}/members/remove"): OWN,
+    ("POST", f"{V}/molecules/{{id}}/dissolve"): OWN, ("POST", f"{V}/molecules/{{id}}/restore"): OWN,
+    ("PUT", f"{V}/records/{{ref}}/kind"): OWN, ("POST", f"{V}/records/{{ref}}/kind/pin"): OWN,
+    ("POST", f"{V}/records/{{ref}}/kind/unpin"): OWN, ("GET", f"{V}/enrichment/proposals"): OWN,
+    ("POST", f"{V}/enrichment/proposals/{{id}}/withdraw"): OWN,
+    ("POST", f"{V}/enrichment/proposals/{{id}}/rollback"): OWN,
+    ("POST", f"{V}/enrichment/proposals/{{id}}/accept"): OWN, ("POST", f"{V}/enrichment/proposals/{{id}}/reject"): OWN,
+    # выключено: устройство локальной службы
+    ("GET", f"{V}/drafts"): DEV, ("PUT", f"{V}/drafts/{{id}}"): DEV, ("DELETE", f"{V}/drafts/{{id}}"): DEV,
+    ("GET", f"{V}/speech"): DEV, ("PUT", f"{V}/speech"): DEV, ("POST", f"{V}/speech/models"): DEV,
+    ("POST", f"{V}/speech/transcribe"): DEV,
+}
+
+TOOLS: dict[str, Rule] = {
+    **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
+                            "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
+                            "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks")},
+    **{name: M for name in ("amemo_submit", "amemo_helpful", "amemo_move", "amemo_mark_object",
+                            "amemo_review_claim", "amemo_review_release", "amemo_review_resolve",
+                            "amemo_task_claim", "amemo_task_release", "amemo_task_done", "amemo_task_cancel")},
+    **{name: RUN for name in ("amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_resolve",
+                              "amemo_link_review_release", "amemo_link_changes")},
+    **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
+                              "amemo_keeper_note")},
+    "amemo_hook": _r(OFF, why=HOOK),
+}
+
+
+@dataclass(frozen=True)
+class Refusal:
+    status: int
+    code: str
+    detail: str
+
+
+def route_of(app, scope) -> tuple[tuple[str, str] | None, dict]:
+    """(метод, шаблон пути) маршрута, который ответит на запрос, и его параметры пути; ни один не совпал —
+    (None, {}). Сопоставление — то же, что у маршрутизатора Starlette: первый полный."""
+    method = "GET" if scope["method"] == "HEAD" else scope["method"]
+    for route in app.router.routes:
+        match, child = route.matches(scope)
+        if match == Match.FULL:
+            return (method, route.path), child.get("path_params", {})
+    return None, {}
+
+
+def http_rule(key: tuple[str, str] | None) -> Rule | None:
+    return HTTP.get(key) if key is not None else None
+
+
+def decide(rule: Rule | None, principal: team.Principal | None, *, model: bool, what: str) -> Refusal | None:
+    """Отказ или None по строке таблицы, роли входа и тому, говорит ли модель (X-Amemo-Agent). Нет строки — отказ."""
+    if rule is None:
+        return Refusal(403, "forbidden", f"{what} is not available on a team server")
+    if rule.role == OFF:
+        return Refusal(403, "off_in_team", f"{what} is off on a team server: {rule.why}")
+    if rule.role == NONE:
+        return None
+    if principal is None:
+        return Refusal(401, "auth_required", "sign-in is required: the header Authorization: Bearer <token>")
+    have = ROLE.get(principal.role, NONE)
+    if have < rule.role:
+        return Refusal(403, "forbidden", f"{what} needs the role {NAMES[rule.role]}; your role is {principal.role}")
+    if rule.person and model:
+        return Refusal(403, "forbidden", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
+    return None
+
+
+def tool_refusal(name: str, principal: team.Principal | None, *, model: bool) -> Refusal | None:
+    return decide(TOOLS.get(name), principal, model=model, what=f"the tool {name}")
+
+
+def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:
+    """Отмена пакета: администратор — любой, участник — свой (человек пакета — он сам, в том числе пакеты его
+    моделей). Чужой и несуществующий пакет участнику — один и тот же 403."""
+    if principal.role == "admin":
+        return None
+    try:
+        cs = uuid.UUID(str(changeset_id))
+    except ValueError:
+        return None                                   # неверный id разберёт обработчик (400)
+    row = conn.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()
+    if row is None or row[0] != principal.person:
+        return Refusal(403, "forbidden", "a member reverts only their own batches; an administrator reverts any")
+    return None
+
+
+def may_invite(principal: team.Principal, *, role, member) -> None:
+    """Приглашение нового человека (role) — администратор; приглашение устройства (member) — сам участник для себя
+    или администратор для любого (восстановление, если участник потерял все устройства)."""
+    if principal.role == "admin":
+        return
+    if role is None and member is not None and str(member).strip().lower() == str(principal.person):
+        return
+    raise team.TeamError("only an administrator invites people and devices of other members; a member invites "
+                         "only their own device (member: your uid)", code="forbidden")
+
+
+def may_revoke(principal: team.Principal, owner: uuid.UUID) -> None:
+    if principal.role != "admin" and owner != principal.person:
+        raise team.TeamError("a member revokes only their own tokens", code="forbidden")
+
+
+def may_see_all(principal: team.Principal) -> None:
+    if principal.role != "admin":
+        raise team.TeamError("only an administrator lists the tokens of all members", code="forbidden")
+
+
+# --- адрес клиента и частота ---
+
+def networks(values: tuple[str, ...]) -> tuple:
+    return tuple(ipaddress.ip_network(v, strict=False) for v in values)
+
+
+def client_address(scope, trusted: tuple) -> str:
+    """Адрес клиента: прямой собеседник; если он — доверенный прокси, правый адрес X-Forwarded-For."""
+    peer = (scope.get("client") or ("unknown", 0))[0]
+    try:
+        ip = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+    if not any(ip in net for net in trusted):
+        return str(ip)
+    forwarded = Headers(scope=scope).get("x-forwarded-for", "")
+    last = forwarded.split(",")[-1].strip() if forwarded else ""
+    try:
+        return str(ipaddress.ip_address(last))
+    except ValueError:
+        return str(ip)
+
+
+class Limiter:
+    """Не больше limit событий по ключу за window секунд; сверх — blocked() отвечает, сколько ждать. В памяти; ключей
+    не больше KEYS — старые вытесняются."""
+    KEYS = 65536
+
+    def __init__(self, limit: int, window: float, clock=time.monotonic) -> None:
+        self.limit, self.window, self.clock = limit, window, clock
+        self.events: collections.OrderedDict[str, collections.deque] = collections.OrderedDict()
+        self.lock = threading.Lock()
+
+    def _fresh(self, key: str, now: float) -> collections.deque:
+        found = self.events.get(key)
+        if found is None:
+            found = self.events[key] = collections.deque()
+            while len(self.events) > self.KEYS:
+                self.events.popitem(last=False)
+        while found and found[0] <= now - self.window:
+            found.popleft()
+        return found
+
+    def blocked(self, key: str) -> int | None:
+        """Секунд до следующей попытки, если порог исчерпан, иначе None."""
+        with self.lock:
+            now = self.clock()
+            found = self._fresh(key, now)
+            if len(found) < self.limit:
+                return None
+            return max(1, math.ceil(found[0] + self.window - now))
+
+    def hit(self, key: str) -> None:
+        with self.lock:
+            now = self.clock()
+            self._fresh(key, now).append(now)
+            self.events.move_to_end(key)
+
+    def clear(self) -> None:
+        with self.lock:
+            self.events.clear()
+
+
+AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса за 5 минут
+JOIN_ATTEMPTS = (10, 600.0)         # попыток принять приглашение с адреса за 10 минут
+
+
+class Limits:
+    def __init__(self, clock=time.monotonic) -> None:
+        self.auth = Limiter(*AUTH_FAILURES, clock=clock)
+        self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)

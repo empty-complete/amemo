@@ -112,18 +112,23 @@ def _many(request: Request, name: str) -> list[str]:
 
 
 def _owner(request: Request) -> str:
-    """The person of this base (settings.agent): «Mine» is relative to them, whoever asks (amemo.authorship)."""
-    return request.app.state.settings.agent
+    """The person of this base (settings.agent): «Mine» is relative to them, whoever asks (amemo.authorship). On a
+    team server — the signed-in member: «mine» are their records."""
+    member = getattr(request.state, "team", None)
+    return member.agent if member is not None else request.app.state.settings.agent
 
 
 def get_session(request: Request) -> JSONResponse:
     session.grant(request)
+    member = getattr(request.state, "team", None)       # сервер команды: участник, его человек и роль
     with connection(request) as conn:
         out = api.session(conn, agent=request.state.agent, can_write=request.state.can_write,
-                          provider=provider(request), owner=request.app.state.settings.agent)
-    # the owner may withdraw and restore links; the UI shows those actions only to the owner
-    return JSONResponse({**out, "owner": api.is_owner(request.state.agent, request.state.can_write,
-                                                      request.app.state.settings.agent)})
+                          provider=provider(request),
+                          owner=member.agent if member is not None else request.app.state.settings.agent)
+    # the owner may withdraw and restore links; the UI shows those actions only to the owner (never on a team server)
+    owner = member is None and api.is_owner(request.state.agent, request.state.can_write,
+                                            request.app.state.settings.agent)
+    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None})
 
 
 def _journal(request: Request, result: dict, query: str, started: float) -> None:

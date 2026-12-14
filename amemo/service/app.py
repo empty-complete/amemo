@@ -15,6 +15,12 @@ lifespan запускает и останавливает вместе с пул
 (Updater.startup), затем фоновая задача проверяет релизы при старте и раз в CHECK_EVERY (автообновление — там же) и раз
 в TICK смотрит, не пора ли перезапуститься: стоит новая версия, нет запросов HTTP IDLE секунд (updates.Activity —
 внешний слой приложения) и ни одно соединение пула не занято. Перед os.execv пул закрывается.
+
+Режим команды (amemo/team.py) lifespan узнаёт из базы сразу после её подготовки: app.state.team. В нём файл токенов
+не читается (об этом — строка журнала при запуске), служба на адресе не loopback без https в public_url не стартует
+(server.team_exposure), а агент человека службы не должен совпадать с агентом участника (иначе права владельца
+локальной службы достались бы участнику) — тоже отказ. Без режима команды файл токенов (AMEMO_TOKENS) читается здесь,
+при запуске: нет файла или он неверен — служба не стартует.
 """
 from __future__ import annotations
 
@@ -22,6 +28,7 @@ import contextlib
 import logging
 import secrets
 import threading
+import time
 
 import anyio
 from psycopg_pool import ConnectionPool
@@ -31,11 +38,11 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from .. import api, db, drafts, embed, identity, lang, speech, updates
+from .. import api, db, drafts, embed, identity, lang, speech, team, updates
 from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
-from . import problems, session, timing
+from . import access, problems, session, timing
 from .capture_work import CaptureWork
 
 API = "/api/v1"
@@ -57,7 +64,6 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     выключают её, чтобы звать шаги сами); embed_loop — фоновое досчитывание векторов (embed.keep)."""
     if not settings.dsn:
         raise SettingsError("the database is not set: set AMEMO_DSN (or dsn in amemo.toml) and run amemo init")
-    tokens = load_tokens(settings.tokens) if settings.tokens is not None else None
 
     from . import mcp as mcp_
 
@@ -71,6 +77,11 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
                               name="amemo")
         app.state.base_id = await anyio.to_thread.run_sync(_open, pool)
+        try:
+            await anyio.to_thread.run_sync(_access_mode, app, pool)
+        except BaseException:
+            await anyio.to_thread.run_sync(pool.close)
+            raise
         app.state.pool = pool
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
         app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
@@ -85,9 +96,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(_sweep, settings)
             await anyio.to_thread.run_sync(_updates_startup, updater)
             await anyio.to_thread.run_sync(_preload, app)
-            if tokens is None:          # drafts on the device belong to the person of the local service
+            if app.state.tokens is None and not app.state.team:   # drafts belong to the person of the local service
                 await anyio.to_thread.run_sync(_deliver_drafts, app)
-            capture_work.start()
+            if not app.state.team:      # Катализ на сервере команды выключен: связыватель после записи не будится
+                capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
                 tasks.start_soon(_sweeper, settings)
                 if update_loop:
@@ -104,14 +116,14 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_chat, http_derived, http_enrichment, http_speech, http_v1, maintenance_http, ui       # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
+    from . import http_chat, http_derived, http_enrichment, http_speech, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *maintenance_http.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
-                    Middleware(session.Guard, settings=settings, secret=secrets.token_urlsafe(32), tokens=tokens)],
+                    Middleware(session.Guard, settings=settings, secret=secrets.token_urlsafe(32))],
         exception_handlers=problems.HANDLERS,
         lifespan=lifespan,
     )
@@ -126,7 +138,57 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.mcp = endpoint                          # /mcp: его runtime (задачи клиентов без сессии)
     app.state.updates = updater
     app.state.activity = activity
+    app.state.team = False                            # lifespan: режим команды по базе (_access_mode)
+    app.state.tokens = None
+    app.state.team_probe = None
+    app.state.limits = access.Limits()
     return app
+
+
+def _access_mode(app: Starlette, pool: ConnectionPool) -> None:
+    """Вход службы по базе: режим команды или файл токенов (AMEMO_TOKENS) или локальная служба."""
+    from .server import team_exposure
+
+    settings = app.state.settings
+    with pool.connection() as conn:
+        on = team.initialised(conn)
+        clash = on and team.owner_clash(conn, settings.agent)
+    if clash:
+        raise SettingsError(f"the person of the service {settings.agent} is also a member of the team: set AMEMO_AGENT "
+                            f"to another person:<name> — a member must not get the rights of the local owner")
+    app.state.team = on
+    if on:
+        team_exposure(settings)
+        if settings.tokens is not None:
+            log.warning("team mode: the tokens file %s is not read — members sign in with their own tokens",
+                        settings.tokens)
+        log.info("team mode: members sign in with tokens from invitations (amemo team)")
+        return
+    app.state.tokens = load_tokens(settings.tokens) if settings.tokens is not None else None
+    app.state.team_probe = TeamProbe(pool)
+
+
+class TeamProbe:
+    """Не включили ли режим команды, пока служба без него работает: сверка с базой не чаще раза в every с;
+    включён — навсегда True (Guard отвечает 503 team_restart)."""
+
+    def __init__(self, pool, every: float = session.TEAM_PROBE, clock=time.monotonic) -> None:
+        self.pool, self.every, self.clock = pool, every, clock
+        self.on, self.next = False, clock() + every
+
+    async def __call__(self) -> bool:
+        if self.on or self.clock() < self.next:
+            return self.on
+        self.next = self.clock() + self.every
+        self.on = await anyio.to_thread.run_sync(self._check)
+        return self.on
+
+    def _check(self) -> bool:
+        try:
+            with self.pool.connection() as conn:
+                return team.initialised(conn)
+        except Exception:                       # noqa: BLE001 — база недоступна: ответит сам запрос
+            return False
 
 
 def _open(pool: ConnectionPool) -> str | None:
@@ -273,11 +335,9 @@ def connection(request: Request):
 
 
 def owner(request: Request) -> str | None:
-    """Для кого пишет модель запроса (amemo.identity): в локальной службе — человек службы (Settings.agent); запрос по
-    токену общей службы или ключу прогона обслуживания — ни для кого (человека у токена пока нет)."""
-    if getattr(request.state, "token", None):
-        return None
-    return request.app.state.settings.agent
+    """Для кого пишет модель запроса (amemo.identity) — его решил session.Guard: в локальной службе — человек службы
+    (Settings.agent), на сервере команды — человек участника, по токену общей службы или ключу прогона — никто."""
+    return getattr(request.state, "owner", None)
 
 
 def provider(request: Request) -> embed.EmbeddingProvider | None:

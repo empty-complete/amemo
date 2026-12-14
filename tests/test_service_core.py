@@ -504,11 +504,14 @@ def test_shared_service_requires_token(serve, tmp_path):
     is_problem(client.post("/api/v1/submit", json={}, headers=write), 400, "bad_request")  # защиту прошёл
 
 
-def test_shared_service_with_missing_tokens_file_does_not_start(dsn, tmp_path):
-    s = settings.load({"AMEMO_DSN": dsn, "HOME": str(tmp_path), "USER": "ann",
-                       "AMEMO_TOKENS": str(tmp_path / "amemo-tokens.toml")})
-    with pytest.raises(settings.SettingsError, match="amemo-tokens.toml"):
-        service.create_app(s)
+def test_shared_service_with_missing_tokens_file_does_not_start(serve, tmp_path):
+    """Файл токенов читается при запуске (lifespan: сначала база — не включён ли режим команды)."""
+    with pytest.raises(BaseException) as e:
+        serve({"AMEMO_TOKENS": str(tmp_path / "amemo-tokens.toml")})
+    error = e.value
+    while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
+        error = error.exceptions[0]
+    assert isinstance(error, settings.SettingsError) and "amemo-tokens.toml" in str(error)
 
 
 # --- problem+json ---
