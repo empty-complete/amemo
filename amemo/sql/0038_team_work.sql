@@ -21,7 +21,7 @@ CREATE TABLE read_mark (
     crystal uuid NOT NULL REFERENCES crystal (id) ON DELETE CASCADE,
     person  uuid NOT NULL,
     seq     bigint NOT NULL DEFAULT 0 CHECK (seq >= 0),
-    at      timestamptz NOT NULL DEFAULT '-infinity',
+    at      timestamptz,                                     -- NULL — ещё ничего не прочитано
     PRIMARY KEY (crystal, person)
 );
 

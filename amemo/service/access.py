@@ -80,6 +80,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/tags"): R, ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
     ("GET", f"{V}/openapi.json"): R, ("GET", f"{V}/records/{{ref}}/derived"): R, ("GET", f"{V}/molecules/{{id}}"): R,
     ("GET", f"{V}/records/{{ref}}/kind"): R,
+    # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
+    # только сам человек: модель (X-Amemo-Agent) — 403
+    ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
     # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)

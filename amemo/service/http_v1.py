@@ -635,6 +635,19 @@ async def put_crystal_kinds(request: Request) -> JSONResponse:
         agent=request.state.agent)))
 
 
+def get_crystal_news(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.crystal_news(conn, request.path_params["id"], owner=_owner(request),
+                                             agent=request.state.agent, everything=_q(request, "all"),
+                                             topic=_q(request, "topic"), limit=_q(request, "limit")))
+
+
+async def post_crystal_read(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_read(
+        conn, request.path_params["id"], owner=_owner(request), agent=request.state.agent, up_to=body.get("up_to"))))
+
+
 # --- папки ---
 
 async def create_folder(request: Request) -> JSONResponse:
@@ -1042,6 +1055,8 @@ ROUTES = [
     Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/kinds", get_crystal_kinds, methods=["GET"]),
     Route(f"{API}/crystals/{{id}}/kinds", put_crystal_kinds, methods=["PUT"]),
+    Route(f"{API}/crystals/{{id}}/news", get_crystal_news, methods=["GET"]),
+    Route(f"{API}/crystals/{{id}}/read", post_crystal_read, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),

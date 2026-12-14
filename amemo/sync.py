@@ -26,6 +26,7 @@ import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import psycopg
@@ -1237,6 +1238,7 @@ def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = 
         if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
     pulled = pull(conn, name, transport, store=store)
+    refresh_news(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
@@ -1244,13 +1246,13 @@ def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = 
 
 
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,
-            transport: Transport | None = None) -> dict:
+            transport: Transport | None = None, params: dict | None = None) -> dict:
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
     X-Amemo-Agent). Ответ сервера возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
     transport = transport or transport_for(conn, remote.name)
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     try:
-        answer = transport.request(method, path, json_body=body, headers=headers)
+        answer = transport.request(method, path, json_body=body, headers=headers, params=params)
     except TransportError as e:
         set_state(conn, remote.id, "offline", str(e))
         raise SyncError(f"no connection to the team server: {e} — changing a record of a team crystal needs a "
@@ -1263,6 +1265,30 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         raise SyncError(str((problem or {}).get("detail") or err), state=err.state,
                         code=(problem or {}).get("code") or err.code, status=answer.status)
     return answer.json()
+
+
+NEWS_CACHED = 5               # событий «Нового» в кэше remote.news: сводка хука — до пяти строк
+
+
+def refresh_news(conn: psycopg.Connection, remote: Remote, transport: Transport | None = None) -> dict | None:
+    """«Новое» подключённого кристалла для этого человека — в remote.news (сводка хука и счётчик GET /crystals без
+    сети). Сбой и прежний сервер без маршрута — кэш не меняется: «Новое» — подсказка, а не условие обмена."""
+    if remote.crystal is None:
+        return None
+    transport = transport or transport_for(conn, remote.name)
+    try:
+        answer = transport.request("GET", f"/api/v1/crystals/{remote.crystal}/news",
+                                   params={"limit": NEWS_CACHED})
+    except TransportError:
+        return None
+    body = answer.json() if answer.status == 200 else None
+    if not isinstance(body, dict) or not isinstance(body.get("events"), list) or \
+            not isinstance(body.get("unread"), int):
+        return None
+    cached = {"unread": body["unread"], "events": body["events"][:NEWS_CACHED], "cursor": body.get("cursor"),
+              "fetched_at": datetime.now(timezone.utc).isoformat()}
+    conn.execute("UPDATE remote SET news = %s WHERE id = %s", (Jsonb(cached), remote.id))
+    return cached
 
 
 def _gaps(conn, remote: Remote) -> list[str]:

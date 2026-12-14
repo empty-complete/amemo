@@ -1,0 +1,172 @@
+"""«Новое» и отметка «прочитано» (план 2026-12-14-amemo-team-work, решение e): события других людей и их моделей
+видны, свои — нет; чтение отметку не двигает, «прочитано» — двигает, одна отметка на все устройства человека; тема
+отбирает события; модель отметку не двигает."""
+import uuid
+
+import pytest
+
+from amemo import api, db, news, review, team
+
+pytest_plugins = ["test_team_service", "sync_support"]
+
+V1 = "/api/v1"
+
+
+@pytest.fixture
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
+    db.prepare(pg)
+    return pg
+
+
+def text(value: str) -> dict:
+    return {"ru": value}
+
+
+def record(kind: str, label: str, ref: str = "@r", **extra) -> dict:
+    return {"ref": ref, "kind": kind, "label": text(label), "summary_plain": text(label), "basis": "author",
+            **({"body": text(label)} if kind == "note" else {}), **extra}
+
+
+def bearer(member) -> dict:
+    return {"Authorization": f"Bearer {member.transport.token}"}
+
+
+def server_news(two, member, **params) -> dict:
+    crystal = team.crystal(two["server"])["id"]
+    response = two["http"].get(f"{V1}/crystals/{crystal}/news", params=params, headers=bearer(member))
+    assert response.status_code == 200, response.json()
+    return response.json()
+
+
+def refs(answer) -> list[tuple[str, str]]:
+    return [(e["event"], e["ref"]) for e in answer["events"]]
+
+
+def made(result) -> str:
+    return f"atm:{result['records'][0]['record_id']}"
+
+
+def test_an_event_of_another_member_is_new_and_mine_is_not(two):
+    a, b = two["a"], two["b"]
+    theirs = made(b.write(record("decision", "Фасад крепим на анкеры М12")))
+    mine = made(a.write(record("decision", "Окна — ПВХ профиль 70 мм", "@w")))
+    a.exchange(), b.exchange()
+    for_a, for_b = server_news(two, a), server_news(two, b)
+    assert ("created", theirs) in refs(for_a) and ("created", mine) not in refs(for_a)
+    assert ("created", mine) in refs(for_b) and ("created", theirs) not in refs(for_b)
+    event = next(e for e in for_a["events"] if e["ref"] == theirs)
+    assert event["kind"] == "decision" and event["by"]["uid"] == b.uid and event["label"] == "Фасад крепим на анкеры М12"
+    # с устройства — тот же ответ сервера
+    via_device = api.crystal_news(a.conn, a.crystal, owner=a.agent, agent=a.agent)
+    assert refs(via_device) == refs(for_a)
+
+
+def test_my_model_is_mine_and_another_model_is_new(two):
+    a, b = two["a"], two["b"]
+    model = api.submit(a.conn, a.store, a.docs, agent="model:claude-code", crystal=str(a.crystal),
+                       proposals=[{"target": "atom", "payload": record("question", "Какой шаг анкеров?", basis="assumed")}])
+    a.exchange()
+    asked = made(model)
+    assert ("created", asked) not in refs(server_news(two, a))
+    assert ("created", asked) in refs(server_news(two, b))
+
+
+def test_reading_news_does_not_move_the_mark_and_read_moves_it_for_every_device(two):
+    a, b, server = two["a"], two["b"], two["server"]
+    theirs = made(b.write(record("decision", "Утеплитель — минвата 150 мм")))
+    b.exchange()
+    first = server_news(two, a)
+    assert server_news(two, a)["unread"] == first["unread"] >= 1            # чтение отметку не двигает
+    api.crystal_news(a.conn, a.crystal, owner=a.agent, agent="model:claude-code")
+    assert server_news(two, a)["unread"] == first["unread"]
+    # второе устройство того же человека
+    device = team.join(server, team.invite(server, member=a.uid)["code"], uid=a.uid, device="alex-phone")
+    phone = {"Authorization": f"Bearer {device['token']}"}
+    crystal = team.crystal(server)["id"]
+    assert two["http"].get(f"{V1}/crystals/{crystal}/news", headers=phone).json()["unread"] == first["unread"]
+    # модель «прочитано» не ставит
+    by_model = two["http"].post(f"{V1}/crystals/{crystal}/read", json={"up_to": first["cursor"]},
+                                headers={**phone, "X-Amemo-Agent": "model:helper"})
+    assert by_model.status_code == 403
+    api.crystal_read(a.conn, a.crystal, owner=a.agent, agent=a.agent, up_to=first["cursor"])
+    assert ("created", theirs) not in refs(two["http"].get(f"{V1}/crystals/{crystal}/news", headers=phone).json())
+    assert server_news(two, a)["unread"] == 0
+    # отметка только вперёд
+    two["http"].post(f"{V1}/crystals/{crystal}/read", json={"up_to": "0"}, headers=phone)
+    assert server_news(two, a)["unread"] == 0
+    # и счётчик GET /crystals устройства — из кэша, обновлённого после «прочитано»
+    listed = {c["id"]: c for c in api.crystal_list(a.conn)["crystals"]}
+    assert listed[str(a.crystal)]["unread"] == 0
+
+
+def test_a_topic_selects_the_events_and_notes_need_all(two):
+    a, b = two["a"], two["b"]
+    facade = made(b.write(record("decision", "Фасадные кассеты из алюминия")))
+    roof = made(b.write(record("decision", "Кровля мембранная", "@k")))
+    note = made(b.write(record("note", "Созвон по фасаду перенесли", "@n")))
+    b.exchange()
+    picked = refs(server_news(two, a, topic="кровля"))
+    assert ("created", roof) in picked and ("created", facade) not in picked
+    assert ("created", note) not in refs(server_news(two, a))
+    assert ("created", note) in refs(server_news(two, a, all="true"))
+
+
+def test_a_superseded_record_and_a_closed_question_are_news(two):
+    a, b = two["a"], two["b"]
+    original = made(a.write(record("decision", "Анкер М10")))
+    question = made(a.write(record("question", "Чем крепить кронштейн?", "@q")))
+    a.exchange(), b.exchange()
+    deviation = {"ref": "@x", "kind": "deviation", "label": text("М10 заменили на М12"),
+                 "summary_plain": text("Крепление усилили."), "body": text("М10 не держит газобетон."),
+                 "description": text("Поставили М12 с химической капсулой."), "about": [original], "basis": "author"}
+    answer = record("decision", "Кронштейн — на М12", "@d")
+    b.write(deviation, answer, links=[{"rel": "supersedes", "src": "@x", "dst": original},
+                                      {"rel": "answers", "src": "@d", "dst": question}])
+    b.exchange()
+    seen = refs(server_news(two, a))
+    assert ("superseded", original) in seen and ("question_closed", question) in seen
+    assert any(event == "created" and kind_ref != original for event, kind_ref in seen)
+
+
+def test_a_reader_sees_the_news_and_never_another_crystal(two, world):
+    from test_team_service import auth
+    b, server = two["b"], two["server"]
+    theirs = made(b.write(record("decision", "Леса — рамные")))
+    b.exchange()
+    other = api.crystal_create(server, "Черновики админа", agent="person:admin")
+    api.submit(server, b.store, None, agent="person:admin", crystal=other["id"],
+               proposals=[{"target": "atom", "payload": record("decision", "Скрытое решение")}])
+    crystal = team.crystal(server)["id"]
+    answer = two["http"].get(f"{V1}/crystals/{crystal}/news", headers=auth(world, "reader")).json()
+    assert ("created", theirs) in refs(answer)
+    assert all("Скрытое" not in (e["label"] or "") for e in answer["events"])
+
+
+# --- личный кристалл: своя база, отметка по времени ---
+
+def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    me = "person:ann"
+    other = api.submit(kb, store, docs, agent="person:boris",
+                       proposals=[{"target": "atom", "payload": record("decision", "Импорт: решение Бориса")}])
+    api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё")}])
+    found = api.crystal_news(kb, main, owner=me, agent=me)
+    assert refs(found) == [("created", made(other))]
+    assert api.crystal_news(kb, main, owner=me, agent=me)["unread"] == 1          # не двигает
+    with pytest.raises(api.Forbidden):
+        api.crystal_read(kb, main, owner=me, agent="model:claude-code")
+    api.crystal_read(kb, main, owner=me, agent=me, up_to=found["cursor"])
+    assert api.crystal_news(kb, main, owner=me, agent=me)["unread"] == 0
+    listed = {c["id"]: c for c in api.crystal_list(kb)["crystals"]}
+    assert listed[str(main)]["unread"] is not None
+
+
+def test_limits_of_the_news_arguments(kb):
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    with pytest.raises(api.BadRequest):
+        api.crystal_news(kb, main, owner=None, agent="person:ann", limit="0")
+    with pytest.raises(api.BadRequest):
+        api.crystal_news(kb, main, owner=None, agent="person:ann", topic="x" * (news.TOPIC_MAX + 1))
+    assert uuid.UUID(api.crystal_news(kb, main, owner=None, agent="person:ann")["crystal"]) == main
