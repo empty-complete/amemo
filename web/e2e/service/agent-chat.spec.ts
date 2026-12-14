@@ -121,7 +121,9 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await panel.getByRole("button", { name: "Новый чат" }).click();
   await expect(panel).not.toContainText("Где мой камертон?");
   await panel.getByRole("button", { name: "Найти и проверить связи" }).click();
-  await expect(panel).toContainText("Поиск связей запущен");
+  // запрошенный проход виден сразу и до конца, затем — строка итога
+  await expect(panel.getByText(/Каталист (ищет|проверяет)|Поиск закончен/).first()).toBeVisible();
+  await expect(panel.getByText(/Поиск закончен/)).toBeVisible({ timeout: 30_000 });
   const maintenance = async () => (await page.request.get("/api/v1/maintenance")).json();
   await expect.poll(async () => (await maintenance()).last_run?.result, { timeout: 30_000 }).toBe("done");
   const pass = await maintenance();

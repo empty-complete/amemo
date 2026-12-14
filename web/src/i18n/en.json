@@ -59,7 +59,6 @@
     },
     "runPass": "Find and check links",
     "passHelp": "Catalyst looks for links between records in the background. The links it finds come to you for review.",
-    "passRequested": "The search for links has started.",
     "width": "Catalyst panel width",
     "greeting": "Hello. I am Catalyst, and I answer from your records.",
     "new": "New chat",
@@ -81,7 +80,21 @@
     "record": "record",
     "suggestions": "What to ask",
     "followups": "Ask next",
-    "cards": "Records of the answer"
+    "cards": "Records of the answer",
+    "pass": {
+      "button_running": "Catalyst is looking for links…",
+      "linking": "Catalyst is looking for links",
+      "reviewing": "Catalyst is checking the links it found",
+      "progress": "{{done}} of {{total}}",
+      "minutes_one": "{{count}} min so far",
+      "minutes_other": "{{count}} min so far",
+      "done_one": "The search is over. {{count}} link waits for review.",
+      "done_other": "The search is over. {{count}} links wait for review.",
+      "done_none": "The search is over. No new links.",
+      "review": "Open the review",
+      "hide": "Hide",
+      "failed": "The search for links failed: {{reason}} Check the connection in Settings."
+    }
   },
   "speech": {
     "title": "Dictation",

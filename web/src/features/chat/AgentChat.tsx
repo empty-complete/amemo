@@ -10,7 +10,7 @@ import { IconButton } from "../../ui/IconButton";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { RecordCards } from "../../ui/RecordCard";
 import { useCopy } from "../../ui/useCopy";
-import { reasonBase, useMaintenanceActions } from "../maintenance/api";
+import { reasonBase } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import { Answer } from "./Answer";
 import {
@@ -26,6 +26,7 @@ import {
 import { Composer, type ComposerHandle } from "./Composer";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
+import { PassButton, PassStatus } from "./Pass";
 import { Questions } from "./Questions";
 import { CatalystAvatar, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
@@ -160,7 +161,6 @@ function Conversation({
   const profile = profileOf(agent);
   const keyOf = (id: string) => ["owner-chat", ...scope, agent.slot, id];
   const qc = useQueryClient();
-  const { run } = useMaintenanceActions();
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<ComposerHandle>(null);
   const [last, setLast] = useState<Ask | null>(null);
@@ -237,7 +237,7 @@ function Conversation({
     const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
-  const error = send.error ?? history.error ?? run.error;
+  const error = send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
   const lastTurn = turns.at(-1);
   const followups =
@@ -256,23 +256,7 @@ function Conversation({
           <div className="chat-start">
             <p className="chat-greeting">{t("chat.greeting")}</p>
             <Chips label={t("chat.suggestions")} items={firsts} onPick={submit} />
-            <p className="chat-pass">
-              <button
-                type="button"
-                className="chat-textbtn"
-                disabled={!agent.available || passBlocked || run.isPending}
-                onClick={() =>
-                  run.mutate(undefined, {
-                    onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
-                  })
-                }
-              >
-                {t("chat.runPass")}
-              </button>
-              <span className="chat-note">
-                {run.isSuccess ? t("chat.passRequested") : t("chat.passHelp")}
-              </span>
-            </p>
+            <PassButton disabled={!agent.available || passBlocked} />
           </div>
         )}
         <ol className="chat-turns">
@@ -322,6 +306,7 @@ function Conversation({
           </button>
         </p>
       )}
+      <PassStatus />
       <Composer ref={composer} value={text} onChange={setText} onSend={() => submit(text)} canSend={!busy} />
     </>
   );

@@ -6,6 +6,7 @@ import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import synthetic from "../maintenance/synthetic.json";
 import { AgentChat } from "./AgentChat";
 
 const agents = {
@@ -226,4 +227,25 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
   const cards = await p.findByRole("list", { name: "Records of the answer" });
   expect(await within(cards).findByRole("link", { name: /В-2 завышает влажность/ })).toBeInTheDocument();
   expect(p.getByText(/One note is about icing/).textContent).not.toMatch(/\[\d\]/);
+});
+
+test("a running pass is visible: what Catalyst does, and the start button cannot be pressed twice", async () => {
+  server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(synthetic.running)));
+  const p = await panel();
+  const button = await p.findByRole("button", { name: "Catalyst is looking for links…" });
+  expect(button).toBeDisabled();
+  expect(
+    await p.findByText(/Catalyst (is looking for links|is checking the links it found)$/),
+  ).toBeInTheDocument();
+  expect(p.getByText(/min so far/)).toBeInTheDocument();
+});
+
+test("a pass with progress shows how far it is", async () => {
+  server.use(
+    http.get("/api/v1/maintenance", () =>
+      HttpResponse.json({ ...synthetic.running, progress: { done: 34, total: 120 } }),
+    ),
+  );
+  const p = await panel();
+  expect(await p.findByText("34 of 120")).toBeInTheDocument();
 });

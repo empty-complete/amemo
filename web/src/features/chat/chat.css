@@ -596,3 +596,25 @@ fieldset.chat-thread__confirm {
   margin: 0;
   border: 0;
 }
+/* строка прохода над полем вопроса */
+.chat-passline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2xs) var(--s-sm);
+  margin: 0 0 var(--s-xs);
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+}
+.chat-passline__what {
+  font-weight: 500;
+}
+.chat-passline__close {
+  margin-left: auto;
+  color: var(--muted);
+}
+.chat-passline--error {
+  color: var(--danger);
+}
