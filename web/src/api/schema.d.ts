@@ -3181,6 +3181,21 @@ export interface components {
             } | null;
         };
         ReviewItemView: {
+            /** @description Who decided the item; for Catalyst's pass also the model and the source place it checked against */
+            verification?: {
+                agent?: string;
+                /** @enum {string} */
+                method?: "llm_judge" | "human";
+                outcome?: string;
+                confidence?: number | null;
+                note?: string | null;
+                model?: string | null;
+                place?: {
+                    [key: string]: unknown;
+                } | null;
+                /** Format: date-time */
+                at?: string;
+            } | null;
             item: components["schemas"]["ReviewItem"];
             record: components["schemas"]["RecordView"];
             /** @description для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет */

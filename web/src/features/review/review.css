@@ -359,3 +359,105 @@
 .review__list > .colgrip {
   margin: 0;
 }
+
+/* --- Каталист в очереди (спецификация 2026-12-15, раздел 2): группы по причине, совет, групповое принятие --- */
+.qhead--reason {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+}
+.qhead__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.qhead__why {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+}
+.recchip:not([data-sure]) {
+  color: var(--ink-2);
+}
+.recchip__unsure {
+  font-weight: 600;
+}
+.recpanel h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.recpanel h2 svg {
+  color: var(--accent);
+}
+.rbatchbar {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  padding: 0 var(--s-md) var(--s-xs);
+}
+.rbatchbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  max-width: 100%;
+}
+.rbatchbtn__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rbatch-done {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0 var(--s-md) var(--s-xs);
+  padding: var(--s-2xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+  font-size: var(--t-meta);
+}
+.rbatch-done > span {
+  flex: 1;
+  min-width: 0;
+}
+.rbatch__list {
+  display: grid;
+  gap: var(--s-2xs);
+  max-height: min(50vh, 420px);
+  margin: var(--s-sm) 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.rbatch__list li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--s-xs);
+  align-items: baseline;
+}
+.rbatch__why {
+  grid-column: 2;
+  font-size: var(--t-meta);
+}
+.rbatch__error {
+  color: var(--danger);
+}
+.rbatch__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+}

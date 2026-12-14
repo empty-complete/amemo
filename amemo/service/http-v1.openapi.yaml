@@ -3433,6 +3433,18 @@ components:
       type: object
       required: [item, record]
       properties:
+        verification:
+          type: [object, "null"]
+          description: "Who decided the item; for Catalyst's pass also the model and the source place it checked against"
+          properties:
+            agent: { type: string }
+            method: { type: string, enum: [llm_judge, human] }
+            outcome: { type: string }
+            confidence: { type: [number, "null"] }
+            note: { type: [string, "null"] }
+            model: { type: [string, "null"] }
+            place: { type: [object, "null"], additionalProperties: true }
+            at: { type: string, format: date-time }
         item: { $ref: "#/components/schemas/ReviewItem" }
         record: { $ref: "#/components/schemas/RecordView" }
         current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет" }

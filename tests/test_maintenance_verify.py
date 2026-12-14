@@ -184,3 +184,16 @@ def test_other_roles_and_tools_cannot_decide(kb, store, docs):
                             rules_version="linking/1")
     verify.queue(kb, principal=p)
     assert status(kb, s) == "draft"
+
+
+def test_the_item_view_shows_who_verified_against_what(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    p = verifier(kb, 1, 0)
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(s), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    finish(kb, p)
+    view = api.review_item(kb, semantic(s))
+    v = view["verification"]
+    assert (v["agent"], v["model"], v["outcome"]) == (KEEPER, "claude-opus-5-5", "confirmed")
+    assert v["place"]["quote"] == "w0 = 0,30 кПа" and view["item"]["recommendation"] is None

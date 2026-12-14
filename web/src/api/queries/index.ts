@@ -303,6 +303,8 @@ export const q = {
     object?: string;
     about?: string;
     q?: string;
+    crystal?: string;
+    folder?: string;
   }) =>
     infiniteQueryOptions({
       queryKey: ["review-items", p],

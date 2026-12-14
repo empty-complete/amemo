@@ -59,3 +59,19 @@ test("фильтры документа и объекта; счётчики дл
   ]);
   expect(f.about[0]).toMatchObject({ key: "atm:a", count: 70 });
 });
+
+test("по причине: порядок причин, счётчик по всей очереди, следующий — в той же группе", () => {
+  const its = [
+    { ...item(1, null), reason: "warning" },
+    { ...item(2, null), reason: "high_risk" },
+    { ...item(3, null), reason: "warning" },
+  ] as Item[];
+  const { rows, ordered } = arrange(its, "reason", { none: "-", reason: (r) => `R:${r}` }, { warning: 120 });
+  const heads = rows.flatMap((r) => (r.kind === "head" ? [[r.name, r.count, r.reason]] : []));
+  expect(heads).toEqual([
+    ["R:high_risk", 1, "high_risk"],
+    ["R:warning", 120, "warning"],
+  ]);
+  expect(ordered.map((i) => i.id)).toEqual(["i2", "i1", "i3"]);
+  expect(nextAfter(ordered, ordered[1] as Item, "reason")?.id).toBe("i3");
+});

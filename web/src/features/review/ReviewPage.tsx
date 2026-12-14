@@ -6,12 +6,15 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { ColumnGrip } from "../../ui/ColumnGrip";
+import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { BatchAccept, type BatchDone, BatchUndo } from "./BatchAccept";
 import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
+import { RecPanel } from "./Recommendation";
 import { ReviewItemPane } from "./ReviewItem";
-import { aboutEdit, forPerson, REASONS } from "./reasons";
+import { aboutEdit, batchable, forPerson, REASON_ICON, REASONS } from "./reasons";
 import { type Outcome, useDecision, usePendingDecisions } from "./useDecision";
 import "../record/record.css";
 import "../write/write.css";
@@ -21,7 +24,11 @@ function inField(el: Element | null) {
   return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || (el as HTMLElement).isContentEditable);
 }
 
-/** Проверка (разд. 5.7): очередь слева, пункт справа, решение внизу; клавиши J K Y N S. */
+type FolderNode = { path: string; name: string; children: FolderNode[] };
+const flat = (fs: FolderNode[]): FolderNode[] => fs.flatMap((f) => [f, ...flat(f.children ?? [])]);
+
+/** Проверка (разд. 5.7): очередь слева, пункт справа, решение внизу; клавиши J K Y N S, A — принять рекомендацию
+ * Каталиста. Во вкладке «Ждут вас» пункты сгруппированы по причине (спецификация 2026-12-15, раздел 2). */
 export function ReviewPage({
   itemId,
   query,
@@ -31,27 +38,41 @@ export function ReviewPage({
   object,
   about,
   who,
+  crystal,
+  folder,
 }: {
   itemId?: string;
   query?: string;
   reason?: string;
   state?: "open" | "done";
-  group?: "source";
+  group?: "source" | "time" | "reason";
   object?: string;
   about?: string;
+  crystal?: string;
+  folder?: string;
   /** Вкладка: без значения — «Ждут вас» (решает человек), model — «Разбирает модель» (смысловая проверка). */
   who?: "model";
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const list = useInfiniteQuery(q.reviewQueue({ state, reason, who, object, about, q: query }));
+  const list = useInfiniteQuery(
+    q.reviewQueue({ state, reason, who, object, about, q: query, crystal, folder }),
+  );
+  const crystals = useQuery(q.crystals());
+  const folderTree = useQuery(q.folders());
+  const [batchFor, setBatchFor] = useState<string | null>(null);
+  const [batchDone, setBatchDone] = useState<BatchDone | null>(null);
   const detail = useQuery({ ...q.reviewItem(itemId ?? ""), enabled: !!itemId });
   const pending = usePendingDecisions();
   const [note, setNote] = useState("");
   const [already, setAlready] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
-  const grouping: Grouping = group === "source" ? "source" : "time";
-  const names = useMemo(() => ({ none: t("review.no_source") }), [t]);
+  // по причине — по умолчанию во вкладке «Ждут вас»; по времени и по документам — по выбору
+  const grouping: Grouping = group ?? (state === "open" && who !== "model" ? "reason" : "time");
+  const names = useMemo(
+    () => ({ none: t("review.no_source"), reason: (r: string) => t(`review.r.${r}`) }),
+    [t],
+  );
   const firstPage = list.data?.pages[0];
   const loaded = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
   const items = useMemo(() => loaded.filter((i) => !pending.has(i.id)), [loaded, pending]);
@@ -60,11 +81,14 @@ export function ReviewPage({
   const stats = useQuery({ ...q.reviewStats(7), enabled: state === "open" });
   const verifier = stats.data?.verifier;
   const facet = firstPage?.facets ?? { docs: [], about: [] };
+  const reasonFacet = firstPage?.facets?.reasons ?? [];
+  const totals = useMemo(() => Object.fromEntries(reasonFacet.map((r) => [r.key, r.count])), [reasonFacet]);
+  const batches = reasonFacet.filter((r) => batchable(r.key) && r.batch > 0);
   const { ordered, rows } = useMemo(() => {
     // пропущенные — в конец, как раньше; группы и порядок — по выбору
     const rest = [...items.filter((i) => !skipped.has(i.id)), ...items.filter((i) => skipped.has(i.id))];
-    return arrange(rest, grouping, names);
-  }, [items, skipped, grouping, names]);
+    return arrange(rest, grouping, names, totals);
+  }, [items, skipped, grouping, names, totals]);
   const linked = detail.data?.item;
   const current =
     ordered.find((i) => i.id === itemId) ??
@@ -82,15 +106,15 @@ export function ReviewPage({
         ? navigate({
             to: "/review/$itemId",
             params: { itemId: id },
-            search: { q: query, reason, state, group, object, about, who } as never,
+            search: { q: query, reason, state, group, object, about, who, crystal, folder } as never,
             replace,
           })
         : navigate({
             to: "/review",
-            search: { q: query, reason, state, group, object, about, who } as never,
+            search: { q: query, reason, state, group, object, about, who, crystal, folder } as never,
             replace,
           }),
-    [navigate, query, reason, state, group, object, about, who],
+    [navigate, query, reason, state, group, object, about, who, crystal, folder],
   );
   const onAlready = useCallback((who: string) => setAlready(t("review.already", { who })), [t]);
   const decide = useDecision(onAlready);
@@ -117,6 +141,11 @@ export function ReviewPage({
     );
     go(n);
   };
+  // A — принять совет Каталиста по текущему пункту: решение то же, что Y или N, и с тем же окном отмены
+  const take = () => {
+    const rec = current?.recommendation;
+    if (rec) act(rec.recommend === "accept" ? "confirmed" : "refuted");
+  };
   const skip = () => {
     if (!current) return;
     setSkipped((s) => new Set(s).add(current.id));
@@ -141,6 +170,9 @@ export function ReviewPage({
       } else if (k === "KeyS") {
         e.preventDefault();
         skip();
+      } else if (k === "KeyA" && current?.recommendation) {
+        e.preventDefault();
+        take();
       }
     };
     // захват: «N» здесь — «Отклонить», а не «новая запись» оболочки
@@ -151,7 +183,7 @@ export function ReviewPage({
   const search = (patch: Record<string, string | undefined>) =>
     navigate({
       to: "/review",
-      search: { q: query, reason, state, group, object, about, who, ...patch } as never,
+      search: { q: query, reason, state, group, object, about, who, crystal, folder, ...patch } as never,
     });
   // фильтры — одной строкой плашек: причина, документ, объект, порядок; «Решённые» — третья вкладка
   const filters = (
@@ -185,6 +217,34 @@ export function ReviewPage({
           </option>
         ))}
       </PillSelect>
+      {(crystals.data?.crystals.length ?? 0) > 1 && (
+        <PillSelect
+          label={t("review.crystal")}
+          value={crystal ?? ""}
+          onChange={(v) => search({ crystal: v || undefined })}
+        >
+          <option value="">{t("review.all_crystals")}</option>
+          {crystals.data?.crystals.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </PillSelect>
+      )}
+      {(folderTree.data?.folders.length ?? 0) > 0 && (
+        <PillSelect
+          label={t("review.folder")}
+          value={folder ?? ""}
+          onChange={(v) => search({ folder: v || undefined })}
+        >
+          <option value="">{t("review.all_folders")}</option>
+          {flat((folderTree.data?.folders ?? []) as FolderNode[]).map((f) => (
+            <option key={f.path} value={f.path}>
+              {f.path}
+            </option>
+          ))}
+        </PillSelect>
+      )}
       {facet.docs.length > 0 && (
         <PillSelect
           label={t("review.doc")}
@@ -215,10 +275,12 @@ export function ReviewPage({
       )}
       <PillSelect
         label={t("review.grouping")}
-        value={grouping === "source" ? "source" : ""}
+        value={group ?? ""}
         onChange={(v) => search({ group: v || undefined })}
       >
-        <option value="">{t("review.by_time")}</option>
+        <option value="">{t("review.by_default")}</option>
+        <option value="reason">{t("review.by_reason")}</option>
+        <option value="time">{t("review.by_time")}</option>
         <option value="source">{t("review.by_source")}</option>
       </PillSelect>
     </div>
@@ -276,6 +338,38 @@ export function ReviewPage({
           </p>
         )}
         {filters}
+        {state === "open" && who !== "model" && batches.length > 0 && (
+          <fieldset className="rbatchbar">
+            <legend className="sr-only">{t("review.batch_group")}</legend>
+            {batches.map((b) => (
+              <button
+                key={b.key}
+                type="button"
+                className="pillbtn rbatchbtn"
+                title={t("review.batch_hint")}
+                onClick={() => setBatchFor(b.key)}
+              >
+                <Icon name={REASON_ICON[b.key]} size={12} />
+                <span className="rbatchbtn__text">
+                  {t("review.batch_in", { reason: t(`review.r.${b.key}`), n: b.batch })}
+                </span>
+              </button>
+            ))}
+          </fieldset>
+        )}
+        {batchDone && <BatchUndo done={batchDone} onClose={() => setBatchDone(null)} />}
+        {batchFor && (
+          <BatchAccept
+            reason={batchFor}
+            crystal={crystal}
+            folder={folder}
+            onClose={() => setBatchFor(null)}
+            onDone={(done) => {
+              setBatchFor(null);
+              setBatchDone(done);
+            }}
+          />
+        )}
         {list.isPending ? (
           <RegionState state="loading" />
         ) : list.isError ? (
@@ -319,6 +413,7 @@ export function ReviewPage({
           <>
             <div className="review__scroll">
               <ReviewItemPane key={itemId} id={itemId} onBack={() => go(null)} />
+              {state !== "done" && current && <RecPanel rec={current.recommendation} onTake={take} />}
             </div>
             {state !== "done" && current && (
               <fieldset className="decide">

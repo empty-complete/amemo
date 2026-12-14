@@ -1577,6 +1577,16 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
             "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"]}
 
 
+def _verification(conn, item_id) -> dict | None:
+    """Кто решил пункт: агент, итог, уверенность, пояснение и — у прохода Каталиста — модель и место источника."""
+    row = conn.execute("SELECT agent, method, outcome, confidence, note, model, place, created_at FROM verification "
+                       "WHERE review_item_id = %s", (item_id,)).fetchone()
+    if row is None:
+        return None
+    return {"agent": row[0], "method": row[1], "outcome": row[2], "confidence": row[3], "note": row[4],
+            "model": row[5], "place": row[6], "at": _iso(row[7])}
+
+
 def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     """ReviewItemView: пункт, его запись (RecordView) и что сравнивать. У edit и imported — current (текущая ревизия
     записи, null — текущей нет) и proposed (ревизия пункта, с changes — отличиями от текущей, пути RFC 6901);
@@ -1592,9 +1602,12 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
             raise Missing("this review item is unavailable")
     item = _review_item(row, {}, pinned={"label": lang.pick(payload.get("label"), lang.current()),
                                          "kind": payload.get("kind") or payload.get("entity_class")})
+    from . import review_batch
+
+    item["recommendation"] = review_batch.recommendations(conn, [row["id"]]).get(str(row["id"]))
     view = {"item": item, "record": record(conn, row["ref"], revision=None if row["reason"] in COMPARED
                                           else pinned["revision"]),
-            "current": None, "proposed": None, "versions": None}
+            "current": None, "proposed": None, "versions": None, "verification": _verification(conn, row["id"])}
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
