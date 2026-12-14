@@ -72,8 +72,7 @@ export function writeGate(remote: Remote | null | undefined): WriteGate {
   if (!remote) return { read: false, create: null, change: null };
   const state = linkState(remote);
   if (remote.role === "reader") return { read: true, create: "reader", change: "reader" };
-  if (state === "revoked" || state === "detached")
-    return { read: false, create: "revoked", change: "revoked" };
+  if (state === "revoked" || state === "detached") return { read: false, create: state, change: state };
   if (state === "off") return { read: false, create: null, change: null };
   const online = ["in_sync", "pending", "partial", "exchanging", "waiting"].includes(state);
   return { read: false, create: null, change: online ? null : "needs_server" };

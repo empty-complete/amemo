@@ -29,11 +29,7 @@ export function useRecordTeam(ref: string, crystalId: string | null | undefined)
 
 /** The sentence that says why a change cannot be made now. */
 export function gateText(t: (k: string) => string, why: string | null): string {
-  return why === "needs_server"
-    ? t("team.record.needs_server")
-    : why === "revoked"
-      ? t("team.record.revoked")
-      : "";
+  return why && why !== "reader" ? t(`team.record.${why}`) : "";
 }
 
 export function RecordSyncBanner({
@@ -91,7 +87,7 @@ export function RecordSyncBanner({
       )}
       {why && why !== "reader" && (
         <p className="recsync__line recsync__why">
-          <Icon name={why === "revoked" ? "lock" : "cloudOff"} />
+          <Icon name={why === "revoked" ? "lock" : why === "detached" ? "unlink" : "cloudOff"} />
           <span>{gateText(t, why)}</span>
         </p>
       )}

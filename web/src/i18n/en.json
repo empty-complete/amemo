@@ -2163,7 +2163,8 @@
       "move_personal": "Move to a personal crystal",
       "compare": "Compare the texts",
       "needs_server": "No connection to the team server. This record can change only with a connection.",
-      "revoked": "Access to the crystal is revoked. Its records cannot change."
+      "revoked": "Access to the crystal is revoked. Its records cannot change.",
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
     },
     "publish": {
       "menu": "Publish to a crystal…",
