@@ -60,20 +60,33 @@ export function BatchAccept({
         <Dialog className="modal__in" aria-describedby="rbatch-text">
           <Heading slot="title">{t("review.batch_title")}</Heading>
           <p id="rbatch-text" className="muted">
-            {t("review.batch_text", { reason: t(`review.r.${reason}`), n: items.length })}
+            {t("review.batch_text", { reason: t(`review.r.${reason}`) })}
           </p>
           {list.isPending ? (
             <p className="muted">{t("region.loading")}</p>
           ) : (
-            <ul className="rbatch__list">
-              {items.map((i) => (
-                <li key={i.item}>
-                  <Icon name={i.recommend === "accept" ? "check" : "cross"} size={12} />
-                  <span className="rbatch__label">{i.label}</span>
-                  <span className="muted rbatch__why">{i.why}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="rbatch__lists">
+              {(["accept", "reject"] as const).map((what) => {
+                const part = items.filter((i) => i.recommend === what);
+                if (!part.length) return null;
+                return (
+                  <section key={what} aria-label={t(`review.batch_${what}`, { n: part.length })}>
+                    <h3 className="rbatch__part">
+                      <Icon name={what === "accept" ? "check" : "cross"} size={12} />
+                      {t(`review.batch_${what}`, { n: part.length })}
+                    </h3>
+                    <ul className="rbatch__list">
+                      {part.map((i) => (
+                        <li key={i.item}>
+                          <span className="rbatch__label">{i.label}</span>
+                          <span className="muted rbatch__why">{i.why}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })}
+            </div>
           )}
           {failure && (
             <p className="rbatch__error" role="alert">

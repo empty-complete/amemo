@@ -293,3 +293,8 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.kmem .kmem__keep {
+  background: transparent;
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px var(--separator);
+}

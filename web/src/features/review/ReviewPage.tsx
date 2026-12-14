@@ -340,19 +340,22 @@ export function ReviewPage({
         {filters}
         {state === "open" && who !== "model" && batches.length > 0 && (
           <fieldset className="rbatchbar">
-            <legend className="sr-only">{t("review.batch_group")}</legend>
+            <legend className="rbatchbar__lead">
+              <Icon name="crystal" size={12} />
+              {t("review.batch_group")}
+            </legend>
             {batches.map((b) => (
               <button
                 key={b.key}
                 type="button"
-                className="pillbtn rbatchbtn"
+                className="rbatchbtn"
                 title={t("review.batch_hint")}
+                aria-label={t("review.batch_in", { reason: t(`review.r.${b.key}`), n: b.batch })}
                 onClick={() => setBatchFor(b.key)}
               >
                 <Icon name={REASON_ICON[b.key]} size={12} />
-                <span className="rbatchbtn__text">
-                  {t("review.batch_in", { reason: t(`review.r.${b.key}`), n: b.batch })}
-                </span>
+                <span className="rbatchbtn__text">{t(`review.r.${b.key}`)}</span>
+                <span className="count">{b.batch}</span>
               </button>
             ))}
           </fieldset>
@@ -412,8 +415,8 @@ export function ReviewPage({
         {itemId ? (
           <>
             <div className="review__scroll">
-              <ReviewItemPane key={itemId} id={itemId} onBack={() => go(null)} />
               {state !== "done" && current && <RecPanel rec={current.recommendation} onTake={take} />}
+              <ReviewItemPane key={itemId} id={itemId} onBack={() => go(null)} />
             </div>
             {state !== "done" && current && (
               <fieldset className="decide">

@@ -113,7 +113,12 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const maintenance = async () => (await page.request.get("/api/v1/maintenance")).json();
   await expect.poll(async () => (await maintenance()).last_run?.result, { timeout: 30_000 }).toBe("done");
   const pass = await maintenance();
-  expect(pass.runs.map((r: { role: string }) => r.role).sort()).toEqual(["linker", "reviewer"]);
+  // образец держит открытую очередь проверки: после связей Каталист разбирает её (стадия verifier)
+  expect([...new Set(pass.runs.map((r: { role: string }) => r.role))].sort()).toEqual([
+    "linker",
+    "reviewer",
+    "verifier",
+  ]);
   expect(pass.publication.enabled).toBe(true);
   expect(pass.executors.reviewer.source).toBe("keeper");
   for (const slot of ["linker", "reviewer"]) {

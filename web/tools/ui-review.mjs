@@ -1244,6 +1244,8 @@ const scenes = {
     await advised.click();
     await page.locator(".recpanel").waitFor();
     await shot(page, "40-review-advice", { chip: await box(page.locator(".qrow .recchip").first()) });
+    // на телефоне открытый пункт закрывает список: групповое действие — со списка
+    await open(page, "/ui/review", 1500);
     await page.locator(".rbatchbtn").first().click();
     const dialog = page.locator(".rbatch");
     await dialog.locator(".rbatch__list li").first().waitFor();

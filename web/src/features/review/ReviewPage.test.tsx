@@ -157,13 +157,13 @@ test("принять уверенные: список перед примене�
   advise(AUDIT, false);
   advise(ID(4), true); // высокий риск: группой не принимается
   await page();
-  const bar = await screen.findByRole("group", { name: "Принять уверенные советы" });
+  const bar = await screen.findByRole("group", { name: "Каталист уверен:" });
   const buttons = within(bar).getAllByRole("button");
   expect(buttons).toHaveLength(1);
-  expect(buttons[0]).toHaveTextContent("замечание проверки · принять уверенные: 1");
+  expect(buttons[0]).toHaveAccessibleName("замечание проверки: принять уверенные советы (1)");
   await user.click(buttons[0] as HTMLElement);
   const dialog = await screen.findByRole("dialog", { name: "Принять советы Каталиста" });
-  await user.click(within(dialog).getByRole("button", { name: "Принять: 1" }));
+  await user.click(within(dialog).getByRole("button", { name: "Применить: 1" }));
   expect(await screen.findByText("Принято: 1")).toBeInTheDocument();
   expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("done");
   expect(db.reviewItems.find((i) => i.id === AUDIT)?.state).toBe("queued");

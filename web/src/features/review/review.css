@@ -409,16 +409,53 @@
   gap: var(--s-xs);
   padding: 0 var(--s-md) var(--s-xs);
 }
+.rbatchbar__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  float: left;
+  margin-inline-end: var(--s-xs);
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 28px;
+}
+.rbatchbar__lead svg {
+  color: var(--accent);
+}
 .rbatchbtn {
   display: inline-flex;
   align-items: center;
   gap: var(--s-2xs);
   max-width: 100%;
+  height: 28px;
+  padding: 0 var(--s-sm);
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-meta);
+  cursor: pointer;
+}
+.rbatchbtn:hover {
+  background: var(--surface-tertiary);
 }
 .rbatchbtn__text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.rbatch__part {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  margin: var(--s-sm) 0 var(--s-2xs);
+  font-size: var(--t-meta);
+}
+.rbatch__lists {
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
 }
 .rbatch-done {
   display: flex;
@@ -436,21 +473,15 @@
 }
 .rbatch__list {
   display: grid;
-  gap: var(--s-2xs);
-  max-height: min(50vh, 420px);
-  margin: var(--s-sm) 0;
+  gap: var(--s-xs);
+  margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 .rbatch__list li {
   display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: var(--s-xs);
-  align-items: baseline;
 }
 .rbatch__why {
-  grid-column: 2;
   font-size: var(--t-meta);
 }
 .rbatch__error {

@@ -115,7 +115,7 @@ export const handlersE = [
   }),
   http.post("/api/v1/review/batch", async ({ request }) => {
     const { items } = (await request.json()) as { items: string[] };
-    const batch = `b-${Date.now()}`;
+    const batch = crypto.randomUUID();
     const applied = [];
     for (const id of items) {
       const it = db.reviewItems.find((i) => i.id === id);
