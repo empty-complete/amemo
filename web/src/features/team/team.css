@@ -138,9 +138,11 @@
   }
   /* a narrow row: the count of records not sent takes its own line, the icons stay inside the row */
   [data-team-crystal] .cryrow__acts {
+    flex: 1 1 100%;
     flex-wrap: wrap;
     justify-content: flex-end;
     min-width: 0;
+    max-width: 100%;
   }
   [data-team-crystal] .teamrow__unsent {
     flex-basis: 100%;
