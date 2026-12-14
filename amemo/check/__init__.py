@@ -76,6 +76,7 @@ class _Plan:
     person: bool = False               # пишет человек (person:): verified без риска и очереди
     kept: bool = False                 # человек правит запись модели: статус прежний, пункт — по нему
     owner: str | None = None           # агент текущей ревизии существующей записи — читается под блокировкой
+    diverged: tuple[int, int] | None = None   # расхождение: (база правки, текущая ревизия) — правка ждёт решения
 
 
 class CheckError(ValueError):
@@ -101,14 +102,22 @@ class _Retired(Exception):
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, proposals: Sequence[Proposal],
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
-           provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None) -> Submitted:
+           provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
+           on_stale: str = "reject") -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
     (StoreError, сбой базы, EmbeddingError явного провайдера) уходят вызывающему: пакета в базе нет; при
     on_semantic_error="skip" отказ провайдера только ослабляет уровень 4 (degraded отчёта). docs None — папка
     документов не настроена: источник с path получает source_unresolved. Неверный вызов — CheckError до любой
-    записи. crystal — кристалл новых записей пакета (records.commit), None — основной."""
+    записи. crystal — кристалл новых записей пакета (records.commit), None — основной.
+
+    on_stale — что делать с правкой от устаревшей ревизии (base_revision не текущая): reject — отклонить пакет
+    (revision_stale, как всегда в своём amemo); diverge — на сервере команды (спецификация синхронизации,
+    «Расхождение»): правка сохраняется ревизией, ждущей решения, с пунктом очереди divergence, статус записи и её
+    текущая ревизия не меняются. Ничей текст не теряется: решает любой участник (review._apply)."""
+    if on_stale not in ("reject", "diverge"):
+        raise CheckError(f"on_stale {on_stale!r}: reject or diverge")
     _check_call(conn, proposals, links, activity)
     level4.check_semantic_error(on_semantic_error)       # и у пакета, который до уровня 4 не дойдёт
     report = Report()
@@ -125,7 +134,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     try:
         with conn.transaction():
             return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason, crystal=crystal)
+                          reason=reason, crystal=crystal, on_stale=on_stale)
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -220,7 +229,8 @@ def _decide(plan: _Plan, status: str | None) -> None:
 
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
-           levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None) -> Submitted:
+           levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None,
+           on_stale: str = "reject") -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
@@ -233,9 +243,14 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         if p.item.base_revision is not None:
             now = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (p.item.record_id,)).fetchone()
             if now is None or now[0] != p.item.base_revision:
-                raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
+                if on_stale != "diverge" or now is None:
+                    raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
+                p.diverged = (p.item.base_revision, now[0])
         p.owner = _owner(conn, t, p.item.record_id)
         _decide(p, row[0])
+        if p.diverged is not None:
+            # расхождение: текущей остаётся версия сервера, правка ждёт решения; статус записи прежний
+            p.status, p.pending, p.kept = row[0], True, False
     for p in plans:
         if p.item.record_id is None:
             _decide(p, None)
@@ -301,7 +316,9 @@ def _verdicts(conn, target: str, revision_id: uuid.UUID, checks: list[SourceChec
 def _reasons(conn, plan: _Plan, rev: records.Revision) -> list[tuple[str, dict]]:
     """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов."""
     out: list[tuple[str, dict]] = []
-    if plan.person and not plan.kept:
+    if plan.diverged is not None:
+        out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1]}))
+    elif plan.person and not plan.kept:
         pass                       # запись человека проверена им самим; остаётся только вопрос о файле — source_changed
     elif plan.pending:
         out.append(("edit", {}))

@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, migrate, notes_md, verbatim
+from . import attachments, crystals, identity, link_review, migrate, notes_md, team, verbatim
 from .migrate import obsidian as migrate_obsidian, writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
@@ -2067,8 +2067,10 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         if kinds := private.secret_like(cleaned):
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
+    # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
+    on_stale = "diverge" if team.initialised(conn) else "reject"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
-                          provider=provider, on_semantic_error="skip", crystal=crystal)
+                          provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]

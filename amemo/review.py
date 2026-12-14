@@ -99,7 +99,9 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
         f"UPDATE review_item i SET state = 'obsolete', closed_at = %(at)s FROM {target}_revision v "
         f"WHERE v.id = i.{target}_revision_id AND i.record_id = %(id)s AND i.state = ANY(%(open)s) "
         "AND (%(retired)s OR (v.id IS DISTINCT FROM %(cur)s "
-        "     AND (v.review_state <> 'pending' OR v.n < coalesce(%(n)s, 0))))",
+        "     AND (v.review_state <> 'pending' OR v.n < coalesce(%(n)s, 0)) "
+        # расхождение не закрывается само, пока правка ждёт решения: иначе следующая правка молча сняла бы вопрос
+        "     AND NOT (i.reason = 'divergence' AND v.review_state = 'pending')))",
         {"at": at, "id": record_id, "open": list(OPEN), "retired": retired, "cur": current_id,
          "n": current_n}).rowcount
 
@@ -193,6 +195,8 @@ def _stale(conn, item: dict) -> bool:
         {"rev": item["revision_id"], "rec": item["record_id"]}).fetchone()
     if status in CLOSING_STATUSES:
         return True
+    if item["reason"] == "divergence" and review_state == "pending":
+        return False
     return item["revision_id"] != current_id and (review_state != "pending" or n < (current_n or 0))
 
 
@@ -401,6 +405,15 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                 set_status("needs_review")
                 put("semantic_doubt", {**item["details"], "verification": str(verification_id),
                                        "outcome": outcome, "confidence": confidence, "note": note})
+    elif reason == "divergence":
+        # расхождение (спецификация синхронизации): «принять» — правка становится текущей, «отклонить» — declined;
+        # оба текста остаются в истории. Объединённый текст пишут новой ревизией, затем отклоняют пункт
+        if _review_state(conn, t, revision_id) == "pending":
+            if outcome == "confirmed":
+                _take_divergent(conn, t, record_id, revision_id, agent=agent)
+            else:
+                records.decide(conn, t, revision_id, False, agent=agent)
+            final = True
     elif reason == "edit" or (reason == "imported" and _review_state(conn, t, revision_id) == "pending"):
         # о правке решает состояние ревизии, а не статус записи: pending бывает и у записи человека не в verified
         # (спецификация 3c, разд. 5); статус записи решение не меняет. Расхождение с подборкой (imported у ждущей
@@ -427,6 +440,18 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         close_stale(conn, t, record_id, at=at)
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     return {"verification_id": verification_id, "status": status, "queued": new}
+
+
+def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, *, agent: str) -> None:
+    """Принять расходящуюся правку. Если после неё вышла другая ревизия (номер ждущей меньше текущего), принятие не
+    сделало бы её текущей: тело правки сначала пишется новой ревизией поверх (checkpoint), затем ждущая
+    принимается — так текущей становится текст правки, а ни одна ревизия не переписана."""
+    n = conn.execute(f"SELECT n, payload FROM {t}_revision WHERE id = %s", (revision_id,)).fetchone()
+    current = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
+    if current is not None and n[0] < current[0]:
+        records.commit(conn, [records.Item(t, n[1], record_id, checkpoint=True)], agent=agent,
+                       reason=f"divergence: the edit of revision {n[0]} is taken")
+    records.decide(conn, t, revision_id, True, agent=agent)
 
 
 # --- ручная постановка и список ---
