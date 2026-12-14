@@ -16,6 +16,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "folder": (SYNCED, "folder"), "changeset": (SYNCED, "changeset"), "person": (SYNCED, "person"),
     "review_item": (SYNCED, "review"), "verification": (SYNCED, "review.verification"),
     "object": (SYNCED, "object"), "object_version": (SYNCED, "object.versions"),
+    # список видов кристалла — поле kinds ответа GET /sync/state (план 2026-12-14-amemo-team-work, решение c)
+    "crystal_kinds": (SYNCED, "state.kinds"),
     # выводятся локально
     "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
@@ -35,6 +37,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
     "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
+    # отметка «прочитано»: в своём amemo — личных кристаллов; на сервере — участников, читается только маршрутами
+    # /crystals/{id}/news и /read, в обмен не входит
+    "read_mark": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
@@ -66,4 +71,6 @@ COLUMNS: dict[str, dict[str, str]] = {
     "object": {c: SYNCED for c in ("id", "kind", "original_name", "media_type", "format_puid", "url",
                                    "retrieved_at", "created_at")},
     "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},
+    "crystal_kinds": {"crystal": SYNCED, "allowed": SYNCED, "personal": SYNCED, "changed_at": SYNCED,
+                      "changed_by": LOCAL},
 }
