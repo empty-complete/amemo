@@ -4,6 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 
 export type MaintenanceStatus = components["schemas"]["MaintenanceStatus"];
@@ -52,6 +53,8 @@ export function useMaintenanceActions() {
       onSuccess: put,
       // проход уже идёт (409 maintenance_running) — свежий статус покажет его
       onError: () => qc.invalidateQueries({ queryKey: MAINTENANCE_KEY }),
+      // ход обхода виден сразу, а не через 15 с опроса в покое
+      onSettled: () => qc.invalidateQueries({ queryKey: q.maintenanceProgress().queryKey }),
     }),
   };
 }

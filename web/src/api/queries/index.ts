@@ -47,7 +47,20 @@ export async function allRecordRefs(folder: string | null, f: RecordFilter) {
 /** Род файла в поиске объектов (параметр type у /objects). */
 export type ObjectType = NonNullable<NonNullable<paths["/objects"]["get"]["parameters"]["query"]>["type"]>;
 
+/** Ход обхода (GET /maintenance/progress): что Каталист сейчас читает и предлагает. */
+export type MaintenanceProgress = components["schemas"]["MaintenanceProgress"];
+
 export const q = {
+  /** Ход обхода для кристалла Каталиста, строки хода в панели и в строке состояния — один запрос на всех.
+   * Только владельцу кристалла (служба отвечает 403 остальным, старая служба — 404): включать с `enabled: owner`.
+   * Пока обход идёт — опрос каждые 1,5 с, иначе раз в 15 с; после «Запустить обход» его ключ обновляют сразу. */
+  maintenanceProgress: () =>
+    queryOptions({
+      queryKey: ["maintenance-progress"],
+      queryFn: async () => data(await api.GET("/maintenance/progress")),
+      refetchInterval: (query) => (query.state.data?.running ? 1500 : 15_000),
+      retry: false,
+    }),
   session: () =>
     queryOptions({
       queryKey: ["session"],

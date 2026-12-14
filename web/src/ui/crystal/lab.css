@@ -49,3 +49,9 @@
     display: none;
   }
 }
+.crlab__pass {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-xs);
+  max-width: 24rem;
+}

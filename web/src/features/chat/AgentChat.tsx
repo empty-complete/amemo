@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
 import { Icon } from "../../ui/icons";
 import { reasonBase, useMaintenanceActions } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
@@ -181,6 +182,7 @@ function Thread({
           {t("chat.runPass")}
         </button>
       </fieldset>
+      <CatalystPass />
       {(run.isSuccess || passBlocked || run.isError) && (
         <p className="keeper-run-info">
           {run.isSuccess && t("chat.passRequested")}{" "}

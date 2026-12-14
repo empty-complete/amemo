@@ -1,10 +1,15 @@
 // Демо кристалла Каталиста для снимков (web/tools/ui-review.mjs, сцены 39-*): все состояния в трёх размерах и
 // полный вид выбранного состояния рядом с упрощёнными. ?state=thinking&t=0.6 — неподвижный кадр на времени t;
 // ?measure=1 — замер времени кадра полного вида в window.__crystalStats. В меню страницы нет.
+import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { api } from "../api/client";
+import type { MaintenanceProgress } from "../api/queries";
+import { q } from "../api/queries";
 import { CatalystCrystal } from "../ui/crystal/CatalystCrystal";
 import { CrystalEnv } from "../ui/crystal/effects";
+import { CatalystPass } from "../ui/crystal/pass/CatalystPass";
 import { CRYSTAL_STATES, type CrystalState } from "../ui/crystal/state";
 import "../ui/crystal/lab.css";
 
@@ -18,6 +23,53 @@ export const Route = createFileRoute("/lab/crystal")({
 });
 
 const GRID_SIZES = [16, 20, 32, 128];
+
+const ref = (n: number) => `atm:0193b7c2-5e1a-7d40-9f2e-${String(n).padStart(12, "0")}`;
+/** Снимок хода для неподвижного кадра: обход на 34-й записи из 120, названия — из русского образца. */
+const SAMPLE_PASS: MaintenanceProgress = {
+  running: true,
+  run: { id: "0193b7c2-5e1a-7d40-9f2e-0000000000a1", role: "linker", started_at: "2026-12-15T09:00:00Z" },
+  phase: "reading",
+  total: 120,
+  seen: 34,
+  recent: [
+    { ref: ref(31), label: "Погрешность влажности В-2 при обмерзании" },
+    { ref: ref(32), label: "Нужен ли обогрев датчика зимой?" },
+    { ref: ref(33), label: "Сравнить с психрометром в 8:00" },
+  ],
+  events: [
+    {
+      id: "link:1",
+      ref: ref(30),
+      label: "Точка росы",
+      outcome: "linked",
+      at: "2026-12-15T09:01:00Z",
+    },
+  ],
+  proposed: { links: 4, groups: 1, other: 0, verdicts: 0 },
+  last: null,
+};
+
+function PassLab({ still }: { still: boolean }) {
+  const qc = useQueryClient();
+  return (
+    <section className="crlab__pass" data-testid="crystal-pass">
+      {still ? <CatalystPass data={SAMPLE_PASS} /> : <CatalystPass />}
+      {!still && (
+        <button
+          type="button"
+          className="pillbtn"
+          onClick={async () => {
+            await api.POST("/maintenance/run");
+            await qc.invalidateQueries({ queryKey: q.maintenanceProgress().queryKey });
+          }}
+        >
+          Запустить обход
+        </button>
+      )}
+    </section>
+  );
+}
 
 function CrystalLab() {
   const { state = "idle", t } = Route.useSearch();
@@ -45,6 +97,7 @@ function CrystalLab() {
             </figure>
           </CrystalEnv.Provider>
         </section>
+        <PassLab still={still != null} />
         <CrystalEnv.Provider value={{ still, glass: false }}>
           <table className="crlab__grid" data-testid="crystal-grid">
             <tbody>

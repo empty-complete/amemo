@@ -10,6 +10,25 @@
       "attention": "ждёт вашего решения",
       "error": "ошибка",
       "sleeping": "спит"
+    },
+    "pass": {
+      "title": "Обход",
+      "starting": "Начинает обход…",
+      "reading": "Ищет связи · {{seen}} из {{total}}",
+      "reviewing": "Проверяет предложения · проверено {{count}}",
+      "links_one": "{{count}} связь",
+      "links_few": "{{count}} связи",
+      "links_many": "{{count}} связей",
+      "links_other": "{{count}} связи",
+      "groups_one": "{{count}} объединение",
+      "groups_few": "{{count}} объединения",
+      "groups_many": "{{count}} объединений",
+      "groups_other": "{{count}} объединения",
+      "and": " и ",
+      "result": "Предложено: {{what}}",
+      "result_none": "Обход закончен: новых связей нет",
+      "result_failed": "Обход не закончен — подробности в настройках Каталиста",
+      "open_review": "Открыть проверку"
     }
   },
   "chat": {

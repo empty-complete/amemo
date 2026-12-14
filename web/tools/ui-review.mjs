@@ -1221,6 +1221,11 @@ async function crystalScene(page) {
         .screenshot({ path: join(out, `39-crystal-grid-${theme}-${viewportName}.png`) });
       await page.setViewportSize(size);
       console.log("39-crystal-grid");
+      // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути
+      await page
+        .getByTestId("crystal-pass")
+        .screenshot({ path: join(out, `39-crystal-pass-${theme}-${viewportName}.png`) });
+      console.log("39-crystal-pass");
     }
     await spot.screenshot({ path: join(out, `39-crystal-spot-${state}-${theme}-${viewportName}.png`) });
     console.log(`39-crystal-spot-${state}`);
