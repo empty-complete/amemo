@@ -507,6 +507,12 @@ class _Apply:
         elif self.conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
                                (d["id"], self.remote.id)).fetchone() is None:
             raise SyncError(f"the object {d['id']} is a personal object here: the server does not change it")
+        elif self.conn.execute("SELECT origin FROM sync_object WHERE object_id = %s", (d["id"],)).fetchone()[0] \
+                != "pulled" and any(v["n"] not in {r[0] for r in self.conn.execute(
+                    "SELECT n FROM object_version WHERE object_id = %s", (d["id"],))} for v in d.get("versions") or []):
+            # объект этого устройства (заведённый для командной записи или опубликованный личный): сервер не добавляет
+            # ему версий — личные записи, которые на него ссылаются, не увидят чужую «последнюю версию»
+            raise SyncError(f"the object {d['id']} was made on this device: the server does not add versions to it")
         elif row[0] != d["kind"]:
             raise SyncError(f"the object {d['id']} is of another kind here")
         for v in d.get("versions") or []:

@@ -167,3 +167,32 @@ def test_one_members_push_does_not_take_the_staged_file_of_another(two):
     second = http.post(f"{V1}/sync/push", json=body(server, unit("Второй")), headers=auth(world, "admin")).json()
     assert first["units"][0]["state"] == "accepted", first
     assert second["units"][0]["state"] == "accepted", second
+
+
+# --- N6: опубликованный личный объект не принимает версии с сервера ---
+
+def test_a_published_object_takes_no_versions_from_the_server(two):
+    import hashlib
+
+    from amemo import objects, records
+    from amemo.ids import uuid7
+    a = two["a"]
+    (a.docs / "отчёт.md").write_text("# Отчёт\n\n## Пункт\n\nЛичный отчёт.\n", encoding="utf-8")
+    version = objects.ingest(a.conn, a.store, a.docs, "отчёт.md", agent=a.agent)
+    personal = records.commit(a.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
+        {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
+         "quote": "Личный отчёт."}]})], agent=a.agent).revisions[0].record_id
+    sync.publish(a.conn, "team", [f"atm:{personal}"], with_links=False, agent=a.agent)
+    remote = sync.get(a.conn, "team")
+    batch = {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
+             "after": remote.cursor, "next": remote.cursor, "mark": str(remote.cursor_mark), "more": False,
+             "documents": [{"type": "object", "id": str(version.object_id), "kind": "file", "original_name": "x",
+                            "created_at": "2026-12-14T00:00:00+00:00",
+                            "versions": [{"n": 1, "digest": version.digest, "size": 1,
+                                          "recorded_at": "2026-12-14T00:00:00+00:00"},
+                                         {"n": 2, "digest": "sha256:" + hashlib.sha256(b"x").hexdigest(),
+                                          "size": 1, "recorded_at": "2026-12-14T00:00:00+00:00"}]}]}
+    sync.apply_batch(a.conn, remote, batch)
+    assert a.conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s",
+                          (version.object_id,)).fetchone()[0] == 1
+    assert uuid7()
