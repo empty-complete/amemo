@@ -361,12 +361,15 @@ function FolderItem({
   const mode = edit?.path === f.path ? edit.mode : "idle";
   // counts are nested: the folder's own records are what its subfolders do not hold
   const own = f.count - f.children.reduce((n, c) => n + c.count, 0);
-  // a folder with nothing inside cannot be expanded; one that became empty collapses
+  // a folder with nothing inside cannot be expanded; one that became empty collapses. A folder marked open before
+  // its contents arrive (a branch just moved into it) waits for them instead of losing its open state.
   const expandable = f.children.length > 0 || own > 0;
   const shown = open && expandable;
+  const had = useRef(expandable);
   useEffect(() => {
-    if (open && !expandable && mode !== "child") setFolderOpen(f.path, false);
-  }, [open, expandable, mode, f.path]);
+    if (had.current && !expandable && mode !== "child") setFolderOpen(f.path, false);
+    had.current = expandable;
+  }, [expandable, mode, f.path]);
   const menuProps = {
     "aria-keyshortcuts": "Shift+F10",
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
