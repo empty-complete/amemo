@@ -265,13 +265,21 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the role in the crystal ' || r.name
                 || ' is reader: a reader does not write into the team crystal';
         END IF;
-        -- запись в единице, ушедшей без ответа: сервер, может быть, уже принял её — правка ждёт обмена. Если обмен
-        -- остановлен (отзыв, другой сервер, отключено…), ответа не будет: тогда запись можно вынести и править
-        IF coalesce(r.sync_state, '') NOT IN ('revoked', 'other_server', 'history_changed', 'format_newer', 'detached')
-           AND EXISTS (SELECT 1 FROM sync_outbox o WHERE o.remote = r.id AND o.state = 'sent'
+        -- запись в единице, ушедшей без ответа: сервер, может быть, уже принял её — правка ждёт ответа. Если обмен
+        -- остановлен (отзыв, другой сервер, отключено…), ответа не будет: тогда запись можно только вынести в личный
+        -- кристалл (и править там), но не править на месте — правка на месте не ушла бы на сервер никогда
+        IF EXISTS (SELECT 1 FROM sync_outbox o WHERE o.remote = r.id AND o.state = 'sent'
                    AND (rid = ANY(o.records) OR (TG_TABLE_NAME = 'link' AND NEW.id = ANY(o.links)))) THEN
-            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the record ' || rid
-                || ' was sent and the server has not answered yet: exchange first';
+            IF coalesce(r.sync_state, '') NOT IN ('revoked', 'other_server', 'history_changed', 'format_newer',
+                                                  'detached') THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the record ' || rid
+                    || ' was sent and the server has not answered yet: exchange first';
+            ELSIF NOT (TG_TABLE_NAME = 'atom' AND TG_OP = 'UPDATE' AND old_home = r.crystal
+                       AND home IS DISTINCT FROM r.crystal) THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the exchange of ' || r.name
+                    || ' is stopped and the record ' || rid || ' was sent without an answer: move it to a personal '
+                    || 'crystal to edit it';
+            END IF;
         END IF;
         IF r.sync_state = 'revoked' AND home = r.crystal AND (TG_OP = 'INSERT' OR old_home IS DISTINCT FROM home) THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: access to the crystal ' || r.name

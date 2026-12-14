@@ -1262,10 +1262,14 @@ def lost_revisions(conn, remote: Remote) -> list[tuple[uuid.UUID, uuid.UUID]]:
     """(запись, ревизия) — последняя по записи ревизия, которую сервер знал до переподключения (sync_known
     confirmed = false), а обмен после него её не принёс: сервер её потерял (пока полный обмен идёт, она может ещё
     прийти — тогда снова confirmed). Сама не отправляется: только resend_lost по просьбе человека."""
+    # по данным, а не по пометкам: у записи, которую сервер знает, есть ревизия новее всех, что сервер подтвердил —
+    # значит, у сервера её нет (потеряна при восстановлении, правка, которая не ушла, …)
     rows = conn.execute(
-        "SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id FROM sync_known k JOIN atom_revision r ON r.id = k.ref "
-        "JOIN atom a ON a.id = r.atom_id WHERE k.remote = %s AND k.kind = 'revision' AND NOT k.confirmed "
-        "AND a.crystal = %s ORDER BY r.atom_id, r.n DESC", (remote.id, remote.crystal)).fetchall()
+        "SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+        "JOIN sync_known ka ON ka.ref = a.id AND ka.confirmed AND ka.remote = %(r)s "
+        "WHERE a.crystal = %(c)s AND r.review_state <> 'declined' AND r.n > coalesce((SELECT max(r2.n) "
+        "FROM atom_revision r2 JOIN sync_known k2 ON k2.ref = r2.id AND k2.confirmed WHERE r2.atom_id = a.id), 0) "
+        "ORDER BY r.atom_id, r.n DESC", {"r": remote.id, "c": remote.crystal}).fetchall()
     return [(a, r) for a, r in rows]
 
 

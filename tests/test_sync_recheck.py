@@ -460,3 +460,38 @@ def _no_pull(method, path, answer):
     if path.endswith("/sync/changes"):
         return sync.Answer(503, json.dumps({"code": "unavailable", "detail": "busy"}).encode())
     return answer
+
+
+# --- R3-1: в остановленном обмене запись единицы без ответа только выносится, не правится на месте ---
+
+def test_a_record_of_an_unanswered_unit_is_not_edited_in_place_while_stopped(two):
+    import psycopg
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Ушла без ответа")))
+    a.transport.drop_answer = 1
+    a.transport.rewrite = _no_pull
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    a.transport.rewrite = None
+    remote = sync.get(a.conn, "team")
+    sync.set_state(a.conn, remote.id, "format_newer", "test")             # обмен остановлен
+    with pytest.raises(psycopg.errors.RaiseException, match="move it to a personal crystal"):
+        a.write(records=[(record_id, 1, doc("Правка в остановке"))])
+    a.conn.execute("UPDATE remote SET sync_state = NULL WHERE id = %s", (remote.id,))   # amemo обновили
+    a.exchange()
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Ушла без ответа"
+    assert sync.get(a.conn, "team").state == "in_sync"
+
+
+def test_a_revision_the_server_does_not_have_is_found_from_data_not_flags(two):
+    from amemo import records
+    a = two["a"]
+    record_id = rid(a.write(doc("На сервере")))
+    a.exchange()
+    with sync.applying(a.conn):                              # ревизия без всякой пометки: сервер о ней не знает
+        records.commit(a.conn, [records.Item("atom", doc("Только здесь"), record_id, checkpoint=True)],
+                       agent=a.agent)
+    a.exchange()
+    assert sync.get(a.conn, "team").state == "partial"
+    assert sync.summary(a.conn, a.crystal)["lost"] == 1
