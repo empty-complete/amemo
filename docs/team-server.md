@@ -287,5 +287,7 @@ These are known and accepted for now. Plan around them.
 - **Records written without a network go to the server with their current revision only.** Earlier local revisions
   of such a record stay in the history on the author's device. The author's device keeps its own time and batch of
   the revisions it sent; other members see the server's.
-- **A member whose amemo was offline across a restore of the server** keeps records the server no longer has; they
-  are not sent again automatically. Reconnecting shows them as records of the old copy.
+- **A member whose amemo was offline across a restore of the server** keeps records the server no longer has. They
+  are not sent again until the member reconnects (`amemo remote remove`, then `amemo remote add` with a device
+  invitation): the first exchange then marks what the server has and sends the rest as new records, each with its
+  current revision only.
