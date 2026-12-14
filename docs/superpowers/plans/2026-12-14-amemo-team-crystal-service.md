@@ -69,7 +69,7 @@
 
 Таблица собрана перечислением маршрутов приложения (`create_app(...).routes`) и инструментов (`mcp.build(...)`), а не по памяти; её полноту держит `tests/test_team_service.py::test_every_route_of_the_service_has_a_rule` и `test_every_mcp_tool_has_a_rule`. «Guard» — `session.Guard._team_principal`; маршрута без строки нет — Guard отвечает 403, а тест падает.
 
-Итоги HTTP: none — 6, reader — 44, member — 8, admin — 25, off — 49; всего 132.
+Итоги HTTP: none — 6, reader — 44, member — 8, admin — 26, off — 49; всего 133.
 
 | # | Метод | Путь | Модуль | Наименьшая роль | Где проверяется | Почему выключено |
 |---|---|---|---|---|---|---|
@@ -148,63 +148,64 @@
 | 73 | POST | `/api/v1/migrations/inspect` | http_v1 | admin (только человек) | Guard → access.decide |  |
 | 74 | POST | `/api/v1/migrations` | http_v1 | admin (только человек) | Guard → access.decide |  |
 | 75 | GET | `/api/v1/migrations/{id}` | http_v1 | admin (только человек) | Guard → access.decide |  |
-| 76 | GET | `/api/v1/openapi.json` | http_v1 | reader | Guard → access.decide |  |
-| 77 | GET | `/api/v1/chat/agents` | http_chat | off | Guard → access.decide | Катализ |
-| 78 | PUT | `/api/v1/chat/agents` | http_chat | off | Guard → access.decide | Катализ |
-| 79 | GET | `/api/v1/chat/providers` | http_chat | off | Guard → access.decide | Катализ |
-| 80 | GET | `/api/v1/chat/providers/{provider}/models` | http_chat | off | Guard → access.decide | Катализ |
-| 81 | POST | `/api/v1/chat/providers/{provider}/accounts` | http_chat | off | Guard → access.decide | Катализ |
-| 82 | PUT | `/api/v1/chat/providers/{provider}/accounts` | http_chat | off | Guard → access.decide | Катализ |
-| 83 | DELETE | `/api/v1/chat/providers/{provider}/accounts/{account}` | http_chat | off | Guard → access.decide | Катализ |
-| 84 | POST | `/api/v1/chat/providers/{provider}/login` | http_chat | off | Guard → access.decide | Катализ |
-| 85 | DELETE | `/api/v1/chat/conversations/{slot}` | http_chat | off | Guard → access.decide | Катализ |
-| 86 | GET | `/api/v1/chat/conversations/{slot}` | http_chat | off | Guard → access.decide | Катализ |
-| 87 | POST | `/api/v1/chat/conversations/{slot}` | http_chat | off | Guard → access.decide | Катализ |
-| 88 | POST | `/api/v1/chat/conversations/{slot}/turns/{turn_id:uuid}/apply` | http_chat | off | Guard → access.decide | Катализ |
-| 89 | GET | `/api/v1/records/{ref}/derived` | http_derived | reader | Guard → access.decide |  |
-| 90 | POST | `/api/v1/records/{ref}/split/preview` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 91 | POST | `/api/v1/records/{ref}/split` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 92 | POST | `/api/v1/splits/{id}/undo` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 93 | POST | `/api/v1/molecules` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 94 | GET | `/api/v1/molecules/{id}` | http_derived | reader | Guard → access.decide |  |
-| 95 | PATCH | `/api/v1/molecules/{id}` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 96 | POST | `/api/v1/molecules/{id}/members/add` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 97 | POST | `/api/v1/molecules/{id}/members/remove` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 98 | POST | `/api/v1/molecules/{id}/dissolve` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 99 | POST | `/api/v1/molecules/{id}/restore` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
-| 100 | GET | `/api/v1/records/{ref}/kind` | http_enrichment | reader | Guard → access.decide |  |
-| 101 | PUT | `/api/v1/records/{ref}/kind` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 102 | POST | `/api/v1/records/{ref}/kind/pin` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 103 | POST | `/api/v1/records/{ref}/kind/unpin` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 104 | GET | `/api/v1/enrichment/proposals` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 105 | POST | `/api/v1/enrichment/proposals/{id}/withdraw` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 106 | POST | `/api/v1/enrichment/proposals/{id}/rollback` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 107 | POST | `/api/v1/enrichment/proposals/{id}/accept` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 108 | POST | `/api/v1/enrichment/proposals/{id}/reject` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
-| 109 | GET | `/api/v1/speech` | http_speech | off | Guard → access.decide | устройство локальной службы |
-| 110 | PUT | `/api/v1/speech` | http_speech | off | Guard → access.decide | устройство локальной службы |
-| 111 | POST | `/api/v1/speech/models` | http_speech | off | Guard → access.decide | устройство локальной службы |
-| 112 | POST | `/api/v1/speech/transcribe` | http_speech | off | Guard → access.decide | устройство локальной службы |
-| 113 | GET | `/api/v1/maintenance` | maintenance_http | off | Guard → access.decide | Катализ |
-| 114 | PUT | `/api/v1/maintenance` | maintenance_http | off | Guard → access.decide | Катализ |
-| 115 | POST | `/api/v1/maintenance/run` | maintenance_http | off | Guard → access.decide | Катализ |
-| 116 | GET | `/join` | http_team | none | Guard: строка NONE |  |
-| 117 | POST | `/api/v1/join` | http_team | none | Guard: строка NONE + access.Limits.join |  |
-| 118 | GET | `/api/v1/team/members` | http_team | admin (только человек) | Guard → access.decide |  |
-| 119 | PATCH | `/api/v1/team/members/{uid}` | http_team | admin (только человек) | Guard → access.decide |  |
-| 120 | DELETE | `/api/v1/team/members/{uid}` | http_team | admin (только человек) | Guard → access.decide |  |
-| 121 | GET | `/api/v1/team/invitations` | http_team | admin (только человек) | Guard → access.decide |  |
-| 122 | POST | `/api/v1/team/invitations` | http_team | reader (только человек) | Guard → access.decide + access.may_invite (http_team) |  |
-| 123 | DELETE | `/api/v1/team/invitations/{id}` | http_team | admin (только человек) | Guard → access.decide |  |
-| 124 | GET | `/api/v1/team/tokens` | http_team | reader (только человек) | Guard → access.decide + access.may_see_all для ?all (http_team) |  |
-| 125 | DELETE | `/api/v1/team/tokens/{id}` | http_team | reader (только человек) | Guard → access.decide + access.may_revoke (http_team) |  |
-| 126 | GET | `/api/v1/team/log` | http_team | admin (только человек) | Guard → access.decide |  |
-| 127 | DELETE | `/mcp` | mcp | reader | Guard → access.decide; инструменты — mcp._Server.call_tool |  |
-| 128 | GET | `/mcp` | mcp | reader | Guard → access.decide; инструменты — mcp._Server.call_tool |  |
-| 129 | POST | `/mcp` | mcp | reader | Guard → access.decide; инструменты — mcp._Server.call_tool |  |
-| 130 | GET | `/` | ui | none | Guard: строка NONE |  |
-| 131 | GET | `/ui` | ui | none | Guard: строка NONE |  |
-| 132 | GET | `/ui/{path:path}` | ui | none | Guard: строка NONE |  |
+| 76 | POST | `/api/v1/migrations/{id}/stop` | http_v1 | admin (только человек) | Guard → access.decide |  |
+| 77 | GET | `/api/v1/openapi.json` | http_v1 | reader | Guard → access.decide |  |
+| 78 | GET | `/api/v1/chat/agents` | http_chat | off | Guard → access.decide | Катализ |
+| 79 | PUT | `/api/v1/chat/agents` | http_chat | off | Guard → access.decide | Катализ |
+| 80 | GET | `/api/v1/chat/providers` | http_chat | off | Guard → access.decide | Катализ |
+| 81 | GET | `/api/v1/chat/providers/{provider}/models` | http_chat | off | Guard → access.decide | Катализ |
+| 82 | POST | `/api/v1/chat/providers/{provider}/accounts` | http_chat | off | Guard → access.decide | Катализ |
+| 83 | PUT | `/api/v1/chat/providers/{provider}/accounts` | http_chat | off | Guard → access.decide | Катализ |
+| 84 | DELETE | `/api/v1/chat/providers/{provider}/accounts/{account}` | http_chat | off | Guard → access.decide | Катализ |
+| 85 | POST | `/api/v1/chat/providers/{provider}/login` | http_chat | off | Guard → access.decide | Катализ |
+| 86 | DELETE | `/api/v1/chat/conversations/{slot}` | http_chat | off | Guard → access.decide | Катализ |
+| 87 | GET | `/api/v1/chat/conversations/{slot}` | http_chat | off | Guard → access.decide | Катализ |
+| 88 | POST | `/api/v1/chat/conversations/{slot}` | http_chat | off | Guard → access.decide | Катализ |
+| 89 | POST | `/api/v1/chat/conversations/{slot}/turns/{turn_id:uuid}/apply` | http_chat | off | Guard → access.decide | Катализ |
+| 90 | GET | `/api/v1/records/{ref}/derived` | http_derived | reader | Guard → access.decide |  |
+| 91 | POST | `/api/v1/records/{ref}/split/preview` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 92 | POST | `/api/v1/records/{ref}/split` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 93 | POST | `/api/v1/splits/{id}/undo` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 94 | POST | `/api/v1/molecules` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 95 | GET | `/api/v1/molecules/{id}` | http_derived | reader | Guard → access.decide |  |
+| 96 | PATCH | `/api/v1/molecules/{id}` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 97 | POST | `/api/v1/molecules/{id}/members/add` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 98 | POST | `/api/v1/molecules/{id}/members/remove` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 99 | POST | `/api/v1/molecules/{id}/dissolve` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 100 | POST | `/api/v1/molecules/{id}/restore` | http_derived | off | Guard → access.decide | только владелец личного кристалла |
+| 101 | GET | `/api/v1/records/{ref}/kind` | http_enrichment | reader | Guard → access.decide |  |
+| 102 | PUT | `/api/v1/records/{ref}/kind` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 103 | POST | `/api/v1/records/{ref}/kind/pin` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 104 | POST | `/api/v1/records/{ref}/kind/unpin` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 105 | GET | `/api/v1/enrichment/proposals` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 106 | POST | `/api/v1/enrichment/proposals/{id}/withdraw` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 107 | POST | `/api/v1/enrichment/proposals/{id}/rollback` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 108 | POST | `/api/v1/enrichment/proposals/{id}/accept` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 109 | POST | `/api/v1/enrichment/proposals/{id}/reject` | http_enrichment | off | Guard → access.decide | только владелец личного кристалла |
+| 110 | GET | `/api/v1/speech` | http_speech | off | Guard → access.decide | устройство локальной службы |
+| 111 | PUT | `/api/v1/speech` | http_speech | off | Guard → access.decide | устройство локальной службы |
+| 112 | POST | `/api/v1/speech/models` | http_speech | off | Guard → access.decide | устройство локальной службы |
+| 113 | POST | `/api/v1/speech/transcribe` | http_speech | off | Guard → access.decide | устройство локальной службы |
+| 114 | GET | `/api/v1/maintenance` | maintenance_http | off | Guard → access.decide | Катализ |
+| 115 | PUT | `/api/v1/maintenance` | maintenance_http | off | Guard → access.decide | Катализ |
+| 116 | POST | `/api/v1/maintenance/run` | maintenance_http | off | Guard → access.decide | Катализ |
+| 117 | GET | `/join` | http_team | none | Guard: строка NONE |  |
+| 118 | POST | `/api/v1/join` | http_team | none | Guard: строка NONE + access.Limits.join |  |
+| 119 | GET | `/api/v1/team/members` | http_team | admin (только человек) | Guard → access.decide |  |
+| 120 | PATCH | `/api/v1/team/members/{uid}` | http_team | admin (только человек) | Guard → access.decide |  |
+| 121 | DELETE | `/api/v1/team/members/{uid}` | http_team | admin (только человек) | Guard → access.decide |  |
+| 122 | GET | `/api/v1/team/invitations` | http_team | admin (только человек) | Guard → access.decide |  |
+| 123 | POST | `/api/v1/team/invitations` | http_team | reader (только человек) | Guard → access.decide + access.may_invite (http_team) |  |
+| 124 | DELETE | `/api/v1/team/invitations/{id}` | http_team | admin (только человек) | Guard → access.decide |  |
+| 125 | GET | `/api/v1/team/tokens` | http_team | reader (только человек) | Guard → access.decide + access.may_see_all для ?all (http_team) |  |
+| 126 | DELETE | `/api/v1/team/tokens/{id}` | http_team | reader (только человек) | Guard → access.decide + access.may_revoke (http_team) |  |
+| 127 | GET | `/api/v1/team/log` | http_team | admin (только человек) | Guard → access.decide |  |
+| 128 | DELETE | `/mcp` | mcp | reader | Guard → access.decide; инструменты — mcp._Server.call_tool |  |
+| 129 | GET | `/mcp` | mcp | reader | Guard → access.decide; инструменты — mcp._Server.call_tool |  |
+| 130 | POST | `/mcp` | mcp | reader | Guard → access.decide; инструменты — mcp._Server.call_tool |  |
+| 131 | GET | `/` | ui | none | Guard: строка NONE |  |
+| 132 | GET | `/ui` | ui | none | Guard: строка NONE |  |
+| 133 | GET | `/ui/{path:path}` | ui | none | Guard: строка NONE |  |
 
 Итоги MCP: reader — 13, member — 11, off — 10; всего 34.
 
@@ -620,7 +621,7 @@ def joined(kb, role: str, name: str, **kw) -> dict:
 
 def test_secrets_are_256_bits_and_only_hashes_are_stored(kb):
     world = initialised(kb)
-    assert len(world["code"]) == 43 and world["admin_token"].startswith("amt_") and len(world["admin_token"]) == 47
+    assert len(world["code"]) == 64 and not world["code"].startswith("-") and world["admin_token"].startswith("amt_") and len(world["admin_token"]) == 47
     stored = kb.execute("SELECT hash FROM access_token UNION ALL SELECT hash FROM invitation").fetchall()
     assert stored and all(h.startswith("sha256:") for (h,) in stored)
     for table in ("access_token", "invitation", "access_log", "meta", "member", "person"):
@@ -887,7 +888,8 @@ def test_two_connections_cannot_use_one_code_twice(kb, dsn):
 Один сервер — один командный кристалл: участник сервера — участник этого кристалла, права проверяются один раз, на
 входе (amemo/service/access.py решает, кто что может; здесь — данные и их правила целостности).
 
-Секреты. Токен — «amt_» и 256 случайных бит (secrets.token_urlsafe(32)), код приглашения — 256 случайных бит. Оба
+Секреты. Токен — «amt_» и 256 случайных бит (secrets.token_urlsafe(32)), код приглашения — 256 случайных бит
+шестнадцатеричными знаками (64 знака: не начинается с «-», и его можно передать аргументом командной строки). Оба
 показываются один раз; в базе — только sha256 (settings.token_hash). Найденная по хэшу строка сверяется ещё раз
 hmac.compare_digest. Ни токен, ни код, ни заголовок Authorization не пишутся в журнал службы и в access_log.
 
@@ -963,6 +965,12 @@ def rank(role: str | None) -> int:
 def new_secret(prefix: str = "") -> str:
     """256 случайных бит в base64url (43 знака), с приставкой."""
     return prefix + secrets.token_urlsafe(32)
+
+
+def new_code() -> str:
+    """Код приглашения: 256 случайных бит, 64 шестнадцатеричных знака. Не base64url: код из «-…» аргумент командной
+    строки принял бы за ключ."""
+    return secrets.token_hex(32)
 
 
 def digest(secret) -> str:
@@ -1074,7 +1082,7 @@ def _expires(days, hours) -> timedelta:
 
 
 def _invite(conn, *, role, member, expires: timedelta | None, actor) -> dict:
-    code = new_secret()
+    code = new_code()
     span = expires or (timedelta(hours=DEVICE_HOURS) if member is not None else timedelta(days=INVITE_DAYS))
     iid = uuid7()
     row = conn.execute(
@@ -1768,7 +1776,7 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 44, "member": 8, "admin": 25, "off": 49}
+    assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 44, "member": 8, "admin": 26, "off": 49}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools)} == {"reader": 13, "member": 11, "off": 10}
 
@@ -2365,7 +2373,7 @@ def test_a_member_does_not_create_folders_by_moving(server_, world, kb):
 
 ```diff
 diff --git a/tests/test_service_core.py b/tests/test_service_core.py
-index dac9c4c..7275489 100644
+index dac9c4c..bc0ed89 100644
 --- a/tests/test_service_core.py
 +++ b/tests/test_service_core.py
 @@ -399,7 +399,7 @@ def test_session_without_cookie_is_the_model(serve, pg):
@@ -2373,7 +2381,7 @@ index dac9c4c..7275489 100644
      assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
                                 "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False,
 -                               "person": None, "local": False}
-+                               "person": None, "role": None}
++                               "person": None, "role": None, "local": False}
  
  
  def test_session_cookie_from_own_page_makes_the_person(serve):
@@ -2515,7 +2523,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/folders/{{path:path}}"): A, ("PATCH", f"{V}/folders/{{path:path}}"): A,
     ("PUT", f"{V}/packs/mine/templates/{{code}}"): A, ("DELETE", f"{V}/packs/mine/templates/{{code}}"): A,
     ("POST", f"{V}/bundles/inspect"): A, ("POST", f"{V}/bundles/import"): A, ("POST", f"{V}/migrations/inspect"): A,
-    ("POST", f"{V}/migrations"): A, ("GET", f"{V}/migrations/{{id}}"): A,
+    ("POST", f"{V}/migrations"): A, ("GET", f"{V}/migrations/{{id}}"): A, ("POST", f"{V}/migrations/{{id}}/stop"): A,
     ("GET", f"{V}/updates"): A, ("PUT", f"{V}/updates"): A, ("POST", f"{V}/updates/check"): A,
     ("POST", f"{V}/updates/install"): A, ("GET", f"{V}/backups"): A,
     # команда: свои устройства — любой участник; состав, приглашения и журнал — администратор
@@ -2707,9 +2715,11 @@ def limit_key(address: str) -> str:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return address
-    if ip.version == 6 and ip.ipv4_mapped is None:
-        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
-    return str(ip.ipv4_mapped or ip)
+    if ip.version == 4:
+        return str(ip)
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{ip}/64", strict=False))
 
 
 class Limiter:
@@ -3279,7 +3289,7 @@ index d1ffd23..5ea35d3 100644
 
 ```diff
 diff --git a/amemo/service/http_v1.py b/amemo/service/http_v1.py
-index b17aba3..7d75880 100644
+index b17aba3..6808416 100644
 --- a/amemo/service/http_v1.py
 +++ b/amemo/service/http_v1.py
 @@ -63,7 +63,7 @@ from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader
@@ -3291,7 +3301,7 @@ index b17aba3..7d75880 100644
  from .app import API, connection, provider
  
  CONTRACT = "http-v1.openapi.yaml"
-@@ -112,20 +112,23 @@ def _many(request: Request, name: str) -> list[str]:
+@@ -112,18 +112,23 @@ def _many(request: Request, name: str) -> list[str]:
  
  
  def _owner(request: Request) -> str:
@@ -3312,28 +3322,16 @@ index b17aba3..7d75880 100644
 -    # the owner may withdraw and restore links; the UI shows those actions only to the owner
 -    return JSONResponse({**out, "owner": api.is_owner(request.state.agent, request.state.can_write,
 -                                                      request.app.state.settings.agent),
--                         # the person of the local service: a migration may read a folder on this machine by path
--                         "local": _local_owner(request)})
 +                          provider=provider(request),
 +                          owner=member.agent if member is not None else request.app.state.settings.agent)
 +    # the owner may withdraw and restore links; the UI shows those actions only to the owner (never on a team server)
 +    owner = member is None and api.is_owner(request.state.agent, request.state.can_write,
 +                                            request.app.state.settings.agent)
-+    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None})
++    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None,
+                          # the person of the local service: a migration may read a folder on this machine by path
+                          "local": _local_owner(request)})
  
- 
- def _journal(request: Request, result: dict, query: str, started: float) -> None:
-@@ -167,8 +170,7 @@ def similar(request: Request) -> JSONResponse:
- 
- async def thought_suggestions(request: Request) -> JSONResponse:
-     body = await _body(request)
--    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text"),
--                                                                     body.get("crystal")))
-+    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text")))
-     return JSONResponse(rows, headers={"Cache-Control": "no-store"})
- 
- 
-@@ -644,8 +646,9 @@ async def move_record(request: Request) -> JSONResponse:
+@@ -644,8 +649,9 @@ async def move_record(request: Request) -> JSONResponse:
      if "folder" not in body:
          raise problems.Problem(400, "bad_request",
                                 "body: the field folder is required — a folder path or null (no folder)")
@@ -3344,7 +3342,7 @@ index b17aba3..7d75880 100644
  
  
  async def move_records(request: Request) -> JSONResponse:
-@@ -653,8 +656,9 @@ async def move_records(request: Request) -> JSONResponse:
+@@ -653,8 +659,9 @@ async def move_records(request: Request) -> JSONResponse:
      if "folder" not in body or "refs" not in body:
          raise problems.Problem(400, "bad_request",
                                 "body: refs (a list of references) and folder (a folder path or null) are required")
@@ -3355,25 +3353,6 @@ index b17aba3..7d75880 100644
  
  
  # --- подборки ---
-@@ -960,11 +964,6 @@ def get_migration(request: Request) -> JSONResponse:
-                                           owner=session.owner(request)))
- 
- 
--def stop_migration(request: Request) -> JSONResponse:
--    return JSONResponse(api.migration_stop(request.app.state.migrations, request.path_params["id"],
--                                           owner=session.owner(request)))
--
--
- # --- обновления (amemo/updates.py) ---
- 
- def _person_writer(request: Request, what: str) -> None:
-@@ -1082,6 +1081,5 @@ ROUTES = [
-     Route(f"{API}/migrations/inspect", inspect_migration, methods=["POST"]),
-     Route(f"{API}/migrations", start_migration, methods=["POST"]),
-     Route(f"{API}/migrations/{{id}}", get_migration, methods=["GET"]),
--    Route(f"{API}/migrations/{{id}}/stop", stop_migration, methods=["POST"]),
-     Route(f"{API}/openapi.json", get_openapi, methods=["GET"]),
- ]
 ```
 
 ```diff
@@ -3697,7 +3676,7 @@ ROUTES = [
 
 ```diff
 diff --git a/docs/api/http-v1.openapi.yaml b/docs/api/http-v1.openapi.yaml
-index 6e2d296..ed5d6f0 100644
+index 6e2d296..27cd9fb 100644
 --- a/docs/api/http-v1.openapi.yaml
 +++ b/docs/api/http-v1.openapi.yaml
 @@ -35,6 +35,7 @@ tags:
@@ -3708,54 +3687,7 @@ index 6e2d296..ed5d6f0 100644
  
  paths:
    /speech:
-@@ -124,7 +125,6 @@ paths:
-               required: [text]
-               properties:
-                 text: { type: string, maxLength: 512, description: "An empty string selects recent thoughts." }
--                crystal: { type: [string, "null"], format: uuid, description: "Only thoughts of this crystal (GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found" }
-       responses:
-         "200":
-           description: "Current, active thoughts ordered by relevance, then recency. Private notes are excluded."
-@@ -135,12 +135,11 @@ paths:
-                 maxItems: 3
-                 items:
-                   type: object
--                  required: [ref, title, recorded_at, crystal]
-+                  required: [ref, title, recorded_at]
-                   properties:
-                     ref: { type: string }
-                     title: { type: string }
-                     recorded_at: { type: string, format: date-time }
--                    crystal: { $ref: "#/components/schemas/CrystalRef" }
-         default: { $ref: "#/components/responses/Problem" }
- 
-   /similar:
-@@ -243,7 +242,6 @@ paths:
-                 text: { type: string, description: "Verbatim text" }
-                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
-                 about: { type: [string, "null"], description: "Record the thought is about" }
--                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal" }
-       responses:
-         "404": { $ref: "#/components/responses/Problem" }
-         "200":
-@@ -1657,16 +1655,6 @@ paths:
-         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
-         default: { $ref: "#/components/responses/Problem" }
- 
--  /migrations/{id}/stop:
--    post:
--      tags: [bundles]
--      operationId: stopMigration
--      summary: "Stop an own running migration between steps: it ends as interrupted (the records written so far stay), and a new run into the same crystal continues it. A finished run is left as it is; another's or unknown — 404"
--      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
--      responses:
--        "200": { description: "The run as it is now (it turns interrupted after the current step)", content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
--        default: { $ref: "#/components/responses/Problem" }
--
-   /records/{ref}/derived:
-     get:
-       tags: [derived]
-@@ -1952,6 +1940,141 @@ paths:
+@@ -1952,6 +1953,141 @@ paths:
          "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
          default: { $ref: "#/components/responses/Problem" }
  
@@ -3897,11 +3829,9 @@ index 6e2d296..ed5d6f0 100644
  components:
    securitySchemes:
      bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
-@@ -2105,8 +2228,120 @@ components:
-         semantic: { type: string, enum: [used, unavailable] }
-         can_write: { type: boolean }
+@@ -2107,6 +2243,119 @@ components:
          owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
--        local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
+         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
          person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
 +        role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
 +
@@ -4054,7 +3984,7 @@ def test_amemo_team_init_invite_members_role_remove_log(run, kb):
     code, out, err = run("team", "init", "--json")
     assert code == 0, err
     made = js(out)
-    assert made["created"] and made["invitation"]["link"] is None and len(made["invitation"]["code"]) == 43
+    assert made["created"] and made["invitation"]["link"] is None and len(made["invitation"]["code"]) == 64
     code, out, _ = run("team", "init")
     assert code == 0 and "No new invitation" in out and made["invitation"]["code"] not in out
     anna = team.join(kb, made["invitation"]["code"], name="Anna")
@@ -4962,220 +4892,14 @@ index 39736bc..37166d5 100644
 
 ```diff
 diff --git a/web/src/i18n/en.json b/web/src/i18n/en.json
-index cae4b28..e636db7 100644
+index cae4b28..d63ffb6 100644
 --- a/web/src/i18n/en.json
 +++ b/web/src/i18n/en.json
-@@ -329,7 +329,7 @@
-       "map.record": "Neighbourhood on a record",
-       "map.entity": "Map on the object page"
-     },
--    "s_storage": "Crystals",
-+    "s_storage": "Crystal",
-     "s_bundles": "Import and export"
-   },
-   "theme": {
-@@ -1768,16 +1768,7 @@
-     "clarity_info": "Catalyst proposes fixes for typos and unclear passages; a fix applies only after it is checked.",
-     "pick": "Agent and model",
-     "on": "On",
--    "refresh_models": "Refresh the model list",
--    "check": "Check sign-in",
--    "add_account": "Add an account or a key",
--    "more": "More",
--    "accounts_show": "Show accounts",
--    "accounts_hide": "Hide accounts",
--    "keys_one": "{{count}} key",
--    "keys_few": "{{count}} keys",
--    "keys_many": "{{count}} keys",
--    "keys_other": "{{count}} keys"
-+    "refresh_models": "Refresh the model list"
-   },
-   "titleProposal": {
-     "title": "Catalyst suggests a title",
-@@ -1789,185 +1780,21 @@
-   "ui": {
-     "info": "Hint"
-   },
--  "crystals": {
--    "switcher": "Crystal",
--    "all": "All crystals",
--    "count_one": "{{count}} crystal",
--    "count_few": "{{count}} crystals",
--    "count_many": "{{count}} crystals",
--    "count_other": "{{count}} crystals",
--    "label": "Crystal:",
--    "legend": "Crystals on the map",
--    "others_one": "Other crystals: {{count}}",
--    "others_few": "Other crystals: {{count}}",
--    "others_many": "Other crystals: {{count}}",
--    "others_other": "Other crystals: {{count}}",
--    "target": "The note goes to the crystal {{name}}",
--    "intro": "A crystal is a separate store of atoms. Work with all of them at once or pick one in the switcher next to the author filter.",
--    "only_main": "You have one crystal so far. A second one helps for a separate topic, a project or notes moved from another program.",
--    "list": "Crystals",
--    "main_badge": "main",
--    "atoms_one": "{{count}} atom",
--    "atoms_few": "{{count}} atoms",
--    "atoms_many": "{{count}} atoms",
--    "atoms_other": "{{count}} atoms",
--    "rename": "Rename",
--    "merge": "Merge into another crystal",
--    "merge_main": "The main crystal cannot be merged into another",
--    "create": "Create crystal",
--    "new_name": "Name of the new crystal",
--    "rename_name": "New name of the crystal",
--    "save": "Save",
--    "cancel": "Cancel",
--    "taken": "The crystal “{{name}}” already exists. Names ignore letter case.",
--    "merge_title": "Merge “{{name}}” into another crystal",
--    "merge_text_one": "{{count}} atom moves to the chosen crystal with its links. “{{name}}” leaves the list of crystals.",
--    "merge_text_few": "All {{count}} atoms move to the chosen crystal with their links. “{{name}}” leaves the list of crystals.",
--    "merge_text_many": "All {{count}} atoms move to the chosen crystal with their links. “{{name}}” leaves the list of crystals.",
--    "merge_text_other": "All {{count}} atoms move to the chosen crystal with their links. “{{name}}” leaves the list of crystals.",
--    "merge_into": "Merge into",
--    "merge_warn": "A merge cannot be undone with a button. The only way back is to move the atoms by hand into a new crystal.",
--    "merge_do_one": "Merge {{count}} atom into “{{into}}”",
--    "merge_do_few": "Merge {{count}} atoms into “{{into}}”",
--    "merge_do_many": "Merge {{count}} atoms into “{{into}}”",
--    "merge_do_other": "Merge {{count}} atoms into “{{into}}”",
--    "merged_one": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atom moved.",
--    "merged_few": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atoms moved.",
--    "merged_many": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atoms moved.",
--    "merged_other": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atoms moved.",
--    "move_one_title": "Move to a crystal",
--    "move_title_one": "Move {{count}} record to a crystal",
--    "move_title_few": "Move {{count}} records to a crystal",
--    "move_title_many": "Move {{count}} records to a crystal",
--    "move_title_other": "Move {{count}} records to a crystal",
--    "move_one_text": "“{{label}}” is in the crystal “{{crystal}}” now. Its links stay.",
--    "move_one_links": "The record keeps its links.",
--    "move_same": "They are in the crystal “{{crystal}}” now.",
--    "move_where": "They are {{where}} now: {{groups}}.",
--    "in_crystals_2": "in two crystals",
--    "in_crystals_3": "in three crystals",
--    "in_crystals_4": "in four crystals",
--    "in_crystals_5": "in {{count}} crystals",
--    "move_group_first_one": "{{count}} record in “{{name}}”",
--    "move_group_first_few": "{{count}} records in “{{name}}”",
--    "move_group_first_many": "{{count}} records in “{{name}}”",
--    "move_group_first_other": "{{count}} records in “{{name}}”",
--    "move_group": "{{count}} in “{{name}}”",
--    "move_note": "Records already in the chosen crystal stay where they are.",
--    "move_do_single": "Move",
--    "move_do_one": "Move {{count}} record",
--    "move_do_few": "Move {{count}} records",
--    "move_do_many": "Move {{count}} records",
--    "move_do_other": "Move {{count}} records",
--    "moved_one": "Record moved to “{{to}}”",
--    "moved_many_one": "{{count}} record moved to “{{to}}”",
--    "moved_many_few": "{{count}} records moved to “{{to}}”",
--    "moved_many_many": "{{count}} records moved to “{{to}}”",
--    "moved_many_other": "{{count}} records moved to “{{to}}”",
--    "move_menu": "Move to a crystal"
--  },
--  "migrate": {
--    "entry": "Move from Obsidian",
--    "title": "Moving from Obsidian",
--    "back": "Back",
--    "step_source": "Step 1 of 3 · Source",
--    "step_preview": "Step 2 of 3 · Preview",
--    "step_run": "Step 3 of 3 · Import",
--    "state_done": "Done",
--    "state_stopped": "Stopped",
--    "state_failed": "Error",
--    "intro": "Point to an Obsidian vault. amemo first shows what it takes and what it cannot carry, and only then makes a new crystal. Nothing changes in the Obsidian vault itself.",
--    "folder": "A folder on this computer",
--    "folder_hint": "The amemo service reads the vault folder by its path.",
--    "folder_placeholder": "/home/…/Obsidian/Vault",
--    "folder_pick": "Choose folder",
--    "zip": ".zip archive",
--    "zip_hint": "When the vault is on another computer: pack the folder and upload the archive.",
--    "zip_pick": "Choose file",
--    "zip_upload": "Upload a .zip archive",
--    "skipped": "The .obsidian, .trash and .git folders are skipped.",
--    "change": "Change",
--    "taken": "Will be moved",
--    "not_taken": "Not moved",
--    "attention": "Please note",
--    "notes": "Notes",
--    "folders": "Folders",
--    "tags": "Tags",
--    "links": "Links between notes",
--    "links_short": "Links",
--    "files": "Attachments",
--    "of": "{{done}} of {{total}}",
--    "of_hint": "of {{total}}",
--    "unused_one": "{{count}} used by no note",
--    "unused_few": "{{count}} used by no note",
--    "unused_many": "{{count}} used by no note",
--    "unused_other": "{{count}} used by no note",
--    "kind_dataview": "Dataview queries",
--    "kind_templater": "Templater templates",
--    "kind_canvas": ".canvas boards",
--    "kind_base": ".base databases",
--    "kind_block_ref": "Block references",
--    "kind_settings": "Obsidian settings",
--    "kind_other": "{{kind}}",
--    "rejected_warn_one": "{{count}} note will not pass the check and stays in Obsidian",
--    "rejected_warn_few": "{{count}} notes will not pass the check and stay in Obsidian",
--    "rejected_warn_many": "{{count}} notes will not pass the check and stay in Obsidian",
--    "rejected_warn_other": "{{count}} notes will not pass the check and stay in Obsidian",
--    "dangling_warn_one": "{{count}} link leads nowhere and stays text",
--    "dangling_warn_few": "{{count}} links lead nowhere and stay text",
--    "dangling_warn_many": "{{count}} links lead nowhere and stay text",
--    "dangling_warn_other": "{{count}} links lead nowhere and stay text",
--    "dangling_example": "{{text}} in “{{path}}”",
--    "show_all_one": "Show all {{count}}",
--    "show_all_few": "Show all {{count}}",
--    "show_all_many": "Show all {{count}}",
--    "show_all_other": "Show all {{count}}",
--    "show_less": "Show less",
--    "name": "Name of the new crystal",
--    "name_hint": "The name comes from the folder. It shows in the switcher and in the label of each record; you can change it later.",
--    "start_one": "Move {{count}} note",
--    "start_few": "Move {{count}} notes",
--    "start_many": "Move {{count}} notes",
--    "start_other": "Move {{count}} notes",
--    "empty": "This folder has no Markdown notes",
--    "empty_zip": "This archive has no Markdown notes",
--    "empty_text_one": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other file.",
--    "empty_text_few": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other files.",
--    "empty_text_many": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other files.",
--    "empty_text_other": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other files.",
--    "other_folder": "Choose another folder",
--    "failed": "It did not work",
--    "running": "Moving into the crystal “{{crystal}}”",
--    "order": "Order",
--    "phase_files": "Attachments",
--    "phase_notes": "Notes",
--    "phase_links": "Links",
--    "phase_done": "done",
--    "phase_now": "in progress",
--    "phase_later": "later",
--    "background": "The import runs in the background: you can close the settings and keep working. If you stop it or it breaks off, a new run into the same crystal continues where it stopped.",
--    "close": "Close and continue in the background",
--    "stop": "Stop",
--    "stopped": "Moving into “{{crystal}}” stopped",
--    "failed_in": "Moving into “{{crystal}}” failed",
--    "resume_hint": "What was written is already in the crystal “{{crystal}}”. A new run into the same crystal continues where it stopped; moved notes are not doubled.",
--    "resume": "Continue moving",
--    "to_crystals": "Back to crystals",
--    "created": "The crystal “{{crystal}}” is made",
--    "as_text_one": "{{count}} stayed text",
--    "as_text_few": "{{count}} stayed text",
--    "as_text_many": "{{count}} stayed text",
--    "as_text_other": "{{count}} stayed text",
--    "open": "Open the crystal “{{crystal}}”",
--    "rejected_one": "{{count}} note not accepted",
--    "rejected_few": "{{count}} notes not accepted",
--    "rejected_many": "{{count}} notes not accepted",
--    "rejected_other": "{{count}} notes not accepted",
--    "rejected_intro": "These notes stayed in Obsidian. Fix them there and run the move again with the same folder: notes already moved are not doubled.",
--    "copy": "Copy the list",
--    "copied": "List copied",
--    "copy_failed": "Could not copy",
--    "to_result": "Back to the result",
--    "chosen_hint": "The crystal “{{crystal}}” is already chosen in the switcher. Later you can merge it into the main one in the section “Crystals”."
+@@ -1969,5 +1969,22 @@
+     "copy_failed": "Could not copy",
+     "to_result": "Back to the result",
+     "chosen_hint": "The crystal “{{crystal}}” is already chosen in the switcher. Later you can merge it into the main one in the section “Crystals”."
++  },
 +  "join": {
 +    "title": "Join a team crystal",
 +    "why": "You were invited to a team crystal. Enter the name others will see; this browser gets its own sign-in.",
