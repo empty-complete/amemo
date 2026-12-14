@@ -54,7 +54,8 @@ function parse(d: string): ParsedLoop[] {
         cur = [a[0] as number, a[1] as number];
         loop.points.push(cur);
       } else {
-        const [r, , , , , sweep, x, y] = a as number[];
+        // r r поворот большая-дуга направление x y
+        const [r, , , , sweep, x, y] = a as number[];
         const to: [number, number] = [x as number, y as number];
         const arc: Arc = { r: r as number, sweep: sweep === 1 ? 1 : 0, from: cur, to };
         loop.arcs.push(arc);

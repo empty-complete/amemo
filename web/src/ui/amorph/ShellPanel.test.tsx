@@ -14,6 +14,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+/** clip-path так, как его хранит стиль (jsdom сокращает одинаковые отступы). */
+const clip = (v: string) => {
+  const d = document.createElement("div");
+  d.style.clipPath = v;
+  return d.style.clipPath;
+};
+
 const bodyOf = (region: HTMLElement) => region.querySelector(".am-panel__body") as HTMLElement;
 
 function reducedMotion(on: boolean) {
@@ -69,7 +76,7 @@ test("a panel is a named region: opening moves focus in, Esc closes it and focus
   act(() => {
     while (pending()) advance(16);
   });
-  expect(region.style.clipPath).toBe("inset(0px 0px 0px 0px round 24px 0px 0px 24px)");
+  expect(region.style.clipPath).toBe(clip("inset(0px 0px 0px 0px round 24px 0px 0px 24px)"));
   expect(region.style.left).toBe(`${1430 - 380}px`);
   expect(bodyOf(region).style.opacity).toBe("1");
 
@@ -107,10 +114,10 @@ test("reduced motion: the panel is at full size at once, only the content fades"
   render(<Harness engine={engine} />);
   await user.click(screen.getByRole("button", { name: "Открыть" }));
   const region = screen.getByRole("region", { name: "Каталист" });
-  expect(region.style.clipPath).toBe("inset(0px 0px 0px 0px round 24px 0px 0px 24px)");
+  expect(region.style.clipPath).toBe(clip("inset(0px 0px 0px 0px round 24px 0px 0px 24px)"));
   expect(bodyOf(region).style.opacity).toBe("0");
   act(() => advance(75));
-  expect(region.style.clipPath).toBe("inset(0px 0px 0px 0px round 24px 0px 0px 24px)");
+  expect(region.style.clipPath).toBe(clip("inset(0px 0px 0px 0px round 24px 0px 0px 24px)"));
   expect(Number(bodyOf(region).style.opacity)).toBeCloseTo(0.5, 2);
 });
 
@@ -126,7 +133,7 @@ test("a frozen progress shows the panel mid-growth and does not take focus", () 
     </ShellLayer>,
   );
   const region = screen.getByRole("region", { name: "Образец" });
-  expect(region.style.clipPath).toBe("inset(105px 0px 105px 190px round 24px 0px 0px 24px)");
+  expect(region.style.clipPath).toBe(clip("inset(105px 0px 105px 190px round 24px 0px 0px 24px)"));
   expect(screen.getByRole("button", { name: "Внутри" })).not.toHaveFocus();
 });
 

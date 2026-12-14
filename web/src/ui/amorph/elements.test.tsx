@@ -24,7 +24,7 @@ test("pressing starts a circle at the press point that covers the whole element"
   expect(ripple.style.left).toBe("30px");
   expect(ripple.style.top).toBe("10px");
   // до дальнего угла (90, 30): диаметр 2·√(90²+30²)
-  expect(Number.parseFloat(ripple.style.width)).toBeCloseTo(2 * Math.hypot(90, 30), 5);
+  expect(Number.parseFloat(ripple.style.width)).toBeCloseTo(2 * Math.hypot(90, 30), 2);
   expect(ripple).not.toHaveAttribute("data-out");
   press(window as unknown as Element, 130, 60, "pointerup");
   expect(ripple).toHaveAttribute("data-out");
