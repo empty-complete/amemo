@@ -16,6 +16,12 @@ import { applyTheme, readTheme, type Theme } from "../../app/theme";
 import { agentName } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { useText } from "../../ui/lang";
+import {
+  EFFECTS_LEVELS,
+  type EffectsLevel,
+  setEffectsChoice,
+  useEffectsLevel,
+} from "../../ui/motion/effects";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { BundleTabs } from "../bundles/BundlesPage";
@@ -92,6 +98,26 @@ function ThemeSelect() {
       {(["system", "light", "dark"] as const).map((v) => (
         <option key={v} value={v}>
           {t(`theme.${v}`)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** «Эффекты»: все, спокойные (без волны и стекла), выключены. Без выбора — по системному «уменьшить движение». */
+function EffectsSelect() {
+  const { t } = useTranslation();
+  const level = useEffectsLevel();
+  return (
+    <select
+      className="fld"
+      aria-label={t("settings.effects")}
+      value={level}
+      onChange={(e) => setEffectsChoice(e.target.value as EffectsLevel)}
+    >
+      {EFFECTS_LEVELS.map((v) => (
+        <option key={v} value={v}>
+          {t(`effects.${v}`)}
         </option>
       ))}
     </select>
@@ -365,7 +391,10 @@ function useSections(onMine: () => void): Section[] {
       id: "appearance",
       icon: "theme",
       title: t("settings.s_appearance"),
-      items: [{ id: "theme", label: t("settings.theme"), render: () => <ThemeSelect /> }],
+      items: [
+        { id: "theme", label: t("settings.theme"), render: () => <ThemeSelect /> },
+        { id: "effects", label: t("settings.effects"), render: () => <EffectsSelect /> },
+      ],
     },
     {
       id: "files",

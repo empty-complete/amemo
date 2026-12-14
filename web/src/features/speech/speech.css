@@ -84,3 +84,11 @@
   align-items: center;
   gap: var(--s-3xs);
 }
+.dictation__micwrap {
+  position: relative;
+  display: inline-grid;
+}
+/* the ring is the recording indicator: the button keeps no fill under it */
+.dictation__micwrap:has(.fx-voice[data-fx="ring"]) .dictation__mic[aria-pressed="true"] {
+  background: transparent;
+}

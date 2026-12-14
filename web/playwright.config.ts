@@ -1,7 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 import { russianProfile } from "./e2e/russian-profile";
 
-const mockAppExclusions = ["**/service/**", "**/linking/**", "**/setup.spec.ts", "**/csp.spec.ts"];
+const mockAppExclusions = [
+  "**/service/**",
+  "**/linking/**",
+  "**/setup.spec.ts",
+  "**/csp.spec.ts",
+  "**/effects.spec.ts",
+];
 
 export default defineConfig({
   testDir: "e2e",
@@ -50,6 +56,25 @@ export default defineConfig({
         ...devices["Desktop Chrome"],
         baseURL: "http://127.0.0.1:5175/",
         viewport: { width: 1200, height: 800 },
+      },
+    },
+    // motion effects in the built app, with WebGL2 (SwiftShader in headless Chromium) and with it turned off
+    {
+      name: "effects-webgl",
+      testMatch: /effects\.spec/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: "http://127.0.0.1:5174/ui/",
+        launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] },
+      },
+    },
+    {
+      name: "effects-no-webgl",
+      testMatch: /effects\.spec/,
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: "http://127.0.0.1:5174/ui/",
+        launchOptions: { args: ["--disable-webgl", "--disable-webgl2"] },
       },
     },
     {

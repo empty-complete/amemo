@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { CatalystHeadAvatar, CatalystReply, CatalystWaiting } from "../../ui/motion/CatalystSlots";
 import { reasonBase, useMaintenanceActions } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import {
@@ -25,7 +26,9 @@ function Exchange({ turn, agent, onApplied }: { turn: Turn; agent: Agent; onAppl
   return (
     <li className="chat-turn">
       <p className="chat-turn__question">{turn.question}</p>
-      <p className="chat-turn__answer">{turn.answer}</p>
+      <CatalystReply>
+        <p className="chat-turn__answer">{turn.answer}</p>
+      </CatalystReply>
       {turn.statistics && (
         <dl className="keeper-counts" aria-label={t("chat.statistics")}>
           {Object.entries(turn.statistics).map(([field, count]) => (
@@ -142,7 +145,7 @@ function Thread({
         {send.isPending && (
           <>
             <p className="chat-turn__question">{send.variables.text}</p>
-            <p role="status">{t("chat.thinking")}</p>
+            <CatalystWaiting task={send.variables.task} label={t("chat.thinking")} />
           </>
         )}
       </div>
@@ -270,6 +273,7 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
   return (
     <section className="agent-chat" aria-label={t("chat.title")}>
       <header className="chat-header">
+        {selected && <CatalystHeadAvatar scope={scope} activity={query.data?.activity?.state} />}
         <h2 ref={heading} tabIndex={-1}>
           {t("chat.title")}
         </h2>

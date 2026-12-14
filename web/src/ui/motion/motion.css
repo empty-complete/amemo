@@ -1,0 +1,137 @@
+/* Effects: each sits over its anchor without taking space, so nothing moves when it appears. */
+.fx-voice {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 96px;
+  height: 96px;
+  translate: -50% -50%;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+}
+.fx-voice canvas {
+  display: block;
+}
+.fx-meter {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 13px);
+  width: 16px;
+  height: 2px;
+  translate: -50% 0;
+  border-radius: 1px;
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
+  overflow: hidden;
+}
+.fx-meter__bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--foreground);
+  transform: scaleX(0.08);
+  transform-origin: left center;
+}
+
+.fx-orb {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.fx-orb canvas {
+  display: block;
+}
+.fx-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+}
+.fx-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+.fx-dots i:nth-child(2) {
+  opacity: 0.55;
+}
+.fx-dots i:nth-child(3) {
+  opacity: 0.25;
+}
+
+.fx-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--fx-avatar, 24px);
+  height: var(--fx-avatar, 24px);
+}
+.fx-avatar canvas {
+  display: block;
+}
+/* the still avatar: a rounded square with two eyes (frame D-04) */
+.fx-avatar__still {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 34%;
+  background: var(--surface-tertiary);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.fx-avatar__still::before,
+.fx-avatar__still::after {
+  content: "";
+  position: absolute;
+  top: 40%;
+  width: 10.5%;
+  height: 14.5%;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+.fx-avatar__still::before {
+  left: 32%;
+}
+.fx-avatar__still::after {
+  right: 32%;
+}
+.fx-avatar__still[data-state="sleeping"]::before,
+.fx-avatar__still[data-state="sleeping"]::after {
+  height: 3%;
+  top: 46%;
+}
+
+.fx-wave-host {
+  isolation: isolate;
+}
+
+/* Catalyst's slots in the chat panel */
+.chat-header:has(> .fx-avatar) > h2 {
+  flex: 1;
+  min-width: 0;
+}
+.fx-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.fx-reply > .fx-avatar {
+  margin-block-start: calc(0.7rem - 2px);
+}
+.fx-reply__body {
+  flex: 1;
+  min-width: 0;
+}
+.fx-reply--waiting {
+  align-items: center;
+  margin-block: 0.7rem;
+}
+.fx-reply--waiting > .fx-avatar {
+  margin: 0;
+}
+.fx-thinking {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}

@@ -4,11 +4,18 @@ import { HttpResponse, http } from "msw";
 import { changeLocale } from "../../app/i18n";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { resetWebGL2Probe } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
 import type { SpeechSettings } from "./api";
 import { DictationButton } from "./DictationButton";
 import { SpeechSection } from "./SpeechSection";
 
+// the ring's chunk throws: dictation must not notice
+vi.mock("../../ui/motion/lazy/VoiceRingLive", () => ({
+  default: () => {
+    throw new Error("ring failed");
+  },
+}));
 vi.mock("./audio", () => ({
   pcmWav: async () => new Blob(["pcm"], { type: "audio/wav" }),
   recordingSeconds: 180,
@@ -130,4 +137,28 @@ it("only downloads the custom repository on explicit request and saves the langu
   expect(models).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Download" }));
   await waitFor(() => expect(models).toEqual(["other/voice"]));
+});
+
+it("records and transcribes when the voice ring fails", async () => {
+  resetWebGL2Probe(true);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  state();
+  const stop = vi.fn();
+  const onTranscript = vi.fn();
+  device(async () => ({ getTracks: () => [{ stop }], getAudioTracks: () => [{ stop }] }));
+  server.use(
+    http.post("/api/v1/speech/transcribe", () => HttpResponse.json({ text: "Кольцо упало", language: "ru" })),
+  );
+  try {
+    const { container } = await renderWithApp(<DictationButton onTranscript={onTranscript} />);
+    await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+    const finish = await screen.findByRole("button", { name: "Finish dictation" });
+    await waitFor(() =>
+      expect(container.querySelector('[data-testid="fx-level-meter"]')).toBeInTheDocument(),
+    );
+    await userEvent.click(finish);
+    await waitFor(() => expect(onTranscript).toHaveBeenCalledWith("Кольцо упало"));
+  } finally {
+    resetWebGL2Probe(null);
+  }
 });
