@@ -285,7 +285,8 @@ test("time to reset is short and empty once passed", () => {
   expect(untilReset(t, null, now)).toBe("");
 });
 
-const maintenance = (body: Record<string, unknown>) => http.get("/api/v1/maintenance", () => HttpResponse.json(body));
+const maintenance = (body: Record<string, unknown>) =>
+  http.get("/api/v1/maintenance", () => HttpResponse.json(body));
 
 test("a requested pass shows at once, before the service starts it", async () => {
   server.use(maintenance(synthetic.idle));
