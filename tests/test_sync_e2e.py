@@ -177,9 +177,14 @@ def test_team_to_personal_link_refused_before_sending(two):
     with pytest.raises(api.BadRequest):
         a.write(doc("Командная", ref="@t"), links=[{"rel": "see_also", "src": "@t", "dst": f"atm:{personal}"}])
     team_record = rid(a.write(doc("Командная")))
-    with pytest.raises(psycopg.errors.RaiseException):
+    # и в обход службы: правило записи (records._plan_link) и сторож базы — оба отказывают
+    with pytest.raises((psycopg.errors.RaiseException, records.RecordError)):
         records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{team_record}", "dst": f"atm:{personal}"}],
                        agent=a.agent)
+    with pytest.raises(psycopg.errors.RaiseException, match="cannot link"), sync.local_writes(a.conn):
+        a.conn.execute("INSERT INTO link (id, rel, src_atom, dst_atom, changeset_id, agent, created_at) "
+                       "SELECT %s, 'see_also', %s, %s, changeset_id, %s, now() FROM atom_revision WHERE atom_id = %s",
+                       (uuid7(), team_record, personal, a.agent, team_record))
 
 
 def test_a_personal_record_may_link_to_a_team_record(two):

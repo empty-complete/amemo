@@ -73,8 +73,11 @@ BEGIN
     VALUES (nextval('sync_seq'), pg_current_xact_id(), gen_random_uuid(), TG_ARGV[0], ref);
     -- запись перенесли в другой кристалл (crystals.move/merge): её история раньше не отдавалась участникам, если
     -- кристалл был не командный, — журнал получает строки всех её ревизий, связей и пунктов очереди
-    IF TG_TABLE_NAME = 'atom' AND TG_OP = 'UPDATE' AND OLD.crystal IS DISTINCT FROM NEW.crystal THEN
-        PERFORM amemo_sync_history(ARRAY[NEW.id]);
+    -- вложенные IF: поле OLD.crystal есть только у atom, а одно выражение plpgsql разбирает целиком
+    IF TG_TABLE_NAME = 'atom' AND TG_OP = 'UPDATE' THEN
+        IF OLD.crystal IS DISTINCT FROM NEW.crystal THEN
+            PERFORM amemo_sync_history(ARRAY[NEW.id]);
+        END IF;
     END IF;
     RETURN NULL;
 END $$;

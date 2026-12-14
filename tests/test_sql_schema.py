@@ -42,6 +42,7 @@ NOT_ENUM = {
     ("remote", "sync_state"),
     ("sync_known", "kind"),
     ("sync_outbox", "state"),
+    ("sync_object", "origin"),
     ("revision_verbatim", "target"),
     ("object_text", "text_source"),  # откуда взят текст страницы в кэше
     ("task", "state"),  # состояние задачи службы (TaskView)
