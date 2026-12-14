@@ -380,12 +380,15 @@ def _check_unit(unit) -> dict:
         raise SyncError("units[]: nothing to send", code="bad_request")
     out["records"] = []
     for r in records_:
-        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload"} or not isinstance(r.get("payload"), dict) \
-                or not isinstance(r.get("n"), int) or isinstance(r.get("n"), bool) or not 1 <= r["n"] <= N_MAX:
-            raise SyncError(f"units[].records[]: {{id, revision, n (1…{N_MAX}), payload}} is required",
+        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base"} \
+                or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
+                or isinstance(r.get("n"), bool) or not 1 <= r["n"] <= N_MAX \
+                or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
+                                                   or not 1 <= r["base"] < r["n"])):
+            raise SyncError(f"units[].records[]: {{id, revision, n (1…{N_MAX}), payload, base?}} is required",
                             code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
-                               "records[].revision"), "n": r["n"], "payload": r["payload"]})
+                               "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base")})
     out["links"] = []
     for link in links_:
         if not isinstance(link, dict) or set(link) - {"id", "rel", "src", "dst", "note", "qualifiers", "confidence"} \
@@ -645,12 +648,16 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                     continue
                 out.append(_answer(conn, uid, replayed=True))
                 continue
-            names = {f"atm:{r['id']}": f"@s{i}" for i, r in enumerate(unit["records"])}
-            siblings = {r["id"] for r in unit["records"]}
+            # base — ревизия, которую участник отправляет снова после восстановления сервера: правка существующей
+            # записи от этой ревизии сервера, со своим id и номером (если сервер с тех пор не ушёл вперёд)
+            names = {f"atm:{r['id']}": f"@s{i}" for i, r in enumerate(unit["records"]) if r["base"] is None}
+            siblings = {r["id"] for r in unit["records"] if r["base"] is None}
             outside: set[uuid.UUID] = set()
             proposals, wanted = [], set()
             try:
                 for i, r in enumerate(unit["records"]):
+                    if r["base"] is not None:
+                        outside.add(r["id"])            # правка — только записи командного кристалла
                     for ref in _refs_in(r["payload"]):
                         target = _atm(ref, "payload reference")
                         if target not in siblings:
@@ -659,7 +666,11 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         if isinstance(s, dict) and isinstance(s.get("object"), str):
                             wanted.add((_uuid(s["object"].removeprefix("obj:"), "sources[].object"),
                                         s.get("object_version")))
-                    proposals.append(check.Proposal("atom", {**_rewrite(r["payload"], names), "ref": f"@s{i}"}))
+                    if r["base"] is not None:
+                        proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
+                                                        base_revision=r["base"]))
+                    else:
+                        proposals.append(check.Proposal("atom", {**_rewrite(r["payload"], names), "ref": f"@s{i}"}))
                 links, link_ids = [], {}
                 for link in unit["links"]:
                     src, dst = _atm(link.get("src"), "links[].src"), _atm(link.get("dst"), "links[].dst")

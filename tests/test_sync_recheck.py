@@ -356,5 +356,8 @@ def test_a_revision_the_server_lost_is_shown_and_sent_again_only_on_request(two)
     texts = [r[0] for r in server.execute("SELECT payload->'label'->>'ru' FROM atom_revision WHERE atom_id = %s "
                                           "ORDER BY n", (record_id,))]
     assert texts[-1] == "Потеряно сервером"
+    # сервер не ушёл вперёд: та же ревизия с тем же id — копия снова полная
+    assert server.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone() is not None
     assert sync.summary(a.conn, a.crystal)["lost"] == 0
+    assert sync.get(a.conn, "team").state == "in_sync"
     assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone() is not None

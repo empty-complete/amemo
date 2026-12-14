@@ -1260,17 +1260,30 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     remote = get(conn, name)
     transport = transport or transport_for(conn, name)
     sent = []
+    headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     for atom_id, rev_id in lost_revisions(conn, remote):
-        payload = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()[0]
+        payload, n = conn.execute("SELECT payload, n FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()
         base = conn.execute(
             "SELECT max(r.n) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
             "WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
-        body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
-                               "payload": payload}],
-                "reason": f"sent again after the server lost revision {rev_id}"}
-        forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, transport=transport)
-        conn.execute("DELETE FROM sync_known WHERE remote = %s AND kind = 'revision' AND NOT confirmed AND ref IN "
-                     "(SELECT id FROM atom_revision WHERE atom_id = %s)", (remote.id, atom_id))
+        # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
+        # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
+        unit = {"id": str(uuid7()), "records": [{"id": str(atom_id), "revision": str(rev_id), "n": n,
+                                                  "payload": payload, "base": base}], "links": []}
+        same = False
+        if base is not None and base < n:
+            answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
+                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
+            same = any(u.get("state") == "accepted" for u in answer.get("units") or [])
+        if same:
+            conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
+        else:
+            body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
+                                   "payload": payload}],
+                    "reason": f"sent again after the server lost revision {rev_id}"}
+            forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, transport=transport)
+            conn.execute("DELETE FROM sync_known WHERE remote = %s AND kind = 'revision' AND NOT confirmed AND ref IN "
+                         "(SELECT id FROM atom_revision WHERE atom_id = %s)", (remote.id, atom_id))
         sent.append(f"atm:{atom_id}")
     pull(conn, name, transport)
     return {"name": name, "resent": sent}
