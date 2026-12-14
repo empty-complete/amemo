@@ -1323,7 +1323,7 @@ function fxScenes(level) {
       await page.waitForTimeout(900);
       await page.locator("#agent-chat-panel .chat-compose textarea").fill("Что с мачтой после ветра?");
       await page.locator("#agent-chat-panel .chat-compose textarea").press("Enter");
-      await page.locator("#agent-chat-panel .chat-turn__reply--waiting").waitFor();
+      await page.locator("#agent-chat-panel .fx-reply--waiting").waitFor();
       await page.waitForTimeout(1200);
       await shot(page, `41-fx-catalyst-${level}`, {
         thinking: await page.locator(".fx-thinking").getAttribute("data-fx"),

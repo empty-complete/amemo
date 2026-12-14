@@ -105,3 +105,33 @@
 .fx-wave-host {
   isolation: isolate;
 }
+
+/* Catalyst's slots in the chat panel */
+.chat-header:has(> .fx-avatar) > h2 {
+  flex: 1;
+  min-width: 0;
+}
+.fx-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.fx-reply > .fx-avatar {
+  margin-block-start: calc(0.7rem - 2px);
+}
+.fx-reply__body {
+  flex: 1;
+  min-width: 0;
+}
+.fx-reply--waiting {
+  align-items: center;
+  margin-block: 0.7rem;
+}
+.fx-reply--waiting > .fx-avatar {
+  margin: 0;
+}
+.fx-thinking {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
