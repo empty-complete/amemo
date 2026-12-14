@@ -166,6 +166,10 @@
   .sbar {
     padding-inline: var(--s-xs);
   }
+  /* узко: состояние Каталиста сжимается с многоточием, пункты справа — нет */
+  .sbar__catalyst {
+    flex-shrink: 1;
+  }
   .sbar__model,
   .sbar__usage,
   .sbar__item:not([data-attention]),

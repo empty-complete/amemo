@@ -38,6 +38,7 @@ const NAME: Record<string, string> = {
 /** Пункт строки: кнопка с подсказкой; attention — остаётся на телефоне. */
 function Item({
   label,
+  tip,
   onPress,
   attention,
   tone,
@@ -45,6 +46,8 @@ function Item({
   children,
 }: {
   label: string;
+  /** текст подсказки, если он короче подписи (подпись начинается с видимых цифр) */
+  tip?: string;
   onPress: () => void;
   attention?: boolean;
   tone?: "accent" | "danger";
@@ -52,7 +55,7 @@ function Item({
   children: ReactNode;
 }) {
   return (
-    <Tip text={label} placement="top">
+    <Tip text={tip ?? label} placement="top">
       <Button
         className={className ? `sbar__item ${className}` : "sbar__item"}
         aria-label={label}
@@ -126,12 +129,17 @@ function Usage() {
         const short = p.windows.map((w) => windowShort(t, w, now)).join(" · ");
         // подпись начинается с видимого текста: чтец и голосовое управление называют пункт так же, как видно
         const words = [
-          t("statusbar.usage_tip", { provider: p.name, short }),
+          t("statusbar.usage_tip", { provider: p.name }),
           ...p.windows.map((w) => windowWords(t, w, now)),
           ...(p.state === "unavailable" ? [t("statusbar.usage_stale")] : []),
         ].join(". ");
         return (
-          <Item key={p.provider} label={words} onPress={() => settingsWindow.open("keeper")}>
+          <Item
+            key={p.provider}
+            label={`${short}: ${words}`}
+            tip={words}
+            onPress={() => settingsWindow.open("keeper")}
+          >
             <ProviderMark id={p.provider} size={20} className="sbar__mark" />
             <span className="sbar__meter" aria-hidden="true" data-high={top.percent >= 80 || undefined}>
               <span style={{ width: `${top.percent}%` }} />

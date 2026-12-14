@@ -2049,7 +2049,7 @@
     "catalyst_tip": "Каталист: {{state}}. Открыть панель Каталиста",
     "model_tip": "Модель Каталиста: {{provider}}, {{model}}. Открыть настройки Каталиста",
     "used": "Расход",
-    "usage_tip": "{{short}}: расход лимита {{provider}}",
+    "usage_tip": "Расход лимита {{provider}}",
     "usage_stale": "Клиент не ответил: цифры с прошлого чтения",
     "window_session": "Сессия",
     "window_week": "Неделя",

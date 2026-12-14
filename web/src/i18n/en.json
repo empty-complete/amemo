@@ -2049,7 +2049,7 @@
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",
     "model_tip": "Catalyst model: {{provider}}, {{model}}. Open Catalyst settings",
     "used": "Used",
-    "usage_tip": "{{short}}: {{provider}} limit usage",
+    "usage_tip": "{{provider}} limit usage",
     "usage_stale": "The client did not answer: figures from the last read",
     "window_session": "Session",
     "window_week": "Week",
