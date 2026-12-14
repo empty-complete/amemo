@@ -8,6 +8,8 @@ import { chatHandlers } from "../../mocks/handlers-chat";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { passRequest } from "../maintenance/api";
+import synthetic from "../maintenance/synthetic.json";
 import { useSettingsWindow } from "../settings/store";
 import { StatusBar } from "./StatusBar";
 import { UsageFigure } from "./UsageFigure";
@@ -20,6 +22,7 @@ beforeEach(async () => {
   usagePolling.set(true);
 });
 afterEach(async () => {
+  passRequest.set(null);
   await i18n.changeLanguage("ru");
   localStorage.clear();
 });
@@ -280,4 +283,34 @@ test("time to reset is short and empty once passed", () => {
   expect(untilReset(t, "2026-12-16T05:00:00Z", now)).toBe("2d 5h");
   expect(untilReset(t, "2026-12-13T00:00:00Z", now)).toBe("");
   expect(untilReset(t, null, now)).toBe("");
+});
+
+const maintenance = (body: Record<string, unknown>) => http.get("/api/v1/maintenance", () => HttpResponse.json(body));
+
+test("a requested pass shows at once, before the service starts it", async () => {
+  server.use(maintenance(synthetic.idle));
+  passRequest.set(Date.now());
+  const { bar: footer } = await bar();
+  await within(footer).findByRole("button", { name: /^Catalyst: Pass requested/ });
+});
+
+test("a running pass names its step until it ends", async () => {
+  const running = structuredClone(synthetic.running);
+  running.runs = running.runs.map((r, i) => ({ ...r, state: i === 0 ? "running" : "done", role: "linker" }));
+  server.use(maintenance(running));
+  const { bar: footer } = await bar();
+  await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ });
+});
+
+test("a reviewer run is named as checking links; a running pass clears the request", async () => {
+  const running = structuredClone(synthetic.running);
+  running.runs = running.runs.map((r, i) => ({
+    ...r,
+    state: i === 0 ? "running" : "done",
+    role: "reviewer",
+  }));
+  server.use(maintenance(running));
+  passRequest.set(Date.now());
+  const { bar: footer } = await bar();
+  await within(footer).findByRole("button", { name: /^Catalyst: Checking links/ });
 });

@@ -1298,6 +1298,31 @@ const scenes = {
         });
       },
     );
+    // идущий обход Каталиста: служба отвечает state running и запуск связывания (строка — «Ищет связи»)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/maintenance"),
+      async (route) => {
+        if (route.request().method() !== "GET" || mode !== "full") return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        const run = {
+          id: "01938a4c-0000-7000-8000-0000000000e1",
+          role: "linker",
+          client: "claude-code",
+          requested_model: "claude-opus-5-5",
+          observed_model: null,
+          model_source: "unknown",
+          evidence_sha256: null,
+          flags: [],
+          state: "running",
+          reason: null,
+          label: "Linker run in progress.",
+          started_at: at(-1),
+          finished_at: null,
+        };
+        await route.fulfill({ response, json: { ...body, state: "running", runs: [run, ...body.runs] } });
+      },
+    );
     const RUN = "01938a4c-0000-7000-8000-0000000000f1";
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/migrations/${RUN}`),

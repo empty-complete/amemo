@@ -3,7 +3,7 @@
 // заметок. Каждый пункт — кнопка с подсказкой словами; пусто — пункта нет. Высота строки постоянная.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -15,6 +15,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { keeperOf, useConnections } from "../chat/api";
 import { useSavedRunId } from "../crystals/MigrationFlow";
+import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import { useUpdates } from "../updates/updates";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
@@ -69,9 +70,38 @@ function Item({
   );
 }
 
+const PASS_FRESH = 120_000;
+
+/** Обход Каталиста словами: запрошен (ещё не начался), идёт и что делает; null — обхода нет. */
+function usePass(): string | null {
+  const { t } = useTranslation();
+  const requested = usePassRequested();
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = requested != null && now - requested < PASS_FRESH;
+  const m = useMaintenance(waiting).data;
+  const running = m?.state === "running";
+  const last = m?.last_run?.started_at ? Date.parse(m.last_run.started_at) : null;
+  // обход начался или уже прошёл — запрос исполнен; дальше говорит состояние службы
+  const settled = requested != null && (running || (last != null && last >= requested - 5_000));
+  useEffect(() => {
+    if (settled) passRequest.set(null);
+  }, [settled]);
+  useEffect(() => {
+    if (requested == null) return;
+    const id = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, [requested]);
+  if (running) {
+    const role = m?.runs.find((r) => r.state === "running")?.role;
+    return t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
+  }
+  return waiting && !settled ? t("statusbar.pass_requested") : null;
+}
+
 function Catalyst({ onChat }: { onChat: () => void }) {
   const { t } = useTranslation();
   const { query, session } = useConnections();
+  const pass = usePass();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
   const keeper = keeperOf(query.data);
   const activity = query.data?.activity;
@@ -79,7 +109,14 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   let state = activity?.state ?? (keeper ? "idle" : "disconnected");
   if (error) state = error instanceof ApiError && error.status === 0 ? "offline" : "error";
   if (paused) state = "offline";
-  const label = !paused && !error && query.isPending ? t("chat.loading") : t(`chat.activity.${state}`);
+  // идущий обход виден сразу и до конца: он важнее «свободен» и общего «разбирает записи»
+  const passing = pass != null && ["idle", "organizing", "reviewing", "working"].includes(state);
+  if (passing) state = "working";
+  const label = passing
+    ? (pass as string)
+    : !paused && !error && query.isPending
+      ? t("chat.loading")
+      : t(`chat.activity.${state}`);
   const reason = activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: "" }) : "";
   const provider = keeper ? (PROVIDER[keeper.client] ?? keeper.client) : null;
   const name = provider ? (NAME[provider] ?? provider) : "";

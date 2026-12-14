@@ -2076,6 +2076,10 @@
     "polling": "Limit usage in the status bar",
     "polling_hint": "amemo asks Claude Code and Codex every 5 minutes. API keys and OpenCode have no figures.",
     "resets_in": "resets in {{time}}",
-    "catalyst": "Catalyst"
+    "catalyst": "Catalyst",
+    "pass_requested": "Pass requested",
+    "pass_running": "Pass in progress",
+    "pass_linker": "Finding links",
+    "pass_reviewer": "Checking links"
   }
 }

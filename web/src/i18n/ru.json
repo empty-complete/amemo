@@ -2076,6 +2076,10 @@
     "polling": "Расход лимитов в строке состояния",
     "polling_hint": "amemo спрашивает Claude Code и Codex раз в 5 минут. Для ключей API и OpenCode цифр нет.",
     "resets_in": "сброс через {{time}}",
-    "catalyst": "Каталист"
+    "catalyst": "Каталист",
+    "pass_requested": "Обход запрошен",
+    "pass_running": "Идёт обход",
+    "pass_linker": "Ищет связи",
+    "pass_reviewer": "Проверяет связи"
   }
 }
