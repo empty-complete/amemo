@@ -252,3 +252,47 @@
     flex-direction: row-reverse;
   }
 }
+/* the app to move from: three tiles in a row, one column on a phone */
+.migr__apps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.migr__app {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--s-sm) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--foreground);
+  cursor: pointer;
+  outline: none;
+}
+.migr__app[data-hovered] {
+  background: var(--surface-secondary);
+}
+.migr__app[data-selected] {
+  border-color: var(--accent);
+}
+.migr__app[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.migr__appname {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  font-weight: 600;
+}
+.migr__appname svg {
+  color: var(--accent);
+}
+@media (max-width: 40rem) {
+  .migr__apps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -2150,6 +2150,13 @@
       "additionalProperties": false,
       "description": "Происхождение записи при переносе между базами (задел под хаб, разд. 5 спеки amemo).",
       "properties": {
+        "import_author": {
+          "description": "Автор заметки, как он записан в источнике (Evernote author).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "import_created": {
           "description": "Дата создания заметки в источнике, как она там записана; системные даты amemo не подделываются.",
           "type": [
@@ -2173,7 +2180,7 @@
           ]
         },
         "import_source": {
-          "description": "Программа, из которой заметка перенесена (amemo.migrate): obsidian. Пишет только перенос; автор записи — тот, кто переносит.",
+          "description": "Программа, из которой заметка перенесена (amemo.migrate): obsidian, notion, evernote. Пишет только перенос; автор записи — тот, кто переносит.",
           "pattern": "^[a-z][a-z0-9_]*$",
           "type": [
             "string",
@@ -2182,6 +2189,13 @@
         },
         "import_updated": {
           "description": "Дата изменения заметки в источнике, как она там записана.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "import_url": {
+          "description": "Адрес, откуда заметка была сохранена в источнике (Evernote source-url).",
           "type": [
             "string",
             "null"

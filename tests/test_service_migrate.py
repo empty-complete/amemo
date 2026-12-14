@@ -140,3 +140,122 @@ def test_amemo_migrate_obsidian(run, kb, vault):
     assert code == 2 and "--name" in err
     code, _, err = run("migrate", "obsidian", str(vault), "--name", "Модель", "--agent", "model:x")
     assert code == 2 and "only a person" in err
+
+
+# --- Notion и Evernote (спецификация 2026-12-14-amemo-migration-notion-evernote-design) ---
+
+FIXTURES = Path(__file__).parent / "fixtures"
+NOTION = FIXTURES / "notion-export"
+EVERNOTE = FIXTURES / "evernote"
+NOTION_COUNTS = {"notes": 6, "atoms": 6, "folders": 3, "tags": 3, "links": 5, "dangling": 2, "files": 3,
+                 "unused": 1, "rejected": 0}
+EVERNOTE_COUNTS = {"notes": 6, "atoms": 6, "folders": 2, "tags": 4, "links": 1, "dangling": 2, "files": 3,
+                   "unused": 1, "rejected": 0}
+
+
+def upload(client, path: Path, name: str, mime: str) -> dict:
+    with open(path, "rb") as f:
+        up = client.post(f"{V1}/bundles/inspect", files={"file": (name, f, mime)}, headers={"Origin": ORIGIN})
+    assert up.status_code == 200, up.text
+    return up.json()
+
+
+def payloads(kb, crystal: str) -> dict[str, dict]:
+    """Тела атомов кристалла по названию."""
+    found = kb.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.crystal = %s",
+                       (crystal,)).fetchall()
+    return {next(iter(p["label"].values())): p for (p,) in found}
+
+
+@pytest.fixture
+def notion_parts(tmp_path) -> Path:
+    from test_migrate_notion import parts
+    return parts(Path(shutil.copytree(NOTION, tmp_path / "Export-5f1e")), tmp_path / "zips")
+
+
+def test_a_notion_export_in_parts_through_the_upload(start, kb, notion_parts):
+    client = start(person=True)
+    up = upload(client, notion_parts, "Export-5f1e.zip", "application/zip")
+    assert up["report"]["format"] == "parts"
+    body = {"source": "notion", "upload_id": up["upload_id"]}
+    preview = contract.check(client.post(f"{V1}/migrations/inspect", json=body), "/migrations/inspect", "post")
+    assert preview["source"] == "notion" and preview["name"] == "Notion"
+    assert {k: preview["counts"][k] for k in NOTION_COUNTS} == NOTION_COUNTS
+    assert {u["kind"]: u["count"] for u in preview["unsupported"]} == {"database": 1, "embed": 2}
+    run = contract.check(client.post(f"{V1}/migrations", json={**body, "name": "Из Notion"}), "/migrations", "post")
+    done = wait(client, run["id"])
+    assert done["state"] == "done" and done["source"] == "notion", done
+    counts = done["report"]["counts"]
+    assert {k: counts[k] for k in ("atoms", "links", "files", "tags")} == {"atoms": 6, "links": 5, "files": 3,
+                                                                         "tags": 3}
+    found = payloads(kb, done["crystal"]["id"])
+    assert sorted(found) == ["Входящие", "Заказать стекло", "Кампус", "Проверить снег", "Проекты", "Расчёт ветра"]
+    assert {p["provenance"]["import_source"] for p in found.values()} == {"notion"}
+    assert found["Проверить снег"]["tags"] == ["снег", "расчёт"]
+    assert "[[Кампус|кампус]]" in found["Входящие"]["body"]["ru"]
+    assert [a["name"] for a in found["Расчёт ветра"]["attachments"]] == ["схема.png"]
+    again = wait(client, contract.check(client.post(f"{V1}/migrations", json={**body, "crystal": done["crystal"]["id"]}),
+                                        "/migrations", "post")["id"])
+    assert again["report"]["counts"]["same"] == 6 and again["report"]["counts"]["atoms"] == 0
+
+
+def test_evernote_notebooks_as_several_uploads(start, kb):
+    client = start(person=True)
+    ups = [upload(client, EVERNOTE / name, name, "application/xml") for name in ("Рабочий блокнот.enex", "Личное.enex")]
+    assert [u["report"]["format"] for u in ups] == ["enex", "enex"]
+    body = {"source": "evernote", "upload_id": [u["upload_id"] for u in ups]}
+    preview = contract.check(client.post(f"{V1}/migrations/inspect", json=body), "/migrations/inspect", "post")
+    assert preview["name"] == "Evernote"
+    assert {k: preview["counts"][k] for k in EVERNOTE_COUNTS} == EVERNOTE_COUNTS
+    assert {u["kind"]: u["count"] for u in preview["unsupported"]} == {"encrypted": 1, "missing_media": 1,
+                                                                       "reminder": 1}
+    assert any("same created time and title" in w for w in preview["warnings"])
+    done = wait(client, contract.check(client.post(f"{V1}/migrations", json={**body, "name": "Из Evernote"}),
+                                       "/migrations", "post")["id"])
+    assert done["state"] == "done" and done["report"]["counts"]["links"] == 1, done
+    snow = payloads(kb, done["crystal"]["id"])["Снеговая нагрузка"]
+    assert snow["provenance"]["import_url"] == "https://example.org/sp20"
+    assert snow["provenance"]["import_author"] == "Анна Петрова"
+    assert snow["provenance"]["import_created"] == "2024-01-15T09:30:00Z"
+    assert sorted(a["name"] for a in snow["attachments"]) == ["отчёт.pdf", "схема.png", "черновик.txt"]
+    single = contract.check(client.post(f"{V1}/migrations/inspect", json={**body, "upload_id": ups[1]["upload_id"]}),
+                            "/migrations/inspect", "post")
+    assert single["name"] == "Личное" and single["counts"]["notes"] == 2
+    problem(client.post(f"{V1}/migrations/inspect", json={"source": "notion", "upload_id": body["upload_id"]}), 400,
+            "bad_request", "/migrations/inspect", "post")
+
+
+def test_notion_and_evernote_folders_by_path(start, kb):
+    client = start(person=True)
+    notion = contract.check(client.post(f"{V1}/migrations/inspect", json={"source": "notion", "path": str(NOTION)}),
+                            "/migrations/inspect", "post")
+    assert notion["name"] == "notion-export" and notion["counts"]["atoms"] == 6
+    books = contract.check(client.post(f"{V1}/migrations/inspect", json={"source": "evernote",
+                                                                          "path": str(EVERNOTE)}),
+                           "/migrations/inspect", "post")
+    assert books["counts"]["atoms"] == 6 and books["counts"]["files"] == 3
+    problem(client.post(f"{V1}/migrations/inspect", json={"source": "onenote", "path": str(NOTION)}), 400,
+            "bad_request", "/migrations/inspect", "post")
+    assert "local service" in problem(start().post(f"{V1}/migrations/inspect", json={"source": "evernote",
+                                                                                      "path": str(EVERNOTE)}),
+                                      403, "forbidden", "/migrations/inspect", "post")["detail"]
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 0
+
+
+def test_amemo_migrate_notion_and_evernote(run, kb, notion_parts):
+    code, out, err = run("migrate", "notion", str(notion_parts), "--dry-run")
+    assert code == 0, err
+    assert "notes 6, records to make 6" in out and "Not moved: database — 1" in out
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 0
+    code, out, err = run("migrate", "notion", str(notion_parts), "--name", "Из Notion", "--json")
+    assert code == 0, err
+    assert js(out)["counts"]["atoms"] == 6 and js(out)["counts"]["links"] == 5
+    books = [str(EVERNOTE / "Рабочий блокнот.enex"), str(EVERNOTE / "Личное.enex")]
+    code, out, err = run("migrate", "evernote", *books, "--name", "Из Evernote", "--json")
+    assert code == 0, err
+    done = js(out)
+    assert done["counts"]["atoms"] == 6 and done["counts"]["links"] == 1 and done["counts"]["files"] == 3
+    code, out, err = run("migrate", "evernote", *books, "--into", done["crystal"]["id"])
+    assert code == 0 and "unchanged 6" in out, err
+    code, _, err = run("migrate", "evernote", str(EVERNOTE / "нет.enex"), "--dry-run")
+    assert code != 0 and "no such file" in err
