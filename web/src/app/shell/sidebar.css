@@ -235,3 +235,23 @@
     display: none;
   }
 }
+/* the author choice above the tree (the same control as on the other screens) */
+.library__author {
+  margin: var(--s-2xs) var(--s-sm);
+}
+/* Catalyst's own notes: one node under the tree, never inside the owner's folders */
+.library__keeper {
+  margin-top: var(--s-2xs);
+}
+.syncmark {
+  display: inline-flex;
+  margin-left: var(--s-2xs);
+  vertical-align: -1px;
+  color: var(--warning);
+}
+.syncmark[data-state="in_sync"] {
+  color: var(--success);
+}
+.sidebar .syncmark svg {
+  color: inherit;
+}

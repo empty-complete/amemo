@@ -1,0 +1,109 @@
+// The library tree by crystal and author (spec 2026-12-15-amemo-catalyst-review-design, section 6).
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { rememberCrystal } from "../../features/crystals/choice";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { renderWithApp } from "../../test/render";
+import { collapseAll } from "./folderTree";
+import { Library } from "./Library";
+
+const WORK = "0193b7c2-0000-7000-8000-00000000c001";
+const TEAM = "0193b7c2-0000-7000-8000-00000000c002";
+const STATION = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
+
+const nav = () => screen.getByRole("region", { name: "Библиотека" });
+const link = (name: RegExp) => within(nav()).findByRole("link", { name });
+
+/** One note of Catalyst's own, without a folder, like the notes it writes. */
+function keeperNote() {
+  const [first] = db.records;
+  if (!first) throw new Error("no sample record");
+  db.records.push({
+    ...first,
+    ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ee",
+    label: "Вывод Каталиста о датчиках",
+    folder: null,
+    agent: "model:keeper",
+    tags: [],
+    about: [],
+  });
+}
+
+function threeCrystals() {
+  db.crystals.push(
+    { id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" },
+    {
+      id: TEAM,
+      name: "Команда",
+      main: false,
+      created_at: "2026-12-02T10:00:00Z",
+      remote: { state: "offline" },
+    },
+  );
+  db.placement[STATION] = WORK;
+}
+
+beforeEach(collapseAll);
+afterEach(() => {
+  rememberCrystal(null);
+  localStorage.clear();
+});
+
+test("with one crystal the tree has no crystal level", async () => {
+  await renderWithApp(<Library />);
+  await link(/^Проекты \d+$/);
+  expect(within(nav()).queryByRole("link", { name: /^Основной/ })).toBeNull();
+  expect(within(nav()).getByRole("combobox", { name: "Чьи записи" })).toBeVisible();
+});
+
+test("with three crystals the crystals are the top level and hold their own folders", async () => {
+  threeCrystals();
+  const user = userEvent.setup();
+  await renderWithApp(<Library />);
+  await link(/^Основной \d+$/);
+  await link(/^Работа 1$/);
+  // a team crystal says how its exchange goes
+  expect(await link(/^Команда Обмен с сервером: нет связи/)).toBeVisible();
+  // folders sit inside their crystal
+  expect(within(nav()).queryByRole("link", { name: /^Проекты \d+$/ })).toBeNull();
+  await user.click(within(nav()).getByRole("button", { name: "Раскрыть «Работа»" }));
+  expect(await link(/^Проекты 1$/)).toBeVisible();
+  // a crystal with nothing in it cannot be expanded
+  expect(within(nav()).queryByRole("button", { name: "Раскрыть «Команда»" })).toBeNull();
+});
+
+test("choosing a crystal in the tree is the crystal choice of the screens", async () => {
+  threeCrystals();
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Library />);
+  await user.click(await link(/^Работа 1$/));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: WORK }));
+  expect(await link(/^Работа 1$/)).toHaveAttribute("aria-current", "true");
+  expect(within(nav()).getByRole("link", { name: /^Основной \d+$/ })).not.toHaveAttribute("aria-current");
+  expect(MAIN_CRYSTAL).not.toBe(WORK);
+});
+
+test("Catalyst's notes are one node under the tree, not among the owner's records", async () => {
+  keeperNote();
+  await renderWithApp(<Library />);
+  const node = await link(/^Каталист 1$/);
+  expect(node).toHaveAttribute("href", expect.stringContaining("author=keeper"));
+  // the records without a folder stand in the root; Catalyst's note is not one of them
+  await within(nav()).findByRole("link", {
+    name: db.records.find((r) => !r.folder && r.agent !== "model:keeper")?.label,
+  });
+  expect(within(nav()).queryByRole("link", { name: "Вывод Каталиста о датчиках" })).toBeNull();
+});
+
+test("the author choice changes the folder counts and hides Catalyst's node for other authors", async () => {
+  keeperNote();
+  const user = userEvent.setup();
+  await renderWithApp(<Library />);
+  const all = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
+  await user.selectOptions(within(nav()).getByRole("combobox", { name: "Чьи записи" }), "agents");
+  await waitFor(async () => {
+    const agents = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
+    expect(agents).toBeLessThan(all);
+  });
+  expect(within(nav()).queryByRole("link", { name: /^Каталист/ })).toBeNull();
+});

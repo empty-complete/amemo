@@ -1,6 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
-import { db, folderTree } from "./db";
+import { db, folderTree, MAIN_CRYSTAL } from "./db";
 import base from "./fixtures/base.json";
 import search from "./fixtures/search.json";
 import searchSemanticOff from "./fixtures/search-semantic-off.json";
@@ -58,14 +58,42 @@ function byScope<T extends { author: string }>(items: T[], url: URL): T[] {
   if (scope === "agents") return items.filter((i) => i.author === "agent");
   if (scope === "keeper") return items.filter((i) => i.author === "keeper");
   if (scope === "ai") return items.filter((i) => i.author === "agent" || i.author === "keeper");
+  if (scope === "library") return items.filter((i) => i.author !== "keeper");
   return items;
+}
+
+/** GET /folders like the service: one crystal's folders (empty ones stay with the main crystal), counts by author,
+ * and Catalyst's own notes counted apart. */
+function folders(url: URL) {
+  const crystal = url.searchParams.get("crystal");
+  const inCrystal = (r: { ref: string }) => !crystal || crystalIdOf(r.ref) === crystal;
+  const scoped = new Set(
+    byScope(
+      db.records.map((r) => ({ ref: r.ref, author: mockAuthor(r.agent) })),
+      url,
+    ).map((r) => r.ref),
+  );
+  const main = !crystal || crystal === MAIN_CRYSTAL;
+  const holds = (path: string, r: (typeof db.records)[number]) =>
+    r.folder === path || !!r.folder?.startsWith(`${path}/`);
+  const tree = folderTree(
+    (r) => inCrystal(r) && scoped.has(r.ref),
+    (path) =>
+      db.records.some((r) => inCrystal(r) && holds(path, r)) ||
+      (main && !db.records.some((r) => holds(path, r))),
+  );
+  const keeper = db.records.filter((r) => inCrystal(r) && mockAuthor(r.agent) === "keeper").length;
+  return { ...tree, keeper };
 }
 
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
   http.get("/api/v1/session", () => HttpResponse.json(session)),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
-  http.get("/api/v1/folders", () => HttpResponse.json(folderTree())),
+  http.get("/api/v1/folders", ({ request }) => {
+    const url = new URL(request.url);
+    return unknownCrystal(url) ?? HttpResponse.json(folders(url));
+  }),
   http.post("/api/v1/thought-suggestions", async ({ request }) => {
     const { text, crystal } = (await request.json()) as { text: string; crystal?: string | null };
     const terms = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];

@@ -1,10 +1,12 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
+  createContext,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -23,18 +25,40 @@ import {
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText as apiProblemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
-import { q } from "../../api/queries";
+import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ExportForm } from "../../features/bundles/ExportForm";
+import { type Crystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
+import { ScopeSelect } from "../../features/search/ScopeSelect";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
 import { useFolderMove } from "./FolderMove";
-import { collapseAll, setFolderOpen, treePick, useOpen, useTreePick } from "./folderTree";
+import {
+  collapseAll,
+  type LibraryAuthor,
+  setFolderOpen,
+  treePick,
+  useLibraryAuthor,
+  useOpen,
+  useTreePick,
+} from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];
+
+/** What the tree below shows: one crystal's records (null — every crystal) and whose records (the author choice;
+ * «Все» is every author but Catalyst, whose notes have a node of their own). */
+type TreeViewState = { crystal: string | null; author: TreeAuthor };
+const TreeView = createContext<TreeViewState>({ crystal: null, author: "library" });
+const apiAuthor = (a: LibraryAuthor): TreeAuthor => (a === "all" ? "library" : a);
+/** The address of a folder's or a crystal's list from the tree: the crystal becomes the chosen one. */
+const listSearch = (view: TreeViewState, folder?: string) => ({
+  ...(folder ? { folder } : {}),
+  ...(view.crystal ? { crystal: view.crystal } : {}),
+  ...(view.author !== "library" ? { author: view.author } : {}),
+});
 export const RECORD_MIME = "application/x-amemo-ref";
 const FOLDER_MIME = "application/x-amemo-folder";
 type DropFolder = (from: string, parent: string | null) => Promise<void>;
@@ -263,7 +287,10 @@ function TreeRecord({
  * «Показать ещё» в дереве нет. folder «-» — записи без папки, они стоят в корне под папками. */
 function TreeRecords({ folder, onMenu }: { folder: string; onMenu: (m: MenuAt) => void }) {
   const { t } = useTranslation();
-  const list = useInfiniteQuery(q.recordPages(folder, {}, folder === "-"));
+  const view = useContext(TreeView);
+  const list = useInfiniteQuery(
+    q.recordPages(folder, { crystal: view.crystal ?? undefined, author: view.author }, folder === "-"),
+  );
   const path = useRouterState({ select: (st) => st.location.pathname });
   const picked = useTreePick();
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
@@ -349,6 +376,7 @@ function FolderItem({
   renameFolder: (from: string, to: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const view = useContext(TreeView);
   const [open, toggle] = useOpen(f.path);
   const ref = useRef<HTMLLIElement>(null);
   const { dropProps, isDropTarget } = useTreeDrop(ref, f.path, f.name, dropFolder);
@@ -424,7 +452,7 @@ function FolderItem({
             {...dragProps}
             {...menuProps}
             to="/records"
-            search={{ folder: f.path }}
+            search={listSearch(view, f.path) as never}
             data-folder-path={f.path}
             title={t("records.count", { count: f.count })}
           >
@@ -486,10 +514,94 @@ function NewFolder({ parent, onClose }: { parent: string | null; onClose: () => 
   );
 }
 
+/** A crystal at the top of the tree when there are several: its folders and its records without a folder inside.
+ * Its name opens its records and makes it the chosen crystal (the switcher on the screens is the same state); a team
+ * crystal carries the state of its exchange when the service gives one. */
+function CrystalBranch({
+  c,
+  current,
+  author,
+  folder,
+  onMenu,
+}: {
+  c: Crystal;
+  current: boolean;
+  author: TreeAuthor;
+  folder: (f: Folder) => ReactNode;
+  onMenu: (m: MenuAt) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, toggle] = useOpen(`crystal:${c.id}`);
+  const tree = useQuery(q.folders({ crystal: c.id, author }));
+  const view = { crystal: c.id, author };
+  const expandable = !!tree.data && (tree.data.folders.length > 0 || tree.data.unfiled > 0);
+  const shown = open && expandable;
+  const state = c.remote?.state;
+  return (
+    <li className="crystal-branch">
+      <div className="folder-row">
+        {expandable ? (
+          <button
+            type="button"
+            className="frow-btn ftoggle"
+            aria-label={t(shown ? "folders.collapse_folder" : "folders.expand_folder", { name: c.name })}
+            aria-expanded={shown}
+            onClick={toggle}
+          >
+            <Icon name="chev" size={12} className="ftoggle__chev" />
+          </button>
+        ) : (
+          <span className="ftoggle" aria-hidden="true" />
+        )}
+        <Link
+          to="/records"
+          search={listSearch(view) as never}
+          aria-current={current ? "true" : undefined}
+          title={t("records.count", { count: tree.data?.total ?? c.atoms })}
+        >
+          <Icon name="crystal" />
+          <span title={c.name}>
+            {c.name}
+            {state && <SyncMark state={state} />}
+          </span>{" "}
+          <span className="n">{tree.data?.total ?? ""}</span>
+        </Link>
+      </div>
+      {shown && tree.data && (
+        <TreeView.Provider value={view}>
+          {tree.data.folders.length > 0 && <ul>{tree.data.folders.map(folder)}</ul>}
+          <TreeRecords folder="-" onMenu={onMenu} />
+        </TreeView.Provider>
+      )}
+    </li>
+  );
+}
+
+/** The exchange state of a team crystal (amemo remote): a check when in sync, a warning otherwise. It sits inside the
+ * crystal's link, so its words join the link's accessible name and show as its tooltip. */
+function SyncMark({ state }: { state: string }) {
+  const { t } = useTranslation();
+  const text = t(`library.sync.${state}`, { defaultValue: t("library.sync.other") });
+  return (
+    <span role="img" aria-label={text} title={text} className="syncmark" data-state={state}>
+      <Icon name={state === "in_sync" ? "check" : "warn"} size={12} />
+    </span>
+  );
+}
+
 /** Библиотека в левой колонке: «Все записи», папки деревом с записями внутри, записи без папки в корне. */
 export function Library() {
   const { t } = useTranslation();
+  // the whole registry for moving folders; the tree below shows it by crystal and author
   const tree = useQuery(q.folders());
+  const [authorChoice, setAuthorChoice] = useLibraryAuthor();
+  const author = apiAuthor(authorChoice);
+  const { crystals, id: chosen } = useCrystal();
+  const several = crystals.length > 1;
+  const shown = useQuery(q.folders({ author }));
+  // Catalyst's own notes: a node of their own under the tree, in the chosen crystal
+  const keeperTree = useQuery(q.folders({ crystal: several ? chosen : null, author }));
+  const keeper = authorChoice === "all" || authorChoice === "keeper" ? (keeperTree.data?.keeper ?? 0) : 0;
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:");
   const navigate = useNavigate();
@@ -578,6 +690,9 @@ export function Library() {
         <span>{t("folders.all")}</span>
       </Link>
       <DraftsEntry />
+      <div className="library__author">
+        <ScopeSelect value={authorChoice} onChange={(v) => setAuthorChoice(v === "ai" ? "all" : v)} />
+      </div>
       {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
           заметка, папка, импорт; перетаскивание сюда — в корень */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
@@ -592,26 +707,70 @@ export function Library() {
         }}
       >
         {dropFolder && <span className="ftree__root">{t("folders.root")}</span>}
-        <ul>
-          {tree.data?.folders.map((f) => (
-            <FolderItem
-              key={f.path}
-              f={f}
-              edit={edit}
-              setEdit={setEdit}
-              error={error}
-              onMenu={setMenu}
-              dropFolder={dropFolder}
-              renameFolder={folderMove.rename}
-            />
-          ))}
-          {edit?.mode === "child" && edit.path === null && (
-            <li>
-              <NewFolder parent={null} onClose={() => setEdit(null)} />
-            </li>
-          )}
-        </ul>
-        <TreeRecords folder="-" onMenu={setMenu} />
+        {several ? (
+          <ul className="crystals-tree">
+            {crystals.map((c) => (
+              <CrystalBranch
+                key={c.id}
+                c={c}
+                current={c.id === chosen}
+                author={author}
+                folder={(f) => (
+                  <FolderItem
+                    key={f.path}
+                    f={f}
+                    edit={edit}
+                    setEdit={setEdit}
+                    error={error}
+                    onMenu={setMenu}
+                    dropFolder={dropFolder}
+                    renameFolder={folderMove.rename}
+                  />
+                )}
+                onMenu={setMenu}
+              />
+            ))}
+            {edit?.mode === "child" && edit.path === null && (
+              <li>
+                <NewFolder parent={null} onClose={() => setEdit(null)} />
+              </li>
+            )}
+          </ul>
+        ) : (
+          <TreeView.Provider value={{ crystal: null, author }}>
+            <ul>
+              {shown.data?.folders.map((f) => (
+                <FolderItem
+                  key={f.path}
+                  f={f}
+                  edit={edit}
+                  setEdit={setEdit}
+                  error={error}
+                  onMenu={setMenu}
+                  dropFolder={dropFolder}
+                  renameFolder={folderMove.rename}
+                />
+              ))}
+              {edit?.mode === "child" && edit.path === null && (
+                <li>
+                  <NewFolder parent={null} onClose={() => setEdit(null)} />
+                </li>
+              )}
+            </ul>
+            <TreeRecords folder="-" onMenu={setMenu} />
+          </TreeView.Provider>
+        )}
+        {keeper > 0 && (
+          <Link
+            className="library__keeper"
+            to="/records"
+            search={{ author: "keeper", ...(several && chosen ? { crystal: chosen } : {}) } as never}
+            title={t("records.count", { count: keeper })}
+          >
+            <Icon name="chat" />
+            <span>{t("library.catalyst")}</span> <span className="n">{keeper}</span>
+          </Link>
+        )}
       </div>
       <PointMenu
         at={menu?.at ?? null}

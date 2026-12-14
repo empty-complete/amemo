@@ -72,6 +72,8 @@ function fresh() {
       main: boolean;
       created_at: string;
       retired?: boolean;
+      /** A team crystal connected on this device: its exchange (GET /crystals). */
+      remote?: { state: string | null } | null;
     }[],
     placement: {} as Record<string, string>,
   };
@@ -110,17 +112,25 @@ export function newId(prefix: "atm" | "ent" | "obj" | "task") {
 }
 
 /** Дерево папок со счётчиками из записей — как ответ службы. */
-export function folderTree() {
-  const count = (p: string) =>
-    db.records.filter((r) => r.folder === p || r.folder?.startsWith(`${p}/`)).length;
+export function folderTree(
+  /** Records counted (the author and crystal filters of GET /folders). */
+  counted: (r: (typeof db.records)[number]) => boolean = () => true,
+  /** Folders of the tree (one crystal's tree); the parents of a kept folder stay. */
+  kept: (path: string) => boolean = () => true,
+) {
+  const records = db.records.filter(counted);
+  const count = (p: string) => records.filter((r) => r.folder === p || r.folder?.startsWith(`${p}/`)).length;
   type F = { path: string; name: string; count: number; children: F[] };
   const roots: F[] = [];
   const byPath = new Map<string, F>();
-  for (const p of [...db.folders].sort((a, b) => a.split("/").length - b.split("/").length)) {
+  const paths = db.folders.filter((p) =>
+    db.folders.some((q) => (q === p || q.startsWith(`${p}/`)) && kept(q)),
+  );
+  for (const p of [...paths].sort((a, b) => a.split("/").length - b.split("/").length)) {
     const node: F = { path: p, name: p.split("/").pop() ?? p, count: count(p), children: [] };
     byPath.set(p, node);
     const parent = p.includes("/") ? byPath.get(p.slice(0, p.lastIndexOf("/"))) : undefined;
     (parent ? parent.children : roots).push(node);
   }
-  return { folders: roots, unfiled: db.records.filter((r) => !r.folder).length, total: db.records.length };
+  return { folders: roots, unfiled: records.filter((r) => !r.folder).length, total: records.length };
 }
