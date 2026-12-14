@@ -39,7 +39,8 @@
   align-items: center;
   justify-content: space-between;
 }
-.kcard > .settings__row {
+/* строки выбора (провайдер, модель, усилие) — широкое поле; строки-переключатели — обычная ширина */
+.kcard > .settings__row:has(.agentsel, select) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
 }
 .keeper-set .settings__ctl > .agentsel,
@@ -227,14 +228,19 @@
 }
 .modelsel__item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-xs);
+  gap: var(--s-3xs) var(--s-xs);
+}
+.modelsel__item .crymenu__name {
+  flex-shrink: 0;
 }
 .modelsel__item .modelsel__id {
   margin-inline-start: auto;
   padding-inline-start: var(--s-sm);
 }
 .modelsel__alias {
+  white-space: nowrap;
   padding: 0 var(--s-2xs);
   border-radius: 4px;
   background: var(--press);
@@ -243,4 +249,15 @@
 }
 .modelsel__menu {
   min-width: var(--trigger-width);
+}
+@media (max-width: 40rem) {
+  /* телефон: «Добавить аккаунт» под именем провайдера, строка о нём не сжимается */
+  .kprov__row {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .kprov__addbtn {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: var(--s-2xs);
+  }
 }
