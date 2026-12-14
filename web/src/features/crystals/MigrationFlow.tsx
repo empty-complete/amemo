@@ -469,12 +469,6 @@ function PreviewStep({
     ? crystals.find((x) => x.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())
     : undefined;
   const error = taken ? t("crystals.taken", { name: taken.name }) : failure;
-  // the name field is the last thing in the step: a refusal under it would stay below the fold of the settings
-  // window, so the field and its error are brought into view together
-  const errorRef = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [error]);
   const atoms = c.atoms ?? 0;
   const unsupported = preview.unsupported.filter((u) => u.count > 0);
   const rejected = preview.rejected.map((r) => `${r.path} — ${r.reason}`);
@@ -570,7 +564,7 @@ function PreviewStep({
         </span>
       </form>
       {error && (
-        <p id="migr-name-error" ref={errorRef} className="cryrow__error" role="alert">
+        <p id="migr-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
           {error}
         </p>
       )}
@@ -580,6 +574,10 @@ function PreviewStep({
     </div>
   );
 }
+
+// The name field is the last thing in the preview step: a refusal under it would stay below the fold of the
+// settings window, so the error is brought into view when it appears (a stable ref: not on every keystroke).
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
 
 function RunStep({
   id,
