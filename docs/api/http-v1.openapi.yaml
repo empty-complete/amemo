@@ -373,11 +373,12 @@ paths:
                 rel: { type: string, enum: [answers, refines, example_of, depends_on, contradicts, see_also] }
                 src: { $ref: "#/components/schemas/LinkEnd" }
                 dst: { $ref: "#/components/schemas/LinkEnd" }
-                reason: { type: string }
+                reason: { type: string, description: "one real sentence of at least three words; probe or test reasons are 400 reason_placeholder" }
                 rules_version: { type: string }
+                dry_run: { type: boolean, default: false, description: "check only: state would_create, duplicate or exists with the found offsets; nothing is written" }
       responses:
         "200":
-          description: "pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active"
+          description: "pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active; would_create — a dry run"
           content: { application/json: { schema: { $ref: "#/components/schemas/LinkProposeResult" } } }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -2884,11 +2885,11 @@ components:
 
     LinkEnd:
       type: object
-      required: [ref, revision, quote, start, end]
+      required: [ref, revision, quote]
       properties:
         ref: { type: string, description: "atm: reference" }
         revision: { type: integer, minimum: 1 }
-        quote: { type: string, description: "exact text of the revision at [start, end)" }
+        quote: { type: string, description: "exact text of the revision; without start and end the server finds its one place (quote_not_found, quote_ambiguous)" }
         start: { type: integer, minimum: 0 }
         end: { type: integer, minimum: 1 }
 
@@ -2897,9 +2898,12 @@ components:
       required: [proposal_id, state, link_id, warnings]
       properties:
         proposal_id: { type: [string, "null"] }
-        state: { type: string, enum: [pending, duplicate, exists] }
+        state: { type: string, enum: [pending, duplicate, exists, would_create] }
         link_id: { type: [string, "null"] }
         warnings: { type: array, items: { type: object, additionalProperties: true } }
+        dry_run: { type: boolean, description: "present and true for a dry run: nothing was written" }
+        src: { $ref: "#/components/schemas/LinkProposalEnd" }
+        dst: { $ref: "#/components/schemas/LinkProposalEnd" }
 
     LinkProposalEnd:
       type: object

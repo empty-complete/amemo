@@ -409,7 +409,7 @@ async def propose_link(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.link_propose(
         conn, principal=_run_principal(request), rel=body.get("rel"), src=body.get("src"), dst=body.get("dst"),
-        reason=body.get("reason"), rules_version=body.get("rules_version"))))
+        reason=body.get("reason"), rules_version=body.get("rules_version"), dry_run=body.get("dry_run") is True)))
 
 
 async def claim_link_reviews(request: Request) -> JSONResponse:

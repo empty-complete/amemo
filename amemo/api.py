@@ -1798,11 +1798,13 @@ def _run(principal):
     return principal
 
 
-def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version) -> dict:
-    """amemo_link_propose: a typed edge between two exact current revisions, for independent review."""
+def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version,
+                 dry_run=False) -> dict:
+    """amemo_link_propose: a typed edge between two exact current revisions, for independent review; dry_run —
+    the same checks, nothing written."""
     run = _run(principal)
     return link_review.propose(conn, principal=run, rel=rel, src=src, dst=dst, reason=reason,
-                               rules_version=rules_version)
+                               rules_version=rules_version, dry_run=bool(dry_run))
 
 
 def link_review_claim(conn: psycopg.Connection, *, principal, limit=None) -> dict:

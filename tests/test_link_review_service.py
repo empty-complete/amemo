@@ -236,7 +236,7 @@ def _proposed(kb):
         start = text.index(quote)
         return {"ref": ref, "revision": 1, "quote": quote, "start": start, "end": start + len(quote)}
     out = link_review.propose(kb, principal=_Run(_uuid.uuid4(), "linker", "claude-opus-5-5", "observed"),
-                              rel="answers", src=end(a, "на гвозде"), dst=end(q, "ключ"), reason="answers it",
+                              rel="answers", src=end(a, "на гвозде"), dst=end(q, "ключ"), reason="it answers the question",
                               rules_version="2026-12-04")
     return q, a, out["proposal_id"]
 
@@ -320,7 +320,7 @@ def _published(kb):
         start = text.index(quote)
         return {"ref": ref, "revision": 1, "quote": quote, "start": start, "end": start + len(quote)}
     pid = link_review.propose(kb, principal=linker, rel="answers", src=end(a, "на гвозде"), dst=end(q, "ключ"),
-                              reason="answers it", rules_version="2026-12-04")["proposal_id"]
+                              reason="it answers the question", rules_version="2026-12-04")["proposal_id"]
     assert [c["proposal_id"] for c in link_review.claim(kb, principal=reviewer, limit=5)] == [pid]
     link_review.resolve(kb, pid, principal=reviewer, verdict="accept", reason="the fact closes the question")
     done = [link_review.complete_run(kb, _Evidence(run.run_id, run.role, run.model, run.model_source,

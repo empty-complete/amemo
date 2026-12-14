@@ -353,6 +353,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         store.reconcile(conn)
         from ..agents import lessons
         out["flagged_notes"] = lessons.flag_existing(conn)    # заметки Каталиста не по правилам — владельцу решать
+        from .. import link_review
+        out["withdrawn"] = link_review.withdraw_placeholders(conn)   # предложения с причиной-заглушкой (probe, test)
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.
         unsealed = conn.execute(

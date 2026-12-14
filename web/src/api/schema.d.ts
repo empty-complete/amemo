@@ -2653,19 +2653,23 @@ export interface components {
             /** @description atm: reference */
             ref: string;
             revision: number;
-            /** @description exact text of the revision at [start, end) */
+            /** @description exact text of the revision; without start and end the server finds its one place (quote_not_found, quote_ambiguous) */
             quote: string;
-            start: number;
-            end: number;
+            start?: number;
+            end?: number;
         };
         LinkProposeResult: {
             proposal_id: string | null;
             /** @enum {string} */
-            state: "pending" | "duplicate" | "exists";
+            state: "pending" | "duplicate" | "exists" | "would_create";
             link_id: string | null;
             warnings: {
                 [key: string]: unknown;
             }[];
+            /** @description present and true for a dry run: nothing was written */
+            dry_run?: boolean;
+            src?: components["schemas"]["LinkProposalEnd"];
+            dst?: components["schemas"]["LinkProposalEnd"];
         };
         LinkProposalEnd: {
             ref: string;
@@ -4652,13 +4656,19 @@ export interface operations {
                     rel: "answers" | "refines" | "example_of" | "depends_on" | "contradicts" | "see_also";
                     src: components["schemas"]["LinkEnd"];
                     dst: components["schemas"]["LinkEnd"];
+                    /** @description one real sentence of at least three words; probe or test reasons are 400 reason_placeholder */
                     reason: string;
                     rules_version: string;
+                    /**
+                     * @description check only: state would_create, duplicate or exists with the found offsets; nothing is written
+                     * @default false
+                     */
+                    dry_run?: boolean;
                 };
             };
         };
         responses: {
-            /** @description pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active */
+            /** @description pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active; would_create — a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;

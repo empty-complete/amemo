@@ -684,22 +684,26 @@ def build(runtime: Runtime) -> MCPServer:
     # --- semantic link review: only a verified one-run credential (Caller.run_principal) authorises these; the
     # caller's agent string, X-Amemo-Agent and model names in arguments are never read (api.link_*) ---
 
-    END = Field(description="{ref: atm:…, revision: int, quote: exact text, start: int, end: int} — offsets into "
-                            "the full revision text")
+    END = Field(description="{ref: atm:…, revision: int, quote: exact text of that revision} — the server finds the "
+                            "place; start and end (offsets into the full revision text) are optional")
 
     @server.tool(annotations=WRITE, description=(
         "Propose a typed edge between two exact current revisions for independent review. Linker runs only. "
-        "Returns pending, duplicate, exists or a refusal such as vetoed or stale_revision."))
+        "Every call without dry_run creates a real proposal: never make probe or test calls; pass dry_run true to "
+        "check. Returns pending, duplicate, exists (would_create with dry_run) or a refusal such as vetoed, "
+        "stale_revision, quote_not_found, quote_ambiguous or reason_placeholder."))
     async def amemo_link_propose(
             rel: Annotated[Literal["answers", "refines", "example_of", "depends_on", "contradicts", "see_also"],
                            Field(description="relation code, direction src → dst")],
             src: Annotated[dict[str, Any], END], dst: Annotated[dict[str, Any], END],
             reason: Annotated[str, Field(description="one sentence: what one thought gives the other")],
             rules_version: Annotated[str, Field(description="rules version from the run prompt")],
-            ctx: Context) -> CallToolResult:
+            ctx: Context,
+            dry_run: Annotated[bool, Field(description="true: check only, nothing is created")] = False
+    ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.link_propose(
             conn, principal=caller.run_principal, rel=rel, src=src, dst=dst, reason=reason,
-            rules_version=rules_version))
+            rules_version=rules_version, dry_run=dry_run))
 
     @server.tool(annotations=WRITE, description=(
         "Lease pending link proposals with both full revision texts. Reviewer runs only; never your own model's."))
