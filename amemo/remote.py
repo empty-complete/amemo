@@ -130,8 +130,13 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                          "cursor_mark = NULL, sync_state = NULL, sync_error = NULL WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
                           member.get("uid"), old[0]))
-            conn.execute("UPDATE sync_known SET confirmed = false WHERE remote = (SELECT id FROM remote "
+            # всё, что копия помнила о прежнем журнале (номера позиций по записям, отложенные документы, паузы
+            # скачивания), — из журнала, который сервер мог потерять: после восстановления номера начинаются ниже, и
+            # прежние позиции молча пропускали бы новые изменения. Копия забывает их; полный обмен с нуля восстановит
+            conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = (SELECT id FROM remote "
                          "WHERE name = %s)", (old[0],))
+            conn.execute("DELETE FROM sync_parked WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
+            conn.execute("DELETE FROM sync_fetch WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
         return get(conn, old[0])
     rid = uuid7()
     # синхронизация включена по умолчанию (спецификация синхронизации, решение 8): копию заводит первый обмен

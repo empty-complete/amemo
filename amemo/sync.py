@@ -451,6 +451,7 @@ class _Apply:
                 continue                         # испорченный документ отложит его собственная проверка
         self.agents: dict[str, str] = {}
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
+        self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -544,6 +545,9 @@ class _Apply:
             # прежние статус и папку. Порядок — по отметке журнала сервера; время сервера с часами устройства не
             # сравнивается (у устройства с часами впереди иначе не дошёл бы ни один статус сервера)
             stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (d["id"],)).fetchone()
+            # позиция дальше отметки копии — из другого (прежнего) журнала: она ничего не упорядочивает
+            if stored is not None and stored[0] is not None and stored[0] > (self.page_next or 0):
+                stored = None
             if stored is None or stored[0] is None or self.seq is None or self.seq >= stored[0]:
                 self.conn.execute("UPDATE atom SET status = %s, status_changed_at = %s, folder = %s WHERE id = %s "
                                   "AND (status, status_changed_at, folder) IS DISTINCT FROM (%s, %s::timestamptz, %s)",
@@ -562,9 +566,12 @@ class _Apply:
         self.known(d["id"], "atom")
 
     def known(self, ref, kind: str) -> None:
+        # позиция из прежнего журнала (дальше отметки этой порции) заменяется, а не берётся наибольшей
         self.conn.execute("INSERT INTO sync_known (ref, remote, kind, seq) VALUES (%s, %s, %s, %s) "
-                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true, "
-                          "seq = greatest(sync_known.seq, EXCLUDED.seq)", (ref, self.remote.id, kind, self.seq))
+                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true, seq = CASE "
+                          "WHEN sync_known.seq IS NULL OR sync_known.seq > %s THEN EXCLUDED.seq "
+                          "ELSE greatest(sync_known.seq, EXCLUDED.seq) END",
+                          (ref, self.remote.id, kind, self.seq, self.page_next if self.page_next is not None else 0))
 
     def revision(self, d: dict) -> None:
         have = self.conn.execute("SELECT atom_id, n, content_hash, review_state FROM atom_revision WHERE id = %s",
@@ -765,6 +772,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                 except SyncError:
                     pass
         work = _Apply(conn, remote, [d for d, _ in everything])
+        work.page_next = seq
         applied = 0
         for d, pid in everything:
             try:

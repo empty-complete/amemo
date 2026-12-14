@@ -730,3 +730,66 @@ def test_resend_lost_skips_a_record_without_a_confirmed_revision_and_goes_on(two
     transport.request = real
     assert done["skipped"] == [f"atm:{bare}"] and done["resent"] == [f"atm:{other}"]
     assert server.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (other,)).fetchone()[0] == 2
+
+
+# --- R4-1: после восстановления сервера и переподключения статусы и папки доходят ---
+
+def _restore_log(server, position: int) -> None:
+    """Журнал сервера — как после восстановления из копии, снятой на позиции position: строк дальше нет, номера
+    продолжаются с position + 1 (данные записей при этом остаются — проверяются только номера журнала)."""
+    with server.transaction():
+        server.execute("ALTER TABLE sync_log DISABLE TRIGGER USER")
+        server.execute("DELETE FROM sync_log WHERE seq > %s", (position,))
+        server.execute("ALTER TABLE sync_log ENABLE TRIGGER USER")
+        server.execute("SELECT setval('sync_seq', %s)", (position,))
+
+
+def _reconnect(member, server, monkeypatch) -> None:
+    from amemo import remote as remote_mod, team
+    monkeypatch.setattr(remote_mod, "_request", lambda *args, **kw: {})
+    remote_mod.remove(member.conn, "team")
+    code = team.invite(server, member=member.uid)["code"]
+    joined = {}
+
+    def join(method, url, *, body=None, token=None, opener=None):
+        joined.update(team.join(server, body["code"], name=body["name"], uid=body["uid"], device=body["device"]))
+        return joined
+
+    monkeypatch.setattr(remote_mod, "_request", join)
+    remote_mod.add(member.conn, "http://127.0.0.1:8767", code, agent=member.agent)
+    member.transport.token = joined["token"]
+
+
+def test_status_and_folder_changes_arrive_after_reconnecting_to_a_restored_server(two, monkeypatch):
+    from amemo import folders, records, sync_docs
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Запись")))
+    a.exchange()
+    position = sync_docs.last(server)[0]                     # копия сервера снята здесь
+    for status in ("needs_review", "verified", "deprecated", "verified"):
+        records.set_status(server, "atom", record_id, status, agent="person:anna", reason="до восстановления")
+    a.exchange()
+    stored = a.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (record_id,)).fetchone()[0]
+    assert stored > position
+    _restore_log(server, position)                           # сервер восстановлен: номера журнала ниже
+    _reconnect(a, server, monkeypatch)                       # участник подключается заново, как велит документация
+    a.exchange()
+    records.set_status(server, "atom", record_id, "rejected", agent="person:anna", reason="после восстановления")
+    folders.move(server, f"atm:{record_id}", "После", agent="person:anna")
+    a.exchange()
+    status, folder = a.conn.execute("SELECT status, folder FROM atom WHERE id = %s", (record_id,)).fetchone()
+    assert (status, folder) == ("rejected", "После")
+    assert sync.get(a.conn, "team").state == "in_sync"
+    assert a.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+
+
+def test_a_stored_position_from_an_older_log_does_not_mask_a_change(two):
+    from amemo import records
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Запись")))
+    a.exchange()
+    # позиция из прежнего журнала (выше любой нынешней), без переподключения
+    a.conn.execute("UPDATE sync_known SET seq = 10000000 WHERE ref = %s", (record_id,))
+    records.set_status(server, "atom", record_id, "deprecated", agent="person:anna", reason="устарела")
+    a.exchange()
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "deprecated"
