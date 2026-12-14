@@ -71,3 +71,19 @@ test("the switcher works with the keyboard", async () => {
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument());
 });
+
+test("a choice made with the pointer leaves no ring on the trigger; the keyboard keeps it", async () => {
+  seed();
+  const user = userEvent.setup();
+  await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
+  await screen.findAllByText("Датчик температуры Т-1");
+  await user.click(screen.getByRole("button", { name: /Все кристаллы/ }));
+  await user.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Работа" }));
+  const trigger = await screen.findByRole("button", { name: /Работа/ });
+  await waitFor(() => expect(trigger).toHaveAttribute("data-pointer"));
+  await user.keyboard("{ArrowDown}");
+  await within(await screen.findByRole("listbox")).findByRole("option", { name: "Все кристаллы" });
+  await user.keyboard("{Home}{Enter}");
+  const again = await screen.findByRole("button", { name: /Все кристаллы/ });
+  expect(again).not.toHaveAttribute("data-pointer");
+});

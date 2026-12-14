@@ -726,10 +726,13 @@ const scenes = {
     // a choice made with the mouse leaves no focus ring on the trigger
     await shot(page, "30-crystal-search-one", {
       url: page.url(),
-      triggerFocusVisible: await page
+      triggerRing: await page
         .locator(".crysel__btn")
         .first()
-        .evaluate((el) => el.matches(":focus-visible")),
+        .evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
+        }),
     });
   },
   // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами

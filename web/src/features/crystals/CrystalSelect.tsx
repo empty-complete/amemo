@@ -1,7 +1,7 @@
 // The crystal switcher (Figma CrystalSelect and CrystalMenu): «Все кристаллы», then the main crystal, then the others
 // by name. It stands next to the author filter and looks like it; a long name is cut at 176 px with the full name in
 // a tooltip. More than seven entries scroll; typing the first letters moves to an entry (React Aria).
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, ListBox, ListBoxItem, Popover, Select, SelectValue } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../../ui/IconButton";
@@ -23,6 +23,25 @@ export function CrystalSelect({ className }: { className?: string }) {
     const el = text.current;
     setCut(!!el && el.scrollWidth > el.clientWidth + 1);
   }, [name]);
+  // focus comes back to the trigger when the list closes; after a choice made with the pointer the browser still
+  // reports it as :focus-visible, so the last input decides whether the ring is drawn
+  const pointer = useRef(false);
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => {
+    const down = () => {
+      pointer.current = true;
+    };
+    const key = () => {
+      pointer.current = false;
+      setQuiet(false);
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("keydown", key, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("keydown", key, true);
+    };
+  }, []);
   const items = [
     { id: ALL, name: t("crystals.all") },
     ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name })),
@@ -32,13 +51,14 @@ export function CrystalSelect({ className }: { className?: string }) {
       aria-label={t("crystals.switcher")}
       className={className ? `crysel ${className}` : "crysel"}
       selectedKey={id ?? ALL}
+      onOpenChange={(open) => setQuiet(!open && pointer.current)}
       onSelectionChange={(key) => {
         if (key == null) return;
         set(key === ALL ? null : String(key));
       }}
     >
       <Tip text={name} isDisabled={!cut}>
-        <Button className="crysel__btn">
+        <Button className="crysel__btn" data-pointer={quiet || undefined} onBlur={() => setQuiet(false)}>
           <Icon name="crystal" />
           <SelectValue className="crysel__value" ref={text}>
             {({ selectedText }) => selectedText || name}
