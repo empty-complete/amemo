@@ -197,3 +197,14 @@ def test_the_item_view_shows_who_verified_against_what(kb, store, docs):
     v = view["verification"]
     assert (v["agent"], v["model"], v["outcome"]) == (KEEPER, "claude-opus-5-5", "confirmed")
     assert v["place"]["quote"] == "w0 = 0,30 кПа" and view["item"]["recommendation"] is None
+
+
+def test_private_records_stay_with_the_person(kb, store, docs):
+    body = atom("@p", label={"ru": "Личное значение давления"}, sources=[source_pdf(PDF, 2, PAGE2)],
+                scope={"visibility": "private"})
+    hidden = check.submit(kb, store, docs, [Proposal("atom", body, None)], agent=AUTHOR)
+    assert hidden.state == "approved", hidden.report["issues"]
+    shown = send(kb, store, docs, 1)
+    got = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 5, 5))["items"]]
+    assert got == [semantic(shown)]
+    assert verify.open_counts(kb) == (0, 0)

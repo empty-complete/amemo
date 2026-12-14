@@ -326,6 +326,15 @@ def keeper_memory(conn, st) -> str:
     return out + " The owner turned off your own notes: do not call amemo_keeper_note."
 
 
+CLIENT_DOWN = ("auth_required", "usage_limit", "model_unavailable", "spawn_failed", "executor_missing",
+               "executor_incompatible", "cancelled", "killed")
+
+
+def reasonless(code: str | None) -> str:
+    """Код причины без уточнения после двоеточия."""
+    return (code or "").split(":", 1)[0]
+
+
 def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder) -> dict:
     """Стадия проверки (maintenance.verify): Каталист на модели связывателя разбирает очередь порциями по
     verify.CHUNK, самые старые пункты первыми, пока не исчерпан бюджет владельца (verify_budget), не кончилась работа,
@@ -412,8 +421,13 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])
             out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
-            out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn,
-                                            executors=executors, env=env, amemo=list(amemo), holder=holder)
+            # очередь проверки — своя работа: незаконченный просмотр окна ей не мешает; но клиент, который не
+            # вошёл, упёрся в лимит или не нашёл модель, не справится и с ней — запуск не тратится
+            if reasonless(out["linker"]["reason"]) in CLIENT_DOWN:
+                out["verifier"] = {"state": "skipped", "reason": out["linker"]["reason"], "runs": [], "handled": 0}
+            else:
+                out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn,
+                                                executors=executors, env=env, amemo=list(amemo), holder=holder)
             return _finish(conn, out, started_at=end)
         if strict and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")

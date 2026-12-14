@@ -220,8 +220,12 @@ def _body(conn, item: dict) -> dict:
 
 # --- захват ---
 
+PUBLIC_ONLY = ("AND NOT EXISTS (SELECT 1 FROM atom_current pc WHERE pc.atom_id = ri.record_id "
+               "AND pc.payload #>> '{scope,visibility}' = 'private') ")
+
+
 def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None = None, limit: int = 1,
-          lease: timedelta = LEASE, now: datetime | None = None) -> list[dict]:
+          lease: timedelta = LEASE, now: datetime | None = None, public_only: bool = False) -> list[dict]:
     """Захватить самые старые пункты, которые агент вправе решать (разд. 8.4): queued или с истёкшей арендой.
 
     Модель получает только semantic и не свой: модель не подтверждает свой же текст — ни пакет, который написала, ни
@@ -257,6 +261,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 f"AND NOT (%(model)s AND {authorship.origin_sql('atom', 'ri.record_id')} "
                 "IS NOT DISTINCT FROM %(agent)s) "
                 "AND NOT ri.id = ANY(%(taken)s) "
+                # проход Каталиста не берёт записи, закрытые владельцем от моделей: их решает человек
+                + (PUBLIC_ONLY if public_only else "") +
                 "ORDER BY ri.created_at, ri.id LIMIT %(limit)s FOR UPDATE OF ri SKIP LOCKED",
                 {"now": now, "reasons": wanted, "agent": agent, "model": _kind(agent) == "llm_judge",
                  "taken": [o["id"] for o in out], "limit": limit - len(out)}).fetchall()

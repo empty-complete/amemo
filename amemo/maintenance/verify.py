@@ -71,7 +71,8 @@ def open_counts(conn) -> tuple[int, int]:
         "    SELECT 1 FROM catalyst_verdict v WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' "
         "    AND v.state IN ('staged', 'published') AND v.revision_id = ri.atom_revision_id)) "
         f"FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id "
-        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s", {"k": KEEPER}).fetchone()
+        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY}",
+        {"k": KEEPER}).fetchone()
     return row[0], row[1]
 
 
@@ -133,7 +134,7 @@ def _others(conn, limit: int) -> list[dict]:
     rows = conn.execute(
         f"{review._ITEM} WHERE ri.state = 'queued' AND ri.reason <> 'semantic' "
         # свой вопрос (сомнение Каталиста) ждёт ответа владельца, а не рекомендации того же Каталиста
-        "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by = %(k)s) "
+        "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by = %(k)s) " + review.PUBLIC_ONLY +
         f"AND {own} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
         "  WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state IN ('staged', 'published') "
         "  AND v.revision_id = ri.atom_revision_id) "
@@ -147,7 +148,8 @@ def queue(conn, *, principal) -> dict:
     run = _run(conn, principal)
     if run["issued"] is None:
         semantic, other = limits(run["flags"])
-        claimed = review.claim(conn, agent=KEEPER, reasons=["semantic"], limit=semantic, lease=LEASE) if semantic else []
+        claimed = review.claim(conn, agent=KEEPER, reasons=["semantic"], limit=semantic, lease=LEASE,
+                               public_only=True) if semantic else []
         items = claimed + _others(conn, other)
         conn.execute("UPDATE maintenance_run SET scan_cursor = %s WHERE id = %s",
                      (json.dumps([str(i["id"]) for i in items]), run["id"]))
