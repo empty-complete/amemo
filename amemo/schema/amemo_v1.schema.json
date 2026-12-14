@@ -1179,7 +1179,8 @@
         "bundle_pack_missing",
         "bundle_key_collision",
         "bundle_object_conflict",
-        "bundle_pack_conflict"
+        "bundle_pack_conflict",
+        "same_thing"
       ],
       "title": "CheckCode",
       "type": "string"
@@ -1354,6 +1355,17 @@
         },
         "label": {
           "$ref": "#/$defs/LangString"
+        },
+        "naming": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamingRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Как вид называет вещь — только у понятий scheme kind; без поля — thing у семьи object, иначе none."
         },
         "pairs": {
           "description": "Допустимые пары концов связи «от>к» — atom>atom (entity — устаревшее имя атома вида-объекта).",
@@ -1855,6 +1867,16 @@
       },
       "title": "LinkRules",
       "type": "object"
+    },
+    "NamingRule": {
+      "description": "Как вид атома называет вещь (Concept.naming, спецификация 2026-12-15-amemo-duplicates-design): thing — две действующие записи вида с одним названием или с названием, равным другому названию, — дубликат; person — ещё и фамилия с совместимыми инициалами; none — вид не называет вещь. Без поля: семья object — thing, остальные — none.",
+      "enum": [
+        "thing",
+        "person",
+        "none"
+      ],
+      "title": "NamingRule",
+      "type": "string"
     },
     "ObjectKind": {
       "description": "",
@@ -2460,7 +2482,8 @@
         "audit",
         "calibration",
         "imported",
-        "divergence"
+        "divergence",
+        "duplicate"
       ],
       "title": "ReviewReason",
       "type": "string"

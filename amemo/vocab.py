@@ -6,6 +6,10 @@
 objects-as-atoms). По ней интерфейс группирует виды и раскрашивает граф; ни одна проверка по ней не ветвится. Вид без
 family — work: вид пакета, не разметившего свои виды, не выдаётся за источник.
 
+Как вид называет вещь (Concept.naming, спецификация 2026-12-15-amemo-duplicates-design): thing — одно название —
+одна вещь, person — ещё и фамилия с совместимыми инициалами, none — записи вида с одним названием могут говорить разное
+(заметки, факты, решения). Без поля — thing у семьи object, иначе none: старые словари и свои виды работают без правки.
+
 Читается таблица concept — то, что загрузил db.load_vocab (пакеты и служебные перечни схемы).
 """
 from __future__ import annotations
@@ -14,6 +18,7 @@ import psycopg
 
 FAMILIES = ("source", "work", "object")
 DEFAULT_FAMILY = "work"
+NAMINGS = ("thing", "person", "none")
 
 
 class VocabError(ValueError):
@@ -26,6 +31,17 @@ def family(conn: psycopg.Connection, kind: str) -> str:
     if row is None:
         raise VocabError(f"atom kind {kind!r}: not in the kind vocabulary")
     return row[0] or DEFAULT_FAMILY
+
+
+def naming(conn: psycopg.Connection, kind: str) -> str:
+    """Как вид называет вещь: thing, person или none. Нет такого вида — none: поиск дубликатов не спорит со словарём."""
+    row = conn.execute("SELECT data->>'naming', data->>'family' FROM concept WHERE scheme = 'kind' AND code = %s",
+                       (kind,)).fetchone()
+    if row is None:
+        return "none"
+    if row[0] in NAMINGS:
+        return row[0]
+    return "thing" if row[1] == "object" else "none"
 
 
 def families(conn: psycopg.Connection) -> dict[str, str]:

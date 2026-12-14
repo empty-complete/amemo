@@ -388,7 +388,8 @@
       "audit": "spot check",
       "calibration": "calibration",
       "imported": "came with a bundle",
-      "divergence": "divergence"
+      "divergence": "divergence",
+      "duplicate": "duplicate"
     },
     "basis": {
       "author": "author's word",
@@ -419,7 +420,8 @@
       "answers": "answers",
       "refines": "refines",
       "example_of": "example of",
-      "depends_on": "depends on"
+      "depends_on": "depends on",
+      "merged_into": "merged into"
     },
     "foot": "revision {{revision}}",
     "source_view": "Record source",
@@ -947,7 +949,8 @@
       "audit": "audit",
       "calibration": "calibration",
       "imported": "import",
-      "divergence": "divergence"
+      "divergence": "divergence",
+      "duplicate": "duplicate"
     },
     "q": {
       "semantic": "Meaning check: does the claim agree with the crystal?",
@@ -959,7 +962,8 @@
       "audit": "Spot check: is the record right?",
       "calibration": "Calibration: your decision is compared with the model's. Is this right?",
       "imported": "Came with a bundle: accept into the crystal?",
-      "divergence": "Edited from an older revision while the server moved on: take this edit?"
+      "divergence": "Edited from an older revision while the server moved on: take this edit?",
+      "duplicate": "These look like one record: merge them?"
     },
     "by": "{{who}} · {{when}}",
     "issues": "Check issues",

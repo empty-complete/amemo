@@ -16,7 +16,7 @@ CHECK_CODES = {
     "unknown_property", "out_of_range", "unit_mismatch", "conflict",
     "duplicate", "related",
     "basis_author_model", "basis_without_rule", "confidence_person", "bundle_pack_missing", "bundle_key_collision",
-    "bundle_object_conflict", "bundle_pack_conflict", "deprecated_target",
+    "bundle_object_conflict", "bundle_pack_conflict", "deprecated_target", "same_thing",
 }
 
 REPORT = {
@@ -40,7 +40,7 @@ def test_check_code_matches_spec_table():
 
 @pytest.mark.parametrize("enum, expected", [
     ("ReviewReason", {"semantic", "warning", "high_risk", "semantic_doubt", "edit", "source_changed",
-                      "audit", "calibration", "imported", "divergence"}),
+                      "audit", "calibration", "imported", "divergence", "duplicate"}),
     ("ReviewItemState", {"queued", "claimed", "done", "obsolete"}),
     ("VerificationMethod", {"llm_judge", "human"}),
     ("VerificationOutcome", {"confirmed", "partial", "refuted", "uncertain"}),

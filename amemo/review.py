@@ -31,7 +31,7 @@ CLOSING_STATUSES = ("rejected", "deprecated", "superseded")    # у такой �
 RETIRED = ("deprecated", "superseded")                          # выведенные из оборота: решение статус не меняет
 
 REASONS = ("semantic", "warning", "high_risk", "semantic_doubt", "edit", "source_changed", "audit", "calibration",
-           "imported", "divergence")
+           "imported", "divergence", "duplicate")
 MODEL_REASONS = frozenset({"semantic"})                         # модели решают только смысл (уровень 5)
 HUMAN_REASONS = frozenset(REASONS)                              # человек — всё, semantic тоже
 MANUAL_REASONS = ("calibration", "audit")                       # что человек ставит вручную (разд. 8.6)

@@ -2389,7 +2389,7 @@ export interface components {
         /** @enum {string} */
         ReviewState: "none" | "pending" | "accepted" | "declined";
         /** @enum {string} */
-        ReviewReason: "semantic" | "warning" | "high_risk" | "semantic_doubt" | "edit" | "source_changed" | "audit" | "calibration" | "imported" | "divergence";
+        ReviewReason: "semantic" | "warning" | "high_risk" | "semantic_doubt" | "edit" | "source_changed" | "audit" | "calibration" | "imported" | "divergence" | "duplicate";
         /** @enum {string} */
         ReviewItemState: "queued" | "claimed" | "done" | "obsolete";
         RefLabel: {
