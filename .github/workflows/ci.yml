@@ -83,6 +83,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config -q
+      - name: team server compose (docker-compose.team.yml) is valid and refuses an unset database password
+        run: |
+          if docker compose -f docker-compose.team.yml --env-file .env.team.example config -q 2>/dev/null; then
+            echo "the sample .env.team must not start: AMEMO_PG_PASSWORD is empty on purpose"; exit 1
+          fi
+          AMEMO_PG_PASSWORD=ci-only-not-a-secret docker compose -f docker-compose.team.yml --env-file .env.team.example config -q
       - run: docker build --target web -t amemo-web:ci .
       - name: amemo-web in the web image
         run: |

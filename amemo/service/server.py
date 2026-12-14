@@ -6,6 +6,10 @@ serve(settings, no_auth=…) — то, что зовёт `amemo serve` (CLI, ч�
 CLI отвечает кодом 2): локальная служба доверяет любому запросу без cookie как модели с правом записи, и в сети это
 запись для всех. Явный --no-auth снимает отказ (сеть закрыта, например внутри compose) и печатает громкое
 предупреждение. Host проверяется всегда: при --host 0.0.0.0 имя службы в сети задаёт AMEMO_ALLOWED_HOSTS.
+
+Сервер команды (amemo team init): вход — по токенам участников всегда, поэтому --no-auth и AMEMO_TOKENS ничего не
+меняют (предупреждение), а адрес не loopback требует https в AMEMO_PUBLIC_URL (team_exposure): токены и коды
+приглашений по сети ходят только через TLS (обратный прокси). Режим serve узнаёт из базы до запуска (team_mode).
 """
 from __future__ import annotations
 
@@ -36,9 +40,53 @@ def loopback(host: str) -> bool:
         return False
 
 
-def exposure(settings: Settings, *, no_auth: bool = False) -> str | None:
+WEAK_PASSWORDS = frozenset({"change-me", "changeme", "amemo", "postgres", "password", "secret"})
+
+
+def team_exposure(settings: Settings) -> None:
+    """Сервер команды на адресе не loopback — только с https в public_url и не с паролем базы из образца или
+    по умолчанию (WEAK_PASSWORDS), иначе Exposed."""
+    if loopback(settings.host):
+        return
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        password = conninfo_to_dict(settings.dsn or "").get("password")
+    except Exception:                         # noqa: BLE001 — неверную строку соединения покажет сама база
+        password = None
+    if password is not None and password.strip().lower() in WEAK_PASSWORDS:
+        raise Exposed("team mode: the database password in AMEMO_DSN is a sample or default value — set a long "
+                      "random AMEMO_PG_PASSWORD before the first start (docs/team-server.md)")
+    if not (settings.public_url or "").startswith("https://"):
+        raise Exposed(f"team mode: the service on {settings.host}:{settings.port} is reachable from the network, so "
+                      f"AMEMO_PUBLIC_URL must be an https:// address of the reverse proxy (tokens and invitation codes "
+                      f"travel only over TLS); now it is {settings.public_url or 'not set'}")
+
+
+def team_mode(settings: Settings) -> bool:
+    """Включён ли режим команды в базе (amemo team init); база недоступна — ошибку покажет запуск службы."""
+    import psycopg
+
+    from .. import team
+
+    try:
+        with psycopg.connect(settings.dsn, autocommit=True, connect_timeout=10) as conn:
+            return team.initialised(conn)
+    except psycopg.Error:
+        return False
+
+
+def exposure(settings: Settings, *, no_auth: bool = False, team: bool = False) -> str | None:
     """Проверка открытости перед запуском: текст предупреждения или None; открыта без входа и без --no-auth —
-    Exposed."""
+    Exposed. В режиме команды (team) — team_exposure."""
+    if team:
+        team_exposure(settings)
+        notes = []
+        if no_auth:
+            notes.append("--no-auth has no effect: team mode — members sign in with tokens")
+        if settings.tokens is not None:
+            notes.append(f"team mode: the tokens file {settings.tokens} is not read")
+        return "; ".join(notes) or None
     if settings.tokens is not None:
         if no_auth:
             return "--no-auth has no effect: AMEMO_TOKENS is set — sign-in is by tokens"
@@ -62,7 +110,7 @@ def serve(settings: Settings, *, no_auth: bool = False, provider=None, log_level
           runner: Callable | None = None, warn: Callable[[str], None] | None = None) -> None:
     """Проверить открытость и запустить службу до остановки (Ctrl+C). runner — замена uvicorn.run (тесты),
     warn — куда писать предупреждение (по умолчанию stderr и журнал службы)."""
-    warning = exposure(settings, no_auth=no_auth)
+    warning = exposure(settings, no_auth=no_auth, team=bool(settings.dsn) and team_mode(settings))
     from .app import create_app            # после проверки: отказ не открывает пул и не трогает базу
 
     app = create_app(settings, provider=provider)

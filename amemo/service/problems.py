@@ -28,7 +28,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .. import api, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
-    updates, vocab
+    team, updates, vocab
 from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
@@ -44,7 +44,7 @@ log = logging.getLogger("amemo.service")
 TITLES = {
     400: "Bad request", 401: "Sign-in required", 403: "Forbidden", 404: "Not found", 405: "Method not allowed",
     408: "The request body did not arrive", 409: "Conflict", 413: "Too much data", 415: "Unsupported media type",
-    416: "The range is outside the file", 421: "Foreign service address", 422: "Rejected by the check",
+    416: "The range is outside the file", 429: "Too many requests", 421: "Foreign service address", 422: "Rejected by the check",
     500: "Internal service error", 501: "Not done yet", 503: "The service is unavailable", 507: "No space left",
 }
 CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
@@ -62,7 +62,13 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "task_closed": "The task is already closed", "task_claimed": "Another agent holds the task",
                "update_unsupported": "Updated elsewhere", "backup_required": "A backup is required",
                "no_update": "No updates", "update_busy": "An update is already being installed",
-               "auto_update_off": "Automatic updates are switched off in the settings"}
+               "auto_update_off": "Automatic updates are switched off in the settings",
+               "invitation_invalid": "The invitation is not valid", "identity_taken": "The id is already here",
+               "identity_mismatch": "The invitation is for another person",
+               "last_admin": "The last administrator stays", "off_in_team": "Off on a team server",
+               "too_many_requests": "Too many attempts", "team_restart": "Restart the service",
+               "not_initialised": "Not a team server",
+               "model_taken": "Another member's model name"}
 RESERVED = frozenset({"type", "title", "status", "code", "detail"})       # расширения их не заменяют
 REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden"),
           "claimed": (403, "review_forbidden"), "stale": (400, "review_bad"), "bad_outcome": (400, "review_bad"),
@@ -155,6 +161,8 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, tasks.TaskError):
         status, code = TASK.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
+    if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник
+        return Problem(exc.status, exc.code, message)
     if isinstance(exc, updates.UpdateError):
         return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
     if isinstance(exc, bundle.BundleError):
@@ -208,7 +216,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
            api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
            records.RecordError, review.ReviewError, FolderError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
-           updates.UpdateError,
+           updates.UpdateError, team.TeamError,
            objects.ObjectError, CheckError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
            api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)

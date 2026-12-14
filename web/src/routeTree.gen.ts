@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as BaseRouteImport } from './routes/base'
 import { Route as BundlesRouteImport } from './routes/bundles'
 import { Route as ChangesRouteImport } from './routes/changes'
+import { Route as JoinRouteImport } from './routes/join'
 import { Route as KindsRouteImport } from './routes/kinds'
 import { Route as NewRouteImport } from './routes/new'
 import { Route as RecordsRouteImport } from './routes/records'
@@ -42,6 +43,11 @@ const BundlesRoute = BundlesRouteImport.update({
 const ChangesRoute = ChangesRouteImport.update({
   id: '/changes',
   path: '/changes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const JoinRoute = JoinRouteImport.update({
+  id: '/join',
+  path: '/join',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KindsRoute = KindsRouteImport.update({
@@ -100,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/base': typeof BaseRoute
   '/bundles': typeof BundlesRoute
   '/changes': typeof ChangesRoute
+  '/join': typeof JoinRoute
   '/kinds': typeof KindsRoute
   '/new': typeof NewRoute
   '/records': typeof RecordsRoute
@@ -116,6 +123,7 @@ export interface FileRoutesByTo {
   '/base': typeof BaseRoute
   '/bundles': typeof BundlesRoute
   '/changes': typeof ChangesRoute
+  '/join': typeof JoinRoute
   '/kinds': typeof KindsRoute
   '/new': typeof NewRoute
   '/records': typeof RecordsRoute
@@ -133,6 +141,7 @@ export interface FileRoutesById {
   '/base': typeof BaseRoute
   '/bundles': typeof BundlesRoute
   '/changes': typeof ChangesRoute
+  '/join': typeof JoinRoute
   '/kinds': typeof KindsRoute
   '/new': typeof NewRoute
   '/records': typeof RecordsRoute
@@ -151,6 +160,7 @@ export interface FileRouteTypes {
     | '/base'
     | '/bundles'
     | '/changes'
+    | '/join'
     | '/kinds'
     | '/new'
     | '/records'
@@ -167,6 +177,7 @@ export interface FileRouteTypes {
     | '/base'
     | '/bundles'
     | '/changes'
+    | '/join'
     | '/kinds'
     | '/new'
     | '/records'
@@ -183,6 +194,7 @@ export interface FileRouteTypes {
     | '/base'
     | '/bundles'
     | '/changes'
+    | '/join'
     | '/kinds'
     | '/new'
     | '/records'
@@ -200,6 +212,7 @@ export interface RootRouteChildren {
   BaseRoute: typeof BaseRoute
   BundlesRoute: typeof BundlesRoute
   ChangesRoute: typeof ChangesRoute
+  JoinRoute: typeof JoinRoute
   KindsRoute: typeof KindsRoute
   NewRoute: typeof NewRoute
   RecordsRoute: typeof RecordsRoute
@@ -240,6 +253,13 @@ declare module '@tanstack/react-router' {
       path: '/changes'
       fullPath: '/changes'
       preLoaderRoute: typeof ChangesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/join': {
+      id: '/join'
+      path: '/join'
+      fullPath: '/join'
+      preLoaderRoute: typeof JoinRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kinds': {
@@ -320,6 +340,7 @@ const rootRouteChildren: RootRouteChildren = {
   BaseRoute: BaseRoute,
   BundlesRoute: BundlesRoute,
   ChangesRoute: ChangesRoute,
+  JoinRoute: JoinRoute,
   KindsRoute: KindsRoute,
   NewRoute: NewRoute,
   RecordsRoute: RecordsRoute,

@@ -170,7 +170,7 @@ def test_restore_brings_back_no_credential_lease_or_claim(pgdb, tmp_path, docs):
         assert conn.execute("SELECT state, claimed_by, claimed_until FROM task WHERE id = %s",
                             (s["task"],)).fetchone() == ("open", None, None)
     assert report["quiesced"] == {"run_credential": 0, "maintenance_run": 1, "maintenance_lease": 1,
-                                  "link_proposal": 1, "task": 1}
+                                  "link_proposal": 1, "task": 1, "access_token": 0, "invitation": 0}
     with db.connect(src) as conn:                                     # the backup only read the working vault
         assert runs.principal(conn, s["secret"]) is not None
         assert conn.execute("SELECT state FROM task WHERE id = %s", (s["task"],)).fetchone()[0] == "claimed"

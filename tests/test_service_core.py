@@ -399,7 +399,7 @@ def test_session_without_cookie_is_the_model(serve, pg):
     assert "set-cookie" not in response.headers
     assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
                                "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False,
-                               "person": None, "local": False}
+                               "person": None, "role": None, "local": False}
 
 
 def test_session_cookie_from_own_page_makes_the_person(serve):
@@ -504,11 +504,14 @@ def test_shared_service_requires_token(serve, tmp_path):
     is_problem(client.post("/api/v1/submit", json={}, headers=write), 400, "bad_request")  # защиту прошёл
 
 
-def test_shared_service_with_missing_tokens_file_does_not_start(dsn, tmp_path):
-    s = settings.load({"AMEMO_DSN": dsn, "HOME": str(tmp_path), "USER": "ann",
-                       "AMEMO_TOKENS": str(tmp_path / "amemo-tokens.toml")})
-    with pytest.raises(settings.SettingsError, match="amemo-tokens.toml"):
-        service.create_app(s)
+def test_shared_service_with_missing_tokens_file_does_not_start(serve, tmp_path):
+    """Файл токенов читается при запуске (lifespan: сначала база — не включён ли режим команды)."""
+    with pytest.raises(BaseException) as e:
+        serve({"AMEMO_TOKENS": str(tmp_path / "amemo-tokens.toml")})
+    error = e.value
+    while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
+        error = error.exceptions[0]
+    assert isinstance(error, settings.SettingsError) and "amemo-tokens.toml" in str(error)
 
 
 # --- problem+json ---

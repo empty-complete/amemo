@@ -1725,6 +1725,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once */
+        post: operations["joinTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members of the team crystal with their roles and live token counts, removed ones too. Administrator */
+        get: operations["listTeamMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/members/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** team.remove: the member loses access at once (tokens revoked), the records stay; the last administrator is not removed (409 last_admin). Administrator */
+        delete: operations["removeTeamMember"];
+        options?: never;
+        head?: never;
+        /** team.set_role: a new role; the last administrator is not demoted (409 last_admin). Administrator, the person (not a model) */
+        patch: operations["changeTeamMember"];
+        trace?: never;
+    };
+    "/team/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All invitations, newest first, without codes. Administrator */
+        get: operations["listTeamInvitations"];
+        put?: never;
+        /** team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). The code is in the answer once */
+        post: operations["createTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an unused invitation; a used one stays (409 used). Administrator */
+        delete: operations["deleteTeamInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Device tokens of the signed-in person and pending device invitations made for them; all=true — of every member (administrator) */
+        get: operations["listTeamTokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a device token: one's own, or any (administrator). It stops working on the next request */
+        delete: operations["revokeTeamToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The access log, newest first: joins, invitations, revocations, role changes, removals, refused sign-ins. Administrator */
+        get: operations["getTeamLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1833,6 +1977,114 @@ export interface components {
             /** @description the person of the local service (no tokens): a migration may read a folder on this machine by path */
             local?: boolean;
             person?: components["schemas"]["PersonRef"] | null;
+            /** @description Team server: the role of the signed-in member; null elsewhere */
+            role?: components["schemas"]["TeamRole"] | null;
+        };
+        /** @enum {string} */
+        TeamRole: "reader" | "member" | "admin";
+        TeamMember: {
+            /** Format: uuid */
+            uid: string;
+            name: string | null;
+            agent: string;
+            role: components["schemas"]["TeamRole"];
+            /** Format: date-time */
+            joined_at: string;
+            /** Format: uuid */
+            invited_by: string | null;
+            /** Format: date-time */
+            removed_at: string | null;
+            /** Format: uuid */
+            removed_by: string | null;
+            /** @description Live device tokens */
+            tokens: number;
+        };
+        TeamMemberList: {
+            members: components["schemas"]["TeamMember"][];
+        };
+        TeamJoined: {
+            /** @description Bearer token of this device; shown once */
+            token: string;
+            /** Format: uuid */
+            token_id: string;
+            member: {
+                /** Format: uuid */
+                uid: string;
+                name: string | null;
+                agent: string;
+                role: components["schemas"]["TeamRole"];
+            };
+            crystal: {
+                /** Format: uuid */
+                id: string | null;
+                name: string | null;
+            };
+        };
+        TeamInvitation: {
+            /** Format: uuid */
+            id: string;
+            role: components["schemas"]["TeamRole"] | null;
+            /** Format: uuid */
+            member: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            used_at: string | null;
+            /** Format: uuid */
+            used_by: string | null;
+        };
+        TeamInvitationList: {
+            invitations: components["schemas"]["TeamInvitation"][];
+        };
+        TeamInvitationMade: {
+            /** Format: uuid */
+            id: string;
+            /** @description Shown once */
+            code: string;
+            role: components["schemas"]["TeamRole"] | null;
+            /** Format: uuid */
+            member: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL */
+            link: string | null;
+        };
+        TeamToken: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            person: string;
+            device: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+        };
+        TeamTokenList: {
+            tokens: components["schemas"]["TeamToken"][];
+            device_invitations: components["schemas"]["TeamInvitation"][];
+        };
+        TeamLog: {
+            entries: {
+                id: number;
+                /** Format: date-time */
+                at: string;
+                action: string;
+                /** Format: uuid */
+                actor: string | null;
+                /** Format: uuid */
+                person: string | null;
+                address: string | null;
+                detail: Record<string, never> | null;
+            }[];
         };
         /** @description Человек (amemo.identity): постоянный uid, один во всех кристаллах, и имя для показа. У ревизии и события — кто сделал изменение или для кого его сделала модель; у Session — человек этой базы (null — он здесь ещё не писал) */
         PersonRef: {
@@ -6763,6 +7015,268 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnrichProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    joinTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The invitation code (the fragment of the link https://<address>/join#<code>) */
+                    code: string;
+                    /** @description Display name of a new person (1–200 characters); ignored by a device invitation */
+                    name?: string;
+                    /**
+                     * Format: uuid
+                     * @description The person id from the joiner's own amemo; without it the server issues one
+                     */
+                    uid?: string | null;
+                    /** @description Name of this device (up to 200 characters) */
+                    device?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Joined */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamJoined"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMember"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    role: components["schemas"]["TeamRole"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMember"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    role?: components["schemas"]["TeamRole"];
+                    /**
+                     * Format: uuid
+                     * @description uid of the member whose device joins
+                     */
+                    member?: string;
+                    /** @description Lifetime in days (default 7, a device invitation 1); at most 30 */
+                    days?: number;
+                    /** @description Lifetime in hours instead of days */
+                    hours?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationMade"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamTokens: {
+        parameters: {
+            query?: {
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamTokenList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeTeamToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamLog: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamLog"];
                 };
             };
             default: components["responses"]["Problem"];

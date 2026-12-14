@@ -1,0 +1,24 @@
+# Обратный прокси сервера команды amemo (docker-compose.team.yml). Caddy сам получает и продлевает сертификат
+# Let's Encrypt для AMEMO_DOMAIN (порты 80 и 443 должны быть открыты). Журнал доступа Caddy не ведётся (директивы log
+# нет): заголовок Authorization и адреса запросов на диск прокси не попадают.
+{
+	# служба доверяет X-Forwarded-For только от этого прокси (AMEMO_TRUSTED_PROXIES); входящий заголовок клиента
+	# Caddy по умолчанию не передаёт дальше как свой
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+{$AMEMO_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	# служба читает адрес клиента только из X-Forwarded-For, который Caddy ставит сам (входящий заголовок клиента он
+	# не доверяет); заголовки Forwarded и X-Real-IP клиента дальше не передаются, чтобы никто не начал им верить
+	reverse_proxy amemo:8767 {
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
+}
