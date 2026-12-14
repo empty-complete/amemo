@@ -21,15 +21,17 @@
 3. **Приглашение устройства** — `invitation.member` (согласовано). Обычное приглашение никогда не присоединяет к известному человеку: присланный `uid`, который в кристалле уже есть (участник или человек только из перенесённых записей), — `409 identity_taken`, только при верном коде, код не тратится. Приглашение устройства создаёт сам участник для себя (роль `reader` и выше, только человек) или администратор для любого — отдельное действие `device_invite_for_member` в журнале; участник видит его в `GET /team/tokens`. Срок по умолчанию — 24 часа.
 4. **Исключённый участник** обратно по тому же `uid` не входит: обычное приглашение отвергнет его `uid`, а приглашение устройства для исключённого не создаётся. Вернуть его можно только новым человеком (без `uid`). Восстановление исключённого — отдельная работа.
 5. **Секреты.** Токен — `amt_` и 256 бит (`secrets.token_urlsafe(32)`), код — 256 бит; в базе — `sha256:…`. Строка ищется по хэшу через индекс и сверяется ещё раз `hmac.compare_digest`. Неверный, неизвестный, истёкший и использованный код — один ответ `403 invitation_invalid` с одним текстом; ответ-отказ не раньше `JOIN_FLOOR` = 0,5 с от начала запроса.
-6. **Токен проверяется по базе при каждом запросе, без кэша.** Требование «кэш — секунды» выполнено нулевым кэшем: отзыв, исключение и смена роли действуют на следующий запрос. `last_used_at` отмечается не чаще раза в минуту.
-7. **Частота.** Отказы во входе — 10 за 5 минут с адреса, попытки принять приглашение (любые) — 10 за 10 минут; дальше — `429` с `Retry-After` до конца окна. В памяти процесса, не больше 65 536 адресов. Отказом во входе считается только предъявленный неверный токен (запрос без токена — нет: иначе страница, открытая до входа, сама исчерпала бы порог); он пишется в `access_log` (адрес и маршрут), пока адрес не заблокирован.
+6. **Приглашение действует, пока создатель вправе его выдать** (после рецензии, H1): исключение — все его неиспользованные приглашения истекают; понижение администратора — те, что выдаёт только администратор; `join` ещё раз сверяет создателя (`team._issuer_may`).
+6a. **Токен проверяется по базе при каждом запросе, без кэша.** Требование «кэш — секунды» выполнено нулевым кэшем: отзыв, исключение и смена роли действуют на следующий запрос. `last_used_at` отмечается не чаще раза в минуту.
+7. **Частота.** Отказы во входе — 10 за 5 минут с адреса, отказы в приглашении (`invitation_invalid`, `identity_taken`, `identity_mismatch`) — 10 за 10 минут; адрес IPv6 — сеть /64; дальше — `429` с `Retry-After` до конца окна. Верный токен проверяется **до** порога и не блокируется никогда; удачный вход по приглашению не считается (после рецензии, M2 и L4). В памяти процесса, не больше 65 536 адресов. Отказом во входе считается только предъявленный неверный токен (запрос без токена — нет: иначе страница, открытая до входа, сама исчерпала бы порог); он пишется в `access_log` сводкой (`access.RefusalBook`: одна строка на адрес /64 и действие за 10 минут, не больше 10 строк отказов в минуту, `suppressed_before` — сколько пропущено), а строки отказов старше 30 дней и сверх 20 000 последних служба удаляет (`team.prune_refusals`, миграция 0034 разрешает удалять только их; после рецензии, M3).
 8. **Адрес клиента** — прямой собеседник; правый адрес `X-Forwarded-For` — только если собеседник входит в `AMEMO_TRUSTED_PROXIES` (новая настройка `trusted_proxies`: адреса и сети).
 9. **Открытость.** Новая настройка `public_url` (`AMEMO_PUBLIC_URL`). В режиме команды служба на адресе не loopback без `https://` в `public_url` не запускается (`server.team_exposure`, и в `serve`, и в lifespan). `Host` — плюс имя из `public_url`; свой `Origin` в режиме команды — только `public_url` (и `AMEMO_UI_ORIGINS`), а не `scheme://host` запроса: за прокси схема у службы — http.
-10. **Файл токенов** читается теперь в lifespan после подготовки базы, а не в `create_app`: сначала нужно узнать, не включён ли режим команды. В режиме команды файл не читается, служба пишет об этом при запуске. Служба без режима команды раз в 5 с сверяет `meta.team`; если `amemo team init` выполнили при работающей службе, она отвечает `503 team_restart` до перезапуска.
+10. **Файл токенов** (сверка `meta.team` — на первом запросе и затем не чаще раза в секунду, после рецензии L6) читается теперь в lifespan после подготовки базы, а не в `create_app`: сначала нужно узнать, не включён ли режим команды. В режиме команды файл не читается, служба пишет об этом при запуске. Служба без режима команды раз в 5 с сверяет `meta.team`; если `amemo team init` выполнили при работающей службе, она отвечает `503 team_restart` до перезапуска.
 11. **Человек службы** (`AMEMO_AGENT`) не может быть участником: новый участник получает свободное имя агента, отличное от `Settings.agent` (`person:ann-2`), а служба, у которой `Settings.agent` совпал с агентом участника, не запускается — иначе участнику достались бы права владельца локальной службы (`api.is_owner`, черновики, перенос папки по пути). Имя агента участника — из имени латиницей, иначе `person:member`, `person:member-2`.
-12. **Модель участника** (`X-Amemo-Agent: model:…` на HTTP; на `/mcp` модель всегда) пишет от модели, владелец вызова (`identity.using`) — человек участника, поэтому в пакете есть и модель, и человек; записи модели — черновики. Действия администратора, управление командой (`/team/*`, в том числе свои устройства и приглашения) и отмена пакета — **только сам человек**: с `X-Amemo-Agent` — 403.
+12. **Модель участника.** Имена `model:amemo-…` и `model:member.…` в `X-Amemo-Agent` — 400 `bad_agent` (после рецензии, M1, L3); модель на `/mcp` без заголовка — `model:member.<имя агента участника>`. Решает `access.team_model`.
+12a. **Модель участника** (`X-Amemo-Agent: model:…` на HTTP; на `/mcp` модель всегда) пишет от модели, владелец вызова (`identity.using`) — человек участника, поэтому в пакете есть и модель, и человек; записи модели — черновики. Действия администратора, управление командой (`/team/*`, в том числе свои устройства и приглашения) и отмена пакета — **только сам человек**: с `X-Amemo-Agent` — 403.
 13. **Права там, где таблица ролей их не называет** (строже):
-    - структура папок (создать, переименовать, удалить) — администратор (в таблице «раскладывать по папкам» — участник: это `PATCH /records/{ref}/folder` и `POST /records/move`);
+    - структура папок (создать, переименовать, удалить) — администратор (в таблице «раскладывать по папкам» — участник: это `PATCH /records/{ref}/folder` и `POST /records/move`, и только в существующие папки — перенос в несуществующий путь создал бы папку, `access.may_create_folders`; после рецензии, L1);
     - кристаллы внутри сервера (создать, перенести записи, влить) — администратор, как имя кристалла;
     - загрузка подборки (`/bundles/inspect`) и перенос из других программ (`/migrations…`) — администратор, как импорт; экспорт подборки и её скачивание — читатель (это чтение; скачивание — только своей, по токену);
     - состояние и проверка обновлений, список резервных копий — администратор;
@@ -276,7 +278,7 @@
 
 ```diff
 diff --git a/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md b/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md
-index 7e87aad..a98a142 100644
+index 7e87aad..69e1f5b 100644
 --- a/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md
 +++ b/docs/superpowers/specs/2026-12-13-amemo-team-crystal-service-design.md
 @@ -35,7 +35,7 @@
@@ -288,7 +290,15 @@ index 7e87aad..a98a142 100644
  | `access_log` | вход по приглашению, выдача и отзыв токена, смена роли, исключение, отказы во входе |
  
  Роли:
-@@ -56,6 +56,10 @@
+@@ -53,9 +53,18 @@
+ - Исключённый участник теряет доступ сразу: его токены отзываются. Его записи остаются, с его именем.
+ - Токен принадлежит человеку. Модель участника пишет по тому же токену с заголовком `X-Amemo-Agent`; в пакете
+   остаются и модель, и человек. Записи модели, как и сейчас, черновики до проверки человеком.
++- Имена `model:amemo-…` (агенты самой программы — их пакеты без человека) и `model:member.…` в заголовке участнику
++  недоступны (400 `bad_agent`): пакет участника всегда несёт его человека. Модель участника без заголовка на `/mcp` —
++  `model:member.<имя агента участника>`; у разных участников эти имена разные.
++- Раскладывать по папкам — переносить записи в существующие папки. Перенос в несуществующий путь создаёт папку, поэтому
++  на сервере команды так может только администратор.
  - Токен проверяется по базе при каждом запросе (с коротким кэшем), поэтому отзыв действует без перезапуска.
  - Файл `amemo-tokens.toml` продолжает работать для службы без команды (один человек, свой сервер). Режим команды
    включается командой `amemo team init` и после этого файл не читается.
@@ -299,7 +309,7 @@ index 7e87aad..a98a142 100644
  
  ## Приглашение
  
-@@ -72,6 +76,21 @@
+@@ -72,6 +81,25 @@
  Идентификатор человека рождается у человека; сервер выдаёт его, только если участник пришёл без него
  (решение подпроекта 2).
  
@@ -315,13 +325,39 @@ index 7e87aad..a98a142 100644
 +  оно одноразовое и по умолчанию живёт 24 часа. Приглашение устройства, которое администратор создал для другого
 +  участника, пишется в `access_log` отдельным действием с обоими людьми, и участник видит его в своём списке
 +  устройств.
++- **Приглашение действует, пока его создатель вправе его выдать.** Исключение участника делает истёкшими все
++  неиспользованные приглашения, которые он создал; понижение администратора — те, что выдаёт только администратор
++  (свои устройства пониженный по-прежнему приглашает). При использовании сервер ещё раз сверяет создателя: он
++  действующий участник, и обычное приглашение или приглашение чужого устройства — только если он администратор.
 +- **Оставшийся предел.** Новичок может предъявить идентификатор человека, которого в этом кристалле ещё нет:
 +  доказательства владения идентификатором нет, и первый, кто вошёл с ним, держит его здесь.
 +
  ## Что получает участник после этого подпроекта
  
  - Веб-интерфейс сервера в браузере: вход по токену, вся работа с командным кристаллом.
-@@ -106,11 +125,14 @@ amemo.
+@@ -92,11 +120,18 @@ amemo.
+ 
+ ## Защита
+ 
+-- Ограничение частоты: отказы во входе и попытки принять приглашение считаются по адресу; после порога — задержка
+-  и ответ 429.
++- Ограничение частоты: отказы во входе и отказы в приглашении считаются по адресу клиента (IPv6 — по сети /64);
++  после порога — ответ 429 с `Retry-After`. Верный токен проверяется раньше порога и не блокируется никогда;
++  удачный вход по приглашению не считается.
+ - Код приглашения и токен — случайные 256 бит; в базе только хэши.
+ - Запуск на сетевом адресе без HTTPS-адреса в `public_url` в режиме команды запрещён.
+-- Отказы и действия с доступом пишутся в `access_log`; администратор видит его.
++- Отказы и действия с доступом пишутся в `access_log`; администратор видит его. Отказы — сводкой: не больше одной
++  строки на адрес и действие за 10 минут и не больше 10 строк отказов в минуту, число пропущенных — в следующей
++  строке. Строки отказов старше 30 дней и сверх последних 20 000 служба удаляет; строки входов, приглашений, токенов,
++  ролей и исключений не удаляются никогда.
++- Восстановление копии сервера отзывает все токены и делает истёкшими неиспользованные приглашения; состав и роли —
++  на момент копии, поэтому восстановление показывает их с временем копии, чтобы оператор повторил исключения и
++  понижения, сделанные после неё.
+ - Резервная копия сервера содержит таблицы доступа; токены в ней — только хэшами.
+ 
+ ## API и CLI
+@@ -106,14 +141,18 @@ amemo.
  - `POST /join` — код, имя, идентификатор человека (если есть), название устройства → токен, участник, кристалл.
  - `GET /team/members`, `PATCH /team/members/{uid}` (роль), `DELETE /team/members/{uid}`.
  - `GET /team/invitations`, `POST /team/invitations`, `DELETE /team/invitations/{id}`.
@@ -337,7 +373,11 @@ index 7e87aad..a98a142 100644
 +`amemo team invite --member UID [--hours N]` (приглашение устройства), `amemo team members`,
  `amemo team role UID РОЛЬ`, `amemo team remove UID`, `amemo team log`.
  
- CLI участника: `amemo remote add АДРЕС КОД [--name ИМЯ]`, `amemo remote list`, `amemo remote remove ИМЯ`.
+-CLI участника: `amemo remote add АДРЕС КОД [--name ИМЯ]`, `amemo remote list`, `amemo remote remove ИМЯ`.
++CLI участника: `amemo remote add АДРЕС [КОД] [--name ИМЯ]` (без кода — со стандартного ввода, чтобы он не
++попал в историю оболочки; переадресации клиент не выполняет, чтобы токен не ушёл на другой адрес), `amemo remote list`, `amemo remote remove ИМЯ`.
+ 
+ ## Интерфейс
 ```
 
 - [ ] **Step 2: Коммит, PR и CI.**
@@ -358,19 +398,29 @@ gh pr checks --watch
 
 ```diff
 diff --git a/tests/test_db.py b/tests/test_db.py
-index 23e9a6e..824ed10 100644
+index 23e9a6e..669104a 100644
 --- a/tests/test_db.py
 +++ b/tests/test_db.py
-@@ -18,7 +18,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
+@@ -18,7 +18,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
                "0021_enrichment_definition.sql", "0022_kind_alias.sql", "0023_maintenance_run_id.sql",
                "0024_revision_clarity.sql", "0025_agent_chat.sql", "0026_keeper_turn.sql", "0027_keeper_grouping.sql",
                "0028_keeper_review.sql", "0029_objects_as_atoms.sql", "0030_keeper_accounts.sql",
 -              "0031_person.sql", "0032_crystal.sql"]
-+              "0031_person.sql", "0032_crystal.sql", "0033_team.sql"]
++              "0031_person.sql", "0032_crystal.sql", "0033_team.sql",
++              "0034_access_log_refusals.sql"]
  
  
  def test_migration_files_are_listed():
-@@ -182,7 +182,7 @@ def test_missing_migration_file_is_refused(pg, tmp_path, monkeypatch):
+@@ -40,7 +41,7 @@ def test_trigger_functions_are_renamed(pg):
+                                       "AND pronamespace = current_schema()::regnamespace")}
+     assert names == {"amemo_forbid_change", "amemo_revision_review", "amemo_link_retire", "amemo_source_check",
+                      "amemo_review_item_check", "amemo_verbatim_revision",
+-                     "amemo_changeset_person", "amemo_main_crystal"}
++                     "amemo_changeset_person", "amemo_main_crystal", "amemo_access_log_guard"}
+ 
+ 
+ def test_migrate_needs_utf8_database():
+@@ -182,7 +183,7 @@ def test_missing_migration_file_is_refused(pg, tmp_path, monkeypatch):
  
  PROTECTED = ["atom_revision", "link", "changeset", "status_log", "atom_about", "atom_derived",
               "template", "object", "object_path", "object_version", "object_status", "source",
@@ -379,7 +429,7 @@ index 23e9a6e..824ed10 100644
  
  
  @pytest.mark.parametrize("table", PROTECTED)
-@@ -256,6 +256,32 @@ def test_changeset_person_is_the_only_column_that_changes(pg):
+@@ -256,6 +257,46 @@ def test_changeset_person_is_the_only_column_that_changes(pg):
          pg.execute("INSERT INTO person (uid, agent) VALUES (%s, 'model:claude')", (ids.uuid7(),))
      pg.execute("INSERT INTO person (uid, name) VALUES (%s, 'гость')", (ids.uuid7(),))     # без агента — можно
  
@@ -408,6 +458,20 @@ index 23e9a6e..824ed10 100644
 +        pg.execute("INSERT INTO member (person, role) VALUES (%s, 'owner')", (ids.uuid7(),))
 +    with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице access_log запрещено"):
 +        pg.execute("DELETE FROM access_log")
++    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице access_log запрещено"):
++        pg.execute("UPDATE access_log SET address = 'x'")
++
++
++def test_only_refusal_rows_of_the_access_log_are_deleted(pg):
++    """0034: строки отказов (sign_in_refused, join_refused) удаляются — их чистит служба; любые другие — нет."""
++    db.migrate(pg)
++    pg.execute("INSERT INTO access_log (action, address) VALUES ('sign_in_refused', '203.0.113.1'), "
++               "('join_refused', '203.0.113.2'), ('join', NULL), ('member_remove', NULL), ('token_revoke', NULL), "
++               "('role_change', NULL)")
++    assert pg.execute("DELETE FROM access_log WHERE action IN ('sign_in_refused', 'join_refused')").rowcount == 2
++    for action in ("join", "member_remove", "token_revoke", "role_change"):
++        with pytest.raises(psycopg.errors.RaiseException, match="amemo: DELETE в таблице access_log запрещено"):
++            pg.execute("DELETE FROM access_log WHERE action = %s", (action,))
 +
  DIGEST = "sha256:" + "ab" * 32
  NFD = unicodedata.normalize("NFD", "й.pdf")
@@ -742,6 +806,76 @@ def test_team_tables_are_guarded(kb):
 def test_owner_clash_is_found(kb):
     initialised(kb)
     assert team.owner_clash(kb, "person:anna") and not team.owner_clash(kb, "person:ann")
+
+
+@pytest.mark.parametrize("how", ["remove", "demote"])
+def test_invitations_of_a_removed_or_demoted_admin_stop_working(kb, how):
+    """Исключение или понижение администратора делает его неиспользованные приглашения истёкшими (обычные и
+    приглашения устройств других людей); пониженный сохраняет приглашение своего устройства."""
+    world = initialised(kb)
+    boris = joined(kb, "admin", "Boris")
+    bid = uuid.UUID(boris["member"]["uid"])
+    spare = team.invite(kb, role="admin", days=30, actor=bid)
+    other = team.invite(kb, member=world["admin"], actor=bid)
+    own = team.invite(kb, member=bid, actor=bid)
+    if how == "remove":
+        gone = team.remove(kb, bid, actor=world["admin"])
+        assert gone["removed_at"]
+    else:
+        team.set_role(kb, bid, "reader", actor=world["admin"])
+    for code in (spare["code"], other["code"]):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, code, name="Boris again")
+        assert e.value.code == "invitation_invalid"
+    if how == "demote":
+        assert team.join(kb, own["code"], uid=str(bid))["member"]["role"] == "reader"
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] in ("member_remove", "role_change"))
+    assert entry["detail"]["invitations_expired"] == 2       # своё устройство исключённого удалено, а не истекло
+
+
+def test_join_rechecks_the_issuer_even_when_the_invitation_was_not_expired(kb):
+    """Защита при использовании: если строка приглашения пережила исключение создателя (например, восстановление
+    копии), join всё равно отказывает — создатель больше не вправе его выдать."""
+    world = initialised(kb)
+    boris = uuid.UUID(joined(kb, "admin", "Boris")["member"]["uid"])
+    spare = team.invite(kb, role="member", actor=boris)
+    kb.execute("UPDATE member SET role = 'reader' WHERE person = %s", (boris,))    # мимо set_role
+    with pytest.raises(team.TeamError, match=team.INVALID):
+        team.join(kb, spare["code"], name="Eve")
+    kb.execute("UPDATE member SET role = 'admin' WHERE person = %s", (boris,))
+    assert team.join(kb, spare["code"], name="Eve")["member"]["role"] == "member"
+    assert world["admin"] != boris
+
+
+def test_two_connections_cannot_use_one_code_twice(kb, dsn):
+    """Два соединения одновременно принимают одно приглашение: вход получает ровно одно."""
+    initialised(kb)
+    code = team.invite(kb, role="reader")["code"]
+    other = db.connect(dsn)
+    holder = db.connect(dsn)
+    results = []
+    try:
+        with holder.transaction():
+            team._lock(holder)
+
+            def take(conn, name):
+                try:
+                    results.append(team.join(conn, code, name=name)["member"]["name"])
+                except team.TeamError as e:
+                    results.append(e.code)
+            threads = [threading.Thread(target=take, args=(kb, "Vera")),
+                       threading.Thread(target=take, args=(other, "Gleb"))]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(0.5)
+            assert results == []
+        for t in threads:
+            t.join(10)
+    finally:
+        holder.close()
+        other.close()
+    assert sorted(r == "invitation_invalid" for r in results) == [False, True]
 ```
 
 - [ ] **Step 2: Модуль.**
@@ -766,6 +900,9 @@ uid, выданный здесь (из браузера). Присланный u
 верным кодом; код при этом не тратится). Приглашение устройства (member) — второе устройство уже принятого участника:
 участник тот же, роль его, новый токен; срок по умолчанию — сутки. Неверный, неизвестный, истёкший и использованный
 код неотличимы: один код ошибки и одно сообщение (TeamError invitation_invalid), время выравнивает служба.
+
+Приглашение действует, только пока его создатель вправе его выдать: исключение или понижение администратора делает
+его неиспользованные приглашения истёкшими, а join при использовании ещё раз сверяет создателя (_issuer_may).
 
 Последний администратор не исключается и не понижается: все изменения состава идут под одной транзакционной
 рекомендательной блокировкой (_lock), поэтому две одновременные попытки не обходят проверку.
@@ -1039,7 +1176,7 @@ def crystal(conn: psycopg.Connection) -> dict:
 
 
 def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, address: str | None = None,
-         reserved: frozenset[str] = frozenset()) -> dict:
+         reserved: frozenset[str] = frozenset(), log_refused: bool = True) -> dict:
     """Принять приглашение: участник (новый или тот же — у приглашения устройства) и токен этого устройства.
     Токен — в ответе один раз. Неверный, неизвестный, истёкший и использованный код — один ответ invitation_invalid
     (и строка join_refused в журнале); присланный uid, который в кристалле уже есть, — identity_taken, только при
@@ -1056,6 +1193,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             if row is None or not hmac.compare_digest(row[1], wanted) or not row[5]:
                 raise TeamError(INVALID, code="invitation_invalid")
             iid, _, role, member, created_by, _ = row
+            if not _issuer_may(conn, created_by, role, member):
+                raise TeamError(INVALID, code="invitation_invalid")
             if member is not None:
                 result = _join_device(conn, member, uid, device)
             else:
@@ -1065,10 +1204,32 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             _log(conn, "join_device" if member is not None else "join", actor=person, person=person,
                  address=address, detail={"invitation": str(iid), "token": result["token_id"], "device": device})
     except TeamError as e:
-        if e.code == "invitation_invalid":
+        if e.code == "invitation_invalid" and log_refused:     # служба пишет отказы сама, сводкой (access)
             log_refusal(conn, "join_refused", address=address)
         raise
     return {**result, "crystal": crystal(conn)}
+
+
+def _issuer_may(conn, created_by, role, member) -> bool:
+    """Может ли создатель приглашения выдать его сейчас: приглашение CLI (created_by NULL) — да; иначе создатель —
+    действующий участник, и обычное приглашение или приглашение устройства другого человека — только если он
+    по-прежнему администратор; своё устройство приглашает любой участник. Так приглашение исключённого или
+    пониженного администратора не действует, даже если строка пережила исключение (восстановление копии)."""
+    if created_by is None:
+        return True
+    row = conn.execute("SELECT role FROM member WHERE person = %s AND removed_at IS NULL", (created_by,)).fetchone()
+    if row is None:
+        return False
+    return row[0] == "admin" or (role is None and member == created_by)
+
+
+def _expire_issued(conn, person: uuid.UUID, *, keep_own_devices: bool) -> int:
+    """Неиспользованные приглашения, созданные человеком person, — истёкшие; keep_own_devices — кроме приглашений его
+    собственных устройств (пониженный администратор остаётся участником и может звать свои устройства)."""
+    own = "AND NOT (role IS NULL AND member = %(p)s)" if keep_own_devices else ""
+    return conn.execute(
+        "UPDATE invitation SET expires_at = greatest(now(), created_at + interval '1 microsecond') "
+        f"WHERE created_by = %(p)s AND used_at IS NULL AND expires_at > now() {own}", {"p": person}).rowcount
 
 
 def _join_device(conn, member: uuid.UUID, uid, device: str) -> dict:
@@ -1167,7 +1328,9 @@ def set_role(conn: psycopg.Connection, uid, role, *, actor: uuid.UUID | None, ad
             raise TeamError("the last administrator cannot be demoted: make another member an administrator first",
                             code="last_admin")
         conn.execute("UPDATE member SET role = %s WHERE person = %s", (role, person))
-        _log(conn, "role_change", actor=actor, person=person, address=address, detail={"from": before, "to": role})
+        expired = _expire_issued(conn, person, keep_own_devices=True) if before == "admin" and role != "admin" else 0
+        _log(conn, "role_change", actor=actor, person=person, address=address,
+             detail={"from": before, "to": role, "invitations_expired": expired})
     return member(conn, person)
 
 
@@ -1187,8 +1350,9 @@ def remove(conn: psycopg.Connection, uid, *, actor: uuid.UUID | None, address: s
         revoked = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s "
                                "WHERE person = %s AND revoked_at IS NULL", (actor, person)).rowcount
         conn.execute("DELETE FROM invitation WHERE member = %s AND used_at IS NULL", (person,))
+        expired = _expire_issued(conn, person, keep_own_devices=False)
         _log(conn, "member_remove", actor=actor, person=person, address=address,
-             detail={"role": role, "tokens_revoked": revoked})
+             detail={"role": role, "tokens_revoked": revoked, "invitations_expired": expired})
     return member(conn, person)
 
 
@@ -1259,6 +1423,23 @@ def access_log(conn: psycopg.Connection, *, limit=None, before=None) -> dict:
                          "person": str(r[4]) if r[4] else None, "address": r[5], "detail": r[6]} for r in rows]}
 
 
+REFUSALS = ("sign_in_refused", "join_refused")
+REFUSAL_DAYS = 30             # строки отказов старше — удаляются
+REFUSAL_KEEP = 20_000         # и не больше стольких последних строк отказов
+
+
+def prune_refusals(conn: psycopg.Connection, *, days: int = REFUSAL_DAYS, keep: int = REFUSAL_KEEP) -> int:
+    """Удалить строки отказов старше days дней и сверх keep последних. Строки входов, приглашений, ролей,
+    исключений и токенов не удаляются никогда (их охраняет триггер журнала, миграция 0034)."""
+    if conn.execute("SELECT to_regclass('access_log')").fetchone()[0] is None:
+        return 0
+    with conn.transaction():
+        return conn.execute(
+            "DELETE FROM access_log WHERE action = ANY(%(r)s) AND (at < now() - make_interval(days => %(d)s) OR id < "
+            "coalesce((SELECT id FROM access_log WHERE action = ANY(%(r)s) ORDER BY id DESC OFFSET %(k)s LIMIT 1), 0))",
+            {"r": list(REFUSALS), "d": days, "k": max(keep - 1, 0)}).rowcount
+
+
 def owner_clash(conn: psycopg.Connection, agent: str) -> bool:
     """Агент человека службы (Settings.agent) — агент участника? Тогда служба не стартует: права владельца
     локальной службы участнику не достаются."""
@@ -1313,6 +1494,33 @@ def test_bad_public_url_settings(tmp_path):
                           "AMEMO_TRUSTED_PROXIES": "172.30.0.2, 10.0.0.0/24"})
     assert good.public_url == "https://team.example.org"
     assert good.trusted_proxies == ("172.30.0.2/32", "10.0.0.0/24")
+
+
+@pytest.mark.parametrize("password", ["change-me", "amemo", "Postgres"])
+def test_team_mode_refuses_a_sample_database_password_on_the_network(tmp_path, password):
+    env = {"HOME": str(tmp_path), "USER": "ann", "AMEMO_HOST": "0.0.0.0", "AMEMO_PUBLIC_URL": PUBLIC_URL,
+           "AMEMO_DSN": f"postgresql://amemo:{password}@db:5432/amemo"}
+    with pytest.raises(server.Exposed, match="sample or default"):
+        server.exposure(settings.load(env), team=True)
+    strong = settings.load({**env, "AMEMO_DSN": "postgresql://amemo:6f1e9c0a7b2d4e8f@db:5432/amemo"})
+    assert server.exposure(strong, team=True) is None
+    local = settings.load({**env, "AMEMO_HOST": "127.0.0.1"})
+    assert server.exposure(local, team=True) is None                  # на своей машине — как раньше
+
+
+def test_service_without_team_mode_refuses_the_network_without_tokens(dsn, tmp_path, capsys):
+    """Отказ «закрыто по умолчанию» в конфигурации compose сервера команды: адрес 0.0.0.0, без --no-auth и без
+    файла токенов, а строки meta team в базе нет (например, восстановлена копия до amemo team init) — служба не
+    стартует (код 2), до приложения дело не доходит."""
+    from amemo import db
+
+    with db.connect(dsn) as conn:
+        db.prepare(conn)
+    calls = []
+    code = server.main(["--host", "0.0.0.0"], env={"AMEMO_DSN": dsn, "HOME": str(tmp_path), "USER": "ann",
+                                                    "AMEMO_PUBLIC_URL": PUBLIC_URL},
+                       runner=lambda app, **kw: calls.append(kw))
+    assert code == 2 and calls == [] and "without sign-in" in capsys.readouterr().err
 ```
 
 - [ ] **Step 2: Код.**
@@ -1409,7 +1617,7 @@ index c132a85..c7f3408 100644
 
 ```diff
 diff --git a/amemo/service/server.py b/amemo/service/server.py
-index 6436636..3a57b82 100644
+index 6436636..978f6b6 100644
 --- a/amemo/service/server.py
 +++ b/amemo/service/server.py
 @@ -6,6 +6,10 @@ serve(settings, no_auth=…) — то, что зовёт `amemo serve` (CLI, ч
@@ -1423,15 +1631,28 @@ index 6436636..3a57b82 100644
  """
  from __future__ import annotations
  
-@@ -36,9 +40,40 @@ def loopback(host: str) -> bool:
+@@ -36,9 +40,53 @@ def loopback(host: str) -> bool:
          return False
  
  
 -def exposure(settings: Settings, *, no_auth: bool = False) -> str | None:
++WEAK_PASSWORDS = frozenset({"change-me", "changeme", "amemo", "postgres", "password", "secret"})
++
++
 +def team_exposure(settings: Settings) -> None:
-+    """Сервер команды на адресе не loopback — только с https в public_url, иначе Exposed."""
++    """Сервер команды на адресе не loopback — только с https в public_url и не с паролем базы из образца или
++    по умолчанию (WEAK_PASSWORDS), иначе Exposed."""
 +    if loopback(settings.host):
 +        return
++    from psycopg.conninfo import conninfo_to_dict
++
++    try:
++        password = conninfo_to_dict(settings.dsn or "").get("password")
++    except Exception:                         # noqa: BLE001 — неверную строку соединения покажет сама база
++        password = None
++    if password is not None and password.strip().lower() in WEAK_PASSWORDS:
++        raise Exposed("team mode: the database password in AMEMO_DSN is a sample or default value — set a long "
++                      "random AMEMO_PG_PASSWORD before the first start (docs/team-server.md)")
 +    if not (settings.public_url or "").startswith("https://"):
 +        raise Exposed(f"team mode: the service on {settings.host}:{settings.port} is reachable from the network, so "
 +                      f"AMEMO_PUBLIC_URL must be an https:// address of the reverse proxy (tokens and invitation codes "
@@ -1466,7 +1687,7 @@ index 6436636..3a57b82 100644
      if settings.tokens is not None:
          if no_auth:
              return "--no-auth has no effect: AMEMO_TOKENS is set — sign-in is by tokens"
-@@ -62,7 +97,7 @@ def serve(settings: Settings, *, no_auth: bool = False, provider=None, log_level
+@@ -62,7 +110,7 @@ def serve(settings: Settings, *, no_auth: bool = False, provider=None, log_level
            runner: Callable | None = None, warn: Callable[[str], None] | None = None) -> None:
      """Проверить открытость и запустить службу до остановки (Ctrl+C). runner — замена uvicorn.run (тесты),
      warn — куда писать предупреждение (по умолчанию stderr и журнал службы)."""
@@ -1840,22 +2061,102 @@ def test_join_answers_are_the_same_for_every_wrong_code(server_, world, kb):
 
 # --- частота и адрес клиента ---
 
-def test_failed_sign_ins_are_limited_per_address(server_, world, kb):
+def test_failed_sign_ins_do_not_lock_out_a_valid_token(server_, world, kb):
+    """Отказы с адреса не блокируют верный токен с того же адреса (общий NAT); после порога 429 получает только
+    неверный токен. Строк отказов в журнале — одна на адрес за окно, а не по строке на отказ."""
     client = server_()
     for _ in range(access.AUTH_FAILURES[0]):
         assert client.get(f"{V1}/session", headers={"Authorization": "Bearer amt_wrong"}).status_code == 401
-    blocked = client.get(f"{V1}/session", headers=auth(world, "admin"))
-    assert blocked.status_code == 429 and int(blocked.headers["retry-after"]) > 0
+    assert client.get(f"{V1}/session", headers=auth(world, "admin")).status_code == 200
+    again = client.get(f"{V1}/session", headers={"Authorization": "Bearer amt_wrong"})
+    assert again.status_code == 429 and int(again.headers["retry-after"]) > 0
     refusals = [e for e in team.access_log(kb)["entries"] if e["action"] == "sign_in_refused"]
-    assert len(refusals) == access.AUTH_FAILURES[0]
+    assert len(refusals) == 1 and refusals[0]["detail"]["window_s"] == access.RefusalBook.WINDOW
 
 
-def test_join_attempts_are_limited_per_address(server_, world):
+def test_join_refusals_are_limited_per_address_and_successes_are_not(server_, world, kb):
     client = server_()
-    for _ in range(access.JOIN_ATTEMPTS[0]):
+    for n in range(access.JOIN_ATTEMPTS[0] + 2):                   # удачные входы не считаются
+        made = team.invite(kb, role="reader")
+        assert client.post(f"{V1}/join", json={"code": made["code"], "name": f"Reader {n}"}).status_code == 201
+    taken = team.invite(kb, role="reader")["code"]                  # identity_taken — тоже отказ
+    for _ in range(access.JOIN_ATTEMPTS[0] - 1):
         assert client.post(f"{V1}/join", json={"code": "nope", "name": "Eve"}).status_code == 403
-    blocked = client.post(f"{V1}/join", json={"code": "nope", "name": "Eve"})
+    probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
+    assert probe.status_code == 409
+    blocked = client.post(f"{V1}/join", json={"code": taken, "name": "Eve"})
     assert blocked.status_code == 429 and "retry-after" in blocked.headers
+
+
+def _proxied(base, peer: str = "172.30.0.2"):
+    """Клиент той же службы, который приходит с адреса peer (доверенный прокси или нет)."""
+    from starlette.testclient import TestClient
+
+    return TestClient(base.app, base_url="http://127.0.0.1:8767", client=(peer, 40000))
+
+
+def test_limits_key_on_the_forwarded_client_behind_the_trusted_proxy(server_, world):
+    """За доверенным прокси порог считается по адресу клиента из X-Forwarded-For: отказы одного клиента не трогают
+    другого; IPv6 — по сети /64. Не от прокси X-Forwarded-For не читается."""
+    base = server_({"AMEMO_TRUSTED_PROXIES": "172.30.0.2"})
+    proxy = _proxied(base)
+    wrong = {"Authorization": "Bearer amt_wrong"}
+    for _ in range(access.AUTH_FAILURES[0]):
+        proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "6.6.6.6, 203.0.113.7"})
+    assert proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.7"}).status_code == 429
+    assert proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.8"}).status_code == 401
+    for n in range(access.AUTH_FAILURES[0]):
+        proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": f"2001:db8:1:2::{n + 1}"})
+    same_net = proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "2001:db8:1:2:ffff::9"})
+    assert same_net.status_code == 429
+    other_net = proxy.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "2001:db8:1:3::1"})
+    assert other_net.status_code == 401
+    stranger = _proxied(base, "198.51.100.5")                 # не прокси: его X-Forwarded-For не считается
+    for _ in range(access.AUTH_FAILURES[0]):
+        stranger.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.9"})
+    assert stranger.get(f"{V1}/session", headers={**wrong, "X-Forwarded-For": "203.0.113.10"}).status_code == 429
+
+
+def test_refusals_from_many_addresses_write_a_bounded_number_of_rows(server_, world, kb):
+    """Клиент без входа с меняющихся адресов: строк отказов в минуту — не больше RefusalBook.PER_MINUTE, а число
+    пропущенных несёт следующая строка."""
+    base = server_({"AMEMO_TRUSTED_PROXIES": "172.30.0.2"})
+    proxy = _proxied(base)
+    for n in range(15):
+        proxy.get(f"{V1}/session", headers={"Authorization": "Bearer amt_x", "X-Forwarded-For": f"198.18.{n}.1"})
+        proxy.post(f"{V1}/join", json={"code": "nope", "name": "Eve"}, headers={"X-Forwarded-For": f"198.19.{n}.1"})
+    rows = [e for e in team.access_log(kb, limit=1000)["entries"] if e["action"] in team.REFUSALS]
+    assert len(rows) == access.RefusalBook.PER_MINUTE
+
+
+def test_refusal_book_counts_what_it_does_not_write():
+    now = [0.0]
+    book = access.RefusalBook(clock=lambda: now[0])
+    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 0}
+    assert book.admit("203.0.113.1", "sign_in_refused") is None
+    assert book.admit("2001:db8::1", "join_refused") is not None
+    assert book.admit("2001:db8::2", "join_refused") is None              # та же сеть /64
+    now[0] = 601.0
+    assert book.admit("203.0.113.1", "sign_in_refused") == {"window_s": 600, "suppressed_before": 2}
+
+
+def test_old_refusal_rows_are_pruned_but_never_joins_or_roles(kb, world):
+    kb.execute("INSERT INTO access_log (at, action, address) SELECT now() - interval '40 days', 'sign_in_refused', "
+               "'203.0.113.1' FROM generate_series(1, 5)")
+    kb.execute("INSERT INTO access_log (at, action) VALUES (now() - interval '400 days', 'join'), "
+               "(now() - interval '400 days', 'role_change')")
+    kb.execute("INSERT INTO access_log (action, address) SELECT 'join_refused', '203.0.113.2' "
+               "FROM generate_series(1, 7)")
+    assert team.prune_refusals(kb, keep=3) == 9
+    left = [e["action"] for e in team.access_log(kb, limit=1000)["entries"]]
+    assert left.count("join_refused") == 3 and "sign_in_refused" not in left
+    assert {"join", "role_change", "team_init"} <= set(left)
+
+
+def test_limit_key_groups_ipv6_by_64():
+    assert access.limit_key("2001:db8:1:2::5") == access.limit_key("2001:db8:1:2:abcd::1") == "2001:db8:1:2::/64"
+    assert access.limit_key("::ffff:203.0.113.4") == "203.0.113.4"
+    assert access.limit_key("203.0.113.4") == "203.0.113.4"
 
 
 def test_limiter_window_passes():
@@ -1945,20 +2246,133 @@ def test_openapi_has_the_team_paths(server_, world):
     paths = server_().get(f"{V1}/openapi.json", headers=auth(world, "reader")).json()["paths"]
     assert {"/join", "/team/members", "/team/members/{uid}", "/team/invitations", "/team/invitations/{id}",
             "/team/tokens", "/team/tokens/{id}", "/team/log"} <= set(paths)
+
+
+# --- агент модели участника ---
+
+@pytest.mark.parametrize("agent", ["model:amemo-link-review", "model:amemo-bundle-import", "model:member.boris",
+                                   "person:boss"])
+def test_a_member_cannot_speak_as_the_program_or_another_default_model(server_, world, agent):
+    client = server_()
+    headers = auth(world, "member", **{"X-Amemo-Agent": agent})
+    response = client.post(f"{V1}/submit", json=batch(fact()), headers=headers)
+    assert response.status_code == 400 and response.json()["code"] == "bad_agent"
+    mcp = client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **headers})
+    assert mcp.status_code == 400 and mcp.json()["code"] == "bad_agent"
+
+
+def _mcp_session(client, headers):
+    response = client.post("/mcp", json=INIT, headers={**MCP_HEADERS, **headers})
+    assert response.status_code == 200, response.text
+    sid = response.headers["mcp-session-id"]
+    client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+                headers={**MCP_HEADERS, **headers, "Mcp-Session-Id": sid})
+    return sid
+
+
+def _call_tool(client, headers, sid, name, arguments):
+    return client.post("/mcp", json={"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                                     "params": {"name": name, "arguments": arguments}},
+                       headers={**MCP_HEADERS, **headers, "Mcp-Session-Id": sid})
+
+
+def test_default_models_of_two_members_differ_and_keep_their_person(server_, world, kb):
+    """Без X-Amemo-Agent /mcp пишет от модели участника по умолчанию — у каждого своей; в пакете — его человек."""
+    client = server_()
+    rows = []
+    for role, label in (("member", "Анкер М16 ставят в бетон"), ("admin", "Анкер М20 ставят в бетон")):
+        headers = auth(world, role)
+        sid = _mcp_session(client, headers)
+        done = _call_tool(client, headers, sid, "amemo_submit",
+                          {"proposals": [{"target": "atom", "payload": fact("@x", label=label)}]}).json()["result"]
+        assert not done.get("isError"), done
+        rows.append(kb.execute("SELECT agent, person FROM changeset WHERE id = %s",
+                               (done["structuredContent"]["changeset_id"],)).fetchone())
+    assert rows[0] == (f"model:member.{world['member']['agent'][7:]}", uuid.UUID(world["member"]["uid"]))
+    assert rows[1] == (f"model:member.{world['admin']['agent'][7:]}", uuid.UUID(world["admin"]["uid"]))
+
+
+def test_revocation_closes_an_open_mcp_session(server_, world):
+    client = server_()
+    headers = auth(world, "member")
+    sid = _mcp_session(client, headers)
+    assert _call_tool(client, headers, sid, "amemo_vocab", {"scheme": "rel"}).status_code == 200
+    client.delete(f"{V1}/team/tokens/{world['member']['token_id']}", headers=headers)
+    assert _call_tool(client, headers, sid, "amemo_vocab", {"scheme": "rel"}).status_code == 401
+    reader = auth(world, "reader")
+    sid = _mcp_session(client, reader)
+    client.delete(f"{V1}/team/members/{world['reader']['uid']}", headers=auth(world, "admin"))
+    assert _call_tool(client, reader, sid, "amemo_vocab", {"scheme": "rel"}).status_code == 401
+
+
+@pytest.mark.parametrize("method, url, body", [
+    ("POST", f"{V1}/team/invitations", {"member": "self"}), ("GET", f"{V1}/team/tokens", None),
+    ("DELETE", f"{V1}/team/tokens/self", None), ("POST", f"{V1}/changesets/{uuid.UUID(int=9)}/revert", {}),
+])
+def test_person_only_routes_refuse_a_model(server_, world, method, url, body):
+    client = server_()
+    url = url.replace("self", world["member"]["token_id"] if "tokens" in url else world["member"]["uid"])
+    if body == {"member": "self"}:
+        body = {"member": world["member"]["uid"]}
+    response = client.request(method, url, json=body,
+                              headers=auth(world, "member", **{"X-Amemo-Agent": "model:claude"}))
+    assert refused(response) and "not by a model" in response.json()["detail"], response.text
+
+
+@pytest.mark.parametrize("method, url", [
+    ("GET", f"{V1}/team/log/"), ("HEAD", f"{V1}/team/log"), ("GET", f"{V1}/team/%6Cog"),
+    ("GET", f"{V1}/team/members/"), ("OPTIONS", f"{V1}/team/log"), ("GET", f"{V1}//team/log"),
+])
+def test_path_variants_still_need_the_role(server_, world, method, url):
+    """Слэш на конце, HEAD, OPTIONS, закодированный путь, двойной слэш — ни один не обходит роль: ответ — отказ
+    роли, 404/405 или переадресация на канонический путь, который снова проверяется."""
+    client = server_()
+    response = client.request(method, url, headers=auth(world, "member"), follow_redirects=True)
+    assert response.status_code in (403, 404, 405), (method, url, response.status_code)
+    assert not (response.status_code == 200 and "entries" in response.text)
+
+
+def test_a_member_neither_sees_nor_deletes_invitations(server_, world, kb):
+    client = server_()
+    made = team.invite(kb, role="reader")
+    for method in ("GET", "DELETE"):
+        url = f"{V1}/team/invitations" + (f"/{made['id']}" if method == "DELETE" else "")
+        assert refused(client.request(method, url, headers=auth(world, "member")))
+    assert any(i["id"] == made["id"] for i in team.invitations(kb)["invitations"])
+
+
+def test_a_member_does_not_create_folders_by_moving(server_, world, kb):
+    from amemo import folders
+
+    client = server_()
+    ref = client.post(f"{V1}/submit", json=batch(fact()), headers=auth(world, "member")).json()["records"][0]["ref"]
+    for request in (lambda: client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая/Глубже"},
+                                         headers=auth(world, "member")),
+                    lambda: client.post(f"{V1}/records/move", json={"refs": [ref], "folder": "Новая"},
+                                        headers=auth(world, "member"))):
+        response = request()
+        assert response.status_code == 404 and response.json()["code"] == "folder_not_found", response.text
+    assert not folders.exists(kb, "Новая")
+    moved = client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая"}, headers=auth(world, "admin"))
+    assert moved.status_code == 200 and folders.exists(kb, "Новая")
+    again = client.patch(f"{V1}/records/{ref}/folder", json={"folder": None}, headers=auth(world, "member"))
+    assert again.status_code == 200
+    assert client.patch(f"{V1}/records/{ref}/folder", json={"folder": "Новая"},
+                        headers=auth(world, "member")).status_code == 200        # в существующую — можно
 ```
 
 `tests/test_service_core.py` — файл токенов теперь читается при запуске; `tests/test_service_contract.py` — `GET /join` вне контракта:
 
 ```diff
 diff --git a/tests/test_service_core.py b/tests/test_service_core.py
-index 9f81e32..7275489 100644
+index dac9c4c..7275489 100644
 --- a/tests/test_service_core.py
 +++ b/tests/test_service_core.py
 @@ -399,7 +399,7 @@ def test_session_without_cookie_is_the_model(serve, pg):
      assert "set-cookie" not in response.headers
      assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
                                 "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False,
--                               "person": None}
+-                               "person": None, "local": False}
 +                               "person": None, "role": None}
  
  
@@ -2016,8 +2430,9 @@ Rule.person — только сам человек: запрос с X-Amemo-Agen
 устройства, отзыв токена, все токены), — may_invite, may_revoke, may_see_all здесь же; обработчики их только зовут.
 
 Адрес клиента — client_address: прямой собеседник, а если это доверенный прокси (Settings.trusted_proxies) — правый
-адрес X-Forwarded-For (его дописал прокси). Ограничение частоты — Limiter: отказы во входе и попытки принять
-приглашение по адресу; после порога — 429 с Retry-After до конца окна. Состояние — в памяти процесса.
+адрес X-Forwarded-For (его дописал прокси). Ограничение частоты — Limiter по limit_key (IPv4 — адрес, IPv6 — сеть
+/64): отказы во входе и отказы в приглашении; после порога — 429 с Retry-After до конца окна, но верный токен
+проверяется раньше порога и не блокируется. Сводка отказов для журнала доступа — RefusalBook. Всё — в памяти.
 """
 from __future__ import annotations
 
@@ -2198,6 +2613,29 @@ def tool_refusal(name: str, principal: team.Principal | None, *, model: bool) ->
     return decide(TOOLS.get(name), principal, model=model, what=f"the tool {name}")
 
 
+MEMBER_MODEL = "model:member."        # модель участника по умолчанию: model:member.<его имя агента>
+
+
+def team_model(header: str | None, principal: team.Principal, *, default: bool) -> str | Refusal | None:
+    """Агент модели участника по X-Amemo-Agent. Нет заголовка — None (пишет сам человек) или, если default (/mcp —
+    всегда модель), модель участника по умолчанию model:member.<имя>: имена агентов участников в кристалле разные,
+    поэтому и их модели по умолчанию не совпадают. Пространства программы (model:amemo-…: её пакеты — без человека)
+    и моделей по умолчанию (model:member.…) участнику не принадлежат — 400 bad_agent: так в пакете участника всегда
+    остаётся его человек, а чужая модель по умолчанию не подделывается."""
+    from .. import identity, settings
+
+    if header is None:
+        return MEMBER_MODEL + principal.agent.removeprefix(identity.PERSON_PREFIX) if default else None
+    model = header.strip()
+    if not settings.MODEL.fullmatch(model):
+        return Refusal(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: model:<name> is required (lowercase Latin "
+                                         "letters, digits, «_.-»)")
+    if model.startswith((identity.SERVICE_PREFIX, MEMBER_MODEL)):
+        return Refusal(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: the names {identity.SERVICE_PREFIX}… belong "
+                                         f"to the program and {MEMBER_MODEL}… to members' default models")
+    return model
+
+
 def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | None:
     """Отмена пакета: администратор — любой, участник — свой (человек пакета — он сам, в том числе пакеты его
     моделей). Чужой и несуществующий пакет участнику — один и тот же 403."""
@@ -2222,6 +2660,12 @@ def may_invite(principal: team.Principal, *, role, member) -> None:
         return
     raise team.TeamError("only an administrator invites people and devices of other members; a member invites "
                          "only their own device (member: your uid)", code="forbidden")
+
+
+def may_create_folders(principal: team.Principal | None) -> bool:
+    """Новая папка рождается и переносом записи в несуществующий путь; структура папок на сервере команды —
+    администратора, поэтому участник переносит записи только в существующие папки. Вне режима команды — как было."""
+    return principal is None or principal.role == "admin"
 
 
 def may_revoke(principal: team.Principal, owner: uuid.UUID) -> None:
@@ -2255,6 +2699,17 @@ def client_address(scope, trusted: tuple) -> str:
         return str(ipaddress.ip_address(last))
     except ValueError:
         return str(ip)
+
+
+def limit_key(address: str) -> str:
+    """Ключ частоты и сводки отказов: адрес IPv4 как есть, IPv6 — его сеть /64 (у одного клиента их 2^64)."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if ip.version == 6 and ip.ipv4_mapped is None:
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip.ipv4_mapped or ip)
 
 
 class Limiter:
@@ -2297,21 +2752,59 @@ class Limiter:
             self.events.clear()
 
 
-AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса за 5 минут
-JOIN_ATTEMPTS = (10, 600.0)         # попыток принять приглашение с адреса за 10 минут
+AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса (IPv6 — /64) за 5 минут; верный токен не блокируется
+JOIN_ATTEMPTS = (10, 600.0)         # отказов в приглашении с адреса за 10 минут; удачный вход не считается
 
 
 class Limits:
     def __init__(self, clock=time.monotonic) -> None:
         self.auth = Limiter(*AUTH_FAILURES, clock=clock)
         self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)
+
+
+class RefusalBook:
+    """Сколько строк отказов (sign_in_refused, join_refused) пишется в access_log: одна на (адрес /64, действие) за
+    окно WINDOW и не больше PER_MINUTE на весь процесс в минуту; остальные только считаются, и следующая записанная
+    строка несёт их число (suppressed_before). Так клиент без входа не растит журнал без предела; старые строки
+    отказов служба удаляет сама (team.prune_refusals). В памяти, не больше KEYS ключей."""
+    WINDOW = 600.0
+    PER_MINUTE = 10
+    KEYS = 65536
+
+    def __init__(self, clock=time.monotonic) -> None:
+        self.clock = clock
+        self.seen: collections.OrderedDict[tuple, int] = collections.OrderedDict()
+        self.minute_start, self.written, self.suppressed = clock(), 0, 0
+        self.lock = threading.Lock()
+
+    def admit(self, address: str, action: str) -> dict | None:
+        """detail строки журнала, если её писать, иначе None (отказ только посчитан)."""
+        with self.lock:
+            now = self.clock()
+            key = (limit_key(address), action, int(now // self.WINDOW))
+            if key in self.seen:
+                self.seen[key] += 1
+                self.suppressed += 1
+                return None
+            if now - self.minute_start >= 60:
+                self.minute_start, self.written = now, 0
+            if self.written >= self.PER_MINUTE:
+                self.suppressed += 1
+                return None
+            self.seen[key] = 1
+            while len(self.seen) > self.KEYS:
+                self.seen.popitem(last=False)
+            self.written += 1
+            detail = {"window_s": int(self.WINDOW), "suppressed_before": self.suppressed}
+            self.suppressed = 0
+            return detail
 ```
 
 - [ ] **Step 3: Guard, приложение, `Session`, MCP, problem+json.**
 
 ```diff
 diff --git a/amemo/service/session.py b/amemo/service/session.py
-index 2118b72..b61e96d 100644
+index 2118b72..e92b5f5 100644
 --- a/amemo/service/session.py
 +++ b/amemo/service/session.py
 @@ -20,6 +20,19 @@
@@ -2328,7 +2821,7 @@ index 2118b72..b61e96d 100644
 +Origin — по public_url (и AMEMO_UI_ORIGINS). Ключи прогонов обслуживания в режиме команды не принимаются: обслуживание
 +выключено. Токен, код приглашения и заголовок Authorization в журнал службы не пишутся.
 +
-+Служба без режима команды раз в TEAM_PROBE секунд сверяет базу: если тем временем выполнили amemo team init, она
++Служба без режима команды не чаще раза в TEAM_PROBE секунд (первый раз — на первом запросе) сверяет базу: если тем временем выполнили amemo team init, она
 +отвечает 503 team_restart, пока её не перезапустят (файл токенов после init не действует).
 +
  Cookie выдаёт обработчик вызовом grant(request) — GET /api/v1/session и /ui/index.html, — если запрос пришёл со своей
@@ -2353,7 +2846,7 @@ index 2118b72..b61e96d 100644
  RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call__; never in request.state
 +TEAM_SECRET = "amemo.team_secret"        # то же для токена участника: между _refusal и _team_principal
 +AGENT_HEADER = "x-amemo-agent"
-+TEAM_PROBE = 5.0                         # с между сверками «не включили ли режим команды» у службы без него
++TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
  
  
  def _bracketed(host: str) -> str:
@@ -2489,15 +2982,12 @@ index 2118b72..b61e96d 100644
 +        state["address"] = address
 +        what = f"{key[0]} {key[1]}"
 +        if rule is not None and rule.role == access.NONE:
-+            if key == JOIN:
-+                wait = limits.join.blocked(address)
++            if key == JOIN:                # считаются только отказы (http_team.join): порог проверяется до попытки
++                wait = limits.join.blocked(access.limit_key(address))
 +                if wait is not None:
-+                    return _too_many(wait, "too many attempts to accept an invitation from this address")
-+                limits.join.hit(address)
++                    return _too_many(wait, "too many refused attempts to accept an invitation from this address")
 +            return None
-+        wait = limits.auth.blocked(address)
-+        if wait is not None:
-+            return _too_many(wait, "too many failed sign-ins from this address")
++        # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
 +        principal = None
 +        if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:
 +            principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
@@ -2505,18 +2995,21 @@ index 2118b72..b61e96d 100644
 +            # отказом во входе считается предъявленный неверный токен; запрос без токена (интерфейс до входа) —
 +            # нет: иначе страница, открытая до входа, сама исчерпала бы порог своего адреса
 +            if secret:
-+                limits.auth.hit(address)
++                limited = access.limit_key(address)
++                wait = limits.auth.blocked(limited)
++                if wait is not None:
++                    return _too_many(wait, "too many failed sign-ins from this address")
++                limits.auth.hit(limited)
 +                await anyio.to_thread.run_sync(_refused, app, address, key)
 +            detail = ("sign-in is required: the header Authorization: Bearer <token>" if not secret
 +                      else "the token is not valid")
 +            return problems.response(401, "auth_required", detail, headers={"WWW-Authenticate": "Bearer"})
 +        model = None
 +        header = Headers(scope=scope).get(AGENT_HEADER)
-+        if header is not None and key[1] != MCP:          # /mcp: агента модели задаёт HttpMcp
-+            model = header.strip()
-+            if not settings_.MODEL.fullmatch(model):
-+                return problems.response(400, "bad_agent", f"X-Amemo-Agent {model[:80]!r}: model:<name> is required "
-+                                         "(lowercase Latin letters, digits, «_.-»)")
++        if key[1] != MCP:                                 # /mcp: агента модели задаёт HttpMcp тем же правилом
++            model = access.team_model(header, principal, default=False)
++            if isinstance(model, access.Refusal):
++                return problems.response(model.status, model.code, model.detail)
 +        refusal = access.decide(rule, principal, model=model is not None, what=what)
 +        if refusal is None and rule.scope == "own_changeset":
 +            refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
@@ -2528,7 +3021,7 @@ index 2118b72..b61e96d 100644
          return None
  
      async def _run_principal(self, scope: Scope):
-@@ -224,9 +310,47 @@ class Guard:
+@@ -224,9 +310,53 @@ class Guard:
                                token=f"run:{principal.run_id}")
          return None
  
@@ -2556,10 +3049,16 @@ index 2118b72..b61e96d 100644
 +
 +
 +def _refused(app, address: str, key) -> None:
-+    """Отказ во входе — в журнал доступа (адрес и маршрут, без токена); сбой записи не меняет ответ."""
++    """Отказ во входе — в журнал доступа (адрес и маршрут, без токена), но не строкой на каждый: access.RefusalBook
++    пропускает одну строку на адрес (IPv6 — сеть /64) за окно и не больше PER_MINUTE строк в минуту, остальное
++    считает (suppressed_before в следующей строке). Сбой записи не меняет ответ."""
++    detail = app.state.refusals.admit(address, "sign_in_refused")
++    if detail is None:
++        return
 +    try:
 +        with app.state.pool.connection() as conn:
-+            team_.log_refusal(conn, "sign_in_refused", address=address, detail={"route": f"{key[0]} {key[1]}"})
++            team_.log_refusal(conn, "sign_in_refused", address=address,
++                              detail={"route": f"{key[0]} {key[1]}", **detail})
 +    except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
 +        pass
 +
@@ -2582,7 +3081,7 @@ index 2118b72..b61e96d 100644
 
 ```diff
 diff --git a/amemo/service/app.py b/amemo/service/app.py
-index d1ffd23..c6d4653 100644
+index d1ffd23..5ea35d3 100644
 --- a/amemo/service/app.py
 +++ b/amemo/service/app.py
 @@ -15,6 +15,12 @@ lifespan запускает и останавливает вместе с пул
@@ -2640,7 +3139,7 @@ index d1ffd23..c6d4653 100644
          app.state.pool = pool
          # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
          app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
-@@ -85,9 +96,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
+@@ -85,11 +96,12 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
              await anyio.to_thread.run_sync(_sweep, settings)
              await anyio.to_thread.run_sync(_updates_startup, updater)
              await anyio.to_thread.run_sync(_preload, app)
@@ -2651,8 +3150,11 @@ index d1ffd23..c6d4653 100644
 +            if not app.state.team:      # Катализ на сервере команды выключен: связыватель после записи не будится
 +                capture_work.start()
              async with endpoint.run(app), anyio.create_task_group() as tasks:
-                 tasks.start_soon(_sweeper, settings)
+-                tasks.start_soon(_sweeper, settings)
++                tasks.start_soon(_sweeper, settings, pool if app.state.team else None)
                  if update_loop:
+                     tasks.start_soon(_updates, updater)
+                 if embed_loop:
 @@ -104,14 +116,14 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
              await anyio.to_thread.run_sync(app.state.migrations.close)
              await anyio.to_thread.run_sync(pool.close)
@@ -2671,7 +3173,7 @@ index d1ffd23..c6d4653 100644
          exception_handlers=problems.HANDLERS,
          lifespan=lifespan,
      )
-@@ -126,9 +138,59 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
+@@ -126,9 +138,60 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
      app.state.mcp = endpoint                          # /mcp: его runtime (задачи клиентов без сессии)
      app.state.updates = updater
      app.state.activity = activity
@@ -2679,6 +3181,7 @@ index d1ffd23..c6d4653 100644
 +    app.state.tokens = None
 +    app.state.team_probe = None
 +    app.state.limits = access.Limits()
++    app.state.refusals = access.RefusalBook()
      return app
  
  
@@ -2711,7 +3214,7 @@ index d1ffd23..c6d4653 100644
 +
 +    def __init__(self, pool, every: float = session.TEAM_PROBE, clock=time.monotonic) -> None:
 +        self.pool, self.every, self.clock = pool, every, clock
-+        self.on, self.next = False, clock() + every
++        self.on, self.next = False, clock()             # первая сверка — на первом же запросе
 +
 +    async def __call__(self) -> bool:
 +        if self.on or self.clock() < self.next:
@@ -2731,7 +3234,33 @@ index d1ffd23..c6d4653 100644
  def _open(pool: ConnectionPool) -> str | None:
      """Открыть пул и подготовить базу; base_id — для журнала запросов (база не меняет его, пока служба жива)."""
      pool.open(wait=True, timeout=OPEN_TIMEOUT)
-@@ -273,11 +335,9 @@ def connection(request: Request):
+@@ -178,10 +241,24 @@ def _deliver_drafts(app: Starlette) -> None:
+                  len(report["held"]), len(report["failed"]), report["failed"] or "")
+ 
+ 
+-async def _sweeper(settings: Settings) -> None:
++async def _sweeper(settings: Settings, team_pool=None) -> None:
+     while True:
+         await anyio.sleep(SWEEP_EVERY)
+         await anyio.to_thread.run_sync(_sweep, settings)
++        if team_pool is not None:
++            await anyio.to_thread.run_sync(_prune_refusals, team_pool)
++
++
++def _prune_refusals(pool) -> None:
++    """Сервер команды: старые строки отказов журнала доступа — долой (team.prune_refusals); сбой не роняет службу."""
++    try:
++        with pool.connection() as conn:
++            removed = team.prune_refusals(conn)
++    except Exception as e:                                # noqa: BLE001
++        log.warning("refused sign-ins in the access log are not pruned: %s: %s", type(e).__name__, e)
++        return
++    if removed:
++        log.info("access log: removed old refused sign-ins and joins: %d", removed)
+ 
+ 
+ async def _embeddings(app: Starlette) -> None:
+@@ -273,11 +350,9 @@ def connection(request: Request):
  
  
  def owner(request: Request) -> str | None:
@@ -2750,10 +3279,19 @@ index d1ffd23..c6d4653 100644
 
 ```diff
 diff --git a/amemo/service/http_v1.py b/amemo/service/http_v1.py
-index 91f2792..d485e72 100644
+index b17aba3..7d75880 100644
 --- a/amemo/service/http_v1.py
 +++ b/amemo/service/http_v1.py
-@@ -112,18 +112,23 @@ def _many(request: Request, name: str) -> list[str]:
+@@ -63,7 +63,7 @@ from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader
+ from starlette.routing import Route
+ 
+ from .. import api, bundle, drafts, journal, private
+-from . import problems, session, timing
++from . import access, problems, session, timing
+ from .app import API, connection, provider
+ 
+ CONTRACT = "http-v1.openapi.yaml"
+@@ -112,20 +112,23 @@ def _many(request: Request, name: str) -> list[str]:
  
  
  def _owner(request: Request) -> str:
@@ -2773,7 +3311,9 @@ index 91f2792..d485e72 100644
 -                          provider=provider(request), owner=request.app.state.settings.agent)
 -    # the owner may withdraw and restore links; the UI shows those actions only to the owner
 -    return JSONResponse({**out, "owner": api.is_owner(request.state.agent, request.state.can_write,
--                                                      request.app.state.settings.agent)})
+-                                                      request.app.state.settings.agent),
+-                         # the person of the local service: a migration may read a folder on this machine by path
+-                         "local": _local_owner(request)})
 +                          provider=provider(request),
 +                          owner=member.agent if member is not None else request.app.state.settings.agent)
 +    # the owner may withdraw and restore links; the UI shows those actions only to the owner (never on a team server)
@@ -2783,11 +3323,62 @@ index 91f2792..d485e72 100644
  
  
  def _journal(request: Request, result: dict, query: str, started: float) -> None:
+@@ -167,8 +170,7 @@ def similar(request: Request) -> JSONResponse:
+ 
+ async def thought_suggestions(request: Request) -> JSONResponse:
+     body = await _body(request)
+-    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text"),
+-                                                                     body.get("crystal")))
++    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text")))
+     return JSONResponse(rows, headers={"Cache-Control": "no-store"})
+ 
+ 
+@@ -644,8 +646,9 @@ async def move_record(request: Request) -> JSONResponse:
+     if "folder" not in body:
+         raise problems.Problem(400, "bad_request",
+                                "body: the field folder is required — a folder path or null (no folder)")
++    may_create = access.may_create_folders(getattr(request.state, "team", None))
+     return JSONResponse(await _call(request, lambda conn: api.record_folder(
+-        conn, request.path_params["ref"], body["folder"], agent=request.state.agent)))
++        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create)))
+ 
+ 
+ async def move_records(request: Request) -> JSONResponse:
+@@ -653,8 +656,9 @@ async def move_records(request: Request) -> JSONResponse:
+     if "folder" not in body or "refs" not in body:
+         raise problems.Problem(400, "bad_request",
+                                "body: refs (a list of references) and folder (a folder path or null) are required")
++    may_create = access.may_create_folders(getattr(request.state, "team", None))
+     return JSONResponse(await _call(request, lambda conn: api.records_folder(
+-        conn, body["refs"], body["folder"], agent=request.state.agent)))
++        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create)))
+ 
+ 
+ # --- подборки ---
+@@ -960,11 +964,6 @@ def get_migration(request: Request) -> JSONResponse:
+                                           owner=session.owner(request)))
+ 
+ 
+-def stop_migration(request: Request) -> JSONResponse:
+-    return JSONResponse(api.migration_stop(request.app.state.migrations, request.path_params["id"],
+-                                           owner=session.owner(request)))
+-
+-
+ # --- обновления (amemo/updates.py) ---
+ 
+ def _person_writer(request: Request, what: str) -> None:
+@@ -1082,6 +1081,5 @@ ROUTES = [
+     Route(f"{API}/migrations/inspect", inspect_migration, methods=["POST"]),
+     Route(f"{API}/migrations", start_migration, methods=["POST"]),
+     Route(f"{API}/migrations/{{id}}", get_migration, methods=["GET"]),
+-    Route(f"{API}/migrations/{{id}}/stop", stop_migration, methods=["POST"]),
+     Route(f"{API}/openapi.json", get_openapi, methods=["GET"]),
+ ]
 ```
 
 ```diff
 diff --git a/amemo/service/mcp.py b/amemo/service/mcp.py
-index 05f3b24..f4fdb4c 100644
+index 05f3b24..426080b 100644
 --- a/amemo/service/mcp.py
 +++ b/amemo/service/mcp.py
 @@ -10,6 +10,9 @@
@@ -2838,15 +3429,23 @@ index 05f3b24..f4fdb4c 100644
          sid = request.headers.get(SESSION_HEADER)
          if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
              return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner)
-@@ -880,9 +898,10 @@ class HttpMcp:
+@@ -880,9 +898,18 @@ class HttpMcp:
              yield
  
      def agent(self, scope: Scope) -> str | problems.Problem:
 -        """Агент /mcp: X-Amemo-Agent (только model:), иначе агент-модель токена, иначе AMEMO_MODEL_AGENT."""
 +        """Агент /mcp: X-Amemo-Agent (только model:), иначе агент-модель токена, иначе AMEMO_MODEL_AGENT. На сервере
-+        команды токен принадлежит человеку: агент — модель из заголовка или AMEMO_MODEL_AGENT."""
++        команды токен принадлежит человеку: агент — модель из заголовка или модель участника по умолчанию
++        (access.team_model)."""
          state = scope.get("state") or {}
 -        token_agent = state.get("agent") if state.get("token") else None
++        if state.get("team") is not None:            # сервер команды: правило access.team_model
++            from . import access
++
++            model = access.team_model(Headers(scope=scope).get(AGENT_HEADER), state["team"], default=True)
++            if isinstance(model, access.Refusal):
++                return problems.Problem(model.status, model.code, model.detail)
++            return model
 +        token_agent = state.get("agent") if state.get("token") and state.get("team") is None else None
          token_model = token_agent if token_agent and token_agent.startswith("model:") else None
          header = Headers(scope=scope).get(AGENT_HEADER)
@@ -2938,6 +3537,7 @@ from . import access, problems
 from .app import API, connection
 from .http_v1 import _body, _call
 
+REFUSED = ("invitation_invalid", "identity_taken", "identity_mismatch")
 JOIN_FLOOR = 0.5          # с: отказ в приглашении не отвечает раньше — неверный и использованный код неотличимы
 
 
@@ -2982,10 +3582,19 @@ async def join(request: Request) -> JSONResponse:
     try:
         made = await _call(request, lambda conn: team.join(
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
-            address=_address(request), reserved=reserved))
+            address=_address(request), reserved=reserved, log_refused=False))
     except team.TeamError as e:
-        if e.code == "invitation_invalid":
-            await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+        if e.code in REFUSED:
+            # отказ считается по адресу (access.Limits.join; удачный вход — нет), identity_taken тоже: перебор uid
+            # с одним верным кодом упирается в тот же порог
+            address = _address(request) or "unknown"
+            request.app.state.limits.join.hit(access.limit_key(address))
+            if e.code == "invitation_invalid":
+                detail = request.app.state.refusals.admit(address, "join_refused")
+                if detail is not None:
+                    await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
+                                                                       detail=detail))
+                await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
         raise _problem(e) from None
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
 
@@ -3088,7 +3697,7 @@ ROUTES = [
 
 ```diff
 diff --git a/docs/api/http-v1.openapi.yaml b/docs/api/http-v1.openapi.yaml
-index 3a295fd..ed5d6f0 100644
+index 6e2d296..ed5d6f0 100644
 --- a/docs/api/http-v1.openapi.yaml
 +++ b/docs/api/http-v1.openapi.yaml
 @@ -35,6 +35,7 @@ tags:
@@ -3099,7 +3708,54 @@ index 3a295fd..ed5d6f0 100644
  
  paths:
    /speech:
-@@ -1939,6 +1940,141 @@ paths:
+@@ -124,7 +125,6 @@ paths:
+               required: [text]
+               properties:
+                 text: { type: string, maxLength: 512, description: "An empty string selects recent thoughts." }
+-                crystal: { type: [string, "null"], format: uuid, description: "Only thoughts of this crystal (GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found" }
+       responses:
+         "200":
+           description: "Current, active thoughts ordered by relevance, then recency. Private notes are excluded."
+@@ -135,12 +135,11 @@ paths:
+                 maxItems: 3
+                 items:
+                   type: object
+-                  required: [ref, title, recorded_at, crystal]
++                  required: [ref, title, recorded_at]
+                   properties:
+                     ref: { type: string }
+                     title: { type: string }
+                     recorded_at: { type: string, format: date-time }
+-                    crystal: { $ref: "#/components/schemas/CrystalRef" }
+         default: { $ref: "#/components/responses/Problem" }
+ 
+   /similar:
+@@ -243,7 +242,6 @@ paths:
+                 text: { type: string, description: "Verbatim text" }
+                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
+                 about: { type: [string, "null"], description: "Record the thought is about" }
+-                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal" }
+       responses:
+         "404": { $ref: "#/components/responses/Problem" }
+         "200":
+@@ -1657,16 +1655,6 @@ paths:
+         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
+         default: { $ref: "#/components/responses/Problem" }
+ 
+-  /migrations/{id}/stop:
+-    post:
+-      tags: [bundles]
+-      operationId: stopMigration
+-      summary: "Stop an own running migration between steps: it ends as interrupted (the records written so far stay), and a new run into the same crystal continues it. A finished run is left as it is; another's or unknown — 404"
+-      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+-      responses:
+-        "200": { description: "The run as it is now (it turns interrupted after the current step)", content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
+-        default: { $ref: "#/components/responses/Problem" }
+-
+   /records/{ref}/derived:
+     get:
+       tags: [derived]
+@@ -1952,6 +1940,141 @@ paths:
          "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
          default: { $ref: "#/components/responses/Problem" }
  
@@ -3241,9 +3897,11 @@ index 3a295fd..ed5d6f0 100644
  components:
    securitySchemes:
      bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
-@@ -2093,6 +2229,119 @@ components:
+@@ -2105,8 +2228,120 @@ components:
+         semantic: { type: string, enum: [used, unavailable] }
          can_write: { type: boolean }
          owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
+-        local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
          person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
 +        role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
 +
@@ -3467,14 +4125,15 @@ def wire(server, monkeypatch):
             raise urllib.error.HTTPError(url, response.status_code, "refused", response.headers,
                                          io.BytesIO(response.content))
         return Answer(response.content)
-    monkeypatch.setattr(remote.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(remote, "_open", urlopen)
     return seen
 
 
-def test_amemo_remote_add_list_remove(run, kb, server, wire):
+def test_amemo_remote_add_list_remove(run, kb, server, wire, monkeypatch):
     _, srv, _ = server
     invitation = team.invite(srv, role="member")
-    code, out, err = run("remote", "add", SERVER, invitation["code"], "--device", "laptop", "--json")
+    monkeypatch.setattr("sys.stdin", io.StringIO(invitation["code"] + "\n"))      # код — не в аргументах
+    code, out, err = run("remote", "add", SERVER, "--device", "laptop", "--json")
     assert code == 0, err
     added = js(out)
     assert invitation["code"] not in out and "amt_" not in out             # ни кода, ни токена в выводе
@@ -3510,6 +4169,51 @@ def test_amemo_remote_wrong_code(run, kb, server, wire):
     code, _, err = run("remote", "add", SERVER, "wrong")
     assert code == 2 and "not valid" in err
     assert kb.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+def test_remote_does_not_follow_a_redirect_with_the_token():
+    """Переадресация (в том числе на другой адрес и на http) не выполняется, и токен туда не уходит."""
+    import http.server
+    import threading
+
+    seen = []
+
+    class Sink(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    sink = http.server.HTTPServer(("127.0.0.1", 0), Sink)
+
+    class Bounce(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{sink.server_port}/x")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    bounce = http.server.HTTPServer(("127.0.0.1", 0), Bounce)
+    for server_ in (sink, bounce):
+        threading.Thread(target=server_.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(remote.RemoteError) as e:
+            remote._request("GET", f"http://127.0.0.1:{bounce.server_port}/api/v1/session", token="amt_secret")
+        assert e.value.status == 302 and "amt_secret" not in str(e.value)
+    finally:
+        sink.shutdown()
+        bounce.shutdown()
+    assert seen == []
+
+
+def test_amemo_remote_add_needs_a_code_on_stdin_when_none_is_given(run, kb, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    code, _, err = run("remote", "add", "https://team.example.org")
+    assert code == 2 and "invitation code is required" in err
 ```
 
 - [ ] **Step 2: Код.**
@@ -3521,7 +4225,9 @@ def test_amemo_remote_wrong_code(run, kb, server, wire):
 add — принять приглашение сервера (POST /api/v1/join) с uid и именем человека этой базы (amemo.identity) и
 названием устройства; токен сервера сохраняется в локальной базе открытым текстом, как ключи Катализа (спорное
 решение 5), и в резервную копию не попадает (backup.NO_DATA). Код и токен уходят только по https (адрес loopback —
-исключение для проверки на своей машине); в ошибках и выводе их нет. list — записи без токенов; check — роль и
+исключение для проверки на своей машине), переадресации не выполняются вовсе (3xx — ошибка); в ошибках и выводе
+их нет. Код можно не писать в командной строке (история оболочки, /proc/<pid>/cmdline): amemo remote add АДРЕС
+читает его со стандартного ввода или спрашивает, не показывая. list — записи без токенов; check — роль и
 состояние по GET /api/v1/session. remove — отозвать токен этого устройства на сервере (если сервер отвечает) и
 забыть запись.
 """
@@ -3540,6 +4246,21 @@ from . import identity, settings, team
 from .ids import uuid7
 
 TIMEOUT = 15.0
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Переадресация не выполняется: ответ 3xx — ошибка. Иначе urllib унёс бы Authorization на чужой адрес или
+    на http (подменённый или ошибочно настроенный фронт сервера)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _open(request, timeout):
+    return _OPENER.open(request, timeout=timeout)
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 
 
@@ -3574,11 +4295,11 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    if token:                                   # и без переадресаций: заголовок не переносится на новый адрес
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
-        with (opener or urllib.request.urlopen)(request, timeout=TIMEOUT) as response:
+        with (opener or _open)(request, timeout=TIMEOUT) as response:
             raw = response.read()
     except urllib.error.HTTPError as e:
         try:
@@ -3812,7 +4533,7 @@ def run_log(ctx, args) -> int:
 ```python
 """amemo remote — командные кристаллы, к которым подключён человек этой базы (amemo/remote.py).
 
-add АДРЕС КОД [--name ИМЯ] — принять приглашение сервера: amemo предъявляет uid и имя человека (amemo identity),
+add АДРЕС [КОД] [--name ИМЯ] — принять приглашение сервера (без КОДА или с «-» код читается со стандартного ввода): amemo предъявляет uid и имя человека (amemo identity),
 сервер выдаёт токен этого устройства, он хранится в локальной базе. list [--check] — подключённые кристаллы (без
 токенов); --check спрашивает у каждого сервера роль и состояние связи. remove ИМЯ — отозвать токен устройства на
 сервере и забыть кристалл. Подключает только человек: модель, принявшая приглашение, получила бы токен человека.
@@ -3827,7 +4548,9 @@ def register(sub, shared) -> None:
     _, inner = group(sub, shared, "remote", "Connect team crystals: accept an invitation, list, remove.")
     p = add(inner, shared, "add", "Accept an invitation of a team server and remember its crystal.", run_add)
     p.add_argument("address", metavar="ADDRESS", help="the server, https://team.example.org")
-    p.add_argument("code", metavar="CODE", help="the invitation code (the part after # of the link)")
+    p.add_argument("code", metavar="CODE", nargs="?", default="-",
+                   help="the invitation code (the part after # of the link); omit it or pass - to type it or "
+                        "pipe it on standard input, so it stays out of the shell history")
     p.add_argument("--name", help="a short local name of the crystal (default: from its name)")
     p.add_argument("--device", help="the name of this device on the server (default: the host name)")
     p = add(inner, shared, "list", "List the connected team crystals.", run_list)
@@ -3846,11 +4569,26 @@ def _line(r: dict) -> str:
     return f"{r['name']}  {r['crystal_name'] or ''}  {r['url']}  {r['role'] or '?'}  {r['state'] or ''}".rstrip()
 
 
+def _code(ctx, value: str) -> str:
+    """Код из аргумента или, если его нет («-»), со стандартного ввода: из терминала — без эха."""
+    import getpass
+    import sys
+
+    if value != "-":
+        return value
+    stream = getattr(ctx, "stdin", None) or sys.stdin
+    code = getpass.getpass("Invitation code: ") if stream.isatty() else stream.readline()
+    if not code.strip():
+        raise CliError("the invitation code is required: pass it or type it on standard input", exit=USAGE,
+                       code="usage")
+    return code.strip()
+
+
 def run_add(ctx, args) -> int:
     from ... import remote
 
     _person(ctx)
-    made = remote.add(ctx.connect(), args.address, args.code, agent=ctx.settings.agent, name=args.name,
+    made = remote.add(ctx.connect(), args.address, _code(ctx, args.code), agent=ctx.settings.agent, name=args.name,
                       device=args.device)
     ctx.emit(made, lambda r: f"Connected: {_line(r)}")
     return 0
@@ -3927,6 +4665,8 @@ def test_restore_revokes_device_tokens_and_expires_invitations(pgdb, tmp_path):
     dump = backup.create(src, tmp_path / "bk")
     report = backup.restore(dump["manifest"], dst)
     assert report["quiesced"]["access_token"] == 1 and report["quiesced"]["invitation"] == 1
+    assert report["team"]["copied_at"] == dump["created_at"]
+    assert report["team"]["members"] == [{"uid": anna["member"]["uid"], "name": "Anna", "role": "admin"}]
     with db.connect(dst) as conn:
         assert team.authenticate(conn, anna["token"]) is None
         with pytest.raises(team.TeamError, match=team.INVALID):
@@ -3958,7 +4698,7 @@ index 25dcacd..49eeb81 100644
 
 ```diff
 diff --git a/amemo/backup.py b/amemo/backup.py
-index 1733422..f000410 100644
+index 1733422..6e4a547 100644
 --- a/amemo/backup.py
 +++ b/amemo/backup.py
 @@ -77,7 +77,8 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
@@ -3982,7 +4722,7 @@ index 1733422..f000410 100644
  RESTORED_REASON = "restored from a backup"
  VERIFY_AGENT = "model:amemo-backup-verify"
  CHUNK = 1 << 20
-@@ -692,6 +695,16 @@ def _quiesce(conn: psycopg.Connection) -> dict:
+@@ -692,9 +695,34 @@ def _quiesce(conn: psycopg.Connection) -> dict:
              done["task"] = conn.execute(
                  "UPDATE task SET state = 'open', claimed_by = NULL, claimed_until = NULL "
                  "WHERE state = 'claimed'").rowcount
@@ -3997,6 +4737,38 @@ index 1733422..f000410 100644
 +            done["invitation"] = conn.execute(
 +                "UPDATE invitation SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()").rowcount
      return done
+ 
+ 
++def _team_review(conn: psycopg.Connection, copied_at) -> dict | None:
++    """A restored team server holds the members and roles of the copied moment: a member removed or an
++    administrator demoted after the copy is back. The report lists the active members with their roles and the time
++    of the copy, so the operator checks them against their own records before sending device invitations; the
++    access log of that later time is not in the copy either. None — not a team server."""
++    if conn.execute("SELECT to_regclass('member')").fetchone()[0] is None or \
++            conn.execute("SELECT 1 FROM meta WHERE key = 'team'").fetchone() is None:
++        return None
++    rows = conn.execute("SELECT m.person, p.name, m.role FROM member m JOIN person p ON p.uid = m.person "
++                        "WHERE m.removed_at IS NULL ORDER BY m.joined_at").fetchall()
++    return {"copied_at": copied_at, "members": [{"uid": str(u), "name": n, "role": r} for u, n, r in rows],
++            "check": "members and roles are as they were when the copy was made: remove or demote again anyone "
++                     "removed or demoted since, then send device invitations"}
++
++
+ def _require_empty_db(dsn: str) -> int:
+     """Пустая база — без своих таблиц, представлений, функций и схем (объекты расширений не в счёт);
+     вернуть server_version_num."""
+@@ -773,8 +801,11 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
+                 if facts[key] != dump[key]:
+                     raise BackupError(f"restore: {key} does not match the manifest")
+             versions = _file_versions(conn)
++            team_review = _team_review(conn, dump.get("created_at"))
+         report = {"base_id": facts["base_id"], "migrations": [m["name"] for m in facts["migrations"]],
+                   "counts": facts["counts"], "objects": None, "quiesced": quiesced}
++        if team_review is not None:
++            report["team"] = team_review
+         if tmp is not None:
+             if versions != snap["objects"]["file_versions"]:
+                 raise BackupError("restore: file versions in the base do not match the snapshot")
 ```
 
 - [ ] **Step 3: Коммит и CI.** `feat(team): revoke device tokens when a backup is restored`.
@@ -4008,125 +4780,11 @@ index 1733422..f000410 100644
 - [ ] **Step 1: Страница.**
 
 ```tsx
-import { Button } from "@heroui/react";
 import { createFileRoute } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { auth } from "../api/auth";
-import type { components } from "../api/schema";
+import { JoinPage } from "../features/team/JoinPage";
 
-type Joined = components["schemas"]["TeamJoined"];
-
-export const Route = createFileRoute("/join")({ component: Join });
-
-/** Код приглашения — во фрагменте адреса (https://<адрес>/join#<код>): на сервер он не уходит. Страница забирает
- * его один раз и сразу убирает из адресной строки и истории. */
-function takeCode(): string {
-  if (typeof window === "undefined") return "";
-  const code = decodeURIComponent(window.location.hash.slice(1)).trim();
-  if (code) window.history.replaceState(null, "", window.location.pathname);
-  return code;
-}
-
-/** Принять приглашение сервера команды из браузера: имя → POST /api/v1/join → токен этого браузера. Идентификатор
- * человека выдаёт сервер; страница показывает его для amemo identity adopt. */
-function Join() {
-  const { t } = useTranslation();
-  const [code] = useState(takeCode);
-  const [name, setName] = useState("");
-  const [remember, setRemember] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [joined, setJoined] = useState<Joined | null>(null);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/v1/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ code, name: name.trim(), device: "browser" }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (res.status === 201) {
-        auth.set((body as Joined).token, remember);
-        setJoined(body as Joined);
-      } else if (body?.code === "invitation_invalid") setError(t("join.invalid"));
-      else if (res.status === 429) setError(t("join.too_many"));
-      else setError(body?.detail ?? t("join.failed"));
-    } catch {
-      setError(t("join.failed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (joined)
-    return (
-      <main className="signin">
-        <div className="signin__box">
-          <h1 className="title">{t("join.done", { crystal: joined.crystal.name ?? "" })}</h1>
-          <p className="muted">{t("join.role", { role: joined.member.role })}</p>
-          <label className="fl">
-            <span>{t("join.uid")}</span>
-            <input className="fld" readOnly value={joined.member.uid} />
-          </label>
-          <p className="muted">{t("join.adopt", { uid: joined.member.uid })}</p>
-          <label className="fl">
-            <span>{t("join.token")}</span>
-            <input className="fld" readOnly type="password" value={joined.token} />
-          </label>
-          <p className="muted">{t("join.token_once")}</p>
-          <a className="pillbtn" href="/ui/">
-            {t("join.open")}
-          </a>
-        </div>
-      </main>
-    );
-
-  return (
-    <main className="signin">
-      <form className="signin__box" onSubmit={submit}>
-        <h1 className="title">{t("join.title")}</h1>
-        {code ? (
-          <>
-            <p className="muted">{t("join.why")}</p>
-            {error && (
-              <p className="fielderr" role="alert">
-                {error}
-              </p>
-            )}
-            <label className="fl">
-              <span>{t("join.name")}</span>
-              <input
-                className="fld"
-                autoComplete="name"
-                maxLength={200}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </label>
-            <label className="chk">
-              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-              {t("signin.remember")}
-            </label>
-            <Button type="submit" className="pillbtn" isDisabled={!name.trim() || busy}>
-              {t("join.enter")}
-            </Button>
-          </>
-        ) : (
-          <p className="fielderr" role="alert">
-            {t("join.no_code")}
-          </p>
-        )}
-      </form>
-    </main>
-  );
-}
+/** Страница приглашения сервера команды: https://<адрес>/join#<код> → /ui/join (без оболочки приложения). */
+export const Route = createFileRoute("/join")({ component: JoinPage });
 ```
 
 ```diff
@@ -4304,14 +4962,220 @@ index 39736bc..37166d5 100644
 
 ```diff
 diff --git a/web/src/i18n/en.json b/web/src/i18n/en.json
-index dd47a5b..e636db7 100644
+index cae4b28..e636db7 100644
 --- a/web/src/i18n/en.json
 +++ b/web/src/i18n/en.json
-@@ -1779,5 +1779,22 @@
+@@ -329,7 +329,7 @@
+       "map.record": "Neighbourhood on a record",
+       "map.entity": "Map on the object page"
+     },
+-    "s_storage": "Crystals",
++    "s_storage": "Crystal",
+     "s_bundles": "Import and export"
    },
+   "theme": {
+@@ -1768,16 +1768,7 @@
+     "clarity_info": "Catalyst proposes fixes for typos and unclear passages; a fix applies only after it is checked.",
+     "pick": "Agent and model",
+     "on": "On",
+-    "refresh_models": "Refresh the model list",
+-    "check": "Check sign-in",
+-    "add_account": "Add an account or a key",
+-    "more": "More",
+-    "accounts_show": "Show accounts",
+-    "accounts_hide": "Hide accounts",
+-    "keys_one": "{{count}} key",
+-    "keys_few": "{{count}} keys",
+-    "keys_many": "{{count}} keys",
+-    "keys_other": "{{count}} keys"
++    "refresh_models": "Refresh the model list"
+   },
+   "titleProposal": {
+     "title": "Catalyst suggests a title",
+@@ -1789,185 +1780,21 @@
    "ui": {
      "info": "Hint"
-+  },
+   },
+-  "crystals": {
+-    "switcher": "Crystal",
+-    "all": "All crystals",
+-    "count_one": "{{count}} crystal",
+-    "count_few": "{{count}} crystals",
+-    "count_many": "{{count}} crystals",
+-    "count_other": "{{count}} crystals",
+-    "label": "Crystal:",
+-    "legend": "Crystals on the map",
+-    "others_one": "Other crystals: {{count}}",
+-    "others_few": "Other crystals: {{count}}",
+-    "others_many": "Other crystals: {{count}}",
+-    "others_other": "Other crystals: {{count}}",
+-    "target": "The note goes to the crystal {{name}}",
+-    "intro": "A crystal is a separate store of atoms. Work with all of them at once or pick one in the switcher next to the author filter.",
+-    "only_main": "You have one crystal so far. A second one helps for a separate topic, a project or notes moved from another program.",
+-    "list": "Crystals",
+-    "main_badge": "main",
+-    "atoms_one": "{{count}} atom",
+-    "atoms_few": "{{count}} atoms",
+-    "atoms_many": "{{count}} atoms",
+-    "atoms_other": "{{count}} atoms",
+-    "rename": "Rename",
+-    "merge": "Merge into another crystal",
+-    "merge_main": "The main crystal cannot be merged into another",
+-    "create": "Create crystal",
+-    "new_name": "Name of the new crystal",
+-    "rename_name": "New name of the crystal",
+-    "save": "Save",
+-    "cancel": "Cancel",
+-    "taken": "The crystal “{{name}}” already exists. Names ignore letter case.",
+-    "merge_title": "Merge “{{name}}” into another crystal",
+-    "merge_text_one": "{{count}} atom moves to the chosen crystal with its links. “{{name}}” leaves the list of crystals.",
+-    "merge_text_few": "All {{count}} atoms move to the chosen crystal with their links. “{{name}}” leaves the list of crystals.",
+-    "merge_text_many": "All {{count}} atoms move to the chosen crystal with their links. “{{name}}” leaves the list of crystals.",
+-    "merge_text_other": "All {{count}} atoms move to the chosen crystal with their links. “{{name}}” leaves the list of crystals.",
+-    "merge_into": "Merge into",
+-    "merge_warn": "A merge cannot be undone with a button. The only way back is to move the atoms by hand into a new crystal.",
+-    "merge_do_one": "Merge {{count}} atom into “{{into}}”",
+-    "merge_do_few": "Merge {{count}} atoms into “{{into}}”",
+-    "merge_do_many": "Merge {{count}} atoms into “{{into}}”",
+-    "merge_do_other": "Merge {{count}} atoms into “{{into}}”",
+-    "merged_one": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atom moved.",
+-    "merged_few": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atoms moved.",
+-    "merged_many": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atoms moved.",
+-    "merged_other": "The crystal “{{from}}” is merged into “{{into}}”: {{count}} atoms moved.",
+-    "move_one_title": "Move to a crystal",
+-    "move_title_one": "Move {{count}} record to a crystal",
+-    "move_title_few": "Move {{count}} records to a crystal",
+-    "move_title_many": "Move {{count}} records to a crystal",
+-    "move_title_other": "Move {{count}} records to a crystal",
+-    "move_one_text": "“{{label}}” is in the crystal “{{crystal}}” now. Its links stay.",
+-    "move_one_links": "The record keeps its links.",
+-    "move_same": "They are in the crystal “{{crystal}}” now.",
+-    "move_where": "They are {{where}} now: {{groups}}.",
+-    "in_crystals_2": "in two crystals",
+-    "in_crystals_3": "in three crystals",
+-    "in_crystals_4": "in four crystals",
+-    "in_crystals_5": "in {{count}} crystals",
+-    "move_group_first_one": "{{count}} record in “{{name}}”",
+-    "move_group_first_few": "{{count}} records in “{{name}}”",
+-    "move_group_first_many": "{{count}} records in “{{name}}”",
+-    "move_group_first_other": "{{count}} records in “{{name}}”",
+-    "move_group": "{{count}} in “{{name}}”",
+-    "move_note": "Records already in the chosen crystal stay where they are.",
+-    "move_do_single": "Move",
+-    "move_do_one": "Move {{count}} record",
+-    "move_do_few": "Move {{count}} records",
+-    "move_do_many": "Move {{count}} records",
+-    "move_do_other": "Move {{count}} records",
+-    "moved_one": "Record moved to “{{to}}”",
+-    "moved_many_one": "{{count}} record moved to “{{to}}”",
+-    "moved_many_few": "{{count}} records moved to “{{to}}”",
+-    "moved_many_many": "{{count}} records moved to “{{to}}”",
+-    "moved_many_other": "{{count}} records moved to “{{to}}”",
+-    "move_menu": "Move to a crystal"
+-  },
+-  "migrate": {
+-    "entry": "Move from Obsidian",
+-    "title": "Moving from Obsidian",
+-    "back": "Back",
+-    "step_source": "Step 1 of 3 · Source",
+-    "step_preview": "Step 2 of 3 · Preview",
+-    "step_run": "Step 3 of 3 · Import",
+-    "state_done": "Done",
+-    "state_stopped": "Stopped",
+-    "state_failed": "Error",
+-    "intro": "Point to an Obsidian vault. amemo first shows what it takes and what it cannot carry, and only then makes a new crystal. Nothing changes in the Obsidian vault itself.",
+-    "folder": "A folder on this computer",
+-    "folder_hint": "The amemo service reads the vault folder by its path.",
+-    "folder_placeholder": "/home/…/Obsidian/Vault",
+-    "folder_pick": "Choose folder",
+-    "zip": ".zip archive",
+-    "zip_hint": "When the vault is on another computer: pack the folder and upload the archive.",
+-    "zip_pick": "Choose file",
+-    "zip_upload": "Upload a .zip archive",
+-    "skipped": "The .obsidian, .trash and .git folders are skipped.",
+-    "change": "Change",
+-    "taken": "Will be moved",
+-    "not_taken": "Not moved",
+-    "attention": "Please note",
+-    "notes": "Notes",
+-    "folders": "Folders",
+-    "tags": "Tags",
+-    "links": "Links between notes",
+-    "links_short": "Links",
+-    "files": "Attachments",
+-    "of": "{{done}} of {{total}}",
+-    "of_hint": "of {{total}}",
+-    "unused_one": "{{count}} used by no note",
+-    "unused_few": "{{count}} used by no note",
+-    "unused_many": "{{count}} used by no note",
+-    "unused_other": "{{count}} used by no note",
+-    "kind_dataview": "Dataview queries",
+-    "kind_templater": "Templater templates",
+-    "kind_canvas": ".canvas boards",
+-    "kind_base": ".base databases",
+-    "kind_block_ref": "Block references",
+-    "kind_settings": "Obsidian settings",
+-    "kind_other": "{{kind}}",
+-    "rejected_warn_one": "{{count}} note will not pass the check and stays in Obsidian",
+-    "rejected_warn_few": "{{count}} notes will not pass the check and stay in Obsidian",
+-    "rejected_warn_many": "{{count}} notes will not pass the check and stay in Obsidian",
+-    "rejected_warn_other": "{{count}} notes will not pass the check and stay in Obsidian",
+-    "dangling_warn_one": "{{count}} link leads nowhere and stays text",
+-    "dangling_warn_few": "{{count}} links lead nowhere and stay text",
+-    "dangling_warn_many": "{{count}} links lead nowhere and stay text",
+-    "dangling_warn_other": "{{count}} links lead nowhere and stay text",
+-    "dangling_example": "{{text}} in “{{path}}”",
+-    "show_all_one": "Show all {{count}}",
+-    "show_all_few": "Show all {{count}}",
+-    "show_all_many": "Show all {{count}}",
+-    "show_all_other": "Show all {{count}}",
+-    "show_less": "Show less",
+-    "name": "Name of the new crystal",
+-    "name_hint": "The name comes from the folder. It shows in the switcher and in the label of each record; you can change it later.",
+-    "start_one": "Move {{count}} note",
+-    "start_few": "Move {{count}} notes",
+-    "start_many": "Move {{count}} notes",
+-    "start_other": "Move {{count}} notes",
+-    "empty": "This folder has no Markdown notes",
+-    "empty_zip": "This archive has no Markdown notes",
+-    "empty_text_one": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other file.",
+-    "empty_text_few": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other files.",
+-    "empty_text_many": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other files.",
+-    "empty_text_other": "This does not look like a vault: an Obsidian vault holds .md files and an .obsidian folder. Found: 0 notes, {{count}} other files.",
+-    "other_folder": "Choose another folder",
+-    "failed": "It did not work",
+-    "running": "Moving into the crystal “{{crystal}}”",
+-    "order": "Order",
+-    "phase_files": "Attachments",
+-    "phase_notes": "Notes",
+-    "phase_links": "Links",
+-    "phase_done": "done",
+-    "phase_now": "in progress",
+-    "phase_later": "later",
+-    "background": "The import runs in the background: you can close the settings and keep working. If you stop it or it breaks off, a new run into the same crystal continues where it stopped.",
+-    "close": "Close and continue in the background",
+-    "stop": "Stop",
+-    "stopped": "Moving into “{{crystal}}” stopped",
+-    "failed_in": "Moving into “{{crystal}}” failed",
+-    "resume_hint": "What was written is already in the crystal “{{crystal}}”. A new run into the same crystal continues where it stopped; moved notes are not doubled.",
+-    "resume": "Continue moving",
+-    "to_crystals": "Back to crystals",
+-    "created": "The crystal “{{crystal}}” is made",
+-    "as_text_one": "{{count}} stayed text",
+-    "as_text_few": "{{count}} stayed text",
+-    "as_text_many": "{{count}} stayed text",
+-    "as_text_other": "{{count}} stayed text",
+-    "open": "Open the crystal “{{crystal}}”",
+-    "rejected_one": "{{count}} note not accepted",
+-    "rejected_few": "{{count}} notes not accepted",
+-    "rejected_many": "{{count}} notes not accepted",
+-    "rejected_other": "{{count}} notes not accepted",
+-    "rejected_intro": "These notes stayed in Obsidian. Fix them there and run the move again with the same folder: notes already moved are not doubled.",
+-    "copy": "Copy the list",
+-    "copied": "List copied",
+-    "copy_failed": "Could not copy",
+-    "to_result": "Back to the result",
+-    "chosen_hint": "The crystal “{{crystal}}” is already chosen in the switcher. Later you can merge it into the main one in the section “Crystals”."
 +  "join": {
 +    "title": "Join a team crystal",
 +    "why": "You were invited to a team crystal. Enter the name others will see; this browser gets its own sign-in.",
@@ -4450,7 +5314,12 @@ volumes:
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
-	reverse_proxy amemo:8767
+	# служба читает адрес клиента только из X-Forwarded-For, который Caddy ставит сам (входящий заголовок клиента он
+	# не доверяет); заголовки Forwarded и X-Real-IP клиента дальше не передаются, чтобы никто не начал им верить
+	reverse_proxy amemo:8767 {
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
 }
 ```
 
@@ -4458,21 +5327,26 @@ volumes:
 # Settings of the team server (docker-compose.team.yml). Copy to .env.team and fill in; keep it out of git.
 # The domain must point at this machine (DNS A/AAAA record); Caddy gets the certificate for it.
 AMEMO_DOMAIN=team.example.org
-# Password of the PostgreSQL role amemo; set once before the first start.
-AMEMO_PG_PASSWORD=change-me
+# Password of the PostgreSQL role amemo, set once before the first start. Empty here on purpose: compose refuses
+# to start until it is set, and the service refuses sample values. Make one with: openssl rand -hex 24
+AMEMO_PG_PASSWORD=
 ```
 
 ```diff
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index 9292f5f..18608eb 100644
+index 9292f5f..b5bf110 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -83,6 +83,8 @@ jobs:
+@@ -83,6 +83,12 @@ jobs:
      steps:
        - uses: actions/checkout@v4
        - run: docker compose config -q
-+      - name: team server compose (docker-compose.team.yml) is valid
-+        run: docker compose -f docker-compose.team.yml --env-file .env.team.example config -q
++      - name: team server compose (docker-compose.team.yml) is valid and refuses an unset database password
++        run: |
++          if docker compose -f docker-compose.team.yml --env-file .env.team.example config -q 2>/dev/null; then
++            echo "the sample .env.team must not start: AMEMO_PG_PASSWORD is empty on purpose"; exit 1
++          fi
++          AMEMO_PG_PASSWORD=ci-only-not-a-secret docker compose -f docker-compose.team.yml --env-file .env.team.example config -q
        - run: docker build --target web -t amemo-web:ci .
        - name: amemo-web in the web image
          run: |
@@ -4515,7 +5389,7 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 ```sh
 git clone https://github.com/empty-complete/amemo.git && cd amemo
 cp .env.team.example .env.team
-$EDITOR .env.team                       # AMEMO_DOMAIN and a long random AMEMO_PG_PASSWORD
+$EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (openssl rand -hex 24)
 docker compose -f docker-compose.team.yml --env-file .env.team build
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh -c "amemo init && amemo team init"
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
@@ -4532,9 +5406,25 @@ The service refuses to start on the network before team mode is on, and refuses 
 `X-Forwarded-For` only when the request comes from that address) and the `Host` and `Origin` checks follow
 `AMEMO_PUBLIC_URL`.
 
+The sample `.env.team.example` leaves `AMEMO_PG_PASSWORD` empty on purpose: compose refuses to start until it is
+set, and the service refuses to start in team mode on the network with a sample or default database password
+(`change-me`, `amemo`, `postgres`, `password`, `secret`).
+
 If an older amemo service used a tokens file (`AMEMO_TOKENS`), it is not read once team mode is on; the service says
-so in its log when it starts. A service that was already running when `amemo team init` ran answers `503
-team_restart` until it is restarted.
+so in its log when it starts. A service that was already running when `amemo team init` ran notices it within a
+second and then answers `503 team_restart` until it is restarted; in that second the old tokens still work.
+
+### Client addresses behind Docker
+
+Rate limits and the access log use the client address that Caddy puts into `X-Forwarded-For`; the service believes
+that header only from Caddy's address (`AMEMO_TRUSTED_PROXIES`). With Docker's default userland proxy, connections
+that reach the published ports over IPv6 (and some IPv4 setups) arrive at Caddy from the Docker bridge gateway, so
+every such client shares one address: one client's failed sign-ins then count against all of them (a valid token
+is never blocked, but refused joins and failed sign-ins are). After the first start, sign in with a wrong token once
+and check `amemo team log`: the `sign_in_refused` row must show your real address. If it shows `172.30.0.1` or
+another private address, set `"userland-proxy": false` (and enable IPv6 if the server has it) in
+`/etc/docker/daemon.json` and restart Docker. Caddy drops a client's own `Forwarded` and `X-Real-IP` headers; the
+service does not read them.
 
 ## First administrator
 
@@ -4542,8 +5432,11 @@ Open the link from `amemo team init` in a browser, or accept it from your own am
 the same person id as your other crystals:
 
 ```sh
-amemo remote add https://team.example.org <code>
+amemo remote add https://team.example.org          # asks for the code without echo; or: ... < code.txt
 ```
+
+Passing the code as an argument also works (`amemo remote add <address> <code>`), but then it lands in the shell
+history and, while the command runs, in the process list that other local users can read.
 
 From the browser you enter a name; the server issues a person id and shows it. Run
 `amemo identity adopt <id>` in your own amemo later to use the same id there.
@@ -4563,8 +5456,12 @@ docker compose -f docker-compose.team.yml exec amemo amemo team log
 
 - An invitation code is 256 random bits, is shown once, works once and expires (7 days by default, at most 30).
   Only its SHA-256 hash is stored.
-- A wrong, unknown, expired or used code gets the same answer. Join attempts and failed sign-ins are limited per
-  client address (`429` with `Retry-After`).
+- A wrong, unknown, expired or used code gets the same answer. Refused joins (10 per 10 minutes) and failed sign-ins
+  (10 per 5 minutes) are limited per client address, IPv6 per /64 (`429` with `Retry-After`); successful joins and
+  valid tokens are never limited.
+- An invitation works only while its creator may still issue it: removing a member, or demoting an administrator,
+  expires the unused invitations they created (a demoted administrator keeps invitations of their own devices), and
+  each join checks the creator again.
 - A person id that is already known in this crystal cannot join with an ordinary invitation. **A second device of a
   member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
   (`POST /api/v1/team/invitations` with `{"member": "<their uid>"}`), or an administrator creates one for a member
@@ -4578,9 +5475,27 @@ Each device gets its own token (`amt_…`, 256 random bits, shown once; only its
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,
 removal and role changes apply to the next request: tokens are checked against the database on every request.
 
-A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model).
-Their batches record both the model and the member, and stay drafts until a person reviews them. A reader's token
-cannot write through HTTP or MCP.
+A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model;
+without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
+both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
+and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. Two members
+whose agents send the same explicit name (for example `model:claude`) share that agent's task and review claims.
+
+Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
+including by moving a record into a path that does not exist yet.
+
+### What the roles do not protect against
+
+- The token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as the
+  person: its writes are then not drafts, and with an administrator's token it reaches administrator routes. Give
+  agents a token only on a device you trust with your own access.
+- An administrator can create a device invitation for any member and join as that member. This is the recovery path
+  for a member who lost every device; it is written to the access log and shows in the member's own device list,
+  but the member is not notified.
+- Members write to every record. Besides reverting their own batches, a member can edit another member's record or
+  queue it for review and refute it; the history keeps every step.
+- The person id is not secret. A newcomer can claim the id of a person who is not yet in this crystal: there is no
+  proof of possession, and the first to join with an id holds it here.
 
 ## Backups
 
@@ -4595,9 +5510,14 @@ invitations, device tokens as SHA-256 hashes only, the access log).
 
 **Restoring a backup revokes every device token and expires every unused invitation.** A copy holds the token
 hashes of its moment, so a token revoked after the copy was made (a lost laptop, a removed member) would otherwise
-come back. Members and roles stay. After a restore, create a device invitation for each member on the server
-(`amemo team invite --member <uid>`), or an administrator invitation (`amemo team invite --role admin`) if needed,
-and send them out again.
+come back.
+
+**Members and roles come back as they were when the copy was made**, and the access log of the time after the copy
+is gone. A member removed or an administrator demoted after the copy is active again. `amemo backup restore` prints
+the members with their roles and the time of the copy: compare them with your own records, run `amemo team remove`
+or `amemo team role` for anyone removed or demoted since, and only then create a device invitation for each member
+(`amemo team invite --member <uid>`), or an administrator invitation (`amemo team invite --role admin`), and send them
+out again.
 
 ## Updating
 
@@ -4619,10 +5539,62 @@ The service applies database migrations when it starts. The image does not updat
 - **The access log** (`access_log` table; `amemo team log`, `GET /api/v1/team/log` for administrators): team init,
   invitations created and deleted (with role or member, never the code), joins and refused joins with the client
   address, token revocations, role changes, removals, refused sign-ins with the client address and the route. Rows
-  are only added, never changed or deleted.
+  are never changed. Refusals are summarised: at most one row per client address (IPv6 per /64) and action in ten
+  minutes, and at most ten refusal rows a minute in all; each row carries how many refusals were only counted
+  before it (`suppressed_before`). Refusal rows older than 30 days, or beyond the newest 20 000, are deleted by the
+  service; rows about joins, invitations, tokens, roles and removals are never deleted.
 - **Caddy** keeps no access log (no `log` directive in `deploy/team/Caddyfile`); it logs certificate events.
 - **The query log** (`AMEMO_QUERY_LOG`, on by default) records explicit searches: the query text without private
   spans, the agent, counts and timing.
 ````
 
 - [ ] **Step 3: Коммит и CI.** `docs(team): add the team server deployment with Caddy`.
+
+---
+
+## После независимой рецензии безопасности (14 декабря 2026 года)
+
+Рецензия PR #172 нашла 1 высокую, 3 средние и 8 низких находок и 14 правил без падающего теста. Каждая находка
+сверена с кодом и исправлена новыми коммитами (без переписывания истории).
+
+| Находка | Что сделано | Тест |
+|---|---|---|
+| H1 приглашения исключённого или пониженного администратора действуют | `team._expire_issued` при исключении и понижении, `team._issuer_may` при использовании | `test_team.py::test_invitations_of_a_removed_or_demoted_admin_stop_working`, `::test_join_rechecks_the_issuer_even_when_the_invitation_was_not_expired` |
+| M1 `model:amemo-…` в `X-Amemo-Agent` — пакет без человека | `access.team_model` на HTTP и `/mcp`: 400 `bad_agent` | `test_team_service.py::test_a_member_cannot_speak_as_the_program_or_another_default_model` |
+| M2 порог входа блокирует верный токен | сначала токен, порог — только для неверного; IPv6 — /64 | `::test_failed_sign_ins_do_not_lock_out_a_valid_token`, `::test_limits_key_on_the_forwarded_client_behind_the_trusted_proxy`, `::test_limit_key_groups_ipv6_by_64` |
+| M3 журнал отказов растёт без предела | `access.RefusalBook`, миграция 0034, `team.prune_refusals` в уборке службы | `::test_refusals_from_many_addresses_write_a_bounded_number_of_rows`, `::test_refusal_book_counts_what_it_does_not_write`, `::test_old_refusal_rows_are_pruned_but_never_joins_or_roles`, `test_db.py::test_only_refusal_rows_of_the_access_log_are_deleted` |
+| L1 участник создаёт папку переносом | `api.record_folder`/`records_folder(may_create=)`, `access.may_create_folders` | `test_team_service.py::test_a_member_does_not_create_folders_by_moving` |
+| L2 `amemo remote` уносит токен по переадресации | без переадресаций, `add_unredirected_header` | `test_team_cli.py::test_remote_does_not_follow_a_redirect_with_the_token` |
+| L3 одна модель по умолчанию у всех участников | `model:member.<имя>`, пространство закрыто для заголовка | `test_team_service.py::test_default_models_of_two_members_differ_and_keep_their_person` |
+| L4 порог приглашений считает удачные входы; перебор `identity_taken` | считаются только отказы, `identity_taken` тоже | `::test_join_refusals_are_limited_per_address_and_successes_are_not` |
+| L5 восстановление возвращает исключённых | отчёт восстановления: состав, роли, время копии; CLI предупреждает; документ | `test_team_backup.py` (поле `team`) |
+| L6 файл токенов работает 5 с после init | сверка на первом запросе и раз в секунду; остаток — в документе | `test_team_service.py::test_tokens_file_service_asks_for_a_restart_after_team_init` |
+| L7 код приглашения в аргументах | `amemo remote add АДРЕС` читает код со стандартного ввода или без эха | `test_team_cli.py::test_amemo_remote_add_list_remove` (код со stdin), `::test_amemo_remote_add_needs_a_code_on_stdin_when_none_is_given` |
+| L8 пароль базы из образца, заголовки прокси | пустой пароль в образце (compose не стартует), служба отвергает образцовые пароли, Caddy убирает `Forwarded`/`X-Real-IP`; остальное — в документе | `test_team_settings.py::test_team_mode_refuses_a_sample_database_password_on_the_network`, шаг CI «compose refuses an unset database password» |
+
+Правила без падающего теста (список рецензии) — теперь с тестом:
+
+1. Приглашения исключённого или пониженного администратора — H1 выше.
+2. `model:amemo-*` через `X-Amemo-Agent` на HTTP и `/mcp` — M1 выше.
+3. Проверка `X-Amemo-Agent` на `/mcp` в режиме команды (`person:…` — 400) — тот же тест M1 (параметр `person:boss`).
+4. `person=True` для модели: `POST /team/invitations`, `GET`/`DELETE /team/tokens`, отмена пакета — `::test_person_only_routes_refuse_a_model`.
+5. Верный токен не блокируется чужими отказами — M2 выше.
+6. Отзыв и исключение действуют на открытую сессию MCP — `::test_revocation_closes_an_open_mcp_session`.
+7. Два одновременных входа одним кодом — `test_team.py::test_two_connections_cannot_use_one_code_twice`.
+8. Порог по адресу клиента за доверенным прокси — `::test_limits_key_on_the_forwarded_client_behind_the_trusted_proxy`.
+9. Слэш на конце, HEAD, OPTIONS, закодированный путь — `::test_path_variants_still_need_the_role`.
+10. Участник не создаёт папку переносом — L1 выше.
+11. Без строки `meta.team` служба на 0.0.0.0 без `--no-auth` не стартует — `test_team_settings.py::test_service_without_team_mode_refuses_the_network_without_tokens`.
+12. `amemo remote` не следует переадресации с токеном — L2 выше.
+13. Участник не видит и не удаляет приглашения — `::test_a_member_neither_sees_nor_deletes_invitations`.
+14. Страница приглашения убирает код из адреса и истории — `web/src/features/team/JoinPage.test.tsx` (vitest) и сцена ui-review `18-join`.
+
+Чего CI не проверяет: адрес клиента за Docker с userland-proxy и IPv6 на настоящем VPS (M2 — проверка оператора по
+`amemo team log`, описана в `docs/team-server.md`); то, что Caddy действительно убирает `Forwarded` и `X-Real-IP`
+(L8 — в CI только `docker compose config`, Caddy не запускается); перебор с многих адресов против порога в памяти
+одного процесса.
+
+Замечания рецензии «так задумано» (захват личности участника администратором через приглашение устройства, модель без
+`X-Amemo-Agent` — это человек, участник может отменить чужую работу через проверку, `uid` без доказательства
+владения) кодом не меняются; они описаны в `docs/team-server.md`, раздел «What the roles do not protect against».
+
