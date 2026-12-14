@@ -55,7 +55,8 @@ export function ProviderMark({
           )}
         </>
       ) : (
-        <Icon name="agent" size={size === 20 ? 12 : 20} />
+        // тот же кадр, что у antigravity.svg: знак агента заполняет плитку, как рисунки провайдеров
+        <Icon name="agent" size={size === 20 ? 12 : 20} viewBox="2 1.8 12 12" strokeWidth={1.2} />
       )}
     </span>
   );
