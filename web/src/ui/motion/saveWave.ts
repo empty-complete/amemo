@@ -50,8 +50,16 @@ export function playSaveWave(root: HTMLElement, content: HTMLElement, from: DOMR
         if (done) return;
         done = true;
         clearTimeout(guard);
-        // let the last frame land before the canvas goes
-        requestAnimationFrame(() => wave.destroy());
+        // let the last frame land before the canvas goes; whatever the library does, its canvas is released
+        const release = () => {
+          try {
+            wave.destroy();
+          } catch {
+            // nothing to do: the canvas is removed below
+          }
+          for (const canvas of root.querySelectorAll(":scope > canvas[data-dw-skip]")) canvas.remove();
+        };
+        window.setTimeout(release, 34);
         if (running === handle) running = null;
       };
       const handle: Controller = { destroy: end };

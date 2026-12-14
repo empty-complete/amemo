@@ -86,7 +86,7 @@ export function drawFrame(
 
   if (!look.pull) {
     // «calm»: a plain level line either side of the ring, no bars, no pull
-    const half = (width / 2 - r * 1.25) * (0.15 + 0.85 * Math.min(1, loud * 1.4));
+    const half = (width / 2 - r * 1.25 - 28) * (0.15 + 0.85 * Math.min(1, loud * 1.4)); // clear of the card's edges
     ctx.globalAlpha = 0.5;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
