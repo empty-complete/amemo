@@ -212,7 +212,7 @@ function Devices({
           {tokens.map((tk) => (
             <li key={tk.id} className="teamrow teamrow--sub">
               <span className="teamrow__main">
-                <Icon name="code" />
+                <Icon name="device" />
                 <span className="teamrow__name">{tk.device}</span>
                 <span className="teamrow__meta">
                   {tk.last_used_at ? (

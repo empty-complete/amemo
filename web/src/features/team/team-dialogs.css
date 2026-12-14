@@ -401,3 +401,9 @@
     padding: var(--s-2xs) 0;
   }
 }
+
+/* a choice that does not apply here: dimmed; the sentence under it says why */
+.teamdlg .crymove__opt[data-disabled] {
+  color: var(--muted);
+  cursor: default;
+}

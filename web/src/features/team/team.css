@@ -91,7 +91,7 @@
 .recsync {
   display: grid;
   gap: var(--s-2xs);
-  margin: var(--s-xs) 0;
+  margin: var(--s-xs) 0 var(--s-md);
   padding: var(--s-xs) var(--s-sm);
   border-radius: var(--radius);
   background: var(--surface-secondary);
@@ -135,5 +135,15 @@
 @media (max-width: 40rem) {
   .teamrow__do {
     padding-left: 0;
+  }
+  /* a narrow row: the count of records not sent takes its own line, the icons stay inside the row */
+  [data-team-crystal] .cryrow__acts {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  [data-team-crystal] .teamrow__unsent {
+    flex-basis: 100%;
+    text-align: right;
   }
 }

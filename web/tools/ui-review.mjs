@@ -1737,6 +1737,8 @@ const scenes = {
       .getByRole("button", { name: t("team.section.invite"), exact: true })
       .click();
     await page.locator(".teammade").first().waitFor();
+    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
     await shot(page, "46-team-invite-made");
     await page
       .locator(".teamsec")

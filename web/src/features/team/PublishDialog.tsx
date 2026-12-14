@@ -152,16 +152,31 @@ export function PublishDialog({
                 onChange={(v) => setMode(v as Mode)}
               >
                 <Radio value="only" className="crymove__opt" isDisabled>
-                  <span className="crymove__name">{t("team.publish.only")}</span>
+                  {({ isSelected }) => (
+                    <>
+                      <span className="crymove__name">{t("team.publish.only")}</span>
+                      {isSelected && <Icon name="check" />}
+                    </>
+                  )}
                 </Radio>
                 <p className="teamdlg__note teamdlg__inset">{t("team.publish.only_off")}</p>
                 <Radio value="chain" className="crymove__opt" isDisabled={person}>
-                  <span className="crymove__name">
-                    {t("team.publish.chain")} ({refs.length + chain.length})
-                  </span>
+                  {({ isSelected }) => (
+                    <>
+                      <span className="crymove__name">
+                        {t("team.publish.chain")} ({refs.length + chain.length})
+                      </span>
+                      {isSelected && <Icon name="check" />}
+                    </>
+                  )}
                 </Radio>
                 <Radio value="hand" className="crymove__opt">
-                  <span className="crymove__name">{t("team.publish.hand")}</span>
+                  {({ isSelected }) => (
+                    <>
+                      <span className="crymove__name">{t("team.publish.hand")}</span>
+                      {isSelected && <Icon name="check" />}
+                    </>
+                  )}
                 </Radio>
               </RadioGroup>
               <ul className="teampub__chain" aria-label={t("team.publish.chain")}>
