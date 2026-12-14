@@ -1431,6 +1431,41 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
+def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
+    """KindsList кристалла: разрешённые и личные виды (team_kinds.view). У подключённой копии — список, пришедший с
+    синхронизацией. Права — у маршрута (на сервере команды — администратор)."""
+    from . import team_kinds
+
+    crystal = _crystal(conn, crystal_id)
+    if crystal is None:
+        raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
+    return team_kinds.view(conn, crystal)
+
+
+def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str) -> dict:
+    """Задать разрешённые и личные виды кристалла (только человек; на сервере команды — администратор, его таблица
+    прав). У подключённой копии список меняет сервер: запрос уходит туда от владельца токена, копия берёт ответ сразу
+    (обмен принесёт то же). personal всегда содержит личные виды по умолчанию."""
+    from . import sync, team_kinds
+
+    _person_crystals(agent, "chooses the kinds of a crystal")
+    crystal = _crystal(conn, crystal_id)
+    if crystal is None:
+        raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
+    crystals.require_active(conn, crystal)
+    remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
+        else None
+    if remote is not None:
+        body = {"allowed": allowed, **({"personal": personal} if personal is not None else {})}
+        result = sync.forward(conn, remote, "PUT", f"/api/v1/crystals/{crystal}/kinds", body, agent=agent)
+        team_kinds.from_state(conn, crystal, result)
+        return team_kinds.view(conn, crystal)
+    try:
+        return team_kinds.store(conn, crystal, allowed, personal, agent=agent)
+    except team_kinds.KindsError as e:
+        raise BadRequest(str(e)) from None
+
+
 def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:
     """Crystal: новый кристалл; имя занято — CrystalError exists (409)."""
     _person_crystals(agent, "creates crystals")

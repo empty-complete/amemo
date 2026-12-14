@@ -1,10 +1,11 @@
 """Виды командного кристалла (план 2026-12-14-amemo-team-work, решения b–d и g): пакет team и шаблон отклонения,
 разрешённые и личные виды, вывод исходной записи из оборота принятым отклонением."""
+import json
 import uuid
 
 import pytest
 
-from amemo import api, db, packs, review, team_kinds
+from amemo import api, db, packs, review, sync, team_kinds
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -215,3 +216,51 @@ def test_a_document_is_not_superseded(kb, store, docs):
     document = ref(write(kb, store, docs, node()))
     write(kb, store, docs, deviation(document), links=supersedes(document))
     assert status(kb, document) != "superseded"
+
+
+# --- маршруты видов: только администратор; участник — через сервер ---
+
+def test_only_an_administrator_reads_and_sets_the_kinds(server_, world, kb):
+    from test_team_service import auth
+    client = server_()
+    crystal = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    url = f"{V1}/crystals/{crystal}/kinds"
+    body = {"allowed": ["decision", "deviation", "question", "note", "project"], "personal": []}
+    for role in ("member", "reader"):
+        assert client.get(url, headers=auth(world, role)).status_code == 403
+        assert client.put(url, json=body, headers=auth(world, role)).status_code == 403
+    model = auth(world, "admin", **{"X-Amemo-Agent": "model:helper"})
+    assert client.put(url, json=body, headers=model).status_code == 403
+    done = client.put(url, json=body, headers=auth(world, "admin"))
+    assert done.status_code == 200 and done.json()["allowed"] == body["allowed"]
+    assert done.json()["personal"] == ["person"] and done.json()["stored"] is True
+    assert client.get(url, headers=auth(world, "admin")).json()["allowed"] == body["allowed"]
+    wrong = client.put(url, json={"allowed": ["nonsense"]}, headers=auth(world, "admin"))
+    assert wrong.status_code == 400
+    state = client.get(f"{V1}/sync/state", headers=auth(world, "reader")).json()
+    assert state["format"] == "amem.sync/1" and state["kinds"]["allowed"] == body["allowed"]
+
+
+def test_a_member_device_cannot_change_the_kinds_of_the_team_crystal(two):
+    a = two["a"]
+    with pytest.raises(sync.SyncError) as e:
+        api.crystal_kinds_set(a.conn, a.crystal, allowed=["note"], agent=a.agent)
+    assert e.value.status == 403
+    assert api.crystal_kinds(a.conn, a.crystal)["allowed"] != ["note"]
+
+
+def test_an_older_client_ignores_the_kinds_field(two):
+    """Прежний клиент читает из /sync/state только format, base и role: лишнее поле его обмен не ломает (здесь —
+    сервер без поля: у копии остаётся прежний список, обмен идёт)."""
+    a = two["a"]
+    before = api.crystal_kinds(a.conn, a.crystal)["allowed"]
+
+    def without_kinds(method, path, answer):
+        if path.endswith("/sync/state"):
+            body = answer.json()
+            body.pop("kinds", None)
+            return sync.Answer(answer.status, json.dumps(body).encode(), answer.content_type)
+        return answer
+    a.transport.rewrite = without_kinds
+    a.exchange()
+    assert api.crystal_kinds(a.conn, a.crystal)["allowed"] == before
