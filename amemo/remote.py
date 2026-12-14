@@ -4,7 +4,9 @@
 add — принять приглашение сервера (POST /api/v1/join) с uid и именем человека этой базы (amemo.identity) и
 названием устройства; токен сервера сохраняется в локальной базе открытым текстом, как ключи Катализа (спорное
 решение 5), и в резервную копию не попадает (backup.NO_DATA). Код и токен уходят только по https (адрес loopback —
-исключение для проверки на своей машине); в ошибках и выводе их нет. list — записи без токенов; check — роль и
+исключение для проверки на своей машине), переадресации не выполняются вовсе (3xx — ошибка); в ошибках и выводе
+их нет. Код можно не писать в командной строке (история оболочки, /proc/<pid>/cmdline): amemo remote add АДРЕС
+читает его со стандартного ввода или спрашивает, не показывая. list — записи без токенов; check — роль и
 состояние по GET /api/v1/session. remove — отозвать токен этого устройства на сервере (если сервер отвечает) и
 забыть запись.
 """
@@ -23,6 +25,21 @@ from . import identity, settings, team
 from .ids import uuid7
 
 TIMEOUT = 15.0
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Переадресация не выполняется: ответ 3xx — ошибка. Иначе urllib унёс бы Authorization на чужой адрес или
+    на http (подменённый или ошибочно настроенный фронт сервера)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _open(request, timeout):
+    return _OPENER.open(request, timeout=timeout)
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 
 
@@ -57,11 +74,11 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
     headers = {"Accept": "application/json"}
     if data is not None:
         headers["Content-Type"] = "application/json"
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    if token:                                   # и без переадресаций: заголовок не переносится на новый адрес
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
-        with (opener or urllib.request.urlopen)(request, timeout=TIMEOUT) as response:
+        with (opener or _open)(request, timeout=TIMEOUT) as response:
             raw = response.read()
     except urllib.error.HTTPError as e:
         try:

@@ -93,14 +93,15 @@ def wire(server, monkeypatch):
             raise urllib.error.HTTPError(url, response.status_code, "refused", response.headers,
                                          io.BytesIO(response.content))
         return Answer(response.content)
-    monkeypatch.setattr(remote.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(remote, "_open", urlopen)
     return seen
 
 
-def test_amemo_remote_add_list_remove(run, kb, server, wire):
+def test_amemo_remote_add_list_remove(run, kb, server, wire, monkeypatch):
     _, srv, _ = server
     invitation = team.invite(srv, role="member")
-    code, out, err = run("remote", "add", SERVER, invitation["code"], "--device", "laptop", "--json")
+    monkeypatch.setattr("sys.stdin", io.StringIO(invitation["code"] + "\n"))      # код — не в аргументах
+    code, out, err = run("remote", "add", SERVER, "--device", "laptop", "--json")
     assert code == 0, err
     added = js(out)
     assert invitation["code"] not in out and "amt_" not in out             # ни кода, ни токена в выводе
@@ -136,3 +137,48 @@ def test_amemo_remote_wrong_code(run, kb, server, wire):
     code, _, err = run("remote", "add", SERVER, "wrong")
     assert code == 2 and "not valid" in err
     assert kb.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+def test_remote_does_not_follow_a_redirect_with_the_token():
+    """Переадресация (в том числе на другой адрес и на http) не выполняется, и токен туда не уходит."""
+    import http.server
+    import threading
+
+    seen = []
+
+    class Sink(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    sink = http.server.HTTPServer(("127.0.0.1", 0), Sink)
+
+    class Bounce(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{sink.server_port}/x")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+    bounce = http.server.HTTPServer(("127.0.0.1", 0), Bounce)
+    for server_ in (sink, bounce):
+        threading.Thread(target=server_.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(remote.RemoteError) as e:
+            remote._request("GET", f"http://127.0.0.1:{bounce.server_port}/api/v1/session", token="amt_secret")
+        assert e.value.status == 302 and "amt_secret" not in str(e.value)
+    finally:
+        sink.shutdown()
+        bounce.shutdown()
+    assert seen == []
+
+
+def test_amemo_remote_add_needs_a_code_on_stdin_when_none_is_given(run, kb, monkeypatch):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    code, _, err = run("remote", "add", "https://team.example.org")
+    assert code == 2 and "invitation code is required" in err
