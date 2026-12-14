@@ -1142,7 +1142,9 @@ def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = 
         pushed = push(conn, name, transport, store=store)
     except SyncError as e:
         pushed, failed = {"sent": 0}, e
-        if e.state in STOPPED or e.state == "offline":
+        # остановиться — только если обмен ждёт человека или связи нет совсем (запрос не ушёл); ответ 5xx, тайм-аут
+        # после отправки — сервер жив: получение идёт, ошибка отправки остаётся видна
+        if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
     pulled = pull(conn, name, transport, store=store)
     if failed is not None:
