@@ -773,10 +773,10 @@ def build(runtime: Runtime) -> MCPServer:
     # --- the keeper's memory (agents.memory): its own short notes, never an edit of the owner's records ---
 
     @server.tool(annotations=WRITE, description=(
-        "Save one short note of your own as Catalyst: a conclusion, an agreement with the owner or an "
-        "observation worth keeping. It becomes a new note authored by Catalyst and is your memory in later "
-        "passes; it never changes the owner's notes. Catalyst (linker) runs only; refused (keeper_writes_off) when "
-        "the owner turned it off."))
+        "Save one short note of your own as Catalyst: a conclusion from the owner's records, an agreement with the "
+        "owner or an observation about the owner's material, in the owner's language and plain words. Never about "
+        "tools, ids, offsets or your own mistakes (use amemo_keeper_lesson). At most 3 per pass. It never changes "
+        "the owner's notes. Catalyst (linker) runs only; refused (keeper_writes_off) when the owner turned it off."))
     async def amemo_keeper_note(
             text: Annotated[str, Field(description="the note, 1-1000 characters, in the owner's language")],
             ctx: Context,

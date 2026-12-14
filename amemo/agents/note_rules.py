@@ -1,0 +1,65 @@
+"""Правила заметок Каталиста (спецификация 2026-12-15-amemo-catalyst-review-design, раздел 3).
+
+Заметка — о знаниях владельца: вывод из его записей, договорённость с ним, наблюдение о его материале, обычными
+словами, одна мысль. Не о собственных ошибках, инструментах, вызовах, идентификаторах, форматах и смещениях: такие
+уроки идут в служебную память (agents.lessons). problems() — коды нарушений, служба проверяет их при записи
+(agents.memory.write) и при обходе — у заметок, записанных раньше (lessons.flag_existing). RULES — текст правил для
+агента, REFUSALS — английский текст отказа по коду; оба дословно проверяют тесты.
+
+placeholder() — причина связи-заглушка (раздел 4): меньше трёх слов или только слова вроде probe и test и числа.
+"""
+from __future__ import annotations
+
+import re
+
+LABEL_MAX = 80
+PER_PASS = 3
+_CHECKS = (
+    ("tool_name", re.compile(r"\bamemo_[a-z_]+", re.I)),
+    ("record_id", re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                             r"|\b(?:atm|ent|obj):[0-9a-z]", re.I)),
+    ("escape", re.compile(r"\\[ntr]")),
+    ("code", re.compile(r"`")),
+    ("about_tools", re.compile(r"\boffsets?\b|смещени|\btool calls?\b|вызов\w*\s+инструмент|\bpayload\b|\bschema\b"
+                               r"|\bjson\b", re.I)),
+)
+RULES = ("Notes rules. A note is about the owner's knowledge only: a conclusion from the owner's records, an "
+         "agreement with the owner, or an observation about the owner's material. Never about your own mistakes, "
+         "tools, calls, ids, formats or offsets. Write in the owner's language, in plain words, one thought per note. "
+         "Title: a statement or a topic, at most 80 characters. No tool names, no record ids (link records instead), "
+         "no \\n or \\t typed as text, no code or backticks. At most 3 notes per pass; none is a normal result. "
+         "Lessons about how tools work go to amemo_keeper_lesson.")
+REFUSALS = {
+    "tool_name": "the note names a tool (amemo_...)",
+    "record_id": "the note contains a record id; link the record instead",
+    "escape": "the note contains \\n or \\t typed as text; write plain lines",
+    "code": "the note contains code or backticks",
+    "about_tools": "the note is about tools, offsets or formats, not about the owner's knowledge",
+    "title_long": "the title is longer than 80 characters",
+}
+TAIL = " Notes are about the owner's knowledge; save lessons about tools with amemo_keeper_lesson."
+LIMIT = "Refused: at most 3 notes per pass; none is a normal result."
+
+PLACEHOLDER_WORDS = frozenset({"probe", "test", "testing", "dummy", "placeholder", "tbd", "todo", "foo", "xxx",
+                               "проба", "тест", "заглушка", "пробный"})
+PLACEHOLDER = ("Refused: the reason is a placeholder. Give one real sentence of at least three words about what one "
+               "thought gives the other; do not make probe or test calls, use dry_run.")
+
+
+def problems(text: str, title: str | None = None) -> list[str]:
+    """Коды нарушений заметки по порядку _CHECKS, затем title_long; пусто — заметка проходит."""
+    out = [code for code, rx in _CHECKS if rx.search(text or "") or (title and rx.search(title))]
+    if title is not None and len(title.strip()) > LABEL_MAX:
+        out.append("title_long")
+    return out
+
+
+def refusal(codes: list[str]) -> str:
+    """Английский текст отказа: причины одной строкой и куда девать урок."""
+    return "Refused: " + "; ".join(REFUSALS[c] for c in codes) + "." + TAIL
+
+
+def placeholder(reason: str | None) -> bool:
+    """Причина-заглушка: меньше трёх слов или только слова-заглушки и числа."""
+    words = re.findall(r"[^\W_]+", reason or "")
+    return len(words) < 3 or all(w.lower() in PLACEHOLDER_WORDS or w.isdigit() for w in words)

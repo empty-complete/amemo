@@ -68,6 +68,14 @@ class BadRequest(ValueError):
     """Параметр операции вне контракта: предел, перечисление, формат. У службы — 400 bad_request."""
 
 
+class Rejected(BadRequest):
+    """422 with a code: the input is well formed but breaks a content rule (note_rules, reason_placeholder, …)."""
+
+    def __init__(self, message: str, *, code: str):
+        super().__init__(message)
+        self.code = code
+
+
 class Conflict(Exception):
     """409 with a code: the request is valid, but the state of the base does not allow it now (cursor_stale, …)."""
 
@@ -1835,7 +1843,7 @@ def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title
         raise Forbidden("only Catalyst's own run saves Catalyst notes")
     from .agents import memory
 
-    return memory.write(conn, store, docs, text, title=title)
+    return memory.write(conn, store, docs, text, title=title, run_id=run.run_id)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---

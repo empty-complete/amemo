@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 
 from .. import api, authorship, lang, private
+from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
 LIMIT = 6                # notes in one context; the newest fill what the search leaves
@@ -72,9 +73,23 @@ def recall(conn, query: str | None = None, *, provider=None) -> list[dict]:
     return out[:LIMIT]
 
 
-def write(conn, store, docs, text, *, title=None) -> dict:
+def _written_in_pass(conn, run_id) -> int:
+    """Сколько заметок Каталист создал с начала запуска run_id (атомы с исходным автором KEEPER_AGENT)."""
+    row = conn.execute("SELECT started_at FROM maintenance_run WHERE id = %s", (run_id,)).fetchone()
+    if row is None:
+        return 0
+    return conn.execute(f"SELECT count(*) FROM atom a WHERE a.created_at >= %s "
+                        f"AND {authorship.origin_sql('atom', 'a.id')} = %s",
+                        (row[0], authorship.KEEPER_AGENT)).fetchone()[0]
+
+
+def write(conn, store, docs, text, *, title=None, run_id=None) -> dict:
     """Save one short note of the keeper as a new atom (kind note, author KEEPER_AGENT). Refused with
-    api.Conflict(keeper_writes_off) when the owner turned it off. Returns {ref, revision, label}."""
+    api.Conflict(keeper_writes_off) when the owner turned it off. Returns {ref, revision, label}.
+
+    Правила заметок (note_rules) проверяются здесь, при записи: нарушение — api.Rejected(note_rules) с английской
+    причиной, заметка не создаётся. run_id — запуск прохода, из которого пишет Каталист: за обход не больше
+    note_rules.PER_PASS заметок (api.Rejected(note_limit)); в чате предела нет — там заметку просит владелец."""
     if not allowed(conn):
         raise api.Conflict("the owner turned off Catalyst's own notes (Settings → Catalyst)", code=OFF)
     if not isinstance(text, str) or private.marked(text):
@@ -85,6 +100,11 @@ def write(conn, store, docs, text, *, title=None) -> dict:
     if title is not None and (not isinstance(title, str) or private.marked(title)
                               or not 0 < len(title.strip()) <= LABEL_MAX):
         raise api.BadRequest(f"title: 1-{LABEL_MAX} characters")
+    bad = note_rules.problems(text, title)
+    if bad:
+        raise api.Rejected(note_rules.refusal(bad), code="note_rules")
+    if run_id is not None and _written_in_pass(conn, run_id) >= note_rules.PER_PASS:
+        raise api.Rejected(note_rules.LIMIT, code="note_limit")
     label = (title or text.splitlines()[0]).strip()
     if len(label) > LABEL_MAX:
         label = label[:LABEL_MAX - 1].rstrip() + "…"
