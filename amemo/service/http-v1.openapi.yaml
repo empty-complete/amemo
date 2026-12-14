@@ -2685,7 +2685,7 @@ components:
         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
-        off: { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere" }
+        "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere" }
 
     TeamRole:
       type: string

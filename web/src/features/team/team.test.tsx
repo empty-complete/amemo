@@ -109,7 +109,7 @@ test("records not sent are counted on the row; partial offers to send lost revis
 
 test("exchange now from the menu; offline says why", async () => {
   const user = userEvent.setup();
-  connectTeam({ state: "pending", unsent: 1 });
+  connectTeam({ unsent: 1 });
   await renderWithApp(<CrystalsSection />);
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
@@ -454,7 +454,7 @@ test("a member who is not an administrator sees only their own devices and can a
   expect(await screen.findByText(ru.team.section.members_admin_only)).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Участники" })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Журнал доступа" })).not.toBeInTheDocument();
-  const mine = screen.getByRole("region", { name: "Мои устройства" });
+  const mine = await screen.findByRole("region", { name: "Мои устройства" });
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
   await user.click(within(mine).getByRole("button", { name: "Добавить устройство" }));

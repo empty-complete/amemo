@@ -1598,7 +1598,7 @@ const scenes = {
     await openStorage(page);
     await shot(page, "40-team-entry");
     await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog.waitFor();
     await shot(page, "40-team-connect-empty");
     await dialog.getByLabel(t("team.address")).fill("http://team.example.org");
@@ -1694,7 +1694,7 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
     await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
     await dialog.locator(".teampub__chain").waitFor();
     await shot(page, "44-team-publish-chain");
     await dialog.getByRole("radio", { name: t("team.publish.hand") }).click({ force: true });

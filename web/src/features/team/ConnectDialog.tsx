@@ -161,7 +161,6 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                   <span>{t("team.address")}</span>
                   <input
                     className="fld"
-                    type="url"
                     inputMode="url"
                     autoComplete="off"
                     spellCheck={false}
@@ -217,13 +216,18 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                       maxLength={80}
                       value={label}
                       disabled={seen.detached}
+                      aria-describedby={`${ids}-label`}
                       onChange={(e) => {
                         setFailure("");
                         setLabel(e.target.value);
                       }}
                     />
-                    <small className="teamdlg__note">{t("team.label_hint")}</small>
                   </label>
+                )}
+                {seen && !seen.connected && (
+                  <small id={`${ids}-label`} className="teamdlg__note">
+                    {t("team.label_hint")}
+                  </small>
                 )}
                 {failure && (
                   <p className="crymerge__error" role="alert">

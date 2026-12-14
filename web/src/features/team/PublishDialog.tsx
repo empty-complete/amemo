@@ -37,7 +37,9 @@ export function PublishDialog({
   const qc = useQueryClient();
   const ids = useId();
   const targets = publishTargets(useCrystalList());
-  const [into, setInto] = useState(targets[0]?.id ?? "");
+  const [picked, setInto] = useState("");
+  // the list of crystals may still be loading: the first team crystal until the person picks one
+  const into = picked || targets[0]?.id || "";
   const [mode, setMode] = useState<Mode | null>(null);
   const [hand, setHand] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
