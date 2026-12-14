@@ -725,6 +725,27 @@ const scenes = {
       sources: [],
       followups: [],
     };
+    // числа кристалла: ссылки, большая очередь проверки — два действия
+    const stats = {
+      ...long,
+      id: T(103),
+      task: "statistics",
+      created_at: at(0.8),
+      question: "Сколько у меня записей и связей?",
+      answer:
+        "Проверки ждут 896 пунктов, больше половины — черновики моделей. Откройте проверку или включите проверку другой моделью.",
+      sources: [],
+      statistics: {
+        atoms: 1155,
+        objects: 279,
+        links: 749,
+        review_open: 896,
+        pending_proposals: 7,
+        review_reasons: { semantic_doubt: 586, warning: 163 },
+        review_oldest_days: 34,
+      },
+      followups: [],
+    };
     // ответ о нескольких записях: записи — карточками, текст — только вывод
     const latest = {
       ...long,
@@ -759,7 +780,7 @@ const scenes = {
             json({ type: "about:blank", title: "x", status: 503, code: "timeout", detail: "timeout" }, 503),
           );
         }
-        return route.fulfill(json({ thread: threads[0] ?? null, turns: [short, long, latest] }));
+        return route.fulfill(json({ thread: threads[0] ?? null, turns: [short, long, stats, latest] }));
       },
     );
     const panel = page.locator("#agent-chat-panel .agent-chat");
@@ -832,6 +853,25 @@ const scenes = {
       await page.waitForTimeout(300);
       await shot(page, "14b-catalyst-actions", { actions: await box(panel.locator(".chat-actions").last()) });
     }
+    const counts = panel.locator(".keeper-counts").first();
+    await counts.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "14b-catalyst-stats", { counts: await box(counts) });
+    // запрошенный поиск связей: строка над полем, кнопка занята
+    const synthetic = JSON.parse(
+      readFileSync(join(here, "..", "src", "features", "maintenance", "synthetic.json"), "utf8"),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/maintenance"),
+      (route) => route.fulfill(json(synthetic.running)),
+    );
+    await page.reload();
+    await page.locator(".shell").waitFor();
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await panel.locator(".chat-passline").waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "14b-catalyst-pass", { line: await box(panel.locator(".chat-passline")) });
     await panel.getByRole("button", { name: t("chat.threads") }).click();
     await panel.locator(".chat-threads").waitFor();
     await shot(page, "14b-catalyst-chats");
