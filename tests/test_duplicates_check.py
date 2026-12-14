@@ -88,7 +88,8 @@ def test_person_is_never_refused(kb, store):
 
 
 def test_two_notes_with_one_title_are_not_duplicates(kb, store):
-    note = {"kind": "note", "label": {"ru": "Совещание 12.12"}, "body": {"ru": "Обсудили сроки."}, "basis": "author"}
+    note = {"kind": "note", "label": {"ru": "Совещание 12.12"}, "summary_plain": {"ru": "Сроки."},
+            "body": {"ru": "Обсудили сроки."}, "basis": "author"}
     submit(kb, store, PERSON, note)
     done = submit(kb, store, PERSON, {**note, "body": {"ru": "Обсудили бюджет."}})
     assert not [i for i in done["report"]["issues"] if i["code"] == "same_thing"]
@@ -98,7 +99,8 @@ def test_ordinary_note_does_not_look_for_names(kb, store, monkeypatch):
     def boom(*a, **kw):
         raise AssertionError("candidates for a kind that names nothing")
     monkeypatch.setattr(duplicates, "candidates", boom)
-    submit(kb, store, PERSON, {"kind": "note", "label": {"ru": "Мысль"}, "body": {"ru": "Текст."}, "basis": "author"})
+    submit(kb, store, PERSON, {"kind": "note", "label": {"ru": "Мысль"}, "summary_plain": {"ru": "Текст."},
+                              "body": {"ru": "Текст."}, "basis": "author"})
 
 
 def test_same_batch_twice_is_refused(kb, store):

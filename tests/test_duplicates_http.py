@@ -90,7 +90,7 @@ def test_team_member_model_does_not_merge(server_, world, kb):  # noqa: F811
     client = server_()
     a, b = _pair(kb)
     response = client.post(f"{V1}/merges", json={"survivor": f"atm:{a}", "retired": f"atm:{b}"},
-                           headers=auth(world, "member", **ORIGIN, **{"X-Amemo-Agent": "model:member.helper"}))
+                           headers=auth(world, "member", **ORIGIN, **{"X-Amemo-Agent": "model:claude"}))
     assert refused(response)
 
 

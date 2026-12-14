@@ -54,7 +54,8 @@ def test_new_reference_to_the_retired_key_points_at_the_survivor(kb, store):
     a, b = owner_pair(kb)
     merges.merge(kb, a, b, agent=PERSON)
     done = api.submit(kb, store, None, agent=MODEL, proposals=[{"target": "atom", "payload": {
-        "kind": "note", "label": {"ru": "Звонок"}, "body": {"ru": "Договорились о сроках."}, "basis": "assumed",
+        "kind": "note", "label": {"ru": "Звонок"}, "summary_plain": {"ru": "Сроки."},
+        "body": {"ru": "Договорились о сроках."}, "basis": "assumed",
         "about": ["atm:palchikovsky"]}}])
     rid = done["records"][0]["record_id"]
     body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
