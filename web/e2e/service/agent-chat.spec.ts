@@ -22,7 +22,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const ref = saved.records[0].ref;
   const bar = page.locator(".keeper-status");
   await expect(bar).toContainText("Агент не подключён");
-  await expect(bar.getByRole("button")).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /^Катализ: Агент не подключён/ })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Разделы" })
     .getByRole("button", { name: "Катализ", exact: true })

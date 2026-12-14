@@ -49,14 +49,29 @@ export function savedRun(): { id: string; picked: Picked } | null {
     return null;
   }
 }
+// the id of the run on this device, for the status bar (it shows the progress while the run goes)
+const runSubs = new Set<() => void>();
+let memory: string | null = null;
 const saveRun = (run: { id: string; picked: Picked } | null) => {
+  memory = run?.id ?? null;
   try {
     if (run) localStorage.setItem(KEY, JSON.stringify(run));
     else localStorage.removeItem(KEY);
   } catch {
     // without storage the run is found again only while this window is open
   }
+  for (const f of runSubs) f();
 };
+/** The migration run started on this device; null — none. */
+export const useSavedRunId = () =>
+  useSyncExternalStore(
+    (f) => {
+      runSubs.add(f);
+      return () => runSubs.delete(f);
+    },
+    () => savedRun()?.id ?? memory,
+    () => null,
+  );
 
 // whether the section shows the migration instead of the list (the import and export block steps aside)
 const subs = new Set<() => void>();

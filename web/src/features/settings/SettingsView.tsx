@@ -23,6 +23,7 @@ import { useMigrationOpen } from "../crystals/MigrationFlow";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
+import { usagePolling, useUsagePolling } from "../statusbar/usage";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
@@ -194,6 +195,13 @@ function About() {
       )}
     </>
   );
+}
+
+/** Чтение расхода лимитов провайдеров для строки состояния: на этом устройстве. */
+function UsagePolling() {
+  const { t } = useTranslation();
+  const on = useUsagePolling();
+  return <Switch label={t("statusbar.polling")} checked={on} onChange={(v) => usagePolling.set(v)} />;
 }
 
 function CoreToggle({ id }: { id: CorePlugin }) {
@@ -420,6 +428,12 @@ function useSections(onMine: () => void): Section[] {
           hint: `${t("keeper.agent")} ${t("keeper.independent")} ${t("keeper.background")}`,
           bare: true,
           render: () => <KeeperSettings />,
+        },
+        {
+          id: "usage",
+          label: t("statusbar.polling"),
+          hint: t("statusbar.polling_hint"),
+          render: () => <UsagePolling />,
         },
       ],
     },

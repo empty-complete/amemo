@@ -1164,6 +1164,209 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
+  // 39. строка состояния (как у Orca): Катализ, расход лимитов провайдеров, справа обмен кристалла команды, записи на
+  // проверке, обновление и перенос заметок. В CI клиентов и сервера команды нет: ответы служб подменяются по
+  // контракту. Замер: строка одной высоты, пустая и полная, и main над ней не сдвигается (layout-shift.json).
+  async "39-status-bar"(page) {
+    const json = (body, status = 200, type = "application/json") => ({
+      status,
+      contentType: type,
+      body: JSON.stringify(body),
+    });
+    const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
+    let mode = "empty";
+    const agents = (state) => ({
+      activity: { state, reason: null },
+      enabled: true,
+      paused: false,
+      independent_review: false,
+      agents: [
+        {
+          slot: "linker",
+          connected: true,
+          client: "claude-code",
+          model: "claude-opus-5-5",
+          source: "keeper",
+          available: true,
+          reason: null,
+        },
+      ],
+    });
+    const usage = {
+      providers: [
+        {
+          provider: "chatgpt",
+          name: "ChatGPT",
+          client: "codex",
+          state: "ok",
+          read_at: at(0),
+          windows: [
+            { kind: "week", percent: 44, resets_at: at(4 * 1440 + 13 * 60 + 1), minutes: 10080, scope: null },
+          ],
+        },
+        {
+          provider: "claude",
+          name: "Claude",
+          client: "claude-code",
+          state: "ok",
+          read_at: at(0),
+          windows: [
+            { kind: "session", percent: 2, resets_at: at(211), minutes: 300, scope: null },
+            { kind: "week", percent: 33, resets_at: at(6 * 1440 + 1), minutes: 10080, scope: null },
+            { kind: "model", percent: 33, resets_at: at(6 * 1440 + 1), minutes: null, scope: "Fable" },
+          ],
+        },
+      ],
+    };
+    const remote = (state, extra = {}) => ({
+      name: "team",
+      url: "https://team.example",
+      role: "member",
+      sync: true,
+      state,
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      synced_at: at(-5),
+      ...extra,
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) =>
+        mode === "error"
+          ? route.fulfill(
+              json(
+                { type: "about:blank", title: "Internal Server Error", status: 500, code: "internal" },
+                500,
+                "application/problem+json",
+              ),
+            )
+          : route.fulfill(json(agents(mode === "full" ? "organizing" : "idle"))),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/usage"),
+      (route) => route.fulfill(json(mode === "empty" ? { providers: [] } : usage)),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/crystals"),
+      async (route) => {
+        if (route.request().method() !== "GET" || mode === "empty") return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        const crystals = body.crystals.map((c, i) =>
+          i === 0
+            ? c
+            : {
+                ...c,
+                remote:
+                  mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4, synced_at: at(-1) }),
+              },
+        );
+        if (crystals.length < 2)
+          crystals.push({
+            id: "01938a4c-0000-7000-8000-0000000000c9",
+            name: "Метеостанция",
+            main: false,
+            atoms: 12,
+            created_at: at(-1440),
+            remote: mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4 }),
+          });
+        await route.fulfill({ response, json: { ...body, crystals } });
+      },
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/updates"),
+      async (route) => {
+        if (route.request().method() !== "GET" || mode === "empty") return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({
+          response,
+          json:
+            mode === "error"
+              ? { ...body, state: "failed", latest: null }
+              : { ...body, state: "available", latest: { version: "0.1.0a16", url: null } },
+        });
+      },
+    );
+    const RUN = "01938a4c-0000-7000-8000-0000000000f1";
+    await page.route(
+      (url) => url.pathname.endsWith(`/api/v1/migrations/${RUN}`),
+      (route) =>
+        route.fulfill(
+          json({
+            id: RUN,
+            source: "obsidian",
+            state: "running",
+            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Хранилище Obsidian" },
+            progress: { phase: "notes", done: 84, total: 212 },
+            started_at: at(-2),
+          }),
+        ),
+    );
+    const measure = () =>
+      page.evaluate(() => {
+        const r = (el) => el?.getBoundingClientRect();
+        const bar = r(document.querySelector(".keeper-status"));
+        const main = r(document.querySelector("main"));
+        return { barHeight: bar?.height, barTop: bar?.top, mainHeight: main?.height, mainWidth: main?.width };
+      });
+    const crop = async (name) => {
+      const b = await box(page.locator(".keeper-status"));
+      if (!b) throw new Error("нет строки состояния");
+      const file = `${name}-${theme}-${viewportName}.png`;
+      await page.screenshot({
+        path: join(out, file),
+        clip: { x: 0, y: b.y - 1, width: device.viewport.width, height: b.height + 2 },
+      });
+      counter++;
+      console.log(file);
+    };
+    await open(page, "/ui/");
+    await page.locator(".sbar__catalyst").waitFor();
+    const empty = await measure();
+    await shot(page, "39-status-bar-empty", { bar: empty });
+    await crop("39-status-bar-empty-crop");
+
+    mode = "full";
+    await page.addInitScript(
+      ([key, id]) => localStorage.setItem(key, JSON.stringify({ id, picked: { source: "obsidian" } })),
+      ["amemo.migration", RUN],
+    );
+    await open(page, "/ui/");
+    if (!phone) await page.locator(".sbar__usage").waitFor();
+    await page.locator(".sbar__right .sbar__item").first().waitFor();
+    await page.waitForTimeout(500);
+    const full = await measure();
+    sameWidth("39-status-bar", "bar height", empty.barHeight, full.barHeight);
+    sameWidth("39-status-bar", "main height", empty.mainHeight, full.mainHeight);
+    sameWidth("39-status-bar", "main width", empty.mainWidth, full.mainWidth);
+    layoutShift.push({ step: "39-status-bar", empty, full });
+    await shot(page, "39-status-bar-full", { bar: full });
+    await crop("39-status-bar-full-crop");
+    if (!phone) {
+      await page.locator(".sbar__usage .sbar__item").nth(1).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "39-status-bar-usage-tip", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    }
+    await page.locator(".sbar__catalyst").focus();
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(600);
+    await crop("39-status-bar-focus-crop");
+
+    mode = "error";
+    await open(page, "/ui/");
+    await page.locator('.sbar__catalyst[data-tone="danger"]').waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-status-bar-error", { bar: await measure() });
+    await crop("39-status-bar-error-crop");
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };

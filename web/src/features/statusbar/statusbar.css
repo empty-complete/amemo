@@ -1,0 +1,198 @@
+/* Строка состояния (StatusBar): одна строка постоянной высоты; пункт появился или ушёл — высота и содержимое выше
+   не сдвигаются. Плотность — как у Orca: мелкий текст, цифры одной ширины, значки 14 px. */
+.sbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  min-height: 1.875rem;
+  padding-inline: var(--s-sm);
+  border-block-start: 1px solid var(--separator);
+  background: var(--background);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sbar__left,
+.sbar__right,
+.sbar__usage {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+}
+.sbar__left {
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.sbar__right {
+  flex: 0 0 auto;
+}
+.sbar__usage {
+  margin-inline-start: var(--s-sm);
+}
+.sbar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 1.375rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-width: 0;
+}
+.sbar__item[data-hovered],
+.sbar__item[data-pressed] {
+  background: var(--surface-secondary, var(--default));
+  color: var(--foreground);
+}
+.sbar__item[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+}
+.sbar__item[data-disabled] {
+  cursor: default;
+}
+.sbar__item svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.sbar__item[data-tone="accent"] {
+  color: var(--accent);
+}
+.sbar__item[data-tone="danger"] {
+  color: var(--danger);
+}
+.sbar__catalyst {
+  padding-inline-start: 0.3rem;
+}
+.sbar__name {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.sbar__state,
+.sbar__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sbar__catalyst[data-tone] .sbar__state {
+  color: inherit;
+}
+.sbar__light {
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: var(--muted);
+  flex-shrink: 0;
+}
+.sbar__light:is([data-state="idle"]) {
+  background: var(--success, var(--muted));
+}
+.sbar__light:is(
+  [data-state="working"],
+  [data-state="searching"],
+  [data-state="organizing"],
+  [data-state="reviewing"],
+  [data-state="statistics"]
+) {
+  background: var(--accent);
+}
+.sbar__light:is([data-state="error"], [data-state="background_error"]) {
+  background: var(--danger);
+}
+.sbar__mark.provmark {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  background: transparent;
+}
+.sbar__mark.provmark .provmark__art {
+  width: 14px;
+  height: 14px;
+}
+.sbar__mark.provmark svg {
+  width: 14px;
+  height: 14px;
+}
+.sbar__used {
+  margin-inline-end: 0.15rem;
+}
+.sbar__meter {
+  position: relative;
+  display: inline-block;
+  width: 2.5rem;
+  height: 4px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--muted) 30%, transparent);
+}
+.sbar__meter > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--muted);
+}
+.sbar__meter[data-high] > span {
+  background: var(--warning, var(--danger));
+}
+.sbar__text[data-stale] {
+  opacity: 0.6;
+}
+.sbar__count {
+  color: var(--foreground);
+}
+.sbar__icon {
+  padding: 0 0.3rem;
+}
+.sbar__spin {
+  display: inline-grid;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sbar__spin[data-busy] svg {
+    animation: sbar-spin 1s linear infinite;
+  }
+}
+@keyframes sbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* на узком экране — только состояние Катализа и то, что требует внимания */
+@media (max-width: 60rem) {
+  .sbar {
+    padding-inline: var(--s-xs);
+  }
+  .sbar__model,
+  .sbar__usage,
+  .sbar__item:not([data-attention]) {
+    display: none;
+  }
+}
+/* цифра расхода в строке учётной записи (UsageFigure) */
+.usagefig {
+  display: inline-grid;
+  justify-items: end;
+  gap: 2px;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.usagefig__line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.usagefig__pct {
+  color: var(--foreground);
+}
