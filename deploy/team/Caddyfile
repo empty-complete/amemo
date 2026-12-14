@@ -15,5 +15,10 @@
 		Strict-Transport-Security "max-age=31536000"
 		-Server
 	}
-	reverse_proxy amemo:8767
+	# служба читает адрес клиента только из X-Forwarded-For, который Caddy ставит сам (входящий заголовок клиента он
+	# не доверяет); заголовки Forwarded и X-Real-IP клиента дальше не передаются, чтобы никто не начал им верить
+	reverse_proxy amemo:8767 {
+		header_up -Forwarded
+		header_up -X-Real-IP
+	}
 }

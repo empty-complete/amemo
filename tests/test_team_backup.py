@@ -20,6 +20,8 @@ def test_restore_revokes_device_tokens_and_expires_invitations(pgdb, tmp_path):
     dump = backup.create(src, tmp_path / "bk")
     report = backup.restore(dump["manifest"], dst)
     assert report["quiesced"]["access_token"] == 1 and report["quiesced"]["invitation"] == 1
+    assert report["team"]["copied_at"] == dump["created_at"]
+    assert report["team"]["members"] == [{"uid": anna["member"]["uid"], "name": "Anna", "role": "admin"}]
     with db.connect(dst) as conn:
         assert team.authenticate(conn, anna["token"]) is None
         with pytest.raises(team.TeamError, match=team.INVALID):

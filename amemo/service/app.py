@@ -175,7 +175,7 @@ class TeamProbe:
 
     def __init__(self, pool, every: float = session.TEAM_PROBE, clock=time.monotonic) -> None:
         self.pool, self.every, self.clock = pool, every, clock
-        self.on, self.next = False, clock() + every
+        self.on, self.next = False, clock()             # первая сверка — на первом же запросе
 
     async def __call__(self) -> bool:
         if self.on or self.clock() < self.next:

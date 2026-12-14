@@ -708,6 +708,21 @@ def _quiesce(conn: psycopg.Connection) -> dict:
     return done
 
 
+def _team_review(conn: psycopg.Connection, copied_at) -> dict | None:
+    """A restored team server holds the members and roles of the copied moment: a member removed or an
+    administrator demoted after the copy is back. The report lists the active members with their roles and the time
+    of the copy, so the operator checks them against their own records before sending device invitations; the
+    access log of that later time is not in the copy either. None — not a team server."""
+    if conn.execute("SELECT to_regclass('member')").fetchone()[0] is None or \
+            conn.execute("SELECT 1 FROM meta WHERE key = 'team'").fetchone() is None:
+        return None
+    rows = conn.execute("SELECT m.person, p.name, m.role FROM member m JOIN person p ON p.uid = m.person "
+                        "WHERE m.removed_at IS NULL ORDER BY m.joined_at").fetchall()
+    return {"copied_at": copied_at, "members": [{"uid": str(u), "name": n, "role": r} for u, n, r in rows],
+            "check": "members and roles are as they were when the copy was made: remove or demote again anyone "
+                     "removed or demoted since, then send device invitations"}
+
+
 def _require_empty_db(dsn: str) -> int:
     """Пустая база — без своих таблиц, представлений, функций и схем (объекты расширений не в счёт);
     вернуть server_version_num."""
@@ -786,8 +801,11 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                 if facts[key] != dump[key]:
                     raise BackupError(f"restore: {key} does not match the manifest")
             versions = _file_versions(conn)
+            team_review = _team_review(conn, dump.get("created_at"))
         report = {"base_id": facts["base_id"], "migrations": [m["name"] for m in facts["migrations"]],
                   "counts": facts["counts"], "objects": None, "quiesced": quiesced}
+        if team_review is not None:
+            report["team"] = team_review
         if tmp is not None:
             if versions != snap["objects"]["file_versions"]:
                 raise BackupError("restore: file versions in the base do not match the snapshot")

@@ -30,7 +30,7 @@ X-Amemo-Agent: model:…, его модель; владелец вызова (ow
 Origin — по public_url (и AMEMO_UI_ORIGINS). Ключи прогонов обслуживания в режиме команды не принимаются: обслуживание
 выключено. Токен, код приглашения и заголовок Authorization в журнал службы не пишутся.
 
-Служба без режима команды раз в TEAM_PROBE секунд сверяет базу: если тем временем выполнили amemo team init, она
+Служба без режима команды не чаще раза в TEAM_PROBE секунд (первый раз — на первом запросе) сверяет базу: если тем временем выполнили amemo team init, она
 отвечает 503 team_restart, пока её не перезапустят (файл токенов после init не действует).
 
 Cookie выдаёт обработчик вызовом grant(request) — GET /api/v1/session и /ui/index.html, — если запрос пришёл со своей
@@ -86,7 +86,7 @@ def run_route(method: str, path: str) -> bool:
 RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call__; never in request.state
 TEAM_SECRET = "amemo.team_secret"        # то же для токена участника: между _refusal и _team_principal
 AGENT_HEADER = "x-amemo-agent"
-TEAM_PROBE = 5.0                         # с между сверками «не включили ли режим команды» у службы без него
+TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
 
 
 def _bracketed(host: str) -> str:

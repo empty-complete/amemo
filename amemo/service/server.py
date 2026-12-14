@@ -40,10 +40,23 @@ def loopback(host: str) -> bool:
         return False
 
 
+WEAK_PASSWORDS = frozenset({"change-me", "changeme", "amemo", "postgres", "password", "secret"})
+
+
 def team_exposure(settings: Settings) -> None:
-    """Сервер команды на адресе не loopback — только с https в public_url, иначе Exposed."""
+    """Сервер команды на адресе не loopback — только с https в public_url и не с паролем базы из образца или
+    по умолчанию (WEAK_PASSWORDS), иначе Exposed."""
     if loopback(settings.host):
         return
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        password = conninfo_to_dict(settings.dsn or "").get("password")
+    except Exception:                         # noqa: BLE001 — неверную строку соединения покажет сама база
+        password = None
+    if password is not None and password.strip().lower() in WEAK_PASSWORDS:
+        raise Exposed("team mode: the database password in AMEMO_DSN is a sample or default value — set a long "
+                      "random AMEMO_PG_PASSWORD before the first start (docs/team-server.md)")
     if not (settings.public_url or "").startswith("https://"):
         raise Exposed(f"team mode: the service on {settings.host}:{settings.port} is reachable from the network, so "
                       f"AMEMO_PUBLIC_URL must be an https:// address of the reverse proxy (tokens and invitation codes "
