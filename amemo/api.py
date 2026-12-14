@@ -2565,8 +2565,8 @@ def _migration_source(state: Path, *, source, path, upload_id, owner: str, local
     if kind == "evernote":
         return _read_kind(kind, [f / UPLOAD_DIR for f in folders], folders[0] / WORK_DIR)
     root, top = migrate.unpacked_root(folders[0] / UPLOAD_DIR)
-    if kind == "notion":
-        return _read_kind(kind, [root], folders[0] / WORK_DIR, name=top)
+    if kind == "notion":                                    # папка загрузки «bundle» — не имя выгрузки
+        return migrate_notion.read(root, folders[0] / WORK_DIR, name=top)
     return migrate_obsidian.read(root, name=top or "Obsidian")
 
 
