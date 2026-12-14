@@ -1,0 +1,68 @@
+"""Что из состояния базы синхронизируется (план 2026-12-14-amemo-crystal-sync, раздел (c)).
+
+TABLES — каждая таблица схемы: synced (документ amem.sync/1), derived (строится локально из синхронизированного),
+local (никогда не покидает устройство), server (только на сервере команды). COLUMNS — у синхронизируемых таблиц
+каждая колонка: synced, derived или local. tests/test_sync_tables.py сверяет оба словаря со схемой после всех
+миграций: новая таблица или колонка без решения — ошибка теста, а не молчаливая потеря при обмене.
+"""
+from __future__ import annotations
+
+SYNCED, DERIVED, LOCAL, SERVER = "synced", "derived", "local", "server"
+
+TABLES: dict[str, tuple[str, str | None]] = {
+    "atom": (SYNCED, "record"), "atom_revision": (SYNCED, "revision"), "source": (SYNCED, "revision.sources"),
+    "revision_verbatim": (SYNCED, "revision.verbatim"), "link": (SYNCED, "link"),
+    "status_log": (SYNCED, "record.status_log"), "folder_log": (SYNCED, "record.folder_log"),
+    "folder": (SYNCED, "folder"), "changeset": (SYNCED, "changeset"), "person": (SYNCED, "person"),
+    "review_item": (SYNCED, "review"), "verification": (SYNCED, "review.verification"),
+    "object": (SYNCED, "object"), "object_version": (SYNCED, "object.versions"),
+    # выводятся локально
+    "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
+    "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
+    "search_code": (DERIVED, None), "embedding": (DERIVED, None), "embedding_model": (LOCAL, None),
+    "object_text": (DERIVED, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
+    # своё устройство
+    "object_path": (LOCAL, None), "crystal": (LOCAL, None), "crystal_log": (LOCAL, None),
+    "import_history": (LOCAL, None), "retrieval": (LOCAL, None), "retrieval_item": (LOCAL, None),
+    "atom_use": (LOCAL, None), "submit_receipt": (LOCAL, None), "concept": (LOCAL, None), "template": (LOCAL, None),
+    "template_active": (LOCAL, None), "pack": (LOCAL, None), "kind_alias": (LOCAL, None), "kind_pin": (LOCAL, None),
+    "kind_event": (LOCAL, None), "derived_op": (LOCAL, None), "derived_part": (LOCAL, None),
+    "molecule": (LOCAL, None), "molecule_member": (LOCAL, None), "molecule_event": (LOCAL, None),
+    "enrich_proposal": (LOCAL, None), "enrich_review": (LOCAL, None), "link_run": (LOCAL, None),
+    "link_proposal": (LOCAL, None), "link_review": (LOCAL, None), "link_veto": (LOCAL, None),
+    "maintenance_state": (LOCAL, None), "maintenance_run": (LOCAL, None), "run_credential": (LOCAL, None),
+    "keeper_account": (LOCAL, None), "agent_chat_turn": (LOCAL, None), "activity": (LOCAL, None),
+    "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
+    "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None),
+    # только сервер команды
+    "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
+    "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
+}
+
+COLUMNS: dict[str, dict[str, str]] = {
+    "atom": {"id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
+             "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED},
+    "atom_revision": {c: SYNCED for c in ("id", "atom_id", "n", "schema_version", "payload", "content_hash",
+                                          "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
+                                          "reviewed_by", "reviewed_at")},
+    "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
+                                   "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
+    "revision_verbatim": {"revision_id": SYNCED, "target": SYNCED, "strings": SYNCED},
+    "link": {c: SYNCED for c in ("id", "rel", "src_atom", "dst_atom", "note", "qualifiers", "confidence",
+                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")},
+    "status_log": {c: SYNCED for c in ("id", "target", "record_id", "status", "agent", "reason", "changed_at")},
+    "folder_log": {c: SYNCED for c in ("id", "target", "record_id", "folder_from", "folder_to", "agent",
+                                       "changed_at")},
+    "folder": {"path": SYNCED, "created_at": SYNCED, "created_by": LOCAL},
+    "changeset": {"id": SYNCED, "agent": SYNCED, "person": SYNCED, "reason": SYNCED, "state": SYNCED,
+                  "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL},
+    "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL},
+    "review_item": {c: SYNCED for c in ("id", "target", "record_id", "atom_revision_id", "reason", "state",
+                                        "changeset_id", "details", "created_at", "created_by", "claimed_by",
+                                        "claimed_until", "closed_at")},
+    "verification": {c: SYNCED for c in ("id", "review_item_id", "method", "outcome", "confidence", "agent", "note",
+                                         "created_at")},
+    "object": {c: SYNCED for c in ("id", "kind", "original_name", "media_type", "format_puid", "url",
+                                   "retrieved_at", "created_at")},
+    "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},
+}
