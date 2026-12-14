@@ -7,6 +7,13 @@
 - вектор: вектор поискового документа тела против свежих векторов активной модели, схожесть = 1 − cosine distance.
 Внутри пачки записи сравниваются попарно, текстом: дубль отмечается у более поздней.
 
+Первым идёт канал имён (спецификация 2026-12-15-amemo-duplicates-design, план 2026-12-15-amemo-duplicates, решение 3):
+запись вида, который называет вещь (vocab.naming), с тем же названием, что у действующей записи того же вида и
+кристалла (признаки 1–3, amemo/names.py; кандидаты — duplicates.candidates по record_name), — same_thing. Новая запись
+агента при same_thing="refuse" — violation (пакет отклонён, векторный канал не считается); иначе, и у правки, —
+warning. Записи, объявленные другой вещью (distinct_from), и пары из distinct_pair не предлагаются; объявление —
+info с declared. Записи видов, которые вещь не называют, запросов канала имён не делают.
+
 Итог по кандидату: duplicate (warning) — выше порога дубля в любом канале, related (info) — выше порога связи,
 не больше RELATED. Подсказка дубля одна для всех записей — merge (спецификация objects-as-atoms, разд. 2.6). Без вектора работает только текст, причина — в возвращаемом degraded. База только читается;
 журнал выдачи (retrieval) не пишется — это не поиск пользователя.
@@ -20,7 +27,7 @@ import uuid
 
 from rapidfuzz import fuzz
 
-from .. import embed, lang, recipes, search
+from .. import duplicates, embed, lang, names, records, recipes, search, vocab
 from ..records import PREFIX
 from .level1 import CODE_FIELD, Batch, Prepared
 from .report import Report
@@ -56,15 +63,19 @@ SELECT d.record_id, c.payload
 
 
 def check(conn, batch: Batch, report: Report, *, provider=None,
-          on_semantic_error: str = "raise") -> list[dict]:
+          on_semantic_error: str = "raise", same_thing: str = "warn", crystal=None) -> list[dict]:
     """Уровень 4 над пачкой: замечания — в report; результат — degraded (пусто, если вектор работал).
 
     EmbeddingError явного провайдера уходит наружу (on_semantic_error="raise"): его выбрал вызывающий, и молча
     ослаблять проверку нельзя. При "skip" (служба: provider один на запуск, а модель базы могли сменить) векторный
     канал пропускается с причиной provider_error в degraded, как у неявного провайдера, — текст работает."""
     check_semantic_error(on_semantic_error)
+    if same_thing not in SAME_THING_MODES:
+        raise ValueError(f"same_thing {same_thing!r}: allowed values are {', '.join(SAME_THING_MODES)}")
     items = [it for it in batch.items if it.ok and it.target in CODE_FIELD]
     edited = {(it.target, it.record_id) for it in items if it.record_id is not None}
+    if _names_channel(conn, items, report, mode=same_thing, crystal=crystal):
+        return []                     # пакет отклонён по названию: эмбеддинг не нужен
     found: dict[str, dict[str, dict]] = {it.label: {} for it in items}      # метка → ref → кандидат
     for item in items:
         for record_id, payload in _text_rows(conn, item):
@@ -79,6 +90,100 @@ def check(conn, batch: Batch, report: Report, *, provider=None,
     for item in items:
         _report(report, item, found[item.label])
     return degraded
+
+
+# --- имена (признаки 1–3) ---
+
+SAME_THING_MODES = ("warn", "refuse")
+WHY = {"same_name": "same name", "other_name": "one name is another name of the other",
+       "initials": "same surname with compatible initials"}
+
+
+def _home(conn, item: Prepared, crystal) -> object:
+    """Кристалл записи: у правки — её, у новой — кристалл пакета (None — основной)."""
+    if item.record_id is not None:
+        row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (item.record_id,)).fetchone()
+        return row[0] if row else None
+    return crystal
+
+
+def _declared(conn, item: Prepared, labels: set[str], crystal) -> dict[str, str]:
+    """distinct_from записи → {atm:<UUID> или @имя пачки: причина}; ссылка, которой нет, — нарушение schema."""
+    out: dict[str, str] = {}
+    for j, entry in enumerate(item.distinct_from):
+        ref = entry["ref"]
+        if ref in labels:
+            out[ref] = entry["reason"]
+            continue
+        try:
+            _, record_id = records.resolve(conn, ref, crystal)
+        except records.RecordError as e:
+            raise _BadDeclaration(f"{item.label}: distinct_from[{j}].ref", str(e)) from None
+        out[f"{PREFIX[item.target]}:{record_id}"] = entry["reason"]
+    return out
+
+
+class _BadDeclaration(Exception):
+    def __init__(self, where: str, message: str):
+        super().__init__(message)
+        self.where = where
+
+
+def _message(kind: str, found: list[dict], *, refuse: bool) -> str:
+    """Текст замечания same_thing: для агента — что сделать (план, решение 3; проверяется дословно в тестах)."""
+    named = "; ".join(f'{c["ref"]} "{c["label"]}" ({WHY[c["rule"]]})' for c in found)
+    if not refuse:
+        return f"Looks like the same {kind} as {named}: a candidate for a merge."
+    first = found[0]
+    if first.get("revision") is None:            # запись этой же пачки
+        fix = f'write one proposal for one thing instead of two (keep {first["ref"]})'
+    else:
+        fix = (f'add what is new to {first["ref"]} (an edit with "record_id": "{first["ref"]}" and '
+               f'"base_revision": {first["revision"]}) or refer to it in about or a link')
+    return (f"Not written: this {kind} has the same name as {named}. Do not create a second record of one thing: "
+            f"{fix}. If it is a different {kind}, submit this proposal again with "
+            f'"distinct_from": [{{"ref": "{first["ref"]}", "reason": "<how they differ>"}}].')
+
+
+def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, crystal) -> bool:
+    """Канал имён над пачкой; True — есть нарушение (пакет будет отклонён)."""
+    refused = False
+    earlier: list[tuple[Prepared, object, str]] = []
+    in_batch = [it.record_id for it in items if it.record_id is not None]
+    labels = {it.label for it in items}
+    for item in items:
+        naming = vocab.naming(conn, item.code) if item.code else "none"
+        if naming == "none":
+            continue
+        home = _home(conn, item, crystal)
+        try:
+            declared = _declared(conn, item, labels, home)
+        except _BadDeclaration as e:
+            report.add(LEVEL, "violation", "schema", e.where, f"Does not match the schema: {e}", msg=str(e))
+            refused = True
+            continue
+        found = duplicates.candidates(conn, item.payload, crystal=home, exclude=in_batch, of=item.record_id)
+        for other, other_home, _ in earlier:
+            rule = names.rule(item.payload, other.payload, naming) if other.code == item.code \
+                and other_home == home else None
+            if rule is not None:
+                found.append({"ref": other.label, "record_id": other.record_id,
+                              "label": lang.pick(other.payload.get("label")), "kind": item.code, "rule": rule,
+                              "revision": None})
+        earlier.append((item, home, naming))
+        public = [{k: c[k] for k in ("ref", "label", "rule", "revision")} for c in found]
+        said = [c for c in public if c["ref"] in declared]
+        open_ = [c for c in public if c["ref"] not in declared]
+        if said:
+            report.add(LEVEL, "info", "same_thing", item.label,
+                       f"Declared a different {item.code} from " + ", ".join(c["ref"] for c in said) + ".",
+                       candidates=said, declared=[{"ref": c["ref"], "reason": declared[c["ref"]]} for c in said])
+        if open_:
+            refuse = mode == "refuse" and item.record_id is None
+            report.add(LEVEL, "violation" if refuse else "warning", "same_thing", item.label,
+                       _message(item.code, open_, refuse=refuse), candidates=open_)
+            refused = refused or refuse
+    return refused
 
 
 # --- текст ---

@@ -12,6 +12,11 @@ submit — единая точка записи знаний: уровни 1–4
 записала модель, статус не меняет (решение 11.11.2026): мелкая правка не подтверждает содержание — подтверждают
 проверкой; пункт очереди ставится по сохранённому статусу, как у правки моделью.
 
+Дубликаты (спецификация 2026-12-15-amemo-duplicates-design): уровень 4 первым каналом ищет действующую запись того же
+вида и кристалла с тем же названием (same_thing). same_thing="refuse" — новая запись отклоняется (так пишет агент-модель
+через api.submit); "warn" — только замечание, у записи модели — пункт очереди duplicate вместо warning. Запись человека
+не отклоняется никогда. Объявленные distinct_from пары пишутся в distinct_pair в транзакции записи.
+
 Устройство и правила — docs/superpowers/specs/2026-11-05-amemo-subproject-3-autocheck-design.md.
 """
 from __future__ import annotations
@@ -25,6 +30,7 @@ from typing import Literal
 import psycopg
 
 from .. import objects, records, review
+from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
 from .level1 import Batch, Prepared
@@ -43,6 +49,9 @@ class Proposal:
     payload: dict
     record_id: uuid.UUID | str | None = None
     base_revision: int | None = None
+    # «это другая вещь» (спецификация дубликатов): [{ref, reason}] — эти записи не дубликаты новой; пары пишутся в
+    # distinct_pair вместе с записью, причина — и в отчёт пакета
+    distinct_from: list[dict] | None = None
 
 
 @dataclass
@@ -62,7 +71,7 @@ class Submitted:
 
 RETIRED = frozenset({"deprecated", "superseded"})
 LOW_CONFIDENCE = 0.8          # confidence ниже — риск low_confidence, если шаблон его включает
-CANDIDATE_CODES = ("conflict", "duplicate", "related")    # кандидаты уровней 3 и 4 — в details пункта
+CANDIDATE_CODES = ("conflict", "duplicate", "related", "same_thing")    # кандидаты уровней 3 и 4 — в details пункта
 
 
 @dataclass
@@ -112,7 +121,7 @@ class _Retired(Exception):
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, proposals: Sequence[Proposal],
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
-           on_stale: str = "reject") -> Submitted:
+           on_stale: str = "reject", same_thing: str = "warn") -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -136,9 +145,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     if report.has_violations():
         return _reject(conn, report, batch, levels, degraded=[], agent=agent, activity=activity, reason=reason)
     conflicts = level3.check(conn, batch, report)
-    degraded = level4.check(conn, batch, report, provider=provider, on_semantic_error=on_semantic_error)
-    levels["3"] = levels["4"] = "done"
     person = _is_person(agent)
+    degraded = level4.check(conn, batch, report, provider=provider, on_semantic_error=on_semantic_error,
+                            same_thing="warn" if person else same_thing, crystal=crystal)
+    levels["3"] = levels["4"] = "done"
+    if report.has_violations():                 # та же вещь уже есть (same_thing): записи нет
+        return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
     plans = [_risk(item, report, conflicts, person=person) for item in batch.items]
     try:
         with conn.transaction():
@@ -285,13 +297,14 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     # метка записи пачки (@имя или items[i] у правки без имени) → её ссылка: кандидаты уровней 3–4 внутри пачки
     # названы меткой, а в пункте очереди человеку нужна запись, которую можно открыть
     named = {p.item.label: f"{records.PREFIX[rev.target]}:{rev.record_id}" for p, rev in zip(plans, result.revisions)}
+    _distinct_pairs(conn, plans, result.revisions, named, cs, agent=agent, at=at)
     for p, rev in zip(plans, result.revisions):
         t, label = rev.target, p.item.label
         if rev.created and p.item.record_id is not None and not p.pending:
             records.set_status_locked(conn, t, rev.record_id, p.status, agent=agent, reason="autocheck", at=at)
         _verdicts(conn, t, rev.revision_id, checks.get(label, []), at)
         if rev.created:
-            reasons = _reasons(conn, p, rev)
+            reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named))
             if p.item.record_id is not None:
                 review.close_stale(conn, t, rev.record_id, at=at)
             details = _details(p, report, named)
@@ -328,8 +341,32 @@ def _verdicts(conn, target: str, revision_id: uuid.UUID, checks: list[SourceChec
                      (c.verdict, c.page, c.anchor, at, revision_id, c.position))
 
 
-def _reasons(conn, plan: _Plan, rev: records.Revision) -> list[tuple[str, dict]]:
-    """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов."""
+def _same_thing(report: Report, label: str, named: dict[str, str]) -> dict | None:
+    """Первый кандидат предупреждения same_thing записи — пара пункта duplicate: {pair, rule}; нет — None."""
+    for issue in report.for_label(label):
+        if issue.code == "same_thing" and issue.severity == "warning" and issue.details.get("candidates"):
+            first = issue.details["candidates"][0]
+            return {"pair": named.get(first["ref"], first["ref"]), "rule": first["rule"]}
+    return None
+
+
+def _distinct_pairs(conn, plans: list[_Plan], revisions, named: dict[str, str], cs, *, agent: str, at) -> None:
+    """Объявления distinct_from пачки — в distinct_pair (план дубликатов, решение 4): пара упорядочена, повтор не
+    пишется. @имя пачки разрешается в записанную запись."""
+    for p, rev in zip(plans, revisions):
+        for entry in p.item.distinct_from:
+            _, other = records.resolve(conn, named.get(entry["ref"], entry["ref"]))
+            if other == rev.record_id:
+                continue
+            a, b = sorted([rev.record_id, other])
+            conn.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, changeset_id, created_at) "
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (a, b) DO NOTHING",
+                         (uuid7(), a, b, entry["reason"], agent, cs, at))
+
+
+def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = None) -> list[tuple[str, dict]]:
+    """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов.
+    duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning."""
     out: list[tuple[str, dict]] = []
     if plan.diverged is not None:
         out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1]}))
@@ -338,7 +375,12 @@ def _reasons(conn, plan: _Plan, rev: records.Revision) -> list[tuple[str, dict]]
     elif plan.pending:
         out.append(("edit", {}))
     elif plan.status == "needs_review":
-        out.append(("high_risk" if plan.risk else "warning", {}))
+        if plan.risk:
+            out.append(("high_risk", {}))
+        elif duplicate is not None:
+            out.append(("duplicate", duplicate))
+        else:
+            out.append(("warning", {}))
     elif plan.status == "draft":
         out.append(("semantic", {}))
     elif plan.status == "auto_verified" and review.in_audit(rev.revision_id, review.AUDIT_RATE):

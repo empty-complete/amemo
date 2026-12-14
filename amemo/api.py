@@ -2166,7 +2166,9 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             crystal: uuid.UUID | None = None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
-    proposals — [{target, payload, record_id?}], links — тела связей, reason — причина пакета. Строки тел и reason
+    proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
+    пакета. distinct_from — [{ref, reason}]: «это другая вещь» (спецификация дубликатов); агент-модель без него не
+    создаёт запись вещи с названием действующей записи того же вида (same_thing, отказ 422). Строки тел и reason
     проходят private.strip до проверки: вырезанное не попадает в ревизию, о каждом поле — предупреждение
     private_removed в warnings (ref — @имя записи или proposals[i], links[i]; path — путь поля). Строка, похожая
     на секрет (private.secret_like), записывается как есть, с предупреждением secret_like без значения. Отказ
@@ -2199,7 +2201,13 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         base = _int(proposal.get("base_revision"), f"{where}.base_revision", low=1)
         if base is not None and record_id is None:
             raise BadRequest(f"{where}.base_revision: only an edit (with record_id) starts from a revision")
-        items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base))
+        distinct = proposal.get("distinct_from")
+        if distinct is not None:
+            removed = []
+            distinct = _scrub(distinct, f"{where}.distinct_from", removed, strip=True, secrets=[])
+            warnings += _private_removed(label, removed)
+        items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base,
+                                    distinct_from=distinct))
     bodies = []
     for i, link in enumerate(links):
         removed, found = [], []
@@ -2214,8 +2222,11 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         reason = cleaned or None
     # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
     on_stale = "diverge" if team.initialised(conn) else "reject"
+    # агент-модель не создаёт вторую запись той же вещи (спецификация дубликатов): отказ same_thing; человек — подсказка
+    same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
-                          provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale)
+                          provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale,
+                          same_thing=same_thing)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]

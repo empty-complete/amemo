@@ -23,11 +23,12 @@ def _keys(payload: dict, naming: str) -> list[str]:
     return sorted(k for k in names.keys(payload) if naming == "person" or k.startswith("n:"))
 
 
-def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude=(), limit: int = 10,
+def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude=(), of=None, limit: int = 10,
                lang_: str | None = None) -> list[dict]:
     """Действующие записи того же вида в кристалле crystal (None — основной), совпавшие с телом по признакам 1–3:
     [{ref, record_id, label, kind, rule, revision}] от сильного признака к слабому. Вид не называет вещь — [].
-    exclude — id записей, которые не предлагать (сама запись, записи пачки)."""
+    exclude — id записей, которые не предлагать (сама запись, записи пачки); of — id записи, для которой ищут: пары
+    с ней из distinct_pair не предлагаются."""
     kind = payload.get("kind") if isinstance(payload, dict) else None
     naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
     if naming == "none":
@@ -39,8 +40,10 @@ def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude
         "SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
         "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
-        "AND NOT a.id = ANY(%s::uuid[]) ORDER BY a.id LIMIT %s",
-        (keys, kind, list(LIVE), crystal, [str(x) for x in exclude], ROWS_MAX)).fetchall()
+        "AND NOT a.id = ANY(%s::uuid[]) "
+        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) "
+        "ORDER BY a.id LIMIT %s",
+        (keys, kind, list(LIVE), crystal, [str(x) for x in exclude], of, of, ROWS_MAX)).fetchall()
     out = []
     for record_id, body, n in rows:
         rule = names.rule(payload, body, naming)

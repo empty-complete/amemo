@@ -30,7 +30,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
@@ -44,6 +44,8 @@ LEVEL = 1
 MODELS = {"atom": model_v1.AtomPayload}
 CODE_FIELD = {"atom": "kind"}       # схема понятий кода записи и столбец её таблицы
 RETIRED = frozenset({"deprecated", "superseded"})
+DISTINCT_REASON_MIN, DISTINCT_REASON_MAX = 3, 500     # знаков в причине «это другая вещь» (distinct_pair)
+REDIRECT = "merged_into"      # вид связи, который пишет только объединение записей (amemo/merges.py)
 # величины и уточнения тела — у каждой проверяются жёсткие правила разд. 3.3
 VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifiers[]"), "link": ("qualifiers[]",)}
 NAME = re.compile(r"@[a-z0-9_]+")
@@ -87,6 +89,9 @@ class Prepared:
     rules: Rules | None
     ok: bool                       # тело разобралось — дальше идти можно
     base_revision: int | None = None   # правка начата от этой ревизии (check.Proposal.base_revision)
+    # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
+    # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
+    distinct_from: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -205,9 +210,31 @@ class _Level1:
         if proposal.record_id is not None:
             self.existing(i, item, proposal.record_id)
             item.base_revision = getattr(proposal, "base_revision", None)
+        self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
         if item.ok:
             item.rules = self.rules(target, item.code)
+
+    def distinct(self, item: Prepared, declared) -> None:
+        """Форма distinct_from: список {ref, reason}; reason — от DISTINCT_REASON_MIN до DISTINCT_REASON_MAX знаков.
+        Существование ref проверяет уровень 4, когда ищет дубликаты."""
+        if declared is None:
+            return
+        where = f"{item.label}: distinct_from"
+        if not isinstance(declared, list):
+            self.schema(where, ["distinct_from"], "a list of {ref, reason} is required")
+            return
+        for j, entry in enumerate(declared):
+            ref = entry.get("ref") if isinstance(entry, dict) else None
+            reason = entry.get("reason") if isinstance(entry, dict) else None
+            if not isinstance(entry, dict) or set(entry) - {"ref", "reason"} or not isinstance(ref, str) \
+                    or not isinstance(reason, str) \
+                    or not DISTINCT_REASON_MIN <= len(reason.strip()) <= DISTINCT_REASON_MAX:
+                self.schema(f"{where}[{j}]", ["distinct_from", j],
+                            f"an object {{ref, reason}} is required: ref — atm:<UUID or key> or @name of this batch, "
+                            f"reason — {DISTINCT_REASON_MIN} to {DISTINCT_REASON_MAX} characters on how they differ")
+                continue
+            item.distinct_from.append({"ref": ref, "reason": reason.strip()})
 
     def existing(self, i: int, item: Prepared, record_id) -> None:
         """Правка: запись должна быть в базе; статус выведенной из оборота записи правку запрещает."""
@@ -453,6 +480,10 @@ class _Level1:
             self.add("violation", "link_not_allowed", f"{label}: rel",
                      f"The link {rel} is set by the atom field {concept['via_field']}, not by a separate link.",
                      rel=rel, via_field=concept["via_field"])
+            concept = None
+        elif rel == REDIRECT:
+            self.add("violation", "link_not_allowed", f"{label}: rel",
+                     f"The link {rel} is written only by merging two records, not by a batch.", rel=rel)
             concept = None
         src = self.resolve(payload["src"], f"{label}: src")
         dst = self.resolve(payload["dst"], f"{label}: dst")
