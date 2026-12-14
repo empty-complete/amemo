@@ -419,7 +419,14 @@ test("random panels: every loop is closed, never crosses itself, and has the exp
     let expected = c.width * c.height - unionArea(rects);
     for (const loop of s.loops) for (const v of loop) expected += (v.turn === "right" ? -1 : 1) * loss(v.r);
     const got = parse(s.d, FINE).reduce((sum, l) => sum + area(l.points), 0);
-    expect(Math.abs(got - expected), JSON.stringify(panels)).toBeLessThan(1 + 0.05 * s.loops.flat().length);
+    // путь округлён до 0.01: ошибка площади — не больше полусотой на единицу периметра
+    let perimeter = 0;
+    for (const loop of s.loops)
+      loop.forEach((v, k) => {
+        const w = loop[(k + 1) % loop.length] as typeof v;
+        perimeter += Math.abs(w.x - v.x) + Math.abs(w.y - v.y);
+      });
+    expect(Math.abs(got - expected), JSON.stringify(panels)).toBeLessThan(0.5 + 0.005 * perimeter);
 
     // радиусы: не больше заданных, соседние помещаются на общей стороне
     for (const loop of s.loops)

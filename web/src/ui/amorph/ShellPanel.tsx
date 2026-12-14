@@ -110,18 +110,25 @@ export function ShellPanel({
     engine.set(id, shown, { reduced, fixed: progress ?? null });
   }, [engine, id, shown, reduced, progress]);
 
-  // фокус: запомнить, откуда открыли, и уйти в панель; при закрытии вернуть
+  // фокус: при открытии — в панель; при закрытии — обратно к открывателю, если фокус был в панели. Возврат — в теле
+  // эффекта, а не в его очистке: очистка идёт посреди фиксации React, и React после неё возвращает фокус туда, где
+  // он был до фиксации (внутрь закрывающейся панели).
+  const restore = useRef(false);
   useLayoutEffect(() => {
-    if (!open || progress != null) return;
+    if (progress != null) return;
+    if (!open) {
+      const back = opener.current;
+      if (restore.current && back?.isConnected) back.focus({ preventScroll: true });
+      restore.current = false;
+      return;
+    }
     const node = el.current;
     if (!node) return;
     const target = node.querySelector<HTMLElement>(FOCUSABLE) ?? node;
     target.focus({ preventScroll: true });
     return () => {
-      const back = opener.current;
       const active = document.activeElement;
-      const inside = !active || active === document.body || node.contains(active);
-      if (back?.isConnected && inside) back.focus({ preventScroll: true });
+      restore.current = !active || active === document.body || node.contains(active);
     };
   }, [open, progress]);
 
