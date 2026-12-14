@@ -1,6 +1,6 @@
 # Provider marks
 
-One file per provider, named by the provider id of `GET /keeper/providers` (`claude.svg`, `chatgpt.svg`,
+One file per provider, named by the provider id of `GET /keeper/providers` (`claude.svg`,
 `openai.svg`, `opencode.svg`, `antigravity.svg`). `web/src/ui/ProviderMark.tsx` puts the file inside the 32 px tile
 of the provider row and a 20 px tile in the agent picker and before the author of a record written by a model of that
 provider (`providerOfAgent`); a provider without a file gets the neutral agent mark.
