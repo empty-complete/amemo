@@ -59,3 +59,61 @@
   outline-offset: -6px;
   border-radius: var(--am-radius-16);
 }
+
+.am-state {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.am-state::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0;
+  transition: opacity var(--am-dur-effects-fast) var(--am-ease-standard);
+}
+:where(:hover, :focus-visible, [data-hovered], [data-focus-visible]) > .am-state::before {
+  opacity: var(--am-state-hover);
+}
+:where(:disabled, [aria-disabled="true"], [data-disabled]) > .am-state {
+  display: none;
+}
+.am-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: var(--am-state-press);
+  transform: translate(-50%, -50%) scale(0);
+  animation: am-ripple var(--am-dur-effects-slow) var(--am-ease-effects) forwards;
+  transition: opacity var(--am-dur-effects) var(--am-ease-standard);
+}
+.am-ripple[data-out] {
+  opacity: 0;
+}
+@keyframes am-ripple {
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.am-pill {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  border-radius: var(--am-radius-full);
+  background: var(--am-surface-container-highest);
+  pointer-events: none;
+}
+.am-pill[hidden] {
+  display: none;
+}
+.am-pill[data-ready] {
+  transition:
+    transform var(--am-dur-shape) var(--am-ease-shape),
+    width var(--am-dur-shape) var(--am-ease-shape),
+    height var(--am-dur-shape) var(--am-ease-shape);
+}
