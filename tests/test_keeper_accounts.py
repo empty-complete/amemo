@@ -101,7 +101,7 @@ def test_chat_completion_probe_and_alias_resolution_strip_the_key(monkeypatch):
 def test_system_login_shows_email_and_plan_read_without_the_key(tmp_path):
     from test_agent_providers import tool
 
-    tool(tmp_path, "claude", "import os\nassert args == ['auth', 'status']\n"
+    tool(tmp_path, "claude", "import os\nassert args == ['--setting-sources=', 'auth', 'status']\n"
                              "assert 'ANTHROPIC_API_KEY' not in os.environ\n"
                              "print(json.dumps({'loggedIn': True, 'authMethod': 'claude.ai', "
                              "'email': 'ann@example.com', 'subscriptionType': 'max'}))\n")
