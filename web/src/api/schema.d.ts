@@ -1057,6 +1057,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/updates/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Снова попробовать откатившееся обновление (без тела); только человек (person:) с правом записи
+         * @description Снимает метку отката (rolled_back): версия пробуется снова. Откатило приложение для Windows — метка снимается в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Откатила служба — версия уходит из списка не вставших, затем проверка релизов. Отката нет — 409 no_update.
+         */
+        post: operations["retryUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/agents": {
         parameters: {
             query?: never;
@@ -3189,6 +3209,14 @@ export interface components {
             checked_at: string | null;
             /** @description Словами: что произошло и что делать */
             message: string;
+            /** @description Обновление до версии новее текущей откатилось, и причина — ошибка, с которой упала установка; null — такого нет. by: app — откатило приложение для Windows (метка skipped_runtime в его state.json), service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку. */
+            rolled_back?: {
+                version: string;
+                /** @description Ошибка установки как есть (текст службы или приложения) */
+                reason: string;
+                /** @enum {string} */
+                by: "app" | "service";
+            } | null;
         };
         RecordsMoved: {
             moved: {
@@ -5763,6 +5791,29 @@ export interface operations {
         responses: {
             /** @description Принято */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

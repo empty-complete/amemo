@@ -1274,6 +1274,21 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /updates/retry:
+    post:
+      tags: [updates]
+      operationId: retryUpdate
+      summary: "Снова попробовать откатившееся обновление (без тела); только человек (person:) с правом записи"
+      description: >-
+        Снимает метку отката (rolled_back): версия пробуется снова. Откатило приложение для Windows — метка снимается
+        в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Откатила
+        служба — версия уходит из списка не вставших, затем проверка релизов. Отката нет — 409 no_update.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/agents:
     get:
       operationId: getChatAgents
@@ -3415,6 +3430,17 @@ components:
         state: { type: string, enum: [idle, checking, available, installing, ready, restarting, failed] }
         checked_at: { type: [string, "null"], format: date-time, description: "Последняя проверка релизов; null — ещё не было" }
         message: { type: string, description: "Словами: что произошло и что делать" }
+        rolled_back:
+          type: [object, "null"]
+          description: >-
+            Обновление до версии новее текущей откатилось, и причина — ошибка, с которой упала установка; null — такого
+            нет. by: app — откатило приложение для Windows (метка skipped_runtime в его state.json), service — сама
+            служба (версия в списке не вставших). POST /updates/retry снимает метку.
+          required: [version, reason, by]
+          properties:
+            version: { type: string }
+            reason: { type: string, description: "Ошибка установки как есть (текст службы или приложения)" }
+            by: { type: string, enum: [app, service] }
 
     RecordsMoved:
       type: object

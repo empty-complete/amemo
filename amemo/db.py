@@ -198,7 +198,8 @@ def load_vocab(conn: psycopg.Connection) -> None:
 
     Понятия из пакетов главнее: обновляют запись, даже если её добавил агент (так величина из словаря
     становится постоянной). Ошибки загрузки (всё откатывается):
-    - пакет с тем же именем и версией уже загружен с другим содержимым — поднимите версию;
+    - пакет с тем же именем и версией уже загружен с другим содержимым (pack.yaml, vocab/, templates/) — поднимите
+      версию; дайджест прежнего вида того же содержимого (с текстами skills/, до 0.1.0a17) переписывается новым;
     - шаблон с той же code и version, но другим содержимым — поднимите version;
     - из пакета исчез код, которым пользуются записи, — внешний ключ не даёт удалить понятие;
     - пакет из файла принёс код своего вида («Мои виды», amemo/mine.py) — переименуйте одно из двух;
@@ -239,11 +240,13 @@ def load_vocab(conn: psycopg.Connection) -> None:
         for p in loaded:
             row = conn.execute("SELECT digest FROM pack WHERE name = %s AND version = %s",
                                (p.name, p.version)).fetchone()
-            if row is not None and row[0] != p.digest:
+            # дайджест прежнего вида (с текстами skills/, до 0.1.0a17) того же содержимого принимается и переписывается
+            # новым: отказ — только когда в базу пошло бы другое (packs.same_content)
+            if row is not None and not packs.same_content(p, row[0]):
                 raise MigrationError(f"pack {p.name} {p.version}: already loaded with other content — raise the version")
             # requires обновляется и у уже загруженного пакета: базы до 0007 получили столбец пустым
             conn.execute("INSERT INTO pack (name, version, digest, requires, loaded_at) VALUES (%s, %s, %s, %s, %s) "
-                         "ON CONFLICT (name, version) DO UPDATE SET requires = EXCLUDED.requires",
+                         "ON CONFLICT (name, version) DO UPDATE SET requires = EXCLUDED.requires, digest = EXCLUDED.digest",
                          (p.name, p.version, p.digest, Jsonb(p.requires), now))
             for c in p.concepts:
                 _upsert_concept(conn, c, p.name, now)

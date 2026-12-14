@@ -29,6 +29,12 @@ kind семьи object, пары видов связей — atom>atom; шабл
 object (check.templates.normalize), entity_classes — как kinds, to_classes — как to_kinds. Дайджест пакета считается
 по файлам, а шаблон хранится в базе как в файле: body_hash загруженных версий не меняется.
 
+Дайджест пакета (pack_digest) — только то, что попадает в базу: pack.yaml, vocab/*.yaml, templates/*.yaml. Тексты
+skills/ в него не входят: их правка не требует новой версии пакета. До 0.1.0a17 дайджест считался и по .md
+(legacy_digest) — такие строки таблицы pack принимаются и переписываются (db.load_vocab, bundle._check_packs).
+Правка словаря или шаблона без новой версии пакета — отказ загрузки у каждой уже установленной базы: поднимите
+version в pack.yaml (amemo/packs/README.md).
+
 Служебные перечни (Status, Rank, ValueState, SourceRole, Visibility) остаются закрытыми
 перечислениями amemo/schema/amemo_v1.yaml и грузятся в concept с origin='schema' — как раньше.
 Семья family (source, work или object) задаётся только у видов атома (scheme kind); вид без неё — work (amemo/vocab.py).
@@ -83,9 +89,10 @@ class Pack:
     path: Path
     concepts: list[Concept]
     templates: list[Template]
-    digest: str                       # sha256 содержимого pack.yaml, vocab/ и templates/
+    digest: str                       # sha256 pack.yaml, vocab/*.yaml и templates/*.yaml (pack_digest) — без skills/
     template_files: dict[str, Path]   # code шаблона → его файл: ошибки согласованности называют файл
     requires: dict[str, str]          # имя пакета → диапазон версий (packaging.SpecifierSet)
+    legacy_digest: str = ""           # дайджест прежнего вида (.yaml и .md, до 0.1.0a17) — сверка старых строк pack
 
 
 def _read(path: Path):
@@ -339,14 +346,13 @@ def _check_templates(packs: list[Pack]) -> None:
         walk(code, ())
 
 
-def pack_digest(path: Path) -> str:
-    """sha256 файлов .yaml и .md пакета: путь, NUL, содержимое, NUL — по порядку частей пути.
+def _hash_files(path: Path, files) -> str:
+    """sha256 файлов: путь, NUL, содержимое, NUL — по порядку частей пути.
 
     Одинаков на любой ОС и при любых концах строк: CRLF считается как LF (git в Windows с core.autocrlf=true
     переписывает файлы при клонировании), а порядок — по частям пути, как PurePosixPath (WindowsPath сравнивает без
-    учёта регистра). Для файлов с LF это тот же дайджест, что считался раньше."""
+    учёта регистра)."""
     digest = hashlib.sha256()
-    files = [p for p in path.rglob("*") if p.is_file() and p.suffix in (".yaml", ".md")]
     for file in sorted(files, key=lambda p: p.relative_to(path).parts):
         digest.update(file.relative_to(path).as_posix().encode("utf-8"))
         digest.update(b"\0")
@@ -355,8 +361,53 @@ def pack_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
+def pack_files(path: Path) -> list[Path]:
+    """Файлы пакета, которые load_pack читает в базу: pack.yaml, vocab/*.yaml, templates/*.yaml."""
+    path = Path(path)
+    files = [path / "pack.yaml"] if (path / "pack.yaml").is_file() else []
+    for part in ("vocab", "templates"):
+        if (path / part).is_dir():
+            files += [f for f in (path / part).glob("*.yaml") if f.is_file()]
+    return files
+
+
+def pack_digest(path: Path) -> str:
+    """Дайджест того, что пакет пишет в базу (pack_files). Тексты skills/ и прочие файлы в него не входят: их правка
+    не меняет дайджест и не требует новой версии. Правка pack.yaml, словаря или шаблона — меняет: при той же
+    version уже установленная база откажется загружать пакет, поэтому такая правка поднимает version."""
+    path = Path(path)
+    return _hash_files(path, pack_files(path))
+
+
+def legacy_digest(path: Path) -> str:
+    """Дайджест прежнего вида (до 0.1.0a17): все файлы .yaml и .md пакета, вместе со skills/*.md. Им записаны строки
+    pack в базах прежних версий и digest пакетов в подборках прежних версий; новые строки его не получают."""
+    path = Path(path)
+    return _hash_files(path, [p for p in path.rglob("*") if p.is_file() and p.suffix in (".yaml", ".md")])
+
+
+# Дайджесты прежнего вида, с которыми выпуски ставили пакет, по (имя, версия, дайджест нового вида): в базу эти выпуски
+# писали то же, что пакет сейчас, а различались только тексты skills/ (core 2.0.0 в 0.1.0a14, 0.1.0a15, 0.1.0a16).
+# Пересчитать их из нынешних файлов нельзя — тексты навыков уже другие, поэтому они записаны здесь. Ключ включает
+# дайджест нового вида: правка словаря или шаблона ядра без новой версии снимает это разрешение, и отказ остаётся.
+SHIPPED_LEGACY: dict[tuple[str, str, str], frozenset[str]] = {
+    ("core", "2.0.0", "cc102e3a72810e4d986978d2d5ccdfc136bc3430a96cb4ac601346566063c7b9"): frozenset({
+        "99e76cb96c50c0fcb6ee7c292cc8b0bb82dfcc715ec052dea99bb5eb07fdb72d",    # v0.1.0a14
+        "0266d89f66b8ed356d3e524d38248563f8be61d7873c72656d6fedbb493a756e",    # v0.1.0a15
+        "251eaad01f78e203c721018db69aa28ff0a83eac1066c25715227c46a96982dd",    # v0.1.0a16
+    }),
+}
+
+
+def same_content(pack: Pack, stored: str) -> bool:
+    """Дайджест из базы (строка pack) или из манифеста подборки — то же содержимое, что у пакета: дайджест нового вида,
+    дайджест прежнего вида тех же файлов или дайджест, с которым этот же пакет ставил прежний выпуск (SHIPPED_LEGACY)."""
+    return stored in {pack.digest, pack.legacy_digest} or \
+        stored in SHIPPED_LEGACY.get((pack.name, pack.version, pack.digest), frozenset())
+
+
 def load_pack(path: Path) -> Pack:
-    """Пакет из каталога: манифест, понятия и шаблоны в строгой проверке, digest содержимого."""
+    """Пакет из каталога: манифест, понятия и шаблоны в строгой проверке, digest содержимого (и прежнего вида)."""
     path = Path(path)
     manifest = _read(path / "pack.yaml")
     if not isinstance(manifest, dict) or not manifest.get("name") or not manifest.get("version"):
@@ -402,9 +453,9 @@ def load_pack(path: Path) -> Pack:
         templates.append(t)
         template_files[t.code] = file
 
-    digest = pack_digest(path)
     return Pack(name=name, version=version, path=path, concepts=concepts, templates=templates,
-                digest=digest, template_files=template_files, requires=requires)
+                digest=pack_digest(path), template_files=template_files, requires=requires,
+                legacy_digest=legacy_digest(path))
 
 
 def _ordered(packs: list[Pack]) -> list[Pack]:

@@ -1171,6 +1171,9 @@
     "reload_text": "amemo was updated to {{v}} — reload the page",
     "reload": "Reload",
     "locked": "Auto-update is in the amemo tray menu",
+    "rolled_back": "The update to {{v}} was rolled back: {{reason}}",
+    "retry": "Try again",
+    "retry_app": "amemo will restart and try the update again",
     "msg": {
       "none": "No updates available",
       "installing": "Installing {{v}}",

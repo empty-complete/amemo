@@ -1,0 +1,147 @@
+"""Обновление базы, в которую пакеты загрузил прежний выпуск: дайджест пакета без текстов skills/.
+
+До 0.1.0a17 дайджест пакета считался и по skills/*.md: правка текста навыка без новой версии ядра (0.1.0a15, 0.1.0a16)
+давала «pack core 2.0.0: already loaded with other content», и обновление с 0.1.0a14 откатывалось. Ядро из
+tests/fixtures/core-v0.1.0a14 — пакет ровно таким, каким его поставил выпуск 0.1.0a14 (git archive v0.1.0a14)."""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+import yaml
+
+from amemo import bundle, db, packs
+
+CORE_A14 = Path(__file__).with_name("fixtures") / "core-v0.1.0a14"
+EXAMPLE = Path(__file__).with_name("packs") / "example"
+A14, A15 = ("99e76cb96c50c0fcb6ee7c292cc8b0bb82dfcc715ec052dea99bb5eb07fdb72d",
+            "0266d89f66b8ed356d3e524d38248563f8be61d7873c72656d6fedbb493a756e")
+
+
+def _state(conn):
+    pack = conn.execute("SELECT name, version, digest FROM pack ORDER BY name, version").fetchall()
+    concepts = {tuple(r) for r in conn.execute("SELECT scheme, code FROM concept WHERE origin = 'core'")}
+    active = conn.execute("SELECT code, version FROM template_active ORDER BY code").fetchall()
+    return pack, concepts, active
+
+
+def test_fixture_is_the_core_of_0_1_0a14():
+    """Фикстура — ядро выпуска 0.1.0a14: его дайджест прежнего вида и есть тот, что записан в базах пользователей."""
+    old = packs.load_pack(CORE_A14)
+    assert (old.name, old.version, old.legacy_digest) == ("core", "2.0.0", A14)
+    # в базу 0.1.0a14 писал то же, что пишет нынешнее ядро: различаются только тексты skills/
+    assert old.digest == packs.load_pack(packs.CORE_PACK).digest
+
+
+def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
+    """База, в которую ядро поставил 0.1.0a14, готовится нынешним кодом без ошибки, и её состояние — как у новой.
+
+    Выпуск 0.1.0a14 записал строку ядра с дайджестом прежнего вида своих файлов (A14, test_fixture_is_the_core_of_0_1_0a14):
+    он и записывается в строку после загрузки фикстуры."""
+    with monkeypatch.context() as m:
+        m.setattr(packs, "discover", lambda: [CORE_A14])
+        db.prepare(pg)
+    pg.execute("UPDATE pack SET digest = %s WHERE name = 'core'", (A14,))
+    _, concepts_before, active_before = _state(pg)
+
+    db.prepare(pg)
+
+    core = packs.load_pack(packs.CORE_PACK)
+    pack, concepts, active = _state(pg)
+    assert pack == [("core", "2.0.0", core.digest)]                    # одна строка ядра, дайджест нового вида
+    assert concepts == concepts_before == {(c.scheme, c.code) for c in core.concepts}
+    assert active == active_before == sorted((t.code, t.version) for t in core.templates)
+    assert pg.execute("SELECT count(*) FROM template_active").fetchone()[0] == \
+        pg.execute("SELECT count(DISTINCT code) FROM template_active").fetchone()[0]
+    db.prepare(pg)                                                       # повторно — без ошибок и перемен
+    assert _state(pg) == (pack, concepts, active)
+
+
+@pytest.mark.parametrize("stored", [A14, A15])
+def test_core_row_of_any_released_version_is_accepted(pg, stored):
+    """Строка ядра 2.0.0 с дайджестом, с которым его ставили 0.1.0a14 и 0.1.0a15, принимается и переписывается."""
+    db.prepare(pg)
+    pg.execute("UPDATE pack SET digest = %s WHERE name = 'core'", (stored,))
+    db.load_vocab(pg)
+    assert pg.execute("SELECT digest FROM pack WHERE name = 'core'").fetchone()[0] == packs.load_pack(packs.CORE_PACK).digest
+
+
+def _example_with_skill(tmp_path):
+    example = shutil.copytree(EXAMPLE, tmp_path / "example")
+    (example / "skills" / "example-skill").mkdir(parents=True)
+    (example / "skills" / "example-skill" / "SKILL.md").write_text("Текст для агента.\n", encoding="utf-8")
+    return example
+
+
+def test_old_style_row_of_own_pack_is_accepted_and_rewritten(pg, monkeypatch, tmp_path):
+    """Пакет из AMEMO_PACKS с .md и той же версией: строка с дайджестом прежнего вида принимается и переписывается."""
+    example = _example_with_skill(tmp_path)
+    monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, example])
+    db.prepare(pg)
+    pg.execute("UPDATE pack SET digest = %s WHERE name = 'example'", (packs.legacy_digest(example),))
+    db.load_vocab(pg)
+    assert pg.execute("SELECT digest FROM pack WHERE name = 'example'").fetchone()[0] == packs.pack_digest(example)
+    assert packs.pack_digest(example) != packs.legacy_digest(example)
+
+
+def test_skill_only_change_is_accepted(pg, monkeypatch, tmp_path):
+    example = _example_with_skill(tmp_path)
+    monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, example])
+    db.prepare(pg)
+    before = packs.pack_digest(example)
+    (example / "skills" / "example-skill" / "SKILL.md").write_text("Другой текст для агента.\n", encoding="utf-8")
+    (example / "README.md").write_text("Про пакет.\n", encoding="utf-8")
+    db.load_vocab(pg)
+    assert packs.pack_digest(example) == before
+    assert pg.execute("SELECT digest FROM pack WHERE name = 'example'").fetchone()[0] == before
+
+
+def test_vocabulary_change_under_the_same_version_is_refused(pg, monkeypatch, tmp_path):
+    example = _example_with_skill(tmp_path)
+    monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, example])
+    db.prepare(pg)
+    vocab = next((example / "vocab").glob("*.yaml"))
+    data = yaml.safe_load(vocab.read_text(encoding="utf-8"))
+    data["concepts"][0]["definition"] = {"ru": "Другое определение."}
+    vocab.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    with pytest.raises(db.MigrationError, match="pack example 1.0.0.*raise the version"):
+        db.load_vocab(pg)
+
+
+def test_template_change_under_the_same_version_is_refused(pg, monkeypatch, tmp_path):
+    example = _example_with_skill(tmp_path)
+    monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, example])
+    db.prepare(pg)
+    template = next((example / "templates").glob("*.yaml"))
+    template.write_text(template.read_text(encoding="utf-8") + "# правка шаблона\n", encoding="utf-8")
+    with pytest.raises(db.MigrationError, match="pack example 1.0.0.*raise the version"):
+        db.load_vocab(pg)
+
+
+def test_old_style_row_of_another_content_is_refused(pg, monkeypatch):
+    """Дайджест прежнего вида, который не сходится ни с нынешними файлами, ни с выпусками, — по-прежнему отказ."""
+    db.prepare(pg)
+    pg.execute("UPDATE pack SET digest = %s WHERE name = 'core'", ("0" * 64,))
+    with pytest.raises(db.MigrationError, match="pack core 2.0.0.*raise the version"):
+        db.load_vocab(pg)
+
+
+def test_shipped_legacy_digest_does_not_cover_another_core_content(tmp_path, monkeypatch):
+    """Разрешение SHIPPED_LEGACY привязано к содержимому ядра: правка словаря ядра без новой версии его снимает."""
+    core = shutil.copytree(packs.CORE_PACK, tmp_path / "core")
+    vocab = core / "vocab" / "kind.yaml"
+    vocab.write_text(vocab.read_text(encoding="utf-8") + "# правка словаря\n", encoding="utf-8")
+    assert not packs.same_content(packs.load_pack(core), A14)
+    assert packs.same_content(packs.load_pack(packs.CORE_PACK), A14)
+
+
+def test_bundle_of_an_earlier_release_passes_the_pack_check(pg, monkeypatch, tmp_path):
+    """Подборка 0.1.0a14–0.1.0a16 несёт дайджест ядра прежнего вида: проверка пакетов её принимает."""
+    db.prepare(pg)
+    root = tmp_path / "b"
+    root.mkdir()
+    manifest = {"packs": [{"name": "core", "version": "2.0.0", "digest": A15, "requires": {}}]}
+    assert bundle._check_packs(pg, manifest, root, root) == []
+    manifest["packs"][0]["digest"] = "0" * 64
+    with pytest.raises(bundle.BundleError, match="core 2.0.0 \\(loaded with another digest\\)"):
+        bundle._check_packs(pg, json.loads(json.dumps(manifest)), root, root)

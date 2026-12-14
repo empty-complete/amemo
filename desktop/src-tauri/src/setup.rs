@@ -270,6 +270,10 @@ pub fn amemo(runtime: &Path) -> Command {
     if let Some(launcher) = paths::launcher(runtime) {
         command.env("AMEMO_LAUNCHER", launcher);
     }
+    // папка приложения: служба читает из её state.json откат перехода на новый комплект (upgrade.rs) и снимает его
+    if let Some(root) = runtime.parent().and_then(Path::parent) {
+        command.env("AMEMO_APP_HOME", root);
+    }
     no_window(&mut command);
     command
 }

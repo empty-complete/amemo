@@ -1,9 +1,10 @@
 import { delay, HttpResponse, http } from "msw";
 import fixture from "./fixtures/updates.json";
 
-type Status = Omit<typeof fixture, "latest" | "checked_at"> & {
+type Status = Omit<typeof fixture, "latest" | "checked_at" | "rolled_back"> & {
   latest: { version: string; url: string | null } | null;
   checked_at: string | null;
+  rolled_back: { version: string; reason: string; by: "app" | "service" } | null;
 };
 
 /** Обновления (U3): состояние живёт в памяти мока; установка — «в фоне», через мгновение ready. */
@@ -45,5 +46,10 @@ export const handlersU = [
       st = { ...st, state: "ready", message: `Update ${to} installed. The service will restart when idle.` };
     }, 600);
     return HttpResponse.json(st, { status: 202 });
+  }),
+  http.post("/api/v1/updates/retry", () => {
+    if (!st.rolled_back) return problem("no_update", "No updates", "No rolled back update to try again.");
+    st = { ...st, rolled_back: null };
+    return HttpResponse.json(st);
   }),
 ];
