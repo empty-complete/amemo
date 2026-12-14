@@ -83,6 +83,7 @@ class Activity:
 
 
 def _agents(conn, env, state):
+    env = accounts.effective(conn, env)        # клиент OpenAI следует активной учётной записи; повторный вызов безвреден
     roles = runner.configured(conn, env, st=state)
     linker = bool(state["linker"] or env.get(runner.ENV["linker"], "").strip())
 
@@ -133,25 +134,29 @@ def connections(conn, env, *, login=None, activity=None):
     }
 
 
-def resolve(spec, env):
-    """client:model with a Claude alias replaced by the exact ID one minimal run reports (providers.exact). Anything
-    else passes through to configure(), which validates it."""
+def resolve(spec, env, effort=None):
+    """client:model with a Claude alias replaced by its exact ID (providers.exact: the client names it, or one minimal
+    run at the chosen effort reports it). Anything else passes through to configure(), which validates it."""
     if not isinstance(spec, str) or ":" not in spec:
         return spec
     client, _, model = spec.partition(":")
     if client not in executors.SUPPORTED:
         return spec
     try:
-        return client + ":" + providers.exact(client, model, env)
+        return client + ":" + providers.exact(client, model, env, effort if isinstance(effort, str) else None)
     except providers.ProviderError as e:
         raise ChatError(e.status, e.code, str(e), **e.extra) from e
 
 
-def configure(conn, slot, spec, env):
+def configure(conn, slot, spec, env, effort=None):
+    """Сохранить выбор слота: client:точная-модель и уровень усилия (None — по умолчанию клиента). Уровень
+    проверяется по списку модели, если список провайдера уже прочитан."""
     if slot not in SLOTS:
         raise ChatError(400, "bad_request", "unknown agent slot")
     if env.get(runner.ENV[slot], "").strip():
         raise ChatError(409, "agent_managed", "the service environment configures this agent")
+    if effort is not None and (spec is None or not isinstance(effort, str) or not providers.EFFORT.fullmatch(effort)):
+        raise ChatError(400, "bad_request", "effort: one level from the model's list, or null")
     if spec is not None:
         if not isinstance(spec, str) or len(spec) > 160:
             raise ChatError(400, "bad_request", "expected client:model from the provider's list, or null")
@@ -162,8 +167,11 @@ def configure(conn, slot, spec, env):
             attest.pin(model, client=client)
         except attest.Unpinned as e:
             raise ChatError(400, "model_unpinned", "choose a model from the provider's list") from e
+        levels = providers.efforts(client, model)
+        if effort is not None and levels is not None and effort not in levels:
+            raise ChatError(400, "effort_unsupported", "this model does not accept this effort level")
     conn.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id = 1")
-    runs.set_executor(conn, slot, spec)
+    runs.set_executor(conn, slot, spec, effort)
 
 
 def _profile(conn, slot, expected, env):
@@ -260,19 +268,19 @@ def _client_env(env, client, model=""):
     return {k: v for k, v in env.items() if k.upper() in names}
 
 
-def _codex_command(cwd, model, answer):
+def _codex_command(cwd, model, answer, effort=None):
     cmd = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
            "--sandbox", "read-only", "--model", model, "--output-last-message", str(answer)]
-    return cmd + executors.codex_tool_limits(cwd, model, KEEPER) + ["-c", "mcp_servers={}", "--", "-"]
+    return cmd + executors.codex_tool_limits(cwd, model, KEEPER, effort) + ["-c", "mcp_servers={}", "--", "-"]
 
 
-def completion(client, model, prompt, env):
+def completion(client, model, prompt, env, effort=None):
     with tempfile.TemporaryDirectory(prefix="amemo-chat-") as tmp:
         cwd = Path(tmp)
         out = cwd / "answer.txt"
         child_env = _client_env(env, client, model)
         if client in ("codex", "codex-api"):
-            cmd = _codex_command(cwd, model, out)
+            cmd = _codex_command(cwd, model, out, effort)
             if client == "codex-api":
                 from ..maintenance.responses import provider_args
                 child_env["CODEX_HOME"] = str(cwd)
@@ -282,7 +290,8 @@ def completion(client, model, prompt, env):
             cmd = opencode.command(model)
             child_env = opencode.environment(child_env, cwd)
         else:
-            cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd))
+            cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd),
+                                             effort=effort)
         result = executors.spawn(cmd, env=child_env, timeout=TIMEOUT, cwd=cwd, input_text=prompt)
         if result.state != "done":
             log.warning("the %s reply failed: reason %s, exit code %s; client said: %s", client, result.reason,
@@ -357,8 +366,9 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             store=None, docs=None):
     def ask(instruction):
         check_profile()
+        level = {"effort": agent["effort"]} if agent.get("effort") else {}
         return complete(agent["client"], agent["model"], KEEPER + " " + instruction + "\n" +
-                        json.dumps(payload, ensure_ascii=False), env)
+                        json.dumps(payload, ensure_ascii=False), env, **level)
 
     query = None
     if task == "ask":
