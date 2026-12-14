@@ -61,3 +61,21 @@ def test_a_forwarded_edit_does_not_send_a_local_path(two):
     a.exchange()
     with pytest.raises(api.BadRequest, match="not a path on this device"):
         a.write(records=[(record_id, 1, {**doc("Правка с файлом"), "sources": [{"path": "мой.md", "quote": "x"}]})])
+
+
+# --- M7 (остаток): тексты замечаний без id других кристаллов ---
+
+def test_issue_messages_carry_no_ids_of_other_crystals(two):
+    from amemo import crystals, records, sync_docs
+    server = two["server"]
+    other = crystals.create(server, "Закрытый", agent="person:anna")["id"]
+    hidden = records.commit(server, [records.Item("atom", doc("Закрытая"))], agent="person:anna",
+                            crystal=other).revisions[0].record_id
+    mine = records.commit(server, [records.Item("atom", doc("Своя"))], agent="person:anna").revisions[0].record_id
+    report = {"issues": [{"code": "conflict", "message": f"under the same conditions: atm:{hidden}, atm:{mine}",
+                          "details": {"note": f"see ent:{hidden}", "candidates": [{"ref": f"atm:{hidden}"}]}}]}
+    sync_docs._scrub_candidates(server, sync_docs.team_crystal(server), [report])
+    text = json.dumps(report)
+    assert str(hidden) not in text
+    assert f"atm:{mine}" in report["issues"][0]["message"]
+    assert report["issues"][0]["details"]["candidates"] == []

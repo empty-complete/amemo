@@ -176,25 +176,40 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) ->
     return sorted(docs, key=lambda d: rank[d["type"]])
 
 
+_ANY_REF = __import__("re").compile(r"\b(?:atm|ent):([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                                   r"[0-9a-fA-F]{12})\b")
+OTHER = "a record of another crystal"
+
+
 def _scrub_candidates(conn, crystal: uuid.UUID, blobs: list) -> None:
-    """Кандидаты уровней 3–4 проверки (дубли, противоречия) в отчётах и пунктах очереди — только записи командного
-    кристалла: ссылка на запись другого кристалла сервера и её подпись не уходят участникам."""
+    """Отчёты проверки и пункты очереди для участников — без записей других кристаллов сервера: кандидаты уровней
+    3–4 (дубли, противоречия) только из командного кристалла, а в любой строке (тексты замечаний, details) ссылка
+    atm:/ent: на запись другого кристалла заменяется словами «a record of another crystal». Меняет blobs на месте."""
     found: list[list] = []
+    texts: list[tuple] = []                  # (контейнер, ключ) строк со ссылками
 
     def walk(node):
         if isinstance(node, dict):
             for key, value in node.items():
                 if key == "candidates" and isinstance(value, list):
                     found.append(value)
-                walk(value)
+                if isinstance(value, str) and _ANY_REF.search(value):
+                    texts.append((node, key))
+                else:
+                    walk(value)
         elif isinstance(node, list):
-            for value in node:
-                walk(value)
+            for i, value in enumerate(node):
+                if isinstance(value, str) and _ANY_REF.search(value):
+                    texts.append((node, i))
+                else:
+                    walk(value)
 
     for blob in blobs:
         walk(blob)
     refs = {c.get("ref", "")[4:] for lst in found for c in lst if isinstance(c, dict) and isinstance(c.get("ref"), str)
             and c["ref"].startswith(("atm:", "ent:"))}
+    for holder, key in texts:
+        refs |= {m.group(1) for m in _ANY_REF.finditer(holder[key])}
     ids = []
     for r in refs:
         try:
@@ -205,7 +220,9 @@ def _scrub_candidates(conn, crystal: uuid.UUID, blobs: list) -> None:
                                               (ids, crystal)).fetchall()}
     for lst in found:
         lst[:] = [c for c in lst if isinstance(c, dict) and isinstance(c.get("ref"), str)
-                  and c["ref"][:4] in ("atm:", "ent:") and c["ref"][4:] in inside]
+                  and c["ref"][:4] in ("atm:", "ent:") and c["ref"][4:].lower() in inside]
+    for holder, key in texts:
+        holder[key] = _ANY_REF.sub(lambda m: m.group(0) if m.group(1).lower() in inside else OTHER, holder[key])
 
 
 def _person_rows(conn, uids: list, agents: list[str]) -> list[dict]:
