@@ -3,13 +3,20 @@
   display: grid;
   gap: var(--s-md);
 }
-.kcard,
-.kprov {
+.kcard {
   display: grid;
   padding: var(--s-sm) var(--s-md) var(--s-2xs);
   border: 1px solid var(--separator);
   border-radius: 12px;
   background: var(--surface);
+}
+/* a provider row (ProviderRow): flat, a hairline under it, no card */
+.kprov {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  padding: var(--s-sm) 0;
+  border-bottom: 1px solid var(--separator);
 }
 .keeper-set .settings__ctl {
   display: flex;
@@ -37,16 +44,70 @@
 }
 .kprov {
   gap: var(--s-2xs);
-  padding-block: var(--s-sm);
 }
-.kprov__head {
-  justify-content: start;
-  flex-wrap: nowrap;
+.kprov__row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  grid-template-areas: "mark names state acts";
+  align-items: center;
+  column-gap: var(--s-sm);
+  min-width: 0;
 }
-.kprov__head h4 {
+.kprov__row > .provmark {
+  grid-area: mark;
+}
+.kprov__names {
+  display: grid;
+  grid-area: names;
+  min-width: 0;
+}
+.kprov__names h4 {
   margin: 0;
+  overflow: hidden;
+  color: var(--foreground);
   font-size: var(--t-label);
+  line-height: 20px;
   font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.kprov__names .kprov__desc {
+  overflow: hidden;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.kprov__state {
+  grid-area: state;
+  max-width: 16rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.kprov__acts {
+  display: flex;
+  grid-area: acts;
+  gap: var(--s-2xs);
+}
+@media (max-width: 40rem) {
+  /* a phone: the actions go to «Ещё», the description wraps and the sign-in state stays under it */
+  .kprov__row {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-areas: "mark names acts" ". state .";
+  }
+  .kprov__names .kprov__desc {
+    white-space: normal;
+  }
+  .kprov__state {
+    max-width: none;
+    white-space: normal;
+  }
+  .kprov__wide {
+    display: none;
+  }
 }
 .keeper-set__head > h3 {
   margin: 0;
@@ -64,7 +125,8 @@
 .kprov__list {
   display: grid;
   margin: var(--s-xs) 0 0;
-  padding: 0;
+  /* under the name, past the mark */
+  padding: 0 0 0 44px;
   list-style: none;
 }
 .kacc {
@@ -88,7 +150,7 @@
   font-size: var(--t-meta);
 }
 .kprov__add {
-  padding-top: var(--s-xs);
+  padding: var(--s-xs) 0 0 44px;
   font-size: var(--t-label);
 }
 .kprov__btns {

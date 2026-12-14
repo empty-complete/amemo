@@ -2,12 +2,15 @@
 // need one. force-graph fills every record separately; at 10 000 records that kept a moving map at 13.7 fps
 // (benchmark, CI run 47935426708).
 import type { Family, MapModel, MapNode } from "./model";
+import { type Shape, shapeOf, traceShape } from "./shapes";
 
 export type PaintedNode = MapNode & { x?: number; y?: number };
 export type PaintContext = Pick<
   CanvasRenderingContext2D,
   | "beginPath"
   | "moveTo"
+  | "lineTo"
+  | "closePath"
   | "arc"
   | "fill"
   | "stroke"
@@ -24,6 +27,8 @@ export interface PaintState {
   hidden?: ReadonlySet<string>;
   group?: { members: ReadonlySet<string> };
   colors: { ink: string; focus: string; fam: Record<Family, string> };
+  /** Node shape by crystal id (a map of every crystal); absent — circles. */
+  shapes?: ReadonlyMap<string, Shape>;
 }
 /** The visible part of the graph, graph units. */
 export interface ViewBox {
@@ -49,7 +54,7 @@ export function paintNodes(
   now: number,
 ) {
   const near = s.selected ? s.model.neighbours.get(s.selected) : undefined;
-  const batches = new Map<string, { family: Family; alpha: number; dots: number[] }>();
+  const batches = new Map<string, { family: Family; alpha: number; shape: Shape; dots: number[] }>();
   const rings: { n: PaintedNode; x: number; y: number; r: number; alpha: number }[] = [];
   const room = RING_ROOM / scale;
   for (const n of nodes) {
@@ -60,17 +65,18 @@ export function paintNodes(
     const reach = paintRadius(r, scale) + room;
     if (x + reach < view.x0 || x - reach > view.x1 || y + reach < view.y0 || y - reach > view.y1) continue;
     const alpha = s.dim.has(n.id) ? 0.18 : s.selected && !selected && !near?.has(n.id) ? 0.45 : 1;
-    const key = `${n.family}|${alpha}`;
+    const shape = shapeOf(n, s.shapes);
+    const key = `${n.family}|${alpha}|${shape}`;
     let batch = batches.get(key);
     if (!batch) {
-      batch = { family: n.family, alpha, dots: [] };
+      batch = { family: n.family, alpha, shape, dots: [] };
       batches.set(key, batch);
     }
     batch.dots.push(x, y, paintRadius(r, scale));
     if (n.pending || selected || s.group?.members.has(n.id) || flashes.has(n.id))
       rings.push({ n, x, y, r, alpha });
   }
-  for (const { family, alpha, dots } of batches.values()) {
+  for (const { family, alpha, shape, dots } of batches.values()) {
     ctx.globalAlpha = alpha;
     ctx.fillStyle = s.colors.fam[family];
     ctx.beginPath();
@@ -78,6 +84,10 @@ export function paintNodes(
       const x = dots[i] ?? 0;
       const y = dots[i + 1] ?? 0;
       const r = dots[i + 2] ?? 0;
+      if (shape !== "circle") {
+        traceShape(ctx, shape, x, y, r);
+        continue;
+      }
       ctx.moveTo(x + r, y);
       ctx.arc(x, y, r, 0, TAU);
     }

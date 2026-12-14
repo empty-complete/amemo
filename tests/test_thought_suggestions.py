@@ -1,5 +1,5 @@
 import contract
-from amemo import records
+from amemo import crystals, records
 from amemo.records import Item
 from test_service_core import tokens_file
 
@@ -20,9 +20,9 @@ def test_composer_reads_recent_and_ranked_visible_thoughts_without_recording_dra
                                                             "responses", "200", "content", "application/json", "schema"))
         return [r["title"] for r in response.json()]
 
-    def note(title, body, **extra):
+    def note(title, body, crystal=None, **extra):
         records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": title},
-                                          "body": {"en": body}, **extra})], agent="person:ann")
+                                          "body": {"en": body}, **extra})], agent="person:ann", crystal=crystal)
 
     assert suggest("") == []
     note("Orchard compost", "Soil and mulch")
@@ -35,5 +35,18 @@ def test_composer_reads_recent_and_ranked_visible_thoughts_without_recording_dra
     assert suggest("compass") == []
     assert suggest("orchard< pRİVAtE >secret marker") == []
     assert client.post(endpoint, json={"text": "a" * 513}, headers=headers).status_code == 400
+    # crystal narrows the thoughts to one crystal; every thought names its crystal
+    work = crystals.create(pg, "Работа", agent="person:ann")["id"]
+    note("Orchard plan", "Work orchard", crystal=work)
+    main = str(crystals.main_id(pg))
+    rows = client.post(endpoint, json={"text": ""}, headers=headers).json()
+    assert [(r["title"], r["crystal"]["id"]) for r in rows][:2] == [("Orchard plan", work),
+                                                                     ("Shopping list", main)]
+    assert rows[0]["crystal"]["name"] == "Работа"
+    only = client.post(endpoint, json={"text": "orchard", "crystal": work}, headers=headers).json()
+    assert [(r["title"], r["crystal"]["id"]) for r in only] == [("Orchard plan", work)]
+    mains = client.post(endpoint, json={"text": "", "crystal": main}, headers=headers).json()
+    assert "Orchard plan" not in [r["title"] for r in mains]
+    assert client.post(endpoint, json={"text": "", "crystal": "x"}, headers=headers).status_code == 400
     assert pg.execute("SELECT COUNT(*) FROM retrieval").fetchone()[0] == 0
     assert not log.exists()

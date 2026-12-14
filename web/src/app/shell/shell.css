@@ -110,24 +110,7 @@
 .bar__end {
   display: flex;
   align-items: center;
-  gap: var(--s-2xs);
-}
-.bar__write {
-  display: inline-flex;
-  align-items: center;
   gap: var(--s-xs);
-  height: 36px;
-  padding: 0 var(--s-sm);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--press);
-  color: var(--press-ink);
-  font-size: var(--t-label);
-  font-weight: 650;
-  cursor: pointer;
-}
-.bar__write:hover {
-  filter: brightness(0.93);
 }
 .navlink {
   display: inline-flex;
@@ -335,12 +318,6 @@ kbd {
   .bar__search {
     gap: var(--s-2xs);
     font-size: var(--t-meta);
-  }
-  .bar__write {
-    padding-inline: var(--s-xs);
-  }
-  .bar__write svg {
-    display: none;
   }
 }
 @media (max-width: 48rem) {

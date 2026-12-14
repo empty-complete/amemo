@@ -104,7 +104,7 @@
   {
     "name": "CSS приложения (HeroUI — только используемые компоненты)",
     "path": ["python/amemo_web/dist/assets/*.css", "!python/amemo_web/dist/assets/katex-*.css"],
-    "limit": "40 kB",
+    "limit": "43 kB",
     "gzip": true
   }
 ]

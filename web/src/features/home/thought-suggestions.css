@@ -3,8 +3,16 @@
   margin-block-start: 1.65rem;
   color: var(--ink-2);
 }
-.thought-suggestions h2 {
+.thought-suggestions__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  min-height: 28px;
   margin: 0 0 0.4rem;
+}
+.thought-suggestions h2 {
+  margin: 0;
   font-size: 0.84rem;
   font-weight: 600;
   line-height: 1.5;
@@ -52,4 +60,36 @@
   margin: 0;
   padding-block: 0.65rem;
   font-size: 0.88rem;
+}
+
+/* title and, with every crystal shown, its crystal before the time; on a phone the crystal goes under the title */
+.thought-suggestions__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-sm);
+  min-width: 0;
+}
+.thought-suggestions__main .thought-suggestions__title {
+  flex: 1 1 auto;
+}
+.thought-suggestions__main .crylabel {
+  flex: 0 1 auto;
+}
+.thought-suggestions .crylabel svg,
+.thought-suggestions .crysel svg {
+  color: inherit;
+}
+.thought-suggestions .crysel .crysel__chev {
+  color: var(--muted);
+}
+@media (max-width: 40rem) {
+  .thought-suggestions__main {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .thought-suggestions__main .thought-suggestions__title {
+    max-width: 100%;
+  }
 }

@@ -342,10 +342,12 @@ def _author(value) -> str:
     return _enum(value, "author", authorship.SCOPES, default="all")
 
 
-def thought_suggestions(conn: psycopg.Connection, text) -> list[dict]:
-    """Recent thoughts, or lexical matches for a draft. Read only: no retrieval, journal or embedding call."""
+def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[dict]:
+    """Recent thoughts, or lexical matches for a draft. Read only: no retrieval, journal or embedding call.
+    crystal — only thoughts of this crystal (amemo.crystals); None — every crystal. Each thought names its crystal."""
     if not isinstance(text, str) or "\x00" in text or len(text) > 512:
         raise BadRequest("text: a string of up to 512 characters without NUL is required")
+    crystal_id = _crystal(conn, crystal)
     # Private drafts stay with their editor. Also honor tags when called by another client.
     if private.strip(text) != text:
         return []
@@ -362,13 +364,18 @@ def thought_suggestions(conn: psycopg.Connection, text) -> list[dict]:
                 f"CROSS JOIN (SELECT {lang.tsquery('%(words)s')} AS terms) q")
         match = " AND d.search_vector @@ q.terms"
         rank = "ts_rank_cd(d.search_vector, q.terms) DESC, "
+    if crystal_id is not None:
+        params["crystal"] = crystal_id
+        match += " AND a.crystal = %(crystal)s"
     rows = conn.execute(
-        f"SELECT a.id, {title}, r.recorded_at FROM atom a JOIN atom_current r ON r.atom_id = a.id{join} "
+        f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+        f"JOIN crystal c ON c.id = a.crystal{join} "
         "WHERE a.status IN ('draft', 'needs_review', 'auto_verified', 'verified') "
         "AND coalesce(r.payload->'scope'->>'visibility', '') <> 'private'"
         f"{match} ORDER BY {rank}r.recorded_at DESC, a.id DESC LIMIT 3", params).fetchall()
     return [{"ref": f"atm:{record_id}", "title": (private.strip(label).strip().splitlines() or [""])[0][:220],
-             "recorded_at": _iso(at)} for record_id, label, at in rows]
+             "recorded_at": _iso(at), "crystal": {"id": str(place), "name": place_name}}
+            for record_id, label, at, place, place_name in rows]
 
 
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
@@ -2509,6 +2516,15 @@ def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, 
 
 def migration_get(runs, run_id, *, owner: str) -> dict:
     found = runs.get(run_id, owner=owner)
+    if found is None:
+        raise Missing(f"no migration {str(run_id)[:80]!r}")
+    return _jsonable(found)
+
+
+def migration_stop(runs, run_id, *, owner: str) -> dict:
+    """Ask an own running migration to stop between steps: it ends as interrupted, and a new run into the same
+    crystal continues it. A finished one is left as it is; another's or unknown — Missing."""
+    found = runs.stop(run_id, owner=owner)
     if found is None:
         raise Missing(f"no migration {str(run_id)[:80]!r}")
     return _jsonable(found)

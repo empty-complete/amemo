@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { q, type RecordFilter } from "../api/queries";
+import { crystalParam } from "../features/crystals/choice";
 import { kindLabel, RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
 
@@ -14,6 +15,7 @@ export const Route = createFileRoute("/records")({
     kind: list.optional(),
     status: list.optional(),
     about: z.string().optional(),
+    crystal: crystalParam,
   }),
   component: Records,
 });
@@ -45,6 +47,7 @@ function Records() {
         navigate({
           search: (prev) => ({
             folder: prev.folder,
+            crystal: prev.crystal,
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,

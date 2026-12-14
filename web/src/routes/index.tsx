@@ -1,6 +1,7 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { crystalParam } from "../features/crystals/choice";
 import { CaptureHome } from "../features/home/CaptureHome";
 import { showsMap } from "../features/home/entry";
 import { HomeMap } from "../features/home/HomeMap";
@@ -31,6 +32,7 @@ export const Route = createFileRoute("/")({
     kind: z.string().optional().catch(undefined),
     folder: z.string().optional().catch(undefined),
     author: z.enum(["mine", "agents", "keeper", "ai"]).optional().catch(undefined),
+    crystal: crystalParam,
     // named group to highlight on the map (features/home/moleculeHighlight.ts); members keep their places
     molecule: z.string().uuid().optional().catch(undefined),
   }),

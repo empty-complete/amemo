@@ -757,3 +757,8 @@ textarea.fld {
     margin-left: auto;
   }
 }
+
+/* where the note goes (Figma K-08): the chosen crystal, just before the save button */
+.quick__foot .crystal-target + .pillbtn {
+  margin-left: 0;
+}

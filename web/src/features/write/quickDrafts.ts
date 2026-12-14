@@ -126,7 +126,11 @@ const deviceUrl = (id: string) =>
 
 /** Write the draft durably through the service; resolves with the saved generation (`updated`) only after the
  * service answered "saved: device". */
-export async function saveOnDevice(d: QuickDraft, slot: "ru" | "en"): Promise<string> {
+export async function saveOnDevice(
+  d: QuickDraft,
+  slot: "ru" | "en",
+  crystal?: string | null,
+): Promise<string> {
   const res = await apiFetch(deviceUrl(d.id), {
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -134,6 +138,8 @@ export async function saveOnDevice(d: QuickDraft, slot: "ru" | "en"): Promise<st
       text: d.text,
       slot,
       about: d.about ?? d.picked?.find((p) => p.trigger === "mention")?.ref ?? null,
+      // the crystal chosen while writing: a delivery from the device lands there too
+      ...(crystal ? { crystal } : {}),
     }),
   });
   if (!res.ok) throw new Error(`device draft: HTTP ${res.status}`);

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { api } from "../../api/client";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { useCrystal } from "../crystals/choice";
 import { mapBus } from "../map/bus";
 import type { Family } from "../map/model";
 import type { LinkProposal, Proposal } from "./proposal";
@@ -10,6 +11,8 @@ import { enqueue, type Pending } from "./submitQueue";
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
 export function useSubmit() {
   const qc = useQueryClient();
+  // new records go to the chosen crystal; with «Все кристаллы» — to the main one (no crystal in the batch)
+  const { id: crystal } = useCrystal();
   return useCallback(
     (
       body: { proposals: Proposal[]; links?: LinkProposal[]; reason?: string },
@@ -32,7 +35,7 @@ export function useSubmit() {
           what: meta.what,
           kind: meta.kind,
           about: meta.about,
-          body: { ...body, links: body.links ?? [] },
+          body: { ...body, links: body.links ?? [], ...(crystal ? { crystal } : {}) },
           onDone: async (r) => {
             mapBus.retract(id);
             // новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем
@@ -54,6 +57,8 @@ export function useSubmit() {
               "history",
               "base",
               "search",
+              "crystals",
+              "thought-suggestions",
             ])
               qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);
@@ -76,6 +81,6 @@ export function useSubmit() {
       );
       return id;
     },
-    [qc],
+    [qc, crystal],
   );
 }

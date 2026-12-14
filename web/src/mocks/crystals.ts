@@ -1,0 +1,230 @@
+// Crystals in the mocks (spec 2026-12-13-amemo-crystals-design): list, create, rename, move, merge, the crystal
+// filter of reading requests, and Obsidian migrations with a run that can be stopped.
+import { HttpResponse, http } from "msw";
+import { db, MAIN_CRYSTAL, newId } from "./db";
+
+const problem = (status: number, code: string, detail: string) =>
+  HttpResponse.json(
+    { type: "about:blank", title: code, status, code, detail },
+    { status, headers: { "content-type": "application/problem+json" } },
+  );
+
+const active = () => db.crystals.filter((c) => !c.retired);
+/** Crystal id of a record: its placement or the main crystal. */
+export const crystalIdOf = (ref: string) => db.placement[ref] ?? MAIN_CRYSTAL;
+/** {id, name} of a record's crystal, as the service puts it on rows, hits and nodes. */
+export function crystalOf(ref: string) {
+  const id = crystalIdOf(ref);
+  const c = db.crystals.find((x) => x.id === id);
+  return { id, name: c?.name ?? "Основной" };
+}
+/** Rows with their crystal, narrowed by ?crystal= like the service (before the limit). */
+export function byCrystal<T extends { ref: string }>(items: T[], crystal: string | null | undefined) {
+  const placed = items.map((i) => ({ ...i, crystal: crystalOf(i.ref) }));
+  return crystal ? placed.filter((i) => i.crystal.id === crystal) : placed;
+}
+/** An unknown crystal in a reading request: 404 crystal_not_found, as the service answers. */
+export function unknownCrystal(url: URL) {
+  const id = url.searchParams.get("crystal");
+  return id && !db.crystals.some((c) => c.id === id)
+    ? problem(404, "crystal_not_found", `no crystal ${id}`)
+    : undefined;
+}
+const view = (c: (typeof db.crystals)[number]) => ({
+  id: c.id,
+  name: c.name,
+  main: c.main,
+  atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id).length,
+  created_at: c.created_at,
+});
+const taken = (name: string, but?: string) =>
+  active().find((c) => c.id !== but && c.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase());
+const uuid = () => newId("obj");
+
+type Run = {
+  id: string;
+  source: string;
+  state: "running" | "done" | "failed" | "interrupted";
+  crystal: { id: string; name: string };
+  progress: { phase: "files" | "notes" | "links"; done: number; total: number };
+  started_at: string;
+  finished_at: string | null;
+  polls: number;
+  error?: string;
+};
+const runs = new Map<string, Run>();
+const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
+
+export const handlersCrystals = [
+  http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: active().map(view) })),
+  http.post("/api/v1/crystals", async ({ request }) => {
+    const { name } = (await request.json()) as { name?: string };
+    if (typeof name !== "string")
+      return problem(400, "bad_request", "name: the name of the crystal is required");
+    if (!name.trim() || name.length > 80)
+      return problem(422, "crystal_invalid", "crystal name: 1–80 characters");
+    const same = taken(name);
+    if (same) return problem(409, "crystal_exists", `a crystal named ${same.name} exists`);
+    const made = { id: uuid(), name: name.trim(), main: false, created_at: new Date().toISOString() };
+    db.crystals.push(made);
+    db.save();
+    return HttpResponse.json(view(made), { status: 201 });
+  }),
+  http.patch("/api/v1/crystals/:id", async ({ params, request }) => {
+    const c = db.crystals.find((x) => x.id === params.id);
+    if (!c) return problem(404, "crystal_not_found", `no crystal ${params.id}`);
+    if (c.retired) return problem(409, "crystal_retired", "the crystal is merged");
+    const { name } = (await request.json()) as { name?: string };
+    if (typeof name !== "string" || !name.trim() || name.length > 80)
+      return problem(422, "crystal_invalid", "crystal name: 1–80 characters");
+    const same = taken(name, c.id);
+    if (same) return problem(409, "crystal_exists", `a crystal named ${same.name} exists`);
+    c.name = name.trim();
+    db.save();
+    return HttpResponse.json(view(c));
+  }),
+  http.post("/api/v1/crystals/:id/atoms", async ({ params, request }) => {
+    const c = db.crystals.find((x) => x.id === params.id);
+    if (!c) return problem(404, "crystal_not_found", `no crystal ${params.id}`);
+    if (c.retired) return problem(409, "crystal_retired", "the crystal is merged");
+    const { refs } = (await request.json()) as { refs: string[] };
+    const moved = refs.map((ref) => {
+      const from = crystalIdOf(ref);
+      db.placement[ref] = c.id;
+      return { ref, from, to: c.id, moved: from !== c.id };
+    });
+    db.save();
+    return HttpResponse.json({ moved, count: moved.filter((m) => m.moved).length });
+  }),
+  http.post("/api/v1/crystals/:id/merge", async ({ params, request }) => {
+    const c = db.crystals.find((x) => x.id === params.id);
+    if (!c) return problem(404, "crystal_not_found", `no crystal ${params.id}`);
+    if (c.main) return problem(409, "crystal_main", "the main crystal is not merged");
+    if (c.retired) return problem(409, "crystal_retired", "the crystal is merged");
+    const { into } = (await request.json()) as { into: string };
+    const target = active().find((x) => x.id === into);
+    if (!target) return problem(404, "crystal_not_found", `no crystal ${into}`);
+    if (target.id === c.id) return problem(422, "crystal_invalid", "a crystal is not merged into itself");
+    let atoms = 0;
+    for (const r of db.records)
+      if (crystalIdOf(r.ref) === c.id) {
+        db.placement[r.ref] = target.id;
+        atoms++;
+      }
+    c.retired = true;
+    db.save();
+    return HttpResponse.json({ from: c.id, into: view(target), atoms });
+  }),
+  // Obsidian migration: «пустое» is a vault with nothing to take, «нет» is a missing folder
+  http.post("/api/v1/migrations/inspect", async ({ request }) => {
+    const body = (await request.json()) as { path?: string; upload_id?: string };
+    const path = body.path ?? "";
+    if (!path && !body.upload_id) return problem(400, "bad_request", "path or upload_id is required");
+    if (path.includes("нет")) return problem(404, "not_found", `no folder ${path}`);
+    const empty = path.includes("пусто");
+    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? "Obsidian";
+    return HttpResponse.json({
+      source: "obsidian",
+      name,
+      counts: empty
+        ? { notes: 0, atoms: 0, folders: 0, tags: 0, links: 0, dangling: 0, files: 0, unused: 0, rejected: 0 }
+        : { ...VAULT, files_size: 18_400_000, unused: 5, rejected: 2 },
+      dangling: empty ? [] : [{ path: "Проекты/Мачта.md", text: "[[Растяжки]]" }],
+      unused: empty ? [] : ["Вложения/скан-01.png"],
+      unsupported: empty
+        ? []
+        : [
+            { kind: "canvas", count: 3 },
+            { kind: "dataview", count: 9 },
+          ],
+      rejected: empty
+        ? []
+        : [
+            { path: "Входящие/Без названия.md", reason: "empty note" },
+            { path: "Шаблоны/Ежедневная.md", reason: "template" },
+          ],
+      warnings: [],
+    });
+  }),
+  http.post("/api/v1/migrations", async ({ request }) => {
+    const body = (await request.json()) as { name?: string; crystal?: string; path?: string };
+    let crystal = body.crystal ? db.crystals.find((c) => c.id === body.crystal) : undefined;
+    if (!crystal) {
+      const name = (body.name ?? "").trim();
+      if (!name) return problem(422, "crystal_invalid", "crystal name: 1–80 characters");
+      const same = taken(name);
+      if (same) return problem(409, "crystal_exists", `a crystal named ${same.name} exists`);
+      crystal = { id: uuid(), name, main: false, created_at: new Date().toISOString() };
+      db.crystals.push(crystal);
+    }
+    const run: Run = {
+      id: uuid(),
+      source: "obsidian",
+      state: "running",
+      crystal: { id: crystal.id, name: crystal.name },
+      progress: { phase: "notes", done: 0, total: VAULT.notes },
+      started_at: new Date().toISOString(),
+      finished_at: null,
+      polls: 0,
+      error: (body.path ?? "").includes("сбой") ? "the vault folder could not be read" : undefined,
+    };
+    runs.set(run.id, run);
+    db.save();
+    return HttpResponse.json(publicRun(run), { status: 202 });
+  }),
+  http.get("/api/v1/migrations/:id", ({ params }) => {
+    const run = runs.get(String(params.id));
+    if (!run) return problem(404, "not_found", "no such migration");
+    if (run.state === "running") {
+      run.polls++;
+      run.progress.done = Math.min(run.progress.total, run.progress.done + 71);
+      if (run.error && run.polls > 1) {
+        run.state = "failed";
+        run.finished_at = new Date().toISOString();
+      } else if (run.progress.done >= run.progress.total) {
+        run.state = "done";
+        run.finished_at = new Date().toISOString();
+      }
+    }
+    return HttpResponse.json(publicRun(run));
+  }),
+  http.post("/api/v1/migrations/:id/stop", ({ params }) => {
+    const run = runs.get(String(params.id));
+    if (!run) return problem(404, "not_found", "no such migration");
+    if (run.state === "running") {
+      run.state = "interrupted";
+      run.finished_at = new Date().toISOString();
+    }
+    return HttpResponse.json(publicRun(run));
+  }),
+];
+
+function publicRun(run: Run) {
+  const { polls: _p, error, ...rest } = run;
+  const done = run.state === "done";
+  return {
+    ...rest,
+    ...(run.state === "failed" ? { error } : {}),
+    ...(done
+      ? {
+          report: {
+            crystal: run.crystal,
+            counts: { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
+            rejected: [
+              { path: "Входящие/Без названия.md", reason: "empty note" },
+              { path: "Шаблоны/Ежедневная.md", reason: "template" },
+            ],
+            unused: ["Вложения/скан-01.png"],
+            missing: [],
+            unsupported: [{ kind: "canvas", count: 3 }],
+            warnings: [],
+          },
+        }
+      : {}),
+  };
+}
+
+/** Reset between tests: forget the runs (db.reset forgets the crystals). */
+export const resetRuns = () => runs.clear();
+
+export { MAIN_CRYSTAL };

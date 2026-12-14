@@ -83,6 +83,13 @@
   font-size: var(--t-meta);
   color: var(--muted);
 }
+/* author and, with every crystal shown, the crystal of the hit */
+.search-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  min-width: 0;
+}
 
 .search-recent h2 {
   margin: 0 0 var(--s-sm);

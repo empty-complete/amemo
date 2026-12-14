@@ -18,10 +18,13 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
+import { CrystalTarget } from "../crystals/CrystalTarget";
+import { useCrystal } from "../crystals/choice";
 import { AddFiles, CaptureFiles } from "./CaptureFiles";
 import { CaptureHighlight, type Mark, type MarkState } from "./CaptureHighlight";
 import {
@@ -110,6 +113,10 @@ export function QuickWrite({
   focusSearch: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  // where the note goes: the chosen crystal, or the main one with «Все кристаллы»; read at save time
+  const { id: crystalId, crystal: target } = useCrystal();
+  const crystalNow = useRef(crystalId);
+  crystalNow.current = crystalId;
   const qc = useQueryClient();
   const session = useQuery({ ...q.session(), enabled: false });
   const scope = home?.scope ?? (session.data ? sessionScope(session.data) : undefined);
@@ -167,7 +174,7 @@ export function QuickWrite({
     onDevice.current.add(d.id);
     const run = deviceChain.current.then(async () => {
       try {
-        const updated = await saveOnDevice(d, slotOfDraft(d));
+        const updated = await saveOnDevice(d, slotOfDraft(d), crystalNow.current);
         generation.current.set(d.id, updated);
         try {
           sessionStorage.setItem(generationKey(d.id), updated);
@@ -620,6 +627,7 @@ export function QuickWrite({
         checkSession,
         { device, session },
         links,
+        crystalNow.current,
       );
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");
@@ -840,6 +848,7 @@ export function QuickWrite({
             ? t(device.state === "saving" ? "quick.device_saving" : "quick.device_saved")
             : ""}
         </span>
+        {target && <CrystalTarget name={target.name} />}
         {(!home || Boolean(draft.text.trim()) || files.length > 0) && (
           <button
             type="button"

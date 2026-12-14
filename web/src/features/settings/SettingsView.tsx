@@ -18,13 +18,14 @@ import { Icon, type IconName } from "../../ui/icons";
 import { useText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { VaultOverview } from "../base/BasePage";
 import { BundleTabs } from "../bundles/BundlesPage";
+import { useMigrationOpen } from "../crystals/MigrationFlow";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
+import { CrystalsSection } from "./CrystalsSection";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import {
@@ -328,6 +329,18 @@ type Item = {
 };
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
 
+/** The import and export block under the crystals; it steps aside while the migration from Obsidian is open. */
+function BundlesBeside() {
+  const { t } = useTranslation();
+  if (useMigrationOpen()) return null;
+  return (
+    <>
+      <h3 className="settings__sub">{t("settings.s_bundles")}</h3>
+      <BundleTabs />
+    </>
+  );
+}
+
 function useSections(onMine: () => void): Section[] {
   const { t } = useTranslation();
   return [
@@ -377,24 +390,22 @@ function useSections(onMine: () => void): Section[] {
     },
     {
       id: "storage",
-      icon: "archive",
+      icon: "crystal",
       title: t("settings.s_storage"),
       items: [
         {
-          id: "vault",
-          label: t("nav.base"),
-          hint: t("basepage.details"),
+          id: "crystals",
+          label: t("settings.s_storage"),
+          hint: `${t("crystals.create")} ${t("crystals.rename")} ${t("crystals.merge")}`,
           wide: true,
-          titled: true,
-          render: () => <VaultOverview />,
+          render: () => <CrystalsSection />,
         },
         {
           id: "bundles",
           label: t("settings.s_bundles"),
           hint: `${t("bundles.title")} ${t("bundles.tab_export")} ${t("bundles.tab_import")}`,
           wide: true,
-          titled: true,
-          render: () => <BundleTabs />,
+          render: () => <BundlesBeside />,
         },
       ],
     },

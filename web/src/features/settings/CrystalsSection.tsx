@@ -1,0 +1,230 @@
+// Settings section «Кристаллы» (Figma N-01…N-07): the crystals with their record counts, the main one marked; create
+// and rename right in the row (Enter or the check saves, Esc or the cross cancels), merge with a confirmation.
+// The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type KeyboardEvent, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiError, errorText } from "../../api/errors";
+import { q } from "../../api/queries";
+import { crystalApi, refreshCrystals } from "../../api/queries/crystals";
+import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import { RegionState } from "../../ui/RegionState";
+import { type Crystal, sortCrystals } from "../crystals/choice";
+import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
+import { MergeDialog } from "./MergeDialog";
+import "../crystals/crystals.css";
+
+const MAX_NAME = 80;
+type Edit = { id: string; name: string };
+const NEW = "new";
+
+export function CrystalsSection() {
+  const migrating = useMigrationOpen();
+  if (migrating) return <MigrationFlow onExit={() => migrationView.set(false)} />;
+  return <CrystalList />;
+}
+
+function CrystalList() {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const list = useQuery(q.crystals());
+  const session = useQuery(q.session());
+  // only a person creates, renames and merges crystals (a model gets 403)
+  const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
+  const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [merging, setMerging] = useState<Crystal | null>(null);
+  const [status, setStatus] = useState("");
+  const buttons = useRef(new Map<string, HTMLButtonElement | null>());
+  const create = useRef<HTMLButtonElement>(null);
+
+  const name = edit?.name.trim() ?? "";
+  const taken =
+    edit && name
+      ? crystals.find((c) => c.id !== edit.id && c.name.toLocaleLowerCase() === name.toLocaleLowerCase())
+      : undefined;
+  const error = taken ? t("crystals.taken", { name: taken.name }) : failure;
+  const canSave = !!edit && !!name && name.length <= MAX_NAME && !taken && !busy;
+
+  const close = (id: string | null) => {
+    setEdit(null);
+    setFailure("");
+    requestAnimationFrame(() => (id && id !== NEW ? buttons.current.get(id) : create.current)?.focus());
+  };
+  const save = async () => {
+    if (!edit || !canSave) return;
+    const current = crystals.find((c) => c.id === edit.id);
+    if (current && current.name === name) return close(edit.id);
+    setBusy(true);
+    try {
+      const made = edit.id === NEW ? await crystalApi.create(name) : await crystalApi.rename(edit.id, name);
+      refreshCrystals(qc);
+      setStatus("");
+      close(edit.id === NEW ? made.id : edit.id);
+    } catch (e) {
+      setFailure(
+        e instanceof ApiError && e.code === "crystal_exists"
+          ? t("crystals.taken", { name })
+          : errorText(e, t("region.offline")),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void save();
+    } else if (e.key === "Escape") {
+      // the settings window stays open: Esc cancels the edit only
+      e.preventDefault();
+      e.stopPropagation();
+      close(edit?.id ?? null);
+    }
+  };
+
+  const editRow = (id: string) => (
+    <li key={id} className="cryrow__item">
+      <div className="cryrow cryrow--edit">
+        <Icon name="crystal" />
+        <input
+          className="cryrow__field"
+          aria-label={t(id === NEW ? "crystals.new_name" : "crystals.rename_name")}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "crystal-name-error" : undefined}
+          maxLength={MAX_NAME}
+          // biome-ignore lint/a11y/noAutofocus: the field opens on the person's own click on «Создать» or the pencil
+          autoFocus
+          value={edit?.name ?? ""}
+          onChange={(e) => {
+            setFailure("");
+            setEdit((x) => (x ? { ...x, name: e.target.value } : x));
+          }}
+          onKeyDown={onKey}
+        />
+        <IconButton
+          icon="check"
+          label={t("crystals.save")}
+          isDisabled={!canSave}
+          onPress={() => void save()}
+        />
+        <IconButton icon="cross" label={t("crystals.cancel")} onPress={() => close(id)} />
+      </div>
+      {error && (
+        <p id="crystal-name-error" className="cryrow__error" role="alert">
+          {error}
+        </p>
+      )}
+    </li>
+  );
+
+  if (list.isPending) return <RegionState state="loading" />;
+  if (list.isError)
+    return (
+      <RegionState
+        state="error"
+        message={errorText(list.error, t("region.offline"))}
+        retry={() => list.refetch()}
+      />
+    );
+  const creating = edit?.id === NEW;
+  return (
+    <div className="crystals-set">
+      <p className="crystals-set__intro">{t("crystals.intro")}</p>
+      <ul className="crylist" aria-label={t("crystals.list")}>
+        {crystals.map((c) =>
+          edit?.id === c.id ? (
+            editRow(c.id)
+          ) : (
+            <li key={c.id} className="cryrow__item">
+              <div className="cryrow">
+                <span className="cryrow__main">
+                  <Icon name="crystal" />
+                  <span className="cryrow__name" title={c.name}>
+                    {c.name}
+                  </span>
+                  {c.main && <span className="cryrow__badge">{t("crystals.main_badge")}</span>}
+                </span>
+                <span className="cryrow__acts">
+                  <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
+                  {person && (
+                    <>
+                      <IconButton
+                        icon="pencil"
+                        label={t("crystals.rename")}
+                        className="cryrow__first"
+                        ref={(el) => {
+                          buttons.current.set(c.id, el);
+                        }}
+                        isDisabled={busy}
+                        onPress={() => {
+                          setFailure("");
+                          setEdit({ id: c.id, name: c.name });
+                        }}
+                      />
+                      <IconButton
+                        icon="merge"
+                        label={c.main ? t("crystals.merge_main") : t("crystals.merge")}
+                        isDisabled={c.main || busy}
+                        onPress={() => setMerging(c)}
+                      />
+                    </>
+                  )}
+                </span>
+              </div>
+            </li>
+          ),
+        )}
+        {creating && editRow(NEW)}
+      </ul>
+      {crystals.length === 1 && !creating && <p className="crystals-set__intro">{t("crystals.only_main")}</p>}
+      {status && (
+        <p className="crystals-set__status" role="status">
+          <Icon name="check" />
+          {status}
+        </p>
+      )}
+      {person && !creating && (
+        <div className="crystals-set__actions">
+          <Button
+            ref={create}
+            size="sm"
+            variant="ghost"
+            onPress={() => {
+              setStatus("");
+              setFailure("");
+              setEdit({ id: NEW, name: "" });
+            }}
+          >
+            <Icon name="plus" />
+            {t("crystals.create")}
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => migrationView.set(true)}>
+            <Icon name="moveTo" />
+            {t("migrate.entry")}
+          </Button>
+        </div>
+      )}
+      {merging && (
+        <MergeDialog
+          from={merging}
+          crystals={crystals}
+          onClose={() => {
+            const id = merging.id;
+            setMerging(null);
+            requestAnimationFrame(() => buttons.current.get(id)?.focus());
+          }}
+          onMerged={(text) => {
+            setMerging(null);
+            setStatus(text);
+            requestAnimationFrame(() => create.current?.focus());
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -5,8 +5,8 @@ import { CommandField } from "../../features/palette/CommandField";
 import { UpdateBadge } from "../../features/updates/UpdateBadge";
 import { placeStore, useWritePlace } from "../../features/write/place";
 import { type CaptureCommands, QuickWrite } from "../../features/write/QuickWrite";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { MOD } from "../../ui/platform";
 import { useHotkeys } from "../keys";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
 import { menuStore, useMenuOpen } from "./menu";
@@ -100,15 +100,13 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         <CommandField ref={input} />
       </div>
       <div className="bar__end">
-        <button
-          type="button"
+        <IconButton
+          icon="remember"
+          label={t("nav.write")}
           className="bar__write"
           aria-keyshortcuts="Control+N Meta+N"
-          title={`${t("nav.write")}, ${MOD}N`}
-          onClick={placeStore.openCapture}
-        >
-          {t("nav.write")}
-        </button>
+          onPress={placeStore.openCapture}
+        />
         <button type="button" className="iconbtn hide-s" aria-label={t("nav.theme")} onClick={toggleTheme}>
           <Icon name="theme" />
         </button>

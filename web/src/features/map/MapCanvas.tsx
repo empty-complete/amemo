@@ -14,6 +14,7 @@ import {
 import { paintNodes, paintRadius, type ViewBox } from "./paint";
 import { LivePhysics, recallPositions, rememberPositions } from "./physics";
 import { clip, LABEL_DEFAULT } from "./prefs";
+import type { Shape } from "./shapes";
 import type { Camera2D, MapView } from "./view";
 
 type N = MapNode & { x?: number; y?: number; vx?: number; vy?: number; fx?: number; fy?: number };
@@ -47,6 +48,8 @@ export interface MapCanvasProps {
   labelMax?: number;
   /** Names this map for positions kept until reload (physics.ts). */
   sessionKey: string;
+  /** Node shape by crystal id on a map of every crystal (shapes.ts). */
+  shapes?: ReadonlyMap<string, Shape>;
 }
 
 const idOf = (x: string | N) => (typeof x === "string" ? x : x.id);

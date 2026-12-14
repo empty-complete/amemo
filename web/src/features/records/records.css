@@ -84,6 +84,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* the crystal of the row (every crystal shown) comes first and keeps its name up to 200 px */
+.row .line2 > .crylabel {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.row .line2 > .crylabel .crylabel__name {
+  min-width: 0;
+}
+
 /* статус и время — одной строкой справа; класс свой: .side — правая панель записи */
 .row__side {
   display: flex;

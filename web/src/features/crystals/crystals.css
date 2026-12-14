@@ -1,0 +1,311 @@
+/* Crystal switcher (CrystalSelect): the pill of the author filter with a crystal icon; 28 px, round */
+.crysel {
+  display: inline-flex;
+  align-self: center;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.crysel__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  /* as tall as the author filter beside it (ScopeSelect) */
+  height: 32px;
+  padding: 0 var(--s-xs);
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-meta);
+  line-height: 18px;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.crysel__btn[data-hovered] {
+  background: var(--surface-tertiary);
+}
+.crysel__btn[data-pressed],
+.crysel[data-open] .crysel__btn {
+  background: var(--select);
+  color: var(--foreground);
+}
+/* the ring only for keyboard focus, as the other selects: none after a choice made with the pointer (the browser and
+   React Aria both call the focus given back by the closing list visible) */
+.crysel .crysel__btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.crysel .crysel__btn[data-pointer]:focus-visible {
+  box-shadow: none;
+}
+.crysel__value {
+  min-width: 0;
+  max-width: 176px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crysel__chev {
+  color: var(--muted);
+}
+
+/* Settings «Кристаллы» (CrystalRow): name, «основной», the count, rename and merge; the row edits in place */
+.crystals-set {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.crystals-set__intro {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.crylist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.cryrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  min-width: 0;
+  min-height: 49px;
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+  color: var(--foreground);
+}
+.cryrow__main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.cryrow__name {
+  min-width: 0;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.cryrow__badge {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 var(--s-xs);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.cryrow__acts {
+  display: flex;
+  margin-left: auto;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.cryrow__count {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  white-space: nowrap;
+}
+.cryrow__first {
+  margin-left: var(--s-xs);
+}
+.cryrow--edit {
+  justify-content: flex-start;
+  gap: var(--s-xs);
+}
+.cryrow__field {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--s-xs);
+  border: 2px solid var(--focus);
+  border-radius: 6px;
+  background: var(--field-background);
+  color: var(--field-foreground);
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 20px;
+  outline: none;
+}
+.cryrow__error {
+  margin: var(--s-xs) 0 0;
+  color: var(--danger);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.crystals-set__status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+  padding-top: var(--s-2xs);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.crystals-set__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs) var(--s-xs);
+  padding-top: var(--s-2xs);
+}
+
+/* merge confirmation (N-06): 460 wide; on a phone the buttons stack, the confirm one first */
+.modal.crymerge {
+  width: min(460px, calc(100% - 2 * var(--s-lg)));
+}
+.crymerge__text {
+  color: var(--muted) !important;
+}
+.crymerge__target {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.crymerge__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  color: var(--ink-2) !important;
+  font-size: var(--t-meta) !important;
+  line-height: 18px;
+}
+.crymerge__warn svg {
+  flex-shrink: 0;
+  color: var(--warning);
+}
+.crymerge__error {
+  color: var(--danger) !important;
+  font-size: var(--t-meta) !important;
+}
+.crymerge__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  padding-top: var(--s-2xs);
+}
+@media (max-width: 40rem) {
+  .crymerge__actions {
+    flex-direction: column-reverse;
+    align-items: flex-end;
+  }
+}
+
+/* «Перенести в кристалл» (P-02, P-05): a framed list, one choice with a check; buttons stay side by side */
+.modal.crymove {
+  width: min(420px, calc(100% - 2 * var(--s-lg)));
+}
+.crymove__text,
+.crymove__note {
+  color: var(--muted) !important;
+}
+.crymove__note {
+  font-size: var(--t-meta) !important;
+  line-height: 18px;
+}
+.crymove__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: min(292px, 40dvh);
+  overflow-y: auto;
+  padding: var(--s-2xs);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.crymove__opt {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 36px;
+  padding: var(--s-2xs) var(--s-xs);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+  cursor: pointer;
+  outline: none;
+}
+.crymove__opt[data-hovered],
+.crymove__opt[data-focused] {
+  background: var(--surface-secondary);
+}
+.crymove__opt[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.crymove__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 40rem) {
+  .crymove__actions {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+/* a narrow row: when the name and the mark do not fit beside the count and the buttons, those go to a second line */
+@media (max-width: 40rem) {
+  .cryrow:not(.cryrow--edit) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .cryrow:not(.cryrow--edit) .cryrow__main {
+    flex: 1 1 auto;
+    min-width: min(100%, max-content);
+  }
+}
+
+/* where the note goes (K-08): the whole name or only the glyph, never a cut name */
+.crystal-target {
+  position: relative;
+  display: inline-flex;
+  align-self: center;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.crystal-target .crylabel__name {
+  max-width: none;
+}
+.crystal-target__measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.crystal-target__glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: default;
+}
+.crystal-target__glyph:focus-visible {
+  outline: 2px solid var(--focus);
+}
