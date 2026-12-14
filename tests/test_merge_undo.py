@@ -1,0 +1,78 @@
+"""Отмена объединения (план 2026-12-15-amemo-duplicates, задача 8, решение 6): одним новым пакетом, пока остающуюся
+запись не правили после объединения."""
+import psycopg
+import pytest
+
+from amemo import db, lookup, merges
+from merge_support import OWNER, PERSON, active_links, edit, link, owner_pair, put, retired_at, status
+
+
+@pytest.fixture
+def kb(pg):
+    db.prepare(pg)
+    return pg
+
+
+def test_undo_returns_links_text_and_status(kb):
+    a, b = owner_pair(kb)
+    c = put(kb, {"kind": "project", "label": {"ru": "Мост"}})
+    original = link(kb, "used_in", b, c)
+    before = lookup.get(kb, "atom", a)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    undone = merges.undo(kb, done["id"], agent=PERSON)
+    assert status(kb, b) == "draft" and status(kb, a) == "draft"
+    after = lookup.get(kb, "atom", a)
+    assert after["summary_plain"] == before["summary_plain"] and after["revision"] == 3
+    assert retired_at(kb, original) is not None                         # история цела: исходная связь — выведена
+    assert active_links(kb, b) == [("used_in", b, c)]                     # и создана заново
+    assert ("used_in", a, c) not in active_links(kb, a)
+    assert undone["links"] == 1
+    assert merges.undoable(kb, done["id"]) == (False, "already_undone")
+    assert kb.execute("SELECT reason FROM changeset WHERE id = %s", (undone["changeset_id"],)).fetchone()[0] == \
+        f"undo merge atm:{b} into atm:{a}"
+
+
+def test_undo_stops_after_the_survivor_is_edited(kb):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    assert merges.undoable(kb, done["id"]) == (True, None)
+    edit(kb, a, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
+    with pytest.raises(merges.MergeError) as e:
+        merges.undo(kb, done["id"], agent=PERSON)
+    assert e.value.code == "merge_not_undoable" and e.value.why == "edited_later"
+    assert str(e.value) == "cannot undo: the remaining record was edited since"
+
+
+def test_undo_twice_is_refused(kb):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    merges.undo(kb, done["id"], agent=PERSON)
+    with pytest.raises(merges.MergeError) as e:
+        merges.undo(kb, done["id"], agent=PERSON)
+    assert e.value.why == "already_undone"
+
+
+def test_undo_after_a_later_merge_of_the_survivor_is_refused(kb):
+    a, b = owner_pair(kb)
+    first = merges.merge(kb, a, b, agent=PERSON)
+    c = put(kb, dict(OWNER))
+    merges.merge(kb, c, a, agent=PERSON)
+    assert merges.undoable(kb, first["id"]) == (False, "merged_again")
+    assert active_links(kb, b) == [("merged_into", b, c)]                 # переадресация B перенесена на C
+
+
+def test_merge_row_changes_only_by_undo(kb):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    with pytest.raises(psycopg.errors.RaiseException):
+        kb.execute("UPDATE record_merge SET auto = true WHERE id = %s", (done["id"],))
+    with pytest.raises(psycopg.errors.RaiseException):
+        kb.execute("DELETE FROM record_merge WHERE id = %s", (done["id"],))
+
+
+def test_same_pair_merges_again_after_undo(kb):
+    a, b = owner_pair(kb)
+    first = merges.merge(kb, a, b, agent=PERSON)
+    merges.undo(kb, first["id"], agent=PERSON)
+    second = merges.merge(kb, a, b, agent=PERSON)
+    assert second["id"] != first["id"] and status(kb, b) == "superseded"
