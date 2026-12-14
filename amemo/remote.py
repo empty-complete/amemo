@@ -119,8 +119,10 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         final = f"{wanted[:60]}-{n}"
     member = made.get("member") or {}
     rid = uuid7()
+    # синхронизация включена по умолчанию (спецификация синхронизации, решение 8): копию заводит первый обмен
+    # (sync.exchange → sync.enable), сеть здесь не нужна
     conn.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, "
-                 "checked_at, state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'connected')",
+                 "checked_at, state, sync) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'connected', true)",
                  (rid, final, url, made["token"], made.get("token_id"), crystal.get("id"), crystal.get("name"),
                   member.get("role"), member.get("uid")))
     return get(conn, final)

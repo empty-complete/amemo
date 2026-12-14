@@ -1380,8 +1380,53 @@ def _person_crystals(agent: str, what: str) -> None:
 
 
 def crystal_list(conn: psycopg.Connection) -> dict:
-    """CrystalList: действующие кристаллы, основной первым; читает любой."""
-    return {"crystals": crystals.listing(conn)}
+    """CrystalList: действующие кристаллы, основной первым; читает любой. У подключённого командного кристалла —
+    remote: имя подключения, адрес, роль, синхронизация, состояние связи, неотправленные, отклонённые,
+    расхождения (sync.summary); у остальных — null."""
+    listed = crystals.listing(conn)
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
+        from . import sync
+        for c in listed:
+            c["remote"] = sync.summary(conn, c["id"])
+    return {"crystals": listed}
+
+
+def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
+                 store=None) -> dict:
+    """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
+    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to)."""
+    from . import sync
+
+    if action not in ("now", "enable", "disable"):
+        raise BadRequest("action: now, enable or disable")
+    if action != "now":
+        _person_crystals(agent, "turns synchronisation on and off")
+    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
+    if remote is None:
+        raise BadRequest("this crystal is not connected to a team server")
+    if action == "enable":
+        return sync.enable(conn, remote.name, store=store)
+    if action == "disable":
+        if not isinstance(confirm, bool):
+            raise BadRequest("confirm: true or false")
+        return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent)
+    return sync.exchange(conn, remote.name, store=store)
+
+
+def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False) -> dict:
+    """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
+    публикует сам, а показывает список и спрашивает."""
+    from . import sync
+
+    _person_crystals(agent, "publishes records into a team crystal")
+    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
+        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    if not isinstance(with_links, bool):
+        raise BadRequest("with_links: true or false")
+    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
+    if remote is None:
+        raise BadRequest("this crystal is not connected to a team server")
+    return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
 def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:

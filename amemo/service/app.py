@@ -106,6 +106,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_updates, updater)
                 if embed_loop:
                     tasks.start_soon(_embeddings, app)
+                if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
+                    tasks.start_soon(_sync_loop, app)
                 try:
                     yield
                 finally:
@@ -259,6 +261,37 @@ def _prune_refusals(pool) -> None:
         return
     if removed:
         log.info("access log: removed old refused sign-ins and joins: %d", removed)
+
+
+SYNC_EVERY = 30.0          # с: обмен подключённых командных кристаллов (спецификация синхронизации)
+SYNC_MAX = 900.0           # с: пауза после сбоев растёт вдвое до этого предела
+
+
+def sync_delay(failures: int) -> float:
+    """Пауза до следующего обмена: 30 с, после сбоев подряд — 60, 120, … до 15 минут."""
+    return min(SYNC_EVERY * (2 ** min(failures, 10)), SYNC_MAX)
+
+
+async def _sync_loop(app: Starlette) -> None:
+    """Обмен при запуске и затем каждые SYNC_EVERY секунд; сбой — пауза растёт (sync_delay). Остановка службы
+    отменяет паузу; начатый обмен (в потоке) доводится до конца своей транзакции."""
+    failures = 0
+    while True:
+        try:
+            ok = await anyio.to_thread.run_sync(_sync_once, app)
+        except Exception as e:                            # noqa: BLE001 — обмен не роняет службу
+            log.warning("team crystal exchange failed: %s: %s", type(e).__name__, e)
+            ok = False
+        failures = 0 if ok else failures + 1
+        await anyio.sleep(sync_delay(failures))
+
+
+def _sync_once(app: Starlette) -> bool:
+    from .. import sync
+    with app.state.pool.connection() as conn:
+        if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+            return True
+        return sync.exchange_all(conn, store=app.state.store)
 
 
 async def _embeddings(app: Starlette) -> None:

@@ -2089,6 +2089,49 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamLog" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/sync:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: syncCrystal
+      summary: "A connected team crystal on the member's own amemo: now — exchange now; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [now, enable, disable] }
+                confirm: { type: boolean, default: false }
+                move_to: { type: [string, "null"], format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/publish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: publishToCrystal
+      summary: "Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1 }
+                with_links: { type: boolean, default: false }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /sync/state:
     get:
       tags: [sync]
@@ -2493,6 +2536,26 @@ components:
         main: { type: boolean }
         atoms: { type: integer, description: "Records in the crystal" }
         created_at: { type: string, format: date-time }
+        remote:
+          description: "A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server"
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CrystalRemote"
+
+    CrystalRemote:
+      type: object
+      required: [name, url, role, sync, state, error, unsent, rejected, diverged, synced_at]
+      properties:
+        name: { type: string }
+        url: { type: string }
+        role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
+        state: { type: [string, "null"], enum: [in_sync, offline, revoked, other_server, history_changed, format_newer, conflict, null] }
+        error: { type: [string, "null"] }
+        unsent: { type: integer, description: "Records written here that the server does not have yet" }
+        rejected: { type: integer, description: "Unsent records the server refused, with the reason in the outbox" }
+        diverged: { type: integer, description: "Records with an open divergence item" }
+        synced_at: { type: [string, "null"], format: date-time }
 
     CrystalList:
       type: object

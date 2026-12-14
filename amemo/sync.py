@@ -805,6 +805,9 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
     """Обмен: отправить своё, затем получить чужое (и своё принятое — с данными сервера)."""
     transport = transport or transport_for(conn, name)
+    remote = get(conn, name)
+    if remote.sync and remote.base is None:                # подключён, но копия ещё не заведена (remote.add)
+        enable(conn, name, transport, store=store)
     pushed = push(conn, name, transport, store=store)
     pulled = pull(conn, name, transport, store=store)
     return {"name": name, **pushed, **pulled, "state": get(conn, name).state}
@@ -1068,3 +1071,18 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     with local_writes(conn):
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
+
+
+def exchange_all(conn: psycopg.Connection, *, store=None) -> bool:
+    """Фоновый обмен службы: каждый подключённый кристалл с синхронизацией, кроме ждущих человека (revoked,
+    other_server, history_changed, format_newer). Сбой одного не мешает другим. True — все обменялись."""
+    names = [r[0] for r in conn.execute("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR "
+                                        "sync_state <> ALL(%s)) ORDER BY name", (list(STOPPED),)).fetchall()]
+    ok = True
+    for name in names:
+        try:
+            exchange(conn, name, store=store)
+        except SyncError as e:
+            ok = False
+            log.info("sync %s: %s (%s)", name, e, e.state)
+    return ok

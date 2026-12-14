@@ -1869,6 +1869,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A connected team crystal on the member's own amemo: now — exchange now; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server */
+        post: operations["syncCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server */
+        post: operations["publishToCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/state": {
         parameters: {
             query?: never;
@@ -2258,6 +2296,27 @@ export interface components {
             atoms: number;
             /** Format: date-time */
             created_at: string;
+            /** @description A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server */
+            remote?: null | components["schemas"]["CrystalRemote"];
+        };
+        CrystalRemote: {
+            name: string;
+            url: string;
+            /** @enum {string|null} */
+            role: "reader" | "member" | "admin" | null;
+            /** @description Synchronisation is on: the records of the crystal are in this base and follow the server */
+            sync: boolean;
+            /** @enum {string|null} */
+            state: "in_sync" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | null;
+            error: string | null;
+            /** @description Records written here that the server does not have yet */
+            unsent: number;
+            /** @description Unsent records the server refused, with the reason in the outbox */
+            rejected: number;
+            /** @description Records with an open divergence item */
+            diverged: number;
+            /** Format: date-time */
+            synced_at: string | null;
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
@@ -7433,6 +7492,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamLog"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    syncCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "now" | "enable" | "disable";
+                    /** @default false */
+                    confirm?: boolean;
+                    /** Format: uuid */
+                    move_to?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    publishToCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                    /** @default false */
+                    with_links?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        published: string[];
+                    };
                 };
             };
             default: components["responses"]["Problem"];

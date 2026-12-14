@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from .. import sync_docs
+from .. import api, sync_docs
 from . import problems
 from .app import API, connection
 from .http_v1 import _call, _stream
@@ -129,12 +129,31 @@ async def sync_push(request: Request) -> JSONResponse:
         provider=provider(request))))
 
 
+async def crystal_sync(request: Request) -> JSONResponse:
+    from .http_v1 import _body
+    body = await _body(request)
+    store = request.app.state.store
+    return JSONResponse(await _call(request, lambda conn: api.crystal_sync(
+        conn, request.path_params["id"], agent=request.state.agent, action=body.get("action"),
+        confirm=body.get("confirm", False), move_to=body.get("move_to"), store=store)))
+
+
+async def crystal_publish(request: Request) -> JSONResponse:
+    from .http_v1 import _body
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
+        conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
+        with_links=body.get("with_links", False))))
+
+
 ROUTES = [
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
     Route(f"{API}/sync/changes", sync_changes, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_object, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_upload, methods=["PUT"]),
     Route(f"{API}/sync/push", sync_push, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/sync", crystal_sync, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/publish", crystal_publish, methods=["POST"]),
 ]
 
 __all__ = ["ROUTES", "connection"]
