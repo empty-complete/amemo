@@ -77,7 +77,8 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  "0015_maintenance.sql": ("maintenance_run",),
                  "0016_submit_receipt.sql": ("submit_receipt",),
                  "0017_derived.sql": ("derived_op", "derived_part", "molecule", "molecule_member", "molecule_event"),
-                 "0032_crystal.sql": ("crystal", "crystal_log")}
+                 "0032_crystal.sql": ("crystal", "crystal_log"),
+                 "0033_team.sql": ("member", "access_token", "invitation", "access_log")}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
@@ -86,7 +87,9 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
 # runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
 # keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
-NO_DATA = ("run_credential", "keeper_account")
+# remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
+# carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
+NO_DATA = ("run_credential", "keeper_account", "remote")
 RESTORED_REASON = "restored from a backup"
 VERIFY_AGENT = "model:amemo-backup-verify"
 CHUNK = 1 << 20
@@ -692,6 +695,16 @@ def _quiesce(conn: psycopg.Connection) -> dict:
             done["task"] = conn.execute(
                 "UPDATE task SET state = 'open', claimed_by = NULL, claimed_until = NULL "
                 "WHERE state = 'claimed'").rowcount
+        # A team server's copy holds the hashes of the device tokens of its moment: a token revoked after the dump
+        # (a lost laptop, a removed member) would come back. So every token of a restored copy is revoked and every
+        # unused invitation expires; members and roles stay, and members come back with device invitations
+        # (amemo team invite --member UID on the server). The access log keeps the history as it was.
+        if present("access_token"):
+            done["access_token"] = conn.execute(
+                "UPDATE access_token SET revoked_at = now() WHERE revoked_at IS NULL").rowcount
+        if present("invitation"):
+            done["invitation"] = conn.execute(
+                "UPDATE invitation SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()").rowcount
     return done
 
 
