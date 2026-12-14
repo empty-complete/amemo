@@ -2424,7 +2424,7 @@ components:
 
     ReviewReason:
       type: string
-      enum: [semantic, warning, high_risk, semantic_doubt, edit, source_changed, audit, calibration, imported]
+      enum: [semantic, warning, high_risk, semantic_doubt, edit, source_changed, audit, calibration, imported, divergence]
 
     ReviewItemState:
       type: string

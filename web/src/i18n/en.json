@@ -387,7 +387,8 @@
       "source_changed": "the source changed",
       "audit": "spot check",
       "calibration": "calibration",
-      "imported": "came with a bundle"
+      "imported": "came with a bundle",
+      "divergence": "divergence"
     },
     "basis": {
       "author": "author's word",
@@ -945,7 +946,8 @@
       "source_changed": "source changed",
       "audit": "audit",
       "calibration": "calibration",
-      "imported": "import"
+      "imported": "import",
+      "divergence": "divergence"
     },
     "q": {
       "semantic": "Meaning check: does the claim agree with the crystal?",
@@ -956,7 +958,8 @@
       "source_changed": "The source changed: is the claim still right?",
       "audit": "Spot check: is the record right?",
       "calibration": "Calibration: your decision is compared with the model's. Is this right?",
-      "imported": "Came with a bundle: accept into the crystal?"
+      "imported": "Came with a bundle: accept into the crystal?",
+      "divergence": "Edited from an older revision while the server moved on: take this edit?"
     },
     "by": "{{who}} · {{when}}",
     "issues": "Check issues",

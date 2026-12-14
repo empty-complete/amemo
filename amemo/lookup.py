@@ -136,10 +136,12 @@ def history(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str
                            (record_id,)).fetchall()
 
 
-def by_key(conn: psycopg.Connection, target: Target, key: str) -> str | None:
-    """Ключ → каноническая ссылка atm:<UUID> или None."""
+def by_key(conn: psycopg.Connection, target: Target, key: str, crystal=None) -> str | None:
+    """Ключ → каноническая ссылка atm:<UUID> или None. Ключ уникален внутри кристалла (0036): сначала crystal,
+    затем основной кристалл, затем наименьший id — как records.resolve."""
     target = as_target(target)
-    row = conn.execute(f"SELECT id FROM {target} WHERE key = %s", (key,)).fetchone()
+    row = conn.execute(f"SELECT id FROM {target} WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+                       "crystal = amemo_main_crystal() IS TRUE DESC, id LIMIT 1", (key, crystal)).fetchone()
     return f"{PREFIX[target]}:{row[0]}" if row else None
 
 

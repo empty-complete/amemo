@@ -2444,7 +2444,8 @@
         "source_changed",
         "audit",
         "calibration",
-        "imported"
+        "imported",
+        "divergence"
       ],
       "title": "ReviewReason",
       "type": "string"

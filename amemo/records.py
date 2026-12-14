@@ -122,6 +122,7 @@ class _Planned:
     body: dict | None = None
     content_hash: str | None = None
     verbatim: dict = field(default_factory=dict)   # exact strings NFC changed (amemo.verbatim), by body path
+    crystal: uuid.UUID | None = None   # кристалл записи: в нём сначала ищутся ключи ссылок тела (resolve)
 
 
 def _now() -> datetime:
@@ -230,20 +231,26 @@ def parse_ref(ref) -> tuple[Target, uuid.UUID | None, str | None]:
     raise RecordError(f"ref {ref!r}: a reference atm:<UUID or key> or ent:<UUID or key> is required")
 
 
-def resolve(conn: psycopg.Connection, ref: str) -> tuple[Target, uuid.UUID]:
+def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
     objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
-    текущей ревизии (atom.key): старый ключ записи не находится."""
+    текущей ревизии (atom.key): старый ключ записи не находится.
+
+    Ключ уникален внутри кристалла (миграция 0036): одинаковый ключ в двух кристаллах находится сначала в кристалле
+    crystal (кристалл ссылающейся записи), затем в основном, затем — запись с наименьшим id."""
     _, record_id, key = parse_ref(ref)
-    column, value = ("id", record_id) if record_id is not None else ("key", key)
-    row = conn.execute(f"SELECT id FROM atom WHERE {column} = %s", (value,)).fetchone()
+    if record_id is not None:
+        row = conn.execute("SELECT id FROM atom WHERE id = %s", (record_id,)).fetchone()
+    else:
+        row = conn.execute("SELECT id FROM atom WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+                           "crystal = amemo_main_crystal() IS TRUE DESC, id LIMIT 1", (key, crystal)).fetchone()
     if row is None:
         raise RecordNotFound(f"{ref}: no such record" if record_id is not None
                              else f"{ref}: no record with the key {key}")
     return "atom", row[0]
 
 
-def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str:
+def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crystal: uuid.UUID | None = None) -> str:
     """@имя, ключ или UUID → каноническая ссылка atm:<UUID> (и для ent:); цель должна существовать.
 
     obj: — объект должен быть в базе (amemo/objects.py); версию и digest проверяет запись ревизии."""
@@ -256,18 +263,18 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str]) -> str
         if not UUID7.fullmatch(rest) or conn.execute("SELECT 1 FROM object WHERE id = %s", (rest,)).fetchone() is None:
             raise RecordError(f"{ref}: no such object")
         return ref
-    target, record_id = resolve(conn, ref)
+    target, record_id = resolve(conn, ref, crystal)
     return f"{PREFIX[target]}:{record_id}"
 
 
-def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str]) -> dict:
+def _resolve_payload(conn, target: Target, payload: dict, refs: dict[str, str], crystal=None) -> dict:
     body = {**payload}
     for path in canon.ref_fields(target):
-        _replace(conn, body, path.split("."), refs, "")
+        _replace(conn, body, path.split("."), refs, "", crystal)
     return body
 
 
-def _replace(conn, node, parts, refs, where):
+def _replace(conn, node, parts, refs, where, crystal=None):
     name, each = parts[0].removesuffix("[]"), parts[0].endswith("[]")
     if not isinstance(node, dict) or node.get(name) is None:
         return
@@ -279,20 +286,20 @@ def _replace(conn, node, parts, refs, where):
                 resolved = []
                 for i, ref in enumerate(values):
                     here = f"{where}.{name}[{i}]" if where else f"{name}[{i}]"
-                    resolved.append(resolve_ref(conn, ref, refs))
+                    resolved.append(resolve_ref(conn, ref, refs, crystal))
                 node[name] = resolved
             else:
-                node[name] = resolve_ref(conn, node[name], refs)
+                node[name] = resolve_ref(conn, node[name], refs, crystal)
         except RecordError as e:
             raise RecordError(f"{here}: {e}") from e
         return
     if each:
         node[name] = [{**element} for element in node[name]]
         for i, element in enumerate(node[name]):
-            _replace(conn, element, parts[1:], refs, f"{here}[{i}]")
+            _replace(conn, element, parts[1:], refs, f"{here}[{i}]", crystal)
     else:
         node[name] = {**node[name]}
-        _replace(conn, node[name], parts[1:], refs, here)
+        _replace(conn, node[name], parts[1:], refs, here, crystal)
 
 
 def _ids(body: dict, path: str) -> list[str]:
@@ -337,7 +344,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     """Ссылки тела → UUID, каноническая форма, хэш; ошибка — с меткой записи."""
     target = plan.item.target
     try:
-        resolved = _resolve_payload(conn, target, plan.item.payload, refs)
+        resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal)
         resolved = attachments.pin(conn, resolved)
         body = canon.canonical(resolved, target)
         plan.content_hash = canon.content_hash(body)
@@ -484,7 +491,7 @@ def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
             conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
                          (record_id, edition_of, valid))
     except psycopg.errors.UniqueViolation as e:
-        raise RecordError(f"the key {body.get('key')!r} is already taken by another record") from e
+        raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") from e
     except psycopg.errors.ExclusionViolation as e:
         raise RecordError("the validity period overlaps another edition of the same document") from e
 
@@ -509,13 +516,14 @@ class _LinkPlan:
     ends: list[tuple[str, str]]        # у симметричной — оба направления
 
 
-def _plan_link(conn, payload: dict, refs: dict, label: str) -> _LinkPlan:
-    """Концы связи → UUID, проверка вида связи и пары концов; ошибка — с меткой links[i]."""
+def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _LinkPlan:
+    """Концы связи → UUID, проверка вида связи и пары концов; ошибка — с меткой links[i]. Ключи концов ищутся
+    сначала в кристалле пакета crystal."""
     rel = payload["rel"]
     try:
         try:
-            src_kind, src = _node(resolve_ref(conn, payload["src"], refs))
-            dst_kind, dst = _node(resolve_ref(conn, payload["dst"], refs))
+            src_kind, src = _node(resolve_ref(conn, payload["src"], refs, crystal))
+            dst_kind, dst = _node(resolve_ref(conn, payload["dst"], refs, crystal))
         except RecordError as e:
             raise RecordError(f"link {rel}: {e}") from e
         concept = conn.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = %s", (rel,)).fetchone()
@@ -639,8 +647,11 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
             if p.new:
                 _insert_record(conn, p.item, p.record_id, agent, at, crystal)
         for p in planned:
+            p.crystal = crystal if p.new else conn.execute("SELECT crystal FROM atom WHERE id = %s",
+                                                           (p.record_id,)).fetchone()[0]
             _prepare_body(conn, p, refs)
-        link_plans = [_plan_link(conn, payload, refs, f"links[{i}]") for i, payload in enumerate(links)]
+        home = crystal or (planned[0].crystal if planned else None)
+        link_plans = [_plan_link(conn, payload, refs, f"links[{i}]", home) for i, payload in enumerate(links)]
         for p in planned:
             result.revisions.append(_write_revision(conn, p, cs, agent, reason, at))
         order = sorted(range(len(link_plans)), key=lambda i: (link_plans[i].payload["rel"], min(link_plans[i].ends)))

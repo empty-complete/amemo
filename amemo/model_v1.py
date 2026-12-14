@@ -242,6 +242,7 @@ class ReviewReason(str, Enum):
     audit = "audit"
     calibration = "calibration"
     imported = "imported"
+    divergence = "divergence"
 
 
 class ReviewItemState(str, Enum):

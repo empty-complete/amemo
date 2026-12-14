@@ -311,6 +311,8 @@ enums:
         annotations: {label_ru: "калибровка", label_en: "calibration", definition_ru: "Поставлен вручную."}
       imported:
         annotations: {label_ru: "из другой базы", label_en: "imported", definition_ru: "Пришло подборкой из другой базы."}
+      divergence:
+        annotations: {label_ru: "расхождение", label_en: "divergence", definition_ru: "Правка сделана от ревизии, которая на сервере команды уже не текущая."}
 
   ReviewItemState:
     permissible_values:

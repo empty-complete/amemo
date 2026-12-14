@@ -191,7 +191,8 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         # файлов: пустая папка при файлах в базе — неподключённый том, а не новое хранилище
         has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
         store.init(create=not has_files)
-        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                             "ORDER BY object_id LIMIT 1", (digest,)).fetchone()
         if row is not None:
             _add_path(conn, key, row[0], at)
             return Version(row[0], row[1], digest, "file", created=False)
@@ -232,7 +233,8 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
         at = _lock(conn)
         has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
         store.init(create=not has_files)
-        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                             "ORDER BY object_id LIMIT 1", (digest,)).fetchone()
         if row is not None:
             return Version(row[0], row[1], digest, "file", created=False)
         object_id = uuid7()
@@ -415,7 +417,8 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                         raise ObjectError(f"{label}: the digest of version {n} does not match the local one")
                 else:
                     if digest is not None:
-                        owner = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s",
+                        owner = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                             "ORDER BY object_id LIMIT 1",
                                              (digest,)).fetchone()
                         if owner is not None:
                             raise ObjectError(f"{label}: the digest of version {n} already belongs to the object obj:{owner[0]} "

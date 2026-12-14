@@ -1423,7 +1423,7 @@ def crystal_merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> 
 REVIEW_LIMIT = 500                  # пунктов в ответе списка, не больше
 STATS_DAYS = 36500                  # окно метрик, дней: дальше начало окна уходит за пределы дат
 OUTCOMES = tuple(sorted(review.HUMAN_OUTCOMES | review.MODEL_OUTCOMES))
-COMPARED = ("edit", "imported")     # у пункта этих причин — текущая и предложенная ревизии
+COMPARED = ("edit", "imported", "divergence")     # у пункта этих причин — текущая и предложенная ревизии
 
 
 def _item_id(value) -> uuid.UUID:
