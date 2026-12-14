@@ -85,6 +85,10 @@ export function PassStatus() {
     const id = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(id);
   }, [running]);
+  const elapsed = (minutes: number) =>
+    minutes < 60
+      ? t("chat.pass.minutes", { count: minutes })
+      : t("chat.pass.hours", { count: Math.floor(minutes / 60) });
   if (run.isError && asked) {
     const busy = run.error instanceof ApiError && run.error.code === "maintenance_running";
     if (!busy)
@@ -103,7 +107,7 @@ export function PassStatus() {
     const progress = progressOf(s);
     const how = progress
       ? t("chat.pass.progress", { done: progress.done, total: progress.total })
-      : t("chat.pass.minutes", { count: minutesSince(stage?.started_at ?? s?.last_run?.started_at, now) });
+      : elapsed(minutesSince(stage?.started_at ?? s?.last_run?.started_at, now));
     return (
       <div className="chat-passline" role="status">
         <span className="chat-passline__what">{what}</span>

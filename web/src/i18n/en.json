@@ -98,7 +98,9 @@
       "done_none": "The search is over. No new links.",
       "review": "Open the review",
       "hide": "Hide",
-      "failed": "The search for links failed: {{reason}} Check the connection in Settings."
+      "failed": "The search for links failed: {{reason}} Check the connection in Settings.",
+      "hours_one": "{{count}} h so far",
+      "hours_other": "{{count}} h so far"
     }
   },
   "speech": {

@@ -20,6 +20,26 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const REFS = new RegExp(`\\[(\\d{1,2})\\]|\\b((?:atm|ent|obj):${UUID})\\b`, "gi");
 const SKIP = "a, code, pre, button";
 
+// подряд идущие ссылки «[1], [2], [3]» — список записей: он показывается стопкой карточек, а метки из текста
+// убираются; одна ссылка внутри предложения остаётся плашкой с превью
+const GROUP = /\s*\[\d{1,2}\](?:\s*(?:,|и|and)?\s*\[\d{1,2}\])+/g;
+
+/** Номера записей (с нуля), процитированных списком: они идут карточками. Одиночные ссылки — плашки. */
+export function listed(text: string): number[] {
+  return [
+    ...new Set(
+      (text.match(GROUP) ?? []).flatMap((g) =>
+        [...g.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1),
+      ),
+    ),
+  ];
+}
+
+/** Номера всех процитированных записей (с нуля), в порядке первого упоминания. */
+export function citedAll(text: string): number[] {
+  return [...new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1))];
+}
+
 let md: InstanceType<typeof MarkdownIt> | null = null;
 function parser() {
   if (md) return md;
@@ -106,7 +126,7 @@ function marks(root: DocumentFragment, terms: Term[]) {
 
 /** Очищенный фрагмент ответа с плашками записей и пометками слов. */
 export function renderAnswer(text: string, o: Options): DocumentFragment {
-  const html = parser().render(text);
+  const html = parser().render(text.replace(GROUP, ""));
   const frag = DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: ["style", "form", "input"],

@@ -4,7 +4,7 @@ import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
 import { Answer } from "./Answer";
 import { terms } from "./glossary";
-import { renderAnswer } from "./render";
+import { citedAll, listed, renderAnswer } from "./render";
 
 const ref = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 // запись из моков (records-b.json): её название приходит по /records/{ref}
@@ -93,4 +93,14 @@ test("only the first use of a term is marked, and its definition shows on focus 
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   await user.click(marks[1] as HTMLElement);
   expect(within(await screen.findByRole("tooltip")).getByText("link")).toBeInTheDocument();
+});
+
+test("a run of citations is a list: its marks leave the text and its records go to the cards", () => {
+  const text = "Found three notes [1], [2] and [3]. One is older [2].";
+  expect(listed(text)).toEqual([0, 1, 2]);
+  expect(citedAll(text)).toEqual([0, 1, 2]);
+  const box = document.createElement("div");
+  box.append(renderAnswer(text, options));
+  expect(box.textContent?.trim()).toBe("Found three notes. One is older .");
+  expect(box.querySelectorAll("a.chat-ref")).toHaveLength(0);
 });

@@ -213,8 +213,11 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
             id: "0193b7c2-5e1a-7d40-9f2e-0000000000ae",
             created_at: "2026-12-05T05:10:00Z",
             question: "Latest notes",
-            answer: "One note is about icing [1]. [9]",
-            sources: [{ ref, revision: 1, label: "Icing", snippet: "x" }],
+            answer: "Two notes are about humidity [1], [2]. [9]",
+            sources: [
+              { ref, revision: 1, label: "Icing", snippet: "x" },
+              { ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b", revision: 1, label: "Error", snippet: "y" },
+            ],
             task: "ask",
             thread,
             followups: [],
@@ -226,7 +229,11 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
   const p = await panel();
   const cards = await p.findByRole("list", { name: "Records of the answer" });
   expect(await within(cards).findByRole("link", { name: /В-2 завышает влажность/ })).toBeInTheDocument();
-  expect(p.getByText(/One note is about icing/).textContent).not.toMatch(/\[\d\]/);
+  expect(within(cards).getAllByRole("listitem")).toHaveLength(2);
+  // a list of citations becomes the cards: the text keeps no marks and no chips
+  const text = p.getByText(/Two notes are about humidity/);
+  expect(text.textContent).not.toMatch(/\[\d\]/);
+  expect(text.querySelector("a.chat-ref")).toBeNull();
 });
 
 test("a running pass is visible: what Catalyst does, and the start button cannot be pressed twice", async () => {

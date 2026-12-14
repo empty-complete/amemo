@@ -1009,7 +1009,17 @@ const scenes = {
     );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/maintenance"),
-      (route) => route.fulfill(json(synthetic.running)),
+      // проход начат три минуты назад: время в строке — как у настоящего
+      (route) =>
+        route.fulfill(
+          json({
+            ...synthetic.running,
+            runs: synthetic.running.runs.map((r) => ({
+              ...r,
+              started_at: new Date(Date.now() - 180_000).toISOString(),
+            })),
+          }),
+        ),
     );
     await page.reload();
     await page.locator(".shell").waitFor();

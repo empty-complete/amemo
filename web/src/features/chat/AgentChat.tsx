@@ -28,6 +28,7 @@ import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
 import { Questions } from "./Questions";
+import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
 import { CatalystAvatar, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
@@ -36,14 +37,14 @@ import "./chat.css";
 type Ask = { id: string; text: string; task: Task; thread: string | null };
 type History = { thread: unknown; turns: Turn[] };
 
-/** Записи ответа карточками: процитированные — в порядке первого упоминания; без цитат — все источники. */
+/** Записи ответа карточками: процитированные списком; без цитат вовсе — все источники. Одиночная ссылка внутри
+ * предложения — плашка в тексте (render.ts), карточкой она не повторяется. */
 function cardsOf(turn: Turn) {
-  const order = [...new Set([...turn.answer.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1))];
-  const picked = order.flatMap((i) => (turn.sources[i] ? [turn.sources[i]] : []));
-  return (picked.length ? picked : turn.sources).map((s) => ({
-    ref: s.ref,
-    summary: { label: s.label, snippet: s.snippet },
-  }));
+  const all = citedAll(turn.answer);
+  const picked = (all.length ? listed(turn.answer) : turn.sources.map((_, i) => i)).flatMap((i) =>
+    turn.sources[i] ? [turn.sources[i]] : [],
+  );
+  return picked.map((s) => ({ ref: s.ref, summary: { label: s.label, snippet: s.snippet } }));
 }
 
 function Exchange({
