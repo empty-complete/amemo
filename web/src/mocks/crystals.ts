@@ -1,5 +1,5 @@
 // Crystals in the mocks (spec 2026-12-13-amemo-crystals-design): list, create, rename, move, merge, the crystal
-// filter of reading requests, and Obsidian migrations with a run that can be stopped.
+// filter of reading requests, and migrations from Obsidian, Notion or Evernote with a run that can be stopped.
 import { HttpResponse, http } from "msw";
 import { db, MAIN_CRYSTAL, newId } from "./db";
 
@@ -115,28 +115,29 @@ export const handlersCrystals = [
     db.save();
     return HttpResponse.json({ from: c.id, into: view(target), atoms });
   }),
-  // Obsidian migration: «пустое» is a vault with nothing to take, «нет» is a missing folder
+  // a migration: «пустое» is a source with nothing to take, «нет» is a missing folder
   http.post("/api/v1/migrations/inspect", async ({ request }) => {
-    const body = (await request.json()) as { path?: string; upload_id?: string };
+    const body = (await request.json()) as { source?: string; path?: string; upload_id?: string | string[] };
+    const source = body.source ?? "obsidian";
     const path = body.path ?? "";
     if (!path && !body.upload_id) return problem(400, "bad_request", "path or upload_id is required");
     if (path.includes("нет")) return problem(404, "not_found", `no folder ${path}`);
     const empty = path.includes("пусто");
-    const name = path.split(/[\\/]/).filter(Boolean).pop() ?? "Obsidian";
+    const name =
+      source === "obsidian"
+        ? (path.split(/[\\/]/).filter(Boolean).pop() ?? "Obsidian")
+        : source === "notion"
+          ? "Notion"
+          : "Evernote";
     return HttpResponse.json({
-      source: "obsidian",
+      source,
       name,
       counts: empty
         ? { notes: 0, atoms: 0, folders: 0, tags: 0, links: 0, dangling: 0, files: 0, unused: 0, rejected: 0 }
         : { ...VAULT, files_size: 18_400_000, unused: 5, rejected: 2 },
       dangling: empty ? [] : [{ path: "Проекты/Мачта.md", text: "[[Растяжки]]" }],
       unused: empty ? [] : ["Вложения/скан-01.png"],
-      unsupported: empty
-        ? []
-        : [
-            { kind: "canvas", count: 3 },
-            { kind: "dataview", count: 9 },
-          ],
+      unsupported: empty ? [] : (UNSUPPORTED[source] ?? []),
       rejected: empty
         ? []
         : [
@@ -147,7 +148,12 @@ export const handlersCrystals = [
     });
   }),
   http.post("/api/v1/migrations", async ({ request }) => {
-    const body = (await request.json()) as { name?: string; crystal?: string; path?: string };
+    const body = (await request.json()) as {
+      source?: string;
+      name?: string;
+      crystal?: string;
+      path?: string;
+    };
     let crystal = body.crystal ? db.crystals.find((c) => c.id === body.crystal) : undefined;
     if (!crystal) {
       const name = (body.name ?? "").trim();
@@ -159,7 +165,7 @@ export const handlersCrystals = [
     }
     const run: Run = {
       id: uuid(),
-      source: "obsidian",
+      source: body.source ?? "obsidian",
       state: "running",
       crystal: { id: crystal.id, name: crystal.name },
       progress: { phase: "notes", done: 0, total: VAULT.notes },
@@ -198,6 +204,22 @@ export const handlersCrystals = [
     return HttpResponse.json(publicRun(run));
   }),
 ];
+
+/** What each source cannot carry, as the service counts it. */
+const UNSUPPORTED: Record<string, { kind: string; count: number }[]> = {
+  obsidian: [
+    { kind: "canvas", count: 3 },
+    { kind: "dataview", count: 9 },
+  ],
+  notion: [
+    { kind: "database", count: 4 },
+    { kind: "embed", count: 7 },
+  ],
+  evernote: [
+    { kind: "encrypted", count: 2 },
+    { kind: "reminder", count: 5 },
+  ],
+};
 
 function publicRun(run: Run) {
   const { polls: _p, error, ...rest } = run;

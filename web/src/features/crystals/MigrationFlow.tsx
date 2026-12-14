@@ -1,17 +1,20 @@
-// «Переезд из Obsidian» in the settings section «Кристаллы» (Figma M-01…M-07): source (a folder on the machine of
-// the local service, or a .zip), a preview of what is taken and what cannot be carried, the name of the new crystal,
+// «Переезд из другого приложения» in the settings section «Кристаллы» (Figma M-01…M-07): the app (Obsidian, Notion,
+// Evernote) and its source (a folder on the machine of the local service, or uploaded files), a preview of what is taken and what cannot be carried, the name of the new crystal,
 // the run in the background with «Остановить», the result and the notes that were not accepted. A stopped or broken
 // run continues by starting it again into the same crystal. Numbers are the service's.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { refreshCrystals } from "../../api/queries/crystals";
 import {
+  MIGRATION_KINDS,
   type Migration,
+  type MigrationKind,
   type MigrationPreview,
   type MigrationSource,
   migrationApi,
@@ -26,10 +29,11 @@ import { settingsWindow } from "../settings/store";
 import { rememberCrystal, useCrystal } from "./choice";
 import "./migration.css";
 
-/** What was chosen: the source as the service takes it and how to show it. */
-type Picked = { source: MigrationSource; label: string; zip: boolean };
+/** What was chosen: the app, the source as the service takes it and how to show it (kind is absent in a run saved
+ * before Notion and Evernote — it was Obsidian). */
+type Picked = { kind?: MigrationKind; source: MigrationSource; label: string; zip: boolean };
 type Step =
-  | { kind: "source" }
+  | { kind: "source"; app?: MigrationKind }
   | { kind: "busy"; picked?: Picked }
   | { kind: "preview"; picked: Picked; preview: MigrationPreview }
   | { kind: "run"; picked: Picked; id: string; rejected?: boolean }
@@ -73,7 +77,32 @@ export const useMigrationOpen = () =>
     () => false,
   );
 
-const UNSUPPORTED = ["dataview", "templater", "canvas", "base", "block_ref", "settings"];
+const UNSUPPORTED = [
+  "dataview",
+  "templater",
+  "canvas",
+  "base",
+  "block_ref",
+  "settings",
+  "database",
+  "embed",
+  "encrypted",
+  "reminder",
+  "missing_media",
+];
+/** App names are names, not words: the same in every language. */
+export const APP: Record<MigrationKind, string> = {
+  obsidian: "Obsidian",
+  notion: "Notion",
+  evernote: "Evernote",
+};
+/** What the file picker takes for each app: Evernote takes several .enex at once. */
+const ACCEPT: Record<MigrationKind, string> = {
+  obsidian: ".zip,application/zip",
+  notion: ".zip,application/zip",
+  evernote: ".enex,.zip,application/zip",
+};
+const kindOf = (picked?: Picked): MigrationKind => picked?.kind ?? "obsidian";
 
 export function MigrationFlow({ onExit }: { onExit: () => void }) {
   const { t } = useTranslation();
@@ -89,24 +118,31 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
   const inspect = async (picked: Picked) => {
     setStep({ kind: "busy", picked });
     try {
-      setStep({ kind: "preview", picked, preview: await migrationApi.inspect(picked.source) });
+      setStep({
+        kind: "preview",
+        picked,
+        preview: await migrationApi.inspect(kindOf(picked), picked.source),
+      });
     } catch (e) {
       fail(e, picked, () => void inspect(picked));
     }
   };
-  const upload = async (file: File) => {
-    setStep({ kind: "busy" });
+  // one upload per file; several .enex make one Evernote source
+  const upload = async (app: MigrationKind, files: File[]) => {
+    setStep({ kind: "busy", picked: { kind: app, source: { upload_id: "" }, label: "", zip: true } });
     try {
-      const id = await migrationApi.upload(file);
-      await inspect({ source: { upload_id: id }, label: file.name, zip: true });
+      const ids: string[] = [];
+      for (const file of files) ids.push(await migrationApi.upload(file));
+      const source = { upload_id: ids.length === 1 ? (ids[0] as string) : ids };
+      await inspect({ kind: app, source, label: files.map((f) => f.name).join(", "), zip: true });
     } catch (e) {
-      fail(e, undefined, () => void upload(file));
+      fail(e, undefined, () => void upload(app, files));
     }
   };
   const start = async (picked: Picked, target: { name: string } | { crystal: string }) => {
     setStep({ kind: "busy", picked });
     try {
-      const run = await migrationApi.start(picked.source, target);
+      const run = await migrationApi.start(kindOf(picked), picked.source, target);
       saveRun({ id: run.id, picked });
       setStep({ kind: "run", picked, id: run.id });
     } catch (e) {
@@ -138,8 +174,19 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
                 ? t("migrate.rejected", { count: rejected })
                 : t("migrate.state_done")
               : t(run.data.state === "failed" ? "migrate.state_failed" : "migrate.state_stopped");
+  const app: MigrationKind | undefined =
+    step.kind === "source" ? undefined : "picked" in step && step.picked ? kindOf(step.picked) : undefined;
   let body: ReactNode;
-  if (step.kind === "source") body = <SourceStep local={local} onFolder={inspect} onZip={upload} />;
+  if (step.kind === "source")
+    body = (
+      <SourceStep
+        local={local}
+        app={step.app ?? "obsidian"}
+        onApp={(next) => setStep({ kind: "source", app: next })}
+        onFolder={inspect}
+        onFiles={upload}
+      />
+    );
   else if (step.kind === "busy") body = <RegionState state="loading" />;
   else if (step.kind === "error")
     body = (
@@ -151,7 +198,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
           <Button size="sm" variant="secondary" onPress={step.retry}>
             {t("region.retry")}
           </Button>
-          <Button size="sm" variant="ghost" onPress={() => setStep({ kind: "source" })}>
+          <Button size="sm" variant="ghost" onPress={() => setStep({ kind: "source", app })}>
             {t("migrate.change")}
           </Button>
         </div>
@@ -163,8 +210,8 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
         picked={step.picked}
         preview={step.preview}
         local={local}
-        onChange={() => setStep({ kind: "source" })}
-        onZip={upload}
+        onChange={() => setStep({ kind: "source", app: kindOf(step.picked) })}
+        onFiles={(files) => upload(kindOf(step.picked), files)}
         onStart={(name) => start(step.picked, { name })}
       />
     );
@@ -172,6 +219,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
     body = (
       <RunStep
         id={step.id}
+        app={kindOf(step.picked)}
         rejected={!!step.rejected}
         onRejected={(on) => setStep({ ...step, rejected: on })}
         onAgain={(crystal) => void start(step.picked, { crystal })}
@@ -187,7 +235,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
           className="migr__back"
           onPress={step.kind === "run" && step.rejected ? () => setStep({ ...step, rejected: false }) : leave}
         />
-        <h3 id="migr-title">{t("migrate.title")}</h3>
+        <h3 id="migr-title">{app ? t("migrate.title_from", { app: APP[app] }) : t("migrate.title")}</h3>
         {status && <span className="migr__status">{status}</span>}
       </div>
       {body}
@@ -197,35 +245,63 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
 
 function SourceStep({
   local,
+  app,
+  onApp,
   onFolder,
-  onZip,
+  onFiles,
 }: {
   local: boolean;
+  app: MigrationKind;
+  onApp: (app: MigrationKind) => void;
   onFolder: (picked: Picked) => void;
-  onZip: (file: File) => void;
+  onFiles: (app: MigrationKind, files: File[]) => void;
 }) {
   const { t } = useTranslation();
   const [path, setPath] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  // the keys of Obsidian are the first ones of the flow; the other apps add their suffix
+  const k = (key: string) => (app === "obsidian" ? `migrate.${key}` : `migrate.${key}_${app}`);
   return (
     <div className="migr__body">
-      <p className="migr__muted">{t("migrate.intro")}</p>
+      <RadioGroup
+        aria-label={t("migrate.app_label")}
+        className="migr__apps"
+        orientation="horizontal"
+        value={app}
+        onChange={(v) => onApp(v as MigrationKind)}
+      >
+        {MIGRATION_KINDS.map((kind) => (
+          <Radio key={kind} value={kind} className="migr__app">
+            {({ isSelected }) => (
+              <>
+                <span className="migr__appname">
+                  {APP[kind]}
+                  {isSelected && <Icon name="check" />}
+                </span>
+                <span className="migr__muted migr__meta">{t(`migrate.app_hint_${kind}`)}</span>
+              </>
+            )}
+          </Radio>
+        ))}
+      </RadioGroup>
+      <p className="migr__muted">{t(k("intro"))}</p>
       {local && (
         <form
           className="migr__tile"
           onSubmit={(e) => {
             e.preventDefault();
-            if (path.trim()) onFolder({ source: { path: path.trim() }, label: path.trim(), zip: false });
+            if (path.trim())
+              onFolder({ kind: app, source: { path: path.trim() }, label: path.trim(), zip: false });
           }}
         >
           <Icon name="folder" />
           <span className="migr__tiletext">
             <label htmlFor="migr-path">{t("migrate.folder")}</label>
-            <span className="migr__muted migr__meta">{t("migrate.folder_hint")}</span>
+            <span className="migr__muted migr__meta">{t(k("folder_hint"))}</span>
             <input
               id="migr-path"
               className="fld migr__path"
-              placeholder={t("migrate.folder_placeholder")}
+              placeholder={t(k("folder_placeholder"))}
               value={path}
               spellCheck={false}
               autoComplete="off"
@@ -240,8 +316,8 @@ function SourceStep({
       <div className="migr__tile">
         <Icon name="zip" />
         <span className="migr__tiletext">
-          <span>{t("migrate.zip")}</span>
-          <span className="migr__muted migr__meta">{t("migrate.zip_hint")}</span>
+          <span>{t(k("zip"))}</span>
+          <span className="migr__muted migr__meta">{t(k("zip_hint"))}</span>
         </span>
         <Button size="sm" variant="secondary" onPress={() => file.current?.click()}>
           {t("migrate.zip_pick")}
@@ -249,16 +325,17 @@ function SourceStep({
         <input
           ref={file}
           type="file"
-          accept=".zip,application/zip"
+          accept={ACCEPT[app]}
+          multiple={app === "evernote"}
           hidden
-          aria-label={t("migrate.zip")}
+          aria-label={t(k("zip"))}
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onZip(f);
+            const files = Array.from(e.target.files ?? []);
+            if (files.length) onFiles(app, files);
           }}
         />
       </div>
-      <p className="migr__muted migr__meta">{t("migrate.skipped")}</p>
+      <p className="migr__muted migr__meta">{t(k("skipped"))}</p>
     </div>
   );
 }
@@ -329,14 +406,14 @@ function PreviewStep({
   preview,
   local,
   onChange,
-  onZip,
+  onFiles,
   onStart,
 }: {
   picked: Picked;
   preview: MigrationPreview;
   local: boolean;
   onChange: () => void;
-  onZip: (file: File) => void;
+  onFiles: (files: File[]) => void;
   onStart: (name: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
@@ -345,6 +422,8 @@ function PreviewStep({
   const [name, setName] = useState(preview.name);
   const [failure, setFailure] = useState("");
   const file = useRef<HTMLInputElement>(null);
+  const kind = kindOf(picked);
+  const app = APP[kind];
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(lang);
   if (!c.notes) {
@@ -354,7 +433,11 @@ function PreviewStep({
         <div className="migr__empty">
           <Icon name="warn" />
           <strong>{t(picked.zip ? "migrate.empty_zip" : "migrate.empty")}</strong>
-          <p>{t("migrate.empty_text", { count: c.files ?? 0 })}</p>
+          <p>
+            {kind === "obsidian"
+              ? t("migrate.empty_text", { count: c.files ?? 0 })
+              : t("migrate.empty_text_export", { count: c.files ?? 0 })}
+          </p>
           <div className="migr__actions">
             {local && (
               <Button size="sm" variant="secondary" onPress={onChange}>
@@ -362,17 +445,18 @@ function PreviewStep({
               </Button>
             )}
             <Button size="sm" variant="ghost" onPress={() => file.current?.click()}>
-              {t("migrate.zip_upload")}
+              {t(kind === "evernote" ? "migrate.files_upload" : "migrate.zip_upload")}
             </Button>
             <input
               ref={file}
               type="file"
-              accept=".zip,application/zip"
+              accept={ACCEPT[kind]}
+              multiple={kind === "evernote"}
               hidden
-              aria-label={t("migrate.zip")}
+              aria-label={t("migrate.zip_pick")}
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onZip(f);
+                const files = Array.from(e.target.files ?? []);
+                if (files.length) onFiles(files);
               }}
             />
           </div>
@@ -424,7 +508,7 @@ function PreviewStep({
           <h4 className="migr__sub">{t("migrate.attention")}</h4>
           {(c.rejected ?? 0) > 0 && (
             <Warning
-              text={t("migrate.rejected_warn", { count: c.rejected })}
+              text={t("migrate.rejected_warn", { count: c.rejected, app })}
               example={rejected[0]}
               all={rejected}
             />
@@ -493,12 +577,14 @@ function PreviewStep({
 
 function RunStep({
   id,
+  app,
   rejected,
   onRejected,
   onAgain,
   onLeave,
 }: {
   id: string;
+  app: MigrationKind;
   rejected: boolean;
   onRejected: (on: boolean) => void;
   onAgain: (crystal: string) => void;
@@ -618,7 +704,7 @@ function RunStep({
     const list = notAccepted.map((r) => `${r.path} — ${r.reason}`).join("\n");
     return (
       <div className="migr__body">
-        <p className="migr__muted">{t("migrate.rejected_intro")}</p>
+        <p className="migr__muted">{t("migrate.rejected_intro", { app: APP[app] })}</p>
         <ul className="migr__rejected">
           {notAccepted.map((r) => (
             <li key={r.path}>

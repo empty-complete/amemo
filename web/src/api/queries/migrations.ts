@@ -1,18 +1,22 @@
-// Moving an Obsidian vault into a new crystal (spec 2026-12-13-amemo-migration-obsidian-design): the source is a
-// folder on the machine of the service (the person of the local service only) or an uploaded .zip; a preview writes
-// nothing; the run goes in the background and can be stopped and continued into the same crystal.
+// Moving notes from another app into a new crystal (specs 2026-12-13-amemo-migration-obsidian-design and
+// 2026-12-14-amemo-migration-notion-evernote-design): Obsidian, Notion or Evernote. The source is a folder on the
+// machine of the service (the person of the local service only) or uploaded files (.zip; for Evernote one or more
+// .enex); a preview writes nothing; the run goes in the background and can be stopped and continued into the same
+// crystal.
 import { queryOptions } from "@tanstack/react-query";
 import { apiFetch } from "../auth";
 import { api, data, langHeaders } from "../client";
 import { problemFromResponse } from "../errors";
 import type { components } from "../schema";
 
-export type MigrationSource = { path: string } | { upload_id: string };
+export type MigrationKind = "obsidian" | "notion" | "evernote";
+export const MIGRATION_KINDS: MigrationKind[] = ["obsidian", "notion", "evernote"];
+export type MigrationSource = { path: string } | { upload_id: string | string[] };
 export type MigrationPreview = components["schemas"]["MigrationPreview"];
 export type Migration = components["schemas"]["Migration"];
 
 export const migrationApi = {
-  /** Upload a .zip of the vault (POST /bundles/inspect); the answer's upload_id is the source. */
+  /** Upload one file of the source (POST /bundles/inspect); the answer's upload_id is (a part of) the source. */
   upload: async (file: File): Promise<string> => {
     const fd = new FormData();
     fd.append("file", file);
@@ -24,11 +28,14 @@ export const migrationApi = {
     if (!res.ok) throw await problemFromResponse(res);
     return ((await res.json()) as { upload_id: string }).upload_id;
   },
-  inspect: async (source: MigrationSource) =>
-    data(await api.POST("/migrations/inspect", { body: { source: "obsidian", ...source } })),
+  inspect: async (kind: MigrationKind, source: MigrationSource) =>
+    data(await api.POST("/migrations/inspect", { body: { source: kind, ...source } })),
   /** Into a new crystal (name) or again into an existing one (crystal) to continue or pull changes. */
-  start: async (source: MigrationSource, target: { name: string } | { crystal: string }) =>
-    data(await api.POST("/migrations", { body: { source: "obsidian", ...source, ...target } })),
+  start: async (
+    kind: MigrationKind,
+    source: MigrationSource,
+    target: { name: string } | { crystal: string },
+  ) => data(await api.POST("/migrations", { body: { source: kind, ...source, ...target } })),
   stop: async (id: string) => data(await api.POST("/migrations/{id}/stop", { params: { path: { id } } })),
 };
 
