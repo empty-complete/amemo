@@ -19,3 +19,70 @@ CREATE INDEX object_version_digest ON object_version (digest) WHERE digest IS NO
 ALTER TABLE review_item DROP CONSTRAINT review_item_reason_check;
 ALTER TABLE review_item ADD CONSTRAINT review_item_reason_check CHECK (reason IN ('semantic', 'warning', 'high_risk',
     'semantic_doubt', 'edit', 'source_changed', 'audit', 'calibration', 'imported', 'divergence'));
+
+-- 4. Журнал изменений сервера команды (план, раздел (b)). Строка — «изменилось это»: документ строит
+--    amemo/sync_docs.py из текущего состояния при чтении. Номер выдаётся при фиксации: отложенные триггеры
+--    срабатывают на COMMIT, берут рекомендательную блокировку SYNC_LOCK (держится до конца транзакции и снимается
+--    после того, как фиксация стала видимой) и только тогда берут nextval. Поэтому номер меньше уже видимого
+--    принадлежит транзакции, которая к этому моменту зафиксирована и видна или откачена: чтение «после N» одним
+--    снимком ничего не пропускает. CACHE 1 обязателен: кэш последовательности раздал бы номера не по порядку.
+--    Вне режима команды (нет meta.team) строк нет. mark — случайный отпечаток строки, а не id: по нему клиент
+--    узнаёт, что журнал не тот (сервер восстановлен из копии), даже если номера совпали.
+CREATE SEQUENCE sync_seq CACHE 1;
+CREATE TABLE sync_log (
+    seq  bigint PRIMARY KEY,
+    tx   xid8 NOT NULL,
+    mark uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('atom', 'revision', 'link', 'review', 'person', 'object')),
+    ref  uuid NOT NULL,
+    at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX sync_log_tx ON sync_log (tx);
+CREATE TRIGGER sync_log_immutable BEFORE UPDATE OR DELETE ON sync_log
+    FOR EACH ROW EXECUTE FUNCTION amem_forbid_change();
+CREATE TRIGGER sync_log_no_truncate BEFORE TRUNCATE ON sync_log
+    FOR EACH STATEMENT EXECUTE FUNCTION amem_forbid_change();
+
+CREATE FUNCTION amemo_sync_note() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    ref uuid;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM meta WHERE key = 'team') THEN
+        RETURN NULL;
+    END IF;
+    -- ветки IF, а не одно выражение CASE: поле NEW другой таблицы в невыполненной ветке не разбирается
+    IF TG_TABLE_NAME IN ('status_log', 'folder_log') THEN
+        ref := NEW.record_id;
+    ELSIF TG_TABLE_NAME = 'source' THEN
+        ref := NEW.atom_revision_id;
+    ELSIF TG_TABLE_NAME = 'person' THEN
+        ref := NEW.uid;
+    ELSIF TG_TABLE_NAME = 'object_version' THEN
+        ref := NEW.object_id;
+    ELSE
+        ref := NEW.id;
+    END IF;
+    PERFORM pg_advisory_xact_lock(7020378912966311943);           -- SYNC_LOCK: «amemo» + 7
+    INSERT INTO sync_log (seq, tx, mark, kind, ref)
+    VALUES (nextval('sync_seq'), pg_current_xact_id(), gen_random_uuid(), TG_ARGV[0], ref);
+    RETURN NULL;
+END $$;
+
+CREATE CONSTRAINT TRIGGER atom_sync AFTER INSERT OR UPDATE ON atom
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('atom');
+CREATE CONSTRAINT TRIGGER status_log_sync AFTER INSERT ON status_log
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('atom');
+CREATE CONSTRAINT TRIGGER folder_log_sync AFTER INSERT ON folder_log
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('atom');
+CREATE CONSTRAINT TRIGGER atom_revision_sync AFTER INSERT OR UPDATE ON atom_revision
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('revision');
+CREATE CONSTRAINT TRIGGER source_sync AFTER UPDATE ON source
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('revision');
+CREATE CONSTRAINT TRIGGER link_sync AFTER INSERT OR UPDATE ON link
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('link');
+CREATE CONSTRAINT TRIGGER review_item_sync AFTER INSERT OR UPDATE ON review_item
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('review');
+CREATE CONSTRAINT TRIGGER person_sync AFTER INSERT OR UPDATE ON person
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('person');
+CREATE CONSTRAINT TRIGGER object_version_sync AFTER INSERT ON object_version
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION amemo_sync_note('object');

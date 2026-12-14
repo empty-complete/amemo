@@ -1,0 +1,272 @@
+"""Сервер команды: журнал изменений и документы формата amem.sync/1 (план 2026-12-14-amemo-crystal-sync,
+разделы (a) и (b)).
+
+Журнал sync_log пишут отложенные триггеры миграции 0036 при фиксации, под блокировкой SYNC_LOCK: номер, меньший
+уже видимого, принадлежит зафиксированной и видимой или откаченной транзакции. read_log читает строки «после N»
+одним снимком (REPEATABLE READ) и не режет последнюю транзакцию (до TX_MAX строк).
+
+changes строит по строкам журнала документы из текущего состояния сервера — в том же снимке. Порция замкнута:
+всё, на что ссылаются её документы (записи ревизий, пакеты, люди, объекты источников, ревизии пунктов), в ней
+есть, даже если их строки журнала были раньше. В порцию попадают только записи командного кристалла (основной
+кристалл сервера); связь, конец которой вне него, не отдаётся.
+
+push (задача 6) — новые записи и связи участника: check.submit от имени владельца токена с id участника.
+"""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+
+import psycopg
+
+FORMAT = "amem.sync/1"
+SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
+LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
+TX_MAX = 5000                           # строк одной транзакции, которые порция дотягивает сверх limit
+LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
+REPORT_MAX = 256 * 1024                 # отчёт проверки пакета больше — null
+ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
+
+
+class SyncError(ValueError):
+    """Ошибка обмена для службы: code — cursor_unknown (409), bad_request (400), not_team (404), conflict (409)."""
+
+    def __init__(self, message: str, *, code: str, status: int = 400):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+@dataclass
+class LogRow:
+    seq: int
+    tx: str
+    mark: uuid.UUID
+    kind: str
+    ref: uuid.UUID
+
+
+def team_crystal(conn: psycopg.Connection) -> uuid.UUID:
+    """Командный кристалл сервера — основной кристалл базы (team.crystal)."""
+    from . import crystals
+
+    main = crystals.main_id(conn)
+    if main is None:
+        raise SyncError("the base has no id yet", code="not_team", status=404)
+    return main
+
+
+def _rows(conn, sql: str, params) -> list[LogRow]:
+    return [LogRow(r[0], str(r[1]), r[2], r[3], r[4]) for r in conn.execute(sql, params).fetchall()]
+
+
+def read_log(conn: psycopg.Connection, after: int, limit: int = LIMIT_DEFAULT) -> tuple[list[LogRow], bool]:
+    """Строки журнала с номером больше after по порядку: не больше limit, и последняя транзакция — до конца (не
+    больше TX_MAX строк сверх limit). Вызывать в транзакции со снимком (changes). Вернуть строки и more."""
+    rows = _rows(conn, "SELECT seq, tx, mark, kind, ref FROM sync_log WHERE seq > %s ORDER BY seq LIMIT %s",
+                 (after, limit))
+    if rows:
+        last = rows[-1]
+        rows += _rows(conn, "SELECT seq, tx, mark, kind, ref FROM sync_log WHERE tx = %s::xid8 AND seq > %s "
+                            "ORDER BY seq LIMIT %s", (last.tx, last.seq, TX_MAX))
+    end = rows[-1].seq if rows else after
+    more = conn.execute("SELECT EXISTS (SELECT 1 FROM sync_log WHERE seq > %s)", (end,)).fetchone()[0]
+    return rows, more
+
+
+def last(conn: psycopg.Connection) -> tuple[int, uuid.UUID | None]:
+    row = conn.execute("SELECT seq, mark FROM sync_log ORDER BY seq DESC LIMIT 1").fetchone()
+    return (row[0], row[1]) if row else (0, None)
+
+
+def state(conn: psycopg.Connection, role: str | None) -> dict:
+    seq, mark = last(conn)
+    crystal = team_crystal(conn)
+    return {"format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
+            "mark": str(mark) if mark else None, "role": role}
+
+
+def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None,
+            limit: int = LIMIT_DEFAULT) -> dict:
+    """Порция amem.sync/1 после отметки after (mark — отпечаток строки after). Одним снимком: журнал и документы
+    согласованы. Строки after нет или отпечаток другой — SyncError cursor_unknown (журнал не тот: сервер
+    восстановлен из копии или пересоздан)."""
+    if not isinstance(after, int) or isinstance(after, bool) or after < 0:
+        raise SyncError("after: a whole number from 0 is required", code="bad_request")
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= LIMIT_MAX:
+        raise SyncError(f"limit: from 1 to {LIMIT_MAX}", code="bad_request")
+    with conn.transaction():
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        crystal = team_crystal(conn)
+        if after > 0:
+            row = conn.execute("SELECT mark FROM sync_log WHERE seq = %s", (after,)).fetchone()
+            if row is None or str(row[0]) != str(mark or ""):
+                raise SyncError(f"the change log of this server has no position {after} with this mark: the server "
+                                "was restored from a backup or rebuilt — connect the crystal again",
+                                code="cursor_unknown", status=409)
+        rows, more = read_log(conn, after, limit)
+        refs: dict[str, set[uuid.UUID]] = {}
+        for r in rows:
+            refs.setdefault(r.kind, set()).add(r.ref)
+        documents = build(conn, crystal, refs)
+    end = rows[-1] if rows else None
+    return {"format": FORMAT, "base": str(crystal), "crystal": str(crystal), "after": after,
+            "next": end.seq if end else after, "mark": str(end.mark) if end else mark, "more": more,
+            "documents": documents}
+
+
+# --- документы ---
+
+def _iso(value):
+    return value.isoformat() if value is not None else None
+
+
+def _s(value):
+    return str(value) if value is not None else None
+
+
+def _ids(values) -> list[uuid.UUID]:
+    return sorted({v for v in values if v is not None})
+
+
+def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) -> list[dict]:
+    """Документы для указателей журнала refs (вид → id) с замыканием ссылок, в порядке ORDER."""
+    atoms: set[uuid.UUID] = set(refs.get("atom", ()))
+    revisions: set[uuid.UUID] = set(refs.get("revision", ()))
+    # ревизии пунктов и связи — сначала найти, чтобы знать их записи
+    reviews = _review_rows(conn, _ids(refs.get("review", ())))
+    revisions |= {r["revision"] for r in reviews}
+    rev_rows = _revision_rows(conn, _ids(revisions))
+    atoms |= {r["record"] for r in rev_rows}
+    links = _link_rows(conn, _ids(refs.get("link", ())))
+    for link in links:
+        atoms |= {link["src"], link["dst"]}
+    inside = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND crystal = %s",
+                                         (_ids(atoms), crystal)).fetchall()}
+    rev_rows = [r for r in rev_rows if r["record"] in inside]
+    kept_revisions = {r["id"] for r in rev_rows}
+    reviews = [r for r in reviews if r["revision"] in kept_revisions]
+    links = [link for link in links if link["src"] in inside and link["dst"] in inside]
+    records = _record_rows(conn, _ids(inside))
+    objects_ = set(refs.get("object", ()))
+    objects_ = {r[0] for r in conn.execute(
+        "SELECT DISTINCT s.object_id FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = ANY(%s) AND a.crystal = %s",
+        (_ids(objects_), crystal)).fetchall()}
+    for r in rev_rows:
+        objects_ |= {uuid.UUID(s["object_id"]) for s in r["sources"]}
+    changesets = {r["changeset"] for r in rev_rows} | {r["changeset"] for r in links} \
+        | {r["retired_by"] for r in links} | {r["changeset"] for r in reviews}
+    cs_rows = _changeset_rows(conn, _ids(changesets))
+    agents = {c["agent"] for c in cs_rows} | {r["reviewed_by"] for r in rev_rows} | {x["agent"] for x in links}
+    for rec in records:
+        agents |= {s["agent"] for s in rec["status_log"]} | {s["agent"] for s in rec["folder_log"]}
+    for r in reviews:
+        agents |= {r["created_by"], r["claimed_by"]} | ({r["verification"]["agent"]} if r["verification"] else set())
+    people = set(refs.get("person", ())) | {c["person"] for c in cs_rows}
+    person_rows = _person_rows(conn, _ids(people), sorted(a for a in agents if a and a.startswith("person:")))
+    folders = sorted({rec["folder"] for rec in records if rec["folder"]})
+    docs = (person_rows + cs_rows + _object_rows(conn, _ids(objects_))
+            + _folder_rows(conn, folders) + records + rev_rows + links + reviews)
+    for d in docs:
+        for key, value in list(d.items()):
+            if isinstance(value, uuid.UUID):
+                d[key] = str(value)
+    rank = {t: i for i, t in enumerate(ORDER)}
+    return sorted(docs, key=lambda d: rank[d["type"]])
+
+
+def _person_rows(conn, uids: list, agents: list[str]) -> list[dict]:
+    rows = conn.execute("SELECT uid, name, agent FROM person WHERE uid = ANY(%s) OR agent = ANY(%s) ORDER BY uid",
+                        (uids, agents)).fetchall()
+    return [{"type": "person", "uid": r[0], "name": r[1], "agent": r[2]} for r in rows]
+
+
+def _changeset_rows(conn, ids: list) -> list[dict]:
+    rows = conn.execute("SELECT id, agent, person, reason, state, created_at, check_report, "
+                        "octet_length(check_report::text) FROM changeset WHERE id = ANY(%s) ORDER BY id",
+                        (ids,)).fetchall()
+    return [{"type": "changeset", "id": r[0], "agent": r[1], "person": r[2], "reason": r[3], "state": r[4],
+             "created_at": _iso(r[5]), "check_report": r[6] if (r[7] or 0) <= REPORT_MAX else None} for r in rows]
+
+
+def _object_rows(conn, ids: list) -> list[dict]:
+    rows = conn.execute("SELECT id, kind, original_name, media_type, format_puid, url, retrieved_at, created_at "
+                        "FROM object WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall()
+    versions: dict = {}
+    for v in conn.execute("SELECT object_id, n, digest, size, recorded_at FROM object_version "
+                          "WHERE object_id = ANY(%s) ORDER BY object_id, n", (ids,)).fetchall():
+        versions.setdefault(v[0], []).append({"n": v[1], "digest": v[2], "size": v[3], "recorded_at": _iso(v[4])})
+    return [{"type": "object", "id": r[0], "kind": r[1], "original_name": r[2], "media_type": r[3],
+             "format_puid": r[4], "url": r[5], "retrieved_at": _iso(r[6]), "created_at": _iso(r[7]),
+             "versions": versions.get(r[0], [])} for r in rows]
+
+
+def _folder_rows(conn, paths: list[str]) -> list[dict]:
+    rows = conn.execute("SELECT path, created_at FROM folder WHERE path = ANY(%s) ORDER BY path", (paths,)).fetchall()
+    return [{"type": "folder", "path": r[0], "created_at": _iso(r[1])} for r in rows]
+
+
+def _record_rows(conn, ids: list) -> list[dict]:
+    rows = conn.execute("SELECT id, crystal, kind, status, status_changed_at, created_at, folder FROM atom "
+                        "WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall()
+    status: dict = {}
+    for s in conn.execute(
+            "SELECT record_id, id, status, agent, reason, changed_at FROM (SELECT *, row_number() OVER "
+            "(PARTITION BY record_id ORDER BY changed_at DESC, id DESC) AS k FROM status_log "
+            "WHERE record_id = ANY(%s)) t WHERE k <= %s ORDER BY record_id, changed_at, id", (ids, LOG_TAIL)):
+        status.setdefault(s[0], []).append({"id": str(s[1]), "status": s[2], "agent": s[3], "reason": s[4],
+                                            "changed_at": _iso(s[5])})
+    moves: dict = {}
+    for s in conn.execute(
+            "SELECT record_id, id, folder_from, folder_to, agent, changed_at FROM (SELECT *, row_number() OVER "
+            "(PARTITION BY record_id ORDER BY changed_at DESC, id DESC) AS k FROM folder_log "
+            "WHERE record_id = ANY(%s)) t WHERE k <= %s ORDER BY record_id, changed_at, id", (ids, LOG_TAIL)):
+        moves.setdefault(s[0], []).append({"id": str(s[1]), "folder_from": s[2], "folder_to": s[3],
+                                           "agent": s[4], "changed_at": _iso(s[5])})
+    return [{"type": "record", "id": r[0], "crystal": r[1], "kind": r[2], "status": r[3],
+             "status_changed_at": _iso(r[4]), "created_at": _iso(r[5]), "folder": r[6],
+             "status_log": status.get(r[0], []), "folder_log": moves.get(r[0], [])} for r in rows]
+
+
+def _revision_rows(conn, ids: list) -> list[dict]:
+    rows = conn.execute(
+        "SELECT r.id, r.atom_id, r.n, r.schema_version, r.payload, r.content_hash, r.changeset_id, r.valid_from, "
+        "r.valid_to, r.recorded_at, r.review_state, r.reviewed_by, r.reviewed_at, v.strings FROM atom_revision r "
+        "LEFT JOIN revision_verbatim v ON v.revision_id = r.id WHERE r.id = ANY(%s) ORDER BY r.id", (ids,)).fetchall()
+    sources: dict = {}
+    for s in conn.execute(
+            "SELECT atom_revision_id, id, position, object_id, object_version, selectors, quote, edition_id, role, "
+            "verdict, page, anchor, checked_at FROM source WHERE atom_revision_id = ANY(%s) "
+            "ORDER BY atom_revision_id, position", (ids,)):
+        sources.setdefault(s[0], []).append({
+            "id": str(s[1]), "position": s[2], "object_id": str(s[3]), "object_version": s[4], "selectors": s[5],
+            "quote": s[6], "edition_id": _s(s[7]), "role": s[8], "verdict": s[9], "page": s[10], "anchor": s[11],
+            "checked_at": _iso(s[12])})
+    return [{"type": "revision", "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
+             "content_hash": r[5], "changeset": r[6], "valid_from": _iso(r[7]), "valid_to": _iso(r[8]),
+             "recorded_at": _iso(r[9]), "review_state": r[10], "reviewed_by": r[11], "reviewed_at": _iso(r[12]),
+             "verbatim": r[13], "sources": sources.get(r[0], [])} for r in rows]
+
+
+def _link_rows(conn, ids: list) -> list[dict]:
+    rows = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, changeset_id, agent, "
+                        "created_at, retired_at, retired_by FROM link WHERE id = ANY(%s) ORDER BY id",
+                        (ids,)).fetchall()
+    return [{"type": "link", "id": r[0], "rel": r[1], "src": r[2], "dst": r[3], "note": r[4], "qualifiers": r[5],
+             "confidence": r[6], "changeset": r[7], "agent": r[8], "created_at": _iso(r[9]),
+             "retired_at": _iso(r[10]), "retired_by": r[11]} for r in rows]
+
+
+def _review_rows(conn, ids: list) -> list[dict]:
+    rows = conn.execute(
+        "SELECT i.id, i.record_id, i.atom_revision_id, i.reason, i.state, i.changeset_id, i.details, i.created_at, "
+        "i.created_by, i.claimed_by, i.claimed_until, i.closed_at, v.id, v.method, v.outcome, v.confidence, "
+        "v.agent, v.note, v.created_at FROM review_item i LEFT JOIN verification v ON v.review_item_id = i.id "
+        "WHERE i.id = ANY(%s) ORDER BY i.id", (ids,)).fetchall()
+    return [{"type": "review", "id": r[0], "record": r[1], "revision": r[2], "reason": r[3], "state": r[4],
+             "changeset": r[5], "details": r[6], "created_at": _iso(r[7]), "created_by": r[8], "claimed_by": r[9],
+             "claimed_until": _iso(r[10]), "closed_at": _iso(r[11]),
+             "verification": None if r[12] is None else {
+                 "id": str(r[12]), "method": r[13], "outcome": r[14], "confidence": r[15], "agent": r[16],
+                 "note": r[17], "created_at": _iso(r[18])}} for r in rows]
