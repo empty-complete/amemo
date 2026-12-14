@@ -45,9 +45,9 @@ CREATE TABLE sync_log (
 );
 CREATE INDEX sync_log_tx ON sync_log (tx);
 CREATE TRIGGER sync_log_immutable BEFORE UPDATE OR DELETE ON sync_log
-    FOR EACH ROW EXECUTE FUNCTION amem_forbid_change();
+    FOR EACH ROW EXECUTE FUNCTION amemo_forbid_change();
 CREATE TRIGGER sync_log_no_truncate BEFORE TRUNCATE ON sync_log
-    FOR EACH STATEMENT EXECUTE FUNCTION amem_forbid_change();
+    FOR EACH STATEMENT EXECUTE FUNCTION amemo_forbid_change();
 
 CREATE FUNCTION amemo_sync_note() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
