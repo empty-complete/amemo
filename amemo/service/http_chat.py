@@ -33,7 +33,7 @@ async def _operate(request, operation):
     try:
         return JSONResponse(await _call(request, operation))
     except chat.ChatError as e:
-        raise problems.Problem(e.status, e.code, str(e)) from None
+        raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
     except derived.DerivedError as e:
         raise problems.Problem(e.status, e.code, str(e), **e.detail) from None
 

@@ -34,9 +34,10 @@ def test_claude_argv_is_pinned_headless_and_isolated(tmp_path):
     assert argv[argv.index("--output-format") + 1] == "json"
     assert argv[argv.index("--model") + 1] == OPUS
     assert argv[argv.index("--mcp-config") + 1] == str(tmp_path / "mcp.json")
-    assert argv[argv.index("--tools") + 1] == ""                       # no built-in file, shell or web tools
+    assert "--tools=" in argv                                          # no built-in file, shell or web tools
     assert argv[argv.index("--allowedTools") + 1] == "mcp__amemo__*"
-    assert argv[argv.index("--setting-sources") + 1] == ""             # no user hooks, plugins or settings
+    assert "--setting-sources=" in argv                                # no user hooks, plugins or settings
+    assert "" not in argv                                              # cmd.exe drops empty arguments
     for flag in ("--strict-mcp-config", "--no-session-persistence"):
         assert flag in argv
     assert "--dangerously-skip-permissions" not in argv and "--permission-mode" not in argv
@@ -357,3 +358,100 @@ def test_sanitize_drops_private_text_including_unclosed():
 
 def test_sanitize_bounds_length():
     assert len(executors.sanitize("x" * 10_000)) <= executors.DETAIL_LIMIT
+
+
+# ---------- командная строка на Windows и конец текста неудачи ----------
+
+NPM_SHIM = """@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\\node.exe" (
+  SET "_prog=%dp0%\\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\{target}" %*
+"""
+
+
+def _file(path, text="", executable=True):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    if executable:
+        path.chmod(0o755)
+    return path
+
+
+def test_claude_turn_argv_has_no_empty_or_inline_json_arguments(tmp_path):
+    mcp = executors.empty_mcp_config(tmp_path)
+    argv = executors.claude_turn_argv("claude", model="opus", mcp_config=mcp)
+    assert "" not in argv and not any(a.startswith("{") for a in argv)
+    assert "--setting-sources=" in argv and "--tools=" in argv
+    assert argv[argv.index("--mcp-config") + 1] == str(mcp)
+    assert json.loads(mcp.read_text(encoding="utf-8")) == {"mcpServers": {}}
+
+
+def test_an_npm_shim_runs_node_with_its_script_not_cmd(tmp_path):
+    shim = _file(tmp_path / "claude.cmd", NPM_SHIM.format(target="node_modules\\@anthropic-ai\\claude-code\\cli.js"))
+    node = _file(tmp_path / "node.exe")
+    script = _file(tmp_path / "node_modules" / "@anthropic-ai" / "claude-code" / "cli.js", executable=False)
+    argv = executors.command_line([str(shim), "-p", "--setting-sources=", "line one\nline two"], windows=True)
+    assert argv == [str(node), str(script), "-p", "--setting-sources=", "line one\nline two"]
+
+
+def test_an_npm_shim_of_a_native_program_runs_that_exe(tmp_path):
+    shim = _file(tmp_path / "claude.cmd", NPM_SHIM.format(target="node_modules\\claude\\bin\\claude.exe"))
+    exe = _file(tmp_path / "node_modules" / "claude" / "bin" / "claude.exe")
+    assert executors.command_line([str(shim), "-p"], windows=True) == [str(exe), "-p"]
+
+
+def test_an_extensionless_sh_shim_is_replaced_by_its_cmd_sibling(tmp_path):
+    sh = _file(tmp_path / "claude", "#!/bin/sh\n")
+    _file(tmp_path / "claude.cmd", NPM_SHIM.format(target="node_modules\\claude\\bin\\claude.exe"))
+    exe = _file(tmp_path / "node_modules" / "claude" / "bin" / "claude.exe")
+    assert executors.command_line([str(sh), "-p"], windows=True) == [str(exe), "-p"]
+
+
+def test_a_cmd_that_cannot_be_unwrapped_refuses_arguments_cmd_would_change(tmp_path):
+    shim = _file(tmp_path / "claude.cmd", "@python \"%~dp0echo.py\" %*\n")
+    safe = [str(shim), "-p", "--setting-sources=", "--mcp-config", str(tmp_path / "m.json"), 'a="b"']
+    assert executors.command_line(safe, windows=True) == safe
+    for bad in ("two\nlines", "50%", "a&b", "a|b", "a>b", "a^b"):
+        with pytest.raises(executors.UnsafeShim):
+            executors.command_line([str(shim), bad], windows=True)
+
+
+def test_the_program_is_found_on_the_path_of_the_child_environment(tmp_path):
+    tool = _file(tmp_path / "bin" / "fake-client", "#!/bin/sh\n")
+    assert executors.command_line(["fake-client", "x"], {"Path": str(tmp_path / "bin")}, windows=False) == [
+        str(tool), "x"]
+
+
+def test_tail_prefers_the_json_error_redacts_and_is_bounded():
+    out = json.dumps({"type": "result", "is_error": True, "result": "Invalid API key · Please run /login"})
+    assert executors.tail(out, "ignored stderr") == "Invalid API key · Please run /login"
+    assert executors.tail("", "\x1b[31merror:\x1b[0m key sk-ant-api03-abcdefghijkl refused\n") == (
+        "error: key [redacted] refused")
+    assert executors.tail("not json at all", "") == "not json at all"
+    long = executors.tail("", "x" * 1000 + " the end")
+    assert len(long) == executors.TAIL_LIMIT and long.endswith("the end") and long.startswith("…")
+    # ответ удачного хода — никогда не tail
+    ok = json.dumps({"type": "result", "is_error": False, "result": "secret reply"})
+    assert executors.tail(ok, "") == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
+def test_a_failed_client_carries_its_exit_code_and_tail(tmp_path):
+    fake = _file(tmp_path / "fake", f"#!{sys.executable}\nimport sys\nsys.stderr.write('boom: Bearer abc.def\\n')\n"
+                                    "sys.exit(7)\n")
+    res = executors.spawn([str(fake)], env={"PATH": str(tmp_path)}, timeout=10)
+    assert (res.state, res.reason, res.exit_code) == ("failed", "exit_7", 7)
+    assert res.tail == "boom: [redacted]" and "boom" not in repr(res)

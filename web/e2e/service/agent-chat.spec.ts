@@ -30,7 +30,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const panel = page.getByRole("region", { name: "Катализ", exact: true });
   await panel.getByRole("button", { name: "Подключить агента" }).click();
   const settings = page.getByRole("dialog");
-  await settings.getByRole("combobox", { name: "Агент по умолчанию" }).selectOption("chatgpt");
+  await settings.getByRole("button", { name: /Агент по умолчанию/ }).click();
+  await page.getByRole("option", { name: "ChatGPT" }).click();
   await settings.getByRole("combobox", { name: "Модель" }).selectOption("gpt-5.5-codex");
   await expect(bar).toContainText("ChatGPT");
   await expect(bar).not.toContainText("Claude");

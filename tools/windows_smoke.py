@@ -5,6 +5,8 @@ DSN — первый аргумент. Шаги — как в docs/install-agent
 amemo doctor; хуки запускаются так, как их запускает Claude Code (форма exec: command и args, без оболочки);
 токены общей службы (два token create разом — замок файла); amemo serve: /health и поиск с токеном (журнал запросов);
 копии: amemo backup create и create --snapshot, обе — amemo backup verify (pg_dump и pg_restore 18 из AMEMO_PG_BIN).
+Клиенты агентов (claude, codex, opencode) через обёртки .cmd, как их ставит npm: те же командные строки, что у Катализа,
+доходят до программы без изменений (check_client_shims).
 
 HOME намеренно указывает в другую папку: на Windows amemo и агенты живут в %USERPROFILE%.
 """
@@ -160,7 +162,82 @@ def check_backup() -> None:
         amemo("backup", "verify", source)
 
 
+ECHO_PY = """import json, sys
+stdin = sys.stdin.buffer.read().decode("utf-8")
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "OK", "args": sys.argv[1:],
+                  "stdin": stdin, "modelUsage": {"claude-opus-5-5": {"canonicalModel": "claude-opus-5-5"}}}))
+"""
+ECHO_JS = """let s = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (d) => { s += d; });
+process.stdin.on("end", () => process.stdout.write(JSON.stringify({type: "result", subtype: "success",
+  is_error: false, result: "OK", args: process.argv.slice(2), stdin: s,
+  modelUsage: {"claude-opus-5-5": {canonicalModel: "claude-opus-5-5"}}})));
+"""
+# the shim npm (cmd-shim) writes for a package bin
+NPM_SHIM = "\r\n".join([
+    "@ECHO off", "GOTO start", ":find_dp0", "SET dp0=%~dp0", "EXIT /b", ":start", "SETLOCAL", "CALL :find_dp0", "",
+    'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ") ELSE (", '  SET "_prog=node"',
+    "  SET PATHEXT=%PATHEXT:;.JS;=;%", ")", "",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\fake-cli\\cli.js" %*',
+    ""])
+PROMPT = 'Проверка: "кавычки" & 100% ^ | < >\nвторая строка'
+
+
+def _echoed(argv: list[str], env: dict, work: Path, label: str) -> dict:
+    from amemo.maintenance import executors
+    res = executors.spawn(argv, env=env, timeout=60, cwd=work, input_text=PROMPT)
+    assert res.state == "done", f"{label}: {res.reason}, код {res.exit_code}: {res.tail}"
+    out = json.loads(res.stdout)
+    assert out["args"] == argv[1:], f"{label}: дошло {out['args']!r}, ждали {argv[1:]!r}"
+    assert out["stdin"] == PROMPT, f"{label}: stdin {out['stdin']!r}"
+    print(f"{label}: аргументы и stdin дошли без изменений", flush=True)
+    return out
+
+
+def check_client_shims() -> None:
+    """Катализ запускает claude, codex и opencode. На Windows npm ставит их обёртками .cmd, а cmd.exe переразбирает
+    аргументы (пустые строки, кавычки, %, переводы строк). Две обёртки: обычная .cmd, которую amemo не разворачивает
+    (идёт через cmd.exe), и обёртка npm, которую amemo заменяет на node.exe со скриптом. Заглушки печатают полученные
+    аргументы и stdin; сверяются те же командные строки, что у выбора модели, чата Катализа и фонового прохода."""
+    from amemo.agents import chat, opencode, providers
+    from amemo.maintenance import executors
+
+    root = TMP / "client-shims"
+    plain, npm, work = root / "plain", root / "npm", root / "work"
+    for folder in (plain, npm / "node_modules" / "fake-cli", work):
+        folder.mkdir(parents=True, exist_ok=True)
+    echo = root / "echo_args.py"
+    echo.write_text(ECHO_PY, encoding="utf-8")
+    for name in ("claude", "codex", "opencode"):
+        (plain / f"{name}.cmd").write_bytes(f'@"{sys.executable}" "{echo}" %*\r\n'.encode())
+    (npm / "node_modules" / "fake-cli" / "cli.js").write_text(ECHO_JS, encoding="utf-8")
+    (npm / "claude.cmd").write_bytes(NPM_SHIM.encode())
+    mcp = executors.empty_mcp_config(work)
+    turn = executors.claude_turn_argv("claude", model="opus", mcp_config=mcp)
+
+    env = {**os.environ, "PATH": f"{plain}{os.pathsep}{os.environ['PATH']}"}
+    assert executors.command_line(turn, env)[0].lower().endswith("claude.cmd")       # через cmd.exe
+    _echoed(turn, env, work, "claude.cmd: проверка модели")
+    providers.reset()
+    assert providers.exact("claude-code", "opus", env) == "claude-opus-5-5"
+    _echoed(chat._codex_command(work, "gpt-5.5-codex", work / "answer.txt"), env, work, "codex.cmd: чат")
+    _echoed(opencode.command("openai/gpt-5.5"), env, work, "opencode.cmd: чат")
+    refused = executors.spawn(["claude", "-p", "--", "две\nстроки"], env=env, timeout=60, cwd=work)
+    assert (refused.state, refused.reason) == ("failed", "spawn_failed") and "cmd.exe" in refused.tail, refused
+
+    env = {**os.environ, "PATH": f"{npm}{os.pathsep}{os.environ['PATH']}"}
+    unwrapped = executors.command_line(turn, env)
+    assert Path(unwrapped[0]).name.lower() == "node.exe" and unwrapped[1].endswith("cli.js"), unwrapped
+    _echoed(turn, env, work, "обёртка npm claude.cmd → node.exe: проверка модели")
+    providers.reset()
+    assert providers.exact("claude-code", "opus", env) == "claude-opus-5-5"
+    background = executors.claude_argv("claude", model="claude-opus-5-5", prompt=PROMPT, mcp_config=mcp)
+    _echoed(background, env, work, "обёртка npm claude.cmd → node.exe: фоновый проход, запрос в аргументе")
+
+
 def main() -> None:
+    check_client_shims()
     check_init()
     handlers = check_install()
     check_doctor()

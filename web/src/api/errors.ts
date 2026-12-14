@@ -22,6 +22,8 @@ export class ApiError extends Error {
     public detail?: string,
     public code?: string,
     public issues: CheckIssue[] = [],
+    /** расширения problem+json по code (у agent_*: client_output, exit_code, note) */
+    public extra: Record<string, unknown> = {},
   ) {
     super(detail ?? title);
     this.name = "ApiError";
@@ -33,6 +35,16 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
   if (type.includes("json")) {
     try {
       const p = (await res.json()) as Partial<Problem>;
+      const {
+        type: _t,
+        title: _ti,
+        status: _s,
+        detail: _d,
+        code: _c,
+        issues: _i,
+        warnings: _w,
+        ...extra
+      } = p as Partial<Problem> & Record<string, unknown>;
       return new ApiError(
         p.status ?? res.status,
         problemTitle(p.code, p.status ?? res.status, p.title),
@@ -40,6 +52,7 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
         p.code,
         // у check_rejected рядом с ошибками — предупреждения (private_removed и др.): человек видит всё сразу
         [...(p.issues ?? []), ...(p.warnings ?? [])],
+        extra,
       );
     } catch {
       // тело не JSON: остаётся ошибка по статусу

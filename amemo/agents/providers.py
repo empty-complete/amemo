@@ -3,10 +3,13 @@ which CLIs are installed, whether the owner is signed in, and which models the c
 
 Every probe is bounded and sends no prompt, except exact(): saving a Claude alias runs one minimal turn to read the
 exact ID from modelUsage. Model IDs come from the provider, never from free text. Checked 2026-12-08:
-* Claude Code — `claude auth status` (JSON, exit 1 when signed out; email and subscriptionType when signed in), run
-  without ANTHROPIC_API_KEY (agents.accounts.claude_env), so it reports the subscription login. There is no model
-  listing command, and `claude models` is taken as a prompt. With the owner's API-key account: GET /v1/models;
-  otherwise the aliases.
+* Claude Code — `claude --setting-sources= auth status` (JSON, exit 1 when signed out; email and subscriptionType when
+  signed in), run without ANTHROPIC_API_KEY (agents.accounts.claude_env). There is no model listing command, and
+  `claude models` is taken as a prompt. With the owner's API-key account: GET /v1/models; otherwise the aliases.
+  Вход проверяется так же, как его увидит ход без окна: без ANTHROPIC_API_KEY и без собственных настроек Claude Code
+  (--setting-sources=). Ключ, который дают только эти настройки (блок env или apiKeyHelper — apiKeySource в
+  `auth status` без --setting-sources), или ANTHROPIC_API_KEY службы — не этот вход: строка — signed_out с note
+  (settings_key, env_key).
 * Codex — `codex login status` (text on stdout or stderr), `codex debug models` (JSON catalogue of the account).
 * OpenAI API — GET /v1/models with OPENAI_API_KEY (the codex-api client).
 * OpenCode — `opencode models`: one provider/model per line.
@@ -16,6 +19,7 @@ exact ID from modelUsage. Model IDs come from the provider, never from free text
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -25,11 +29,15 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 from ..maintenance import attest, executors
 from . import accounts
 
+log = logging.getLogger("amemo.agents")
+
 TIMEOUT = 15
+CHECK_TIMEOUT = 60                            # секунд на один ход без окна в exact()
 TTL = 600                                     # seconds a model list or an account state is reused
 ALIASES = (("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku"))
 OPENAI_TEXT = re.compile(r"^(?:gpt-|o[0-9])")
@@ -37,9 +45,9 @@ OPENAI_SKIP = ("audio", "realtime", "tts", "transcribe", "image", "search", "emb
 
 
 class ProviderError(ValueError):
-    def __init__(self, status: int, code: str, message: str):
+    def __init__(self, status: int, code: str, message: str, **extra):
         super().__init__(message)
-        self.status, self.code = status, code
+        self.status, self.code, self.extra = status, code, extra
 
 
 @dataclass(frozen=True)
@@ -87,10 +95,11 @@ def _probe(p: Provider, args: list[str], env) -> tuple[int | None, str, str]:
     start or timed out."""
     from .chat import _client_env
 
+    child = _client_env(env, p.client)
     with tempfile.TemporaryDirectory(prefix="amemo-probe-") as tmp:
         try:
-            res = subprocess.run([_which(p, env) or p.executable, *args], env=_client_env(env, p.client), cwd=tmp,
-                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT)
+            res = subprocess.run(executors.command_line([_which(p, env) or p.executable, *args], child), env=child,
+                                 cwd=tmp, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT)
         except (OSError, subprocess.SubprocessError):
             return None, "", ""
     out = res.stdout.decode("utf-8", "replace")
@@ -127,13 +136,14 @@ def _account(p: Provider, env) -> dict:
     if p.client == "codex-api":
         return {"state": "api_key" if env.get("OPENAI_API_KEY", "").strip() else "signed_out", "label": None}
     if p.client == "claude-code":
-        code, out, _ = _probe(p, ["auth", "status"], env)
-        try:
-            data = json.loads(out)
-        except ValueError:
+        # ход без окна идёт с --setting-sources=, и проверка входа — тоже
+        code, out, _ = _probe(p, ["--setting-sources=", "auth", "status"], env)
+        data = _auth(out)
+        if data is None:
             return {"state": "unknown" if code == 0 else "signed_out", "label": None}
-        if code != 0 or not isinstance(data, dict) or not data.get("loggedIn"):
-            return {"state": "signed_out", "label": None}
+        if code != 0 or not data.get("loggedIn"):
+            note = _ignored_key(p, env)
+            return {"state": "signed_out", "label": None, **({"note": note} if note else {})}
         if data.get("authMethod") in ("api_key", "api_key_helper"):
             return {"state": "api_key", "label": None}
         label = data.get("email") or data.get("orgName")
@@ -153,6 +163,27 @@ def _account(p: Provider, env) -> dict:
         except ProviderError:
             return {"state": "signed_out", "label": None}
     return {"state": "unknown", "label": None}
+
+
+def _auth(out: str) -> dict | None:
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _ignored_key(p: Provider, env) -> str | None:
+    """Почему Claude Code где-то выглядит вошедшим, а у хода без окна входа нет: env_key — в окружении службы есть
+    ANTHROPIC_API_KEY или ANTHROPIC_AUTH_TOKEN, их amemo не передаёт; settings_key — ключ дают собственные настройки
+    Claude Code (блок env или apiKeyHelper), а ход без окна их не читает. Иначе None."""
+    if any(k.upper() in accounts.CLAUDE_STRIP and str(v).strip() for k, v in env.items()):
+        return "env_key"
+    code, out, _ = _probe(p, ["auth", "status"], env)
+    data = _auth(out) or {}
+    if code == 0 and data.get("loggedIn") and data.get("apiKeySource") in ("ANTHROPIC_API_KEY", "apiKeyHelper"):
+        return "settings_key"
+    return None
 
 
 def listing(env, *, refresh: bool = False) -> dict:
@@ -232,27 +263,95 @@ def models(provider_id: str, env, *, refresh: bool = False) -> dict:
     return _cached(("models", p.id), refresh, lambda: {"provider": p.id, **LISTERS[p.client](p, env)})
 
 
+CLIENT_NAMES = {"claude-code": "Claude Code", "codex": "Codex", "codex-api": "Codex", "opencode": "OpenCode"}
+
+# Неудача выбранной модели: по коду на причину. Интерфейс переводит код (error.code.<код>); этот английский текст —
+# подробность для агентов, журнала и английского интерфейса.
+FAILURES = {
+    "agent_missing": "{name} was not found on the computer where amemo runs. Install it there, or add its folder to "
+                     "the PATH of the amemo service, then try again.",
+    "agent_signed_out": "{name} is not signed in on the computer where amemo runs. Sign in there (for Claude Code: "
+                        "run claude, then /login), not inside WSL or on another computer, then try again.",
+    "agent_key_ignored": "{name} here signs in only with {source}, which amemo does not pass to the agent. Sign in "
+                         "with claude, then /login, on this computer, or add the key as an API-key account in "
+                         "Catalyst settings.",
+    "agent_key_refused": "{name} refused the chosen account or API key. Check the key, or choose another account.",
+    "agent_model_unavailable": "The model is not available to the account {name} uses here. Choose another model.",
+    "agent_limit": "{name} hit a rate or usage limit. Try again later, or choose another model.",
+    "agent_timeout": "{name} did not finish within {seconds} seconds. Try again.",
+    "agent_bad_output": "{name} printed something other than the expected JSON result. Update it, then try again.",
+    "agent_failed": "{name} stopped with exit code {exit_code}. Try again; the service log has the details.",
+}
+_SOURCES = {"env_key": "ANTHROPIC_API_KEY of the amemo service",
+            "settings_key": "a key from its own settings (env or apiKeyHelper)"}
+
+
+def _failure_code(res, client: str, child_env, env) -> tuple[str, str | None]:
+    """(код FAILURES, note) для неудачного executors.Result."""
+    reason = res.reason or ""
+    if reason in ("executor_missing", "spawn_failed"):
+        return "agent_missing", None
+    if reason == "timeout":
+        return "agent_timeout", None
+    if reason == "auth_required":
+        if client == "claude-code" and child_env.get("ANTHROPIC_API_KEY"):
+            return "agent_key_refused", None
+        if client == "codex-api":
+            return "agent_key_refused", None
+        note = _ignored_key(BY_ID["claude"], env) if client == "claude-code" else None
+        return ("agent_key_ignored", note) if note else ("agent_signed_out", None)
+    if reason == "usage_limit":
+        return "agent_limit", None
+    if reason == "model_unavailable":
+        return "agent_model_unavailable", None
+    if reason in ("output_undecodable", "malformed_output"):
+        return "agent_bad_output", None
+    return "agent_failed", None
+
+
+def failure(res, client: str, model: str, child_env, env) -> ProviderError:
+    """ProviderError, который видит человек, когда выбранная модель не запустилась: код причины, что делать и
+    очищенный конец вывода клиента (расширения client_output, exit_code). В журнал службы — то же и исходная причина;
+    окружение — никогда."""
+    code, note = _failure_code(res, client, child_env, env)
+    name = CLIENT_NAMES.get(client, client)
+    exit_code = res.exit_code
+    text = FAILURES[code].format(name=name, seconds=CHECK_TIMEOUT, source=_SOURCES.get(note, ""),
+                                 exit_code="unknown" if exit_code is None else exit_code)
+    if res.tail:
+        text += f" {name} said: {res.tail}"
+    log.warning("checking %s model %s failed: %s (reason %s, exit code %s); client said: %s",
+                name, model, code, res.reason, exit_code, res.tail or "nothing")
+    extra = {"client_output": res.tail or None, "exit_code": exit_code}
+    if note:
+        extra["note"] = note
+    return ProviderError(503, code, text, **extra)
+
+
 def exact(client: str, model: str, env) -> str:
     """The model ID to store. Provider IDs are exact already. A Claude alias (opus, sonnet, haiku) becomes the exact
-    ID that one minimal headless turn reports in modelUsage; anything else is refused."""
+    ID that one minimal headless turn reports in modelUsage; anything else is refused. Неудачный ход — failure():
+    почему и что сказал клиент."""
     if client != "claude-code" or model not in dict(ALIASES):
         return model
     from .chat import _client_env
 
-    claude = shutil.which("claude", path=env.get("PATH") or None) or "claude"
-    cmd = [claude, "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
-           "--disable-slash-commands", "--setting-sources", "", "--strict-mcp-config",
-           "--mcp-config", '{"mcpServers":{}}', "--tools", ""]
+    child = _client_env(env, client)
+    claude = shutil.which("claude", path=executors._path_of(child)) or "claude"
     with tempfile.TemporaryDirectory(prefix="amemo-alias-") as tmp:
-        res = executors.spawn(cmd, env=_client_env(env, client), timeout=60, cwd=tmp,
+        cmd = executors.claude_turn_argv(claude, model=model, mcp_config=executors.empty_mcp_config(Path(tmp)))
+        res = executors.spawn(cmd, env=child, timeout=CHECK_TIMEOUT, cwd=tmp,
                               input_text="Reply with the single word OK.")
     if res.state != "done":
-        raise ProviderError(503, res.reason or "client_error", "Claude Code could not run the chosen model")
+        raise failure(res, client, model, child, env)
     try:
         usage = json.loads(res.stdout)["modelUsage"]
     except (ValueError, KeyError, TypeError):
         usage = None
-    names = [m for m, info in (usage or {}).items()
+    if not isinstance(usage, dict):
+        raise failure(executors.Result("failed", "malformed_output", exit_code=res.exit_code,
+                                       tail=executors.tail("", res.stdout)), client, model, child, env)
+    names = [m for m, info in usage.items()
              if isinstance(info, dict) and info.get("canonicalModel") == m and model in m and _exact(m, client)]
     if len(names) != 1:
         raise ProviderError(503, "model_unresolved", f"the alias {model} did not name one exact model")

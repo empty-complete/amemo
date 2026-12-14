@@ -8,6 +8,14 @@ unknown model identity. The separate Codex API connection observes provider resp
 Nothing here touches the database or writes logs. Client output is returned only on success, so the caller can hash
 and parse it; failures carry a fixed reason code. ``Result`` never shows its output in ``repr``. Credentials reach a
 child only through its environment, never through argv or files.
+
+Неудача несёт ещё код выхода и ``tail`` — конец того, что клиент сказал об ошибке, очищенный (без <private>, без
+ключей, ограниченный по длине): его видит человек, выбравший модель, и журнал службы. В ``repr`` его нет.
+
+На Windows клиент запускается своей настоящей программой, не через cmd.exe: command_line() ищет его по PATH окружения
+ребёнка и разворачивает обёртку npm (claude.cmd → node.exe cli.js или .exe, который обёртка называет), потому что
+cmd.exe заново разбирает аргументы (пустые строки, кавычки, %, переводы строк). В командной строке нет пустых
+аргументов (``--setting-sources=``, ``--tools=``), настройка MCP передаётся файлом.
 """
 from __future__ import annotations
 
@@ -43,6 +51,8 @@ class Result:
     reason: str | None                           # see spawn()
     stdout: str = field(default="", repr=False)  # raw client output when state == "done", else ""
     detail: str | None = None                    # fixed, non-sensitive context; never client text
+    exit_code: int | None = None                 # код выхода клиента, если он доработал до конца
+    tail: str = field(default="", repr=False)    # при неудаче: очищенный конец его текста об ошибке (tail())
 
 
 # ---------- availability and argv ----------
@@ -101,11 +111,27 @@ def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path) -> li
             "--output-format", "json",
             "--model", pin(model),
             "--no-session-persistence",
-            "--setting-sources", "",
+            "--setting-sources=",
             "--strict-mcp-config", "--mcp-config", str(mcp_config),
-            "--tools", "",
+            "--tools=",
             "--allowedTools", "mcp__amemo__*",
             "--", prompt]
+
+
+def claude_turn_argv(claude: str, *, model: str, mcp_config: Path) -> list[str]:
+    """Один ход Claude Code без окна, запрос — в stdin: без инструментов, серверов MCP, настроек пользователя и
+    slash-команд, ничего не сохраняется (чат Катализа и проверка выбранной модели). Ни одного пустого аргумента:
+    cmd.exe их теряет или дробит."""
+    return [claude, "-p", "--model", model, "--output-format", "json", "--no-session-persistence",
+            "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config", "--mcp-config", str(mcp_config),
+            "--tools="]
+
+
+def empty_mcp_config(folder: Path) -> Path:
+    """Файл без серверов MCP для --strict-mcp-config: путь переживает любую оболочку, JSON в аргументе — нет."""
+    path = Path(folder) / "amemo-no-mcp.json"
+    path.write_text('{"mcpServers": {}}', encoding="utf-8")
+    return path
 
 
 def codex_tool_limits(cwd, model, instructions):
@@ -228,7 +254,8 @@ _FAILURES = (
                                  r"authentication_error|\b401\b|unauthori[sz]ed|login required", re.I)),
     ("usage_limit", re.compile(r"usage limit|rate[ _]limit|\b429\b|quota|credit balance is too low", re.I)),
     ("model_unavailable", re.compile(r"model[^\n]{0,80}(?:is not supported|not found|does not exist|"
-                                     r"not available)|not_found_error", re.I)),
+                                     r"not available)|not_found_error|issue with the selected model|"
+                                     r"may not exist or you may not have access", re.I)),
 )
 
 
@@ -287,6 +314,86 @@ def sanitize(text: str) -> str:
     return _SECRETS.sub("[redacted]", _PRIVATE.sub("[private]", text or ""))[:DETAIL_LIMIT]
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]")
+TAIL_LIMIT = 300
+
+
+def tail(stdout: str, stderr: str = "") -> str:
+    """Что клиент сказал о своей неудаче — для человека: поля ошибки его JSON, иначе конец stderr, иначе конец stdout,
+    если это не JSON. Очищено как в sanitize() (ключи вычищаются до обрезки, поэтому полключа не показывается), одна
+    строка, не больше TAIL_LIMIT знаков с конца; никогда не окружение и не ответ удачного хода."""
+    text = _error_text(stdout or "").strip()
+    if not text:
+        text = (stderr or "").strip()
+    if not text and stdout and not _events(stdout):
+        text = stdout.strip()
+    text = _SECRETS.sub("[redacted]", _PRIVATE.sub("[private]", text))
+    text = " ".join(_ANSI.sub(" ", text).split())
+    return text if len(text) <= TAIL_LIMIT else "…" + text[-(TAIL_LIMIT - 1):]
+
+
+# ---------- the command line of a client ----------
+
+_SHIM_TARGET = re.compile(r'"%~?dp0%?\\?([^"%]+?\.(?:js|mjs|cjs|exe))"', re.I)
+_CMD_UNSAFE = re.compile(r'[\r\n%&|<>^]')
+
+
+class UnsafeShim(OSError):
+    """Клиент — обёртка для cmd.exe, которую amemo не развернул, а cmd.exe изменил бы один из аргументов."""
+
+
+def _path_of(env) -> str | None:
+    # на Windows в копии окружения ключ записан так, как его написала система (Path)
+    return next((v for k, v in (env or {}).items() if k.upper() == "PATH" and v), None)
+
+
+def _windows_program(found: str, path: str | None) -> list[str]:
+    """Настоящая программа за найденным по PATH: обёртка npm (claude.cmd, а вместо .ps1 или sh-скрипта без расширения —
+    лежащая рядом .cmd) заменяется .exe, который она называет, или node.exe с её скриптом — тогда cmd.exe аргументы
+    не переразбирает."""
+    file = Path(found)
+    if file.suffix.lower() not in (".exe", ".com", ".cmd", ".bat"):
+        sibling = next((file.with_suffix(ext) for ext in (".exe", ".cmd", ".bat")
+                        if file.with_suffix(ext).is_file()), None)
+        if sibling is None:
+            return [found]
+        file = sibling
+    if file.suffix.lower() not in (".cmd", ".bat"):
+        return [str(file)]
+    try:
+        text = file.read_text(encoding="utf-8", errors="replace")[:65536]
+    except OSError:
+        return [str(file)]
+    targets = [t for t in _SHIM_TARGET.findall(text) if re.split(r"[\\/]", t)[-1].lower() != "node.exe"]
+    if not targets:
+        return [str(file)]
+    target = file.parent.joinpath(*(part for part in re.split(r"[\\/]", targets[-1]) if part))
+    if not target.is_file():
+        return [str(file)]
+    if target.suffix.lower() == ".exe":
+        return [str(target)]
+    node = file.parent / "node.exe"
+    node = str(node) if node.is_file() else shutil.which("node", path=path)
+    return [node, str(target)] if node else [str(file)]
+
+
+def command_line(argv: list[str], env: dict | None = None, *, windows: bool = _WINDOWS) -> list[str]:
+    """argv с программой, найденной по PATH окружения ребёнка; на Windows обёртка npm развёрнута (_windows_program).
+    Оставшаяся .cmd или .bat идёт через cmd.exe, а он меняет переводы строк, %, &, |, <, > и ^: такой аргумент
+    вызывает UnsafeShim, а не доходит до клиента изменённым."""
+    if not argv:
+        return argv
+    path = _path_of(env)
+    found = shutil.which(argv[0], path=path) or argv[0]
+    program = _windows_program(found, path) if windows else [found]
+    if windows and Path(program[0]).suffix.lower() in (".cmd", ".bat"):
+        bad = next((a for a in argv[1:] if _CMD_UNSAFE.search(a)), None)
+        if bad is not None:
+            raise UnsafeShim(f"{Path(program[0]).name} is a cmd.exe shim amemo could not unwrap; cmd.exe would "
+                             "change an argument")
+    return [*program, *argv[1:]]
+
+
 # ---------- spawn ----------
 
 def _kill_tree(proc) -> None:
@@ -326,13 +433,15 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
     """
     kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if _WINDOWS else {"start_new_session": True}
     try:
+        argv = command_line(argv, env)
         proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
                                 stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, **kwargs)
     except (FileNotFoundError, NotADirectoryError):
-        return Result("skipped", "executor_missing")
-    except OSError:
-        return Result("failed", "spawn_failed")
+        return Result("skipped", "executor_missing", tail=f"{Path(argv[0]).name}: not found on the PATH of the service")
+    except OSError as e:
+        # например [WinError 193]: по PATH нашёлся файл, который Windows не может запустить
+        return Result("failed", "spawn_failed", tail=sanitize(f"{Path(argv[0]).name}: {e}"))
     # Read both pipes in threads and wait on the client itself: a leftover child that inherited stdout must not
     # keep the run open until the timeout.
     chunks = {"out": [], "err": []}
@@ -366,15 +475,19 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
     try:
         stdout = out.decode("utf-8")
     except UnicodeDecodeError:
-        return Result("failed", "output_undecodable")
+        return Result("failed", "output_undecodable", exit_code=proc.returncode,
+                      tail=tail("", err.decode("utf-8", "replace")))
     stderr = err.decode("utf-8", "replace")
-    if proc.returncode < 0:
-        return Result("failed", "killed")
-    if proc.returncode != 0:
-        return Result("failed", failure_reason(stdout, stderr) or f"exit_{proc.returncode}")
+    code = proc.returncode
+    if code < 0:
+        return Result("failed", "killed", exit_code=code, tail=tail(stdout, stderr))
+    if code != 0:
+        return Result("failed", failure_reason(stdout, stderr) or f"exit_{code}", exit_code=code,
+                      tail=tail(stdout, stderr))
     if _reports_error(stdout):
-        return Result("failed", failure_reason(stdout, stderr) or "client_error")
-    return Result("done", None, stdout)
+        return Result("failed", failure_reason(stdout, stderr) or "client_error", exit_code=code,
+                      tail=tail(stdout, stderr))
+    return Result("done", None, stdout, exit_code=code)
 
 
 def _drain(pipe, sink: list) -> None:
