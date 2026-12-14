@@ -291,3 +291,13 @@ These are known and accepted for now. Plan around them.
   are not sent again until the member reconnects (`amemo remote remove`, then `amemo remote add` with a device
   invitation): the first exchange then marks what the server has and sends the rest as new records, each with its
   current revision only.
+- **After the server is restored and has moved on by two or more edits**, a revision of yours that the restored
+  server lost may not be counted as lost: its number is taken, and the server's revision with that number is set
+  aside. The crystal stays marked incomplete (`partial` in `amemo remote status`), the record is listed as
+  incomplete, and your text is never deleted. To resolve it, open the record's history on your device, copy the text
+  of your revision and make it an edit on the server (or a new record); the server's later edits then arrive and
+  your revision stays in the history.
+- **Uploading a file to a path where another file already lies** answers 409, which tells a member that some file is
+  there; the file itself is neither read nor served.
+- **The sync state is not shown on the screens yet.** `amemo remote status` and `GET /api/v1/crystals` show the state
+  and the counts of unsent, refused, diverged, set-aside and lost records.
