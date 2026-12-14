@@ -260,10 +260,7 @@ class Guard:
         state["address"] = address
         what = f"{key[0]} {key[1]}"
         if rule is not None and rule.role == access.NONE:
-            if key == JOIN:                # считаются только отказы (http_team.join): порог проверяется до попытки
-                wait = limits.join.blocked(access.limit_key(address))
-                if wait is not None:
-                    return _too_many(wait, "too many refused attempts to accept an invitation from this address")
+            # POST /join: порог отказов проверяет http_team.join уже после кода — верный код порог не останавливает
             return None
         # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
         principal = None
@@ -318,10 +315,10 @@ class Guard:
         return not team and value == f"{scope['scheme']}://{host.strip().lower()}"
 
 
-JOIN = ("POST", "/api/v1/join")
 
 
 def _too_many(wait: int, detail: str):
+    """429 с Retry-After (и для отказов в приглашении — http_team.join)."""
     return problems.response(429, "too_many_requests", f"{detail}: try again in {wait} s",
                              headers={"Retry-After": str(wait)})
 

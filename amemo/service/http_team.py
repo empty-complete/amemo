@@ -70,17 +70,28 @@ async def join(request: Request) -> JSONResponse:
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
             address=_address(request), reserved=reserved, log_refused=False))
     except team.TeamError as e:
-        if e.code in REFUSED:
-            # отказ считается по адресу (access.Limits.join; удачный вход — нет), identity_taken тоже: перебор uid
-            # с одним верным кодом упирается в тот же порог
-            address = _address(request) or "unknown"
-            request.app.state.limits.join.hit(access.limit_key(address))
+        if e.code not in REFUSED:
+            raise _problem(e) from None
+        # Как у входа по токену: сначала код, потом порог. Верный код порог не останавливает никогда (общий NAT
+        # или адрес шлюза Docker у всех клиентов); отказ считается по адресу, identity_taken тоже — перебор uid с
+        # одним верным кодом упирается в тот же порог. Адрес сверх порога получает 429 на любой отказ — одинаково
+        # для неверного, неизвестного, истёкшего и использованного кода.
+        address = _address(request) or "unknown"
+        limited = access.limit_key(address)
+        limits = request.app.state.limits.join
+        wait = limits.blocked(limited)
+        if wait is None:
+            limits.hit(limited)
             if e.code == "invitation_invalid":
                 detail = request.app.state.refusals.admit(address, "join_refused")
                 if detail is not None:
                     await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
                                                                        detail=detail))
-                await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+        if e.code == "invitation_invalid":
+            await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+        if wait is not None:
+            return problems.response(429, "too_many_requests", f"too many refused attempts to accept an invitation "
+                                     f"from this address: try again in {wait} s", headers={"Retry-After": str(wait)})
         raise _problem(e) from None
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
 

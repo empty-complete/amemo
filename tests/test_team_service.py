@@ -375,8 +375,13 @@ def test_join_refusals_are_limited_per_address_and_successes_are_not(server_, wo
         assert client.post(f"{V1}/join", json={"code": "nope", "name": "Eve"}).status_code == 403
     probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
     assert probe.status_code == 409
-    blocked = client.post(f"{V1}/join", json={"code": taken, "name": "Eve"})
-    assert blocked.status_code == 429 and "retry-after" in blocked.headers
+    blocked = [client.post(f"{V1}/join", json={"code": code, "name": "Eve"}) for code in ("nope", "x" * 64)]
+    assert {(r.status_code, r.text) for r in blocked} == {(429, blocked[0].text)}     # неотличимы между собой
+    assert "retry-after" in blocked[0].headers
+    probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
+    assert probe.status_code == 429                                  # перебор uid — тоже под порогом
+    # верный код с того же адреса проходит: порог считает только отказы и проверяется после кода
+    assert client.post(f"{V1}/join", json={"code": taken, "name": "Eve"}).status_code == 201
 
 
 def _proxied(base, peer: str = "172.30.0.2"):
