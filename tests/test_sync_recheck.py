@@ -196,3 +196,65 @@ def test_a_published_object_takes_no_versions_from_the_server(two):
     assert a.conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s",
                           (version.object_id,)).fetchone()[0] == 1
     assert uuid7()
+
+
+# --- N3: отложенные — без повторов, с пределом, не переписываются целиком ---
+
+def _page(member) -> dict:
+    remote = sync.get(member.conn, "team")
+    params = {"after": remote.cursor}
+    if remote.cursor:
+        params["mark"] = str(remote.cursor_mark)
+    return member.transport.request("GET", f"{V1}/sync/changes", params=params).json()
+
+
+def _broken_revision(batch) -> dict:
+    from amemo import canon
+    from amemo.ids import uuid7
+    revision = next(d for d in batch["documents"] if d["type"] == "revision")
+    bad = {**revision, "payload": {**revision["payload"], "about": [f"atm:{uuid7()}"]}}
+    bad["content_hash"] = canon.content_hash(bad["payload"])
+    return bad
+
+
+def test_a_parked_document_is_kept_once_and_its_row_is_not_rewritten(two):
+    a, b = two["a"], two["b"]
+    a.write(doc("Первая"))
+    a.exchange()
+    batch = _page(b)
+    bad = _broken_revision(batch)
+    batch["documents"] = [d for d in batch["documents"] if d["id"] != bad["id"]] + [bad]
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
+    first = b.conn.execute("SELECT id, attempts FROM sync_parked").fetchall()
+    assert len(first) == 1 and first[0][1] == 1
+    a.write(doc("Вторая"))                                   # следующая порция что-то приносит
+    a.exchange()
+    batch = _page(b)
+    batch["documents"].append(bad)                           # тот же документ снова
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
+    rows = b.conn.execute("SELECT id, attempts FROM sync_parked").fetchall()
+    assert len(rows) == 1 and rows[0][0] == first[0][0] and rows[0][1] >= 2     # та же строка, без повтора
+    remote = sync.get(b.conn, "team")
+    empty = {**batch, "after": remote.cursor, "next": remote.cursor, "documents": [], "more": False}
+    sync.apply_batch(b.conn, remote, empty)                  # пустая порция отложенные не трогает
+    assert b.conn.execute("SELECT id, attempts FROM sync_parked").fetchall() == rows
+
+
+def test_past_the_bound_the_exchange_stops_visibly_and_drops_nothing(two, monkeypatch):
+    from amemo import canon
+    from amemo.ids import uuid7
+    a, b = two["a"], two["b"]
+    a.write(doc("Одна"), doc("Другая"))
+    a.exchange()
+    monkeypatch.setattr(sync, "PARKED_MAX", 1)
+    batch = _page(b)
+    for d in batch["documents"]:
+        if d["type"] == "revision":
+            d["payload"] = {**d["payload"], "about": [f"atm:{uuid7()}"]}
+            d["content_hash"] = canon.content_hash(d["payload"])
+    before = sync.get(b.conn, "team").cursor
+    with pytest.raises(sync.SyncError) as e:
+        sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
+    assert e.value.code == "too_many_parked" and e.value.state == "conflict"
+    assert sync.get(b.conn, "team").cursor == before                         # отметка стоит: ничего не потеряно
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0

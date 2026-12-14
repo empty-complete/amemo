@@ -185,15 +185,22 @@ CREATE TABLE sync_object (
 
 -- Документ порции, который нельзя применить (ссылка вне кристалла, нарушение ограничений): откладывается здесь
 -- целиком, обмен идёт дальше; при каждом следующем обмене отложенные пробуются снова. Число — в GET /crystals.
+-- Один документ — одна строка (вид и id документа); новее пришедший того же документа заменяет прежний (seq — отметка
+-- порции, с которой он пришёл). Строк не больше sync.PARKED_MAX на подключение: сверх — порция не применяется, связь
+-- в conflict (видимая остановка, документы не отбрасываются молча).
 CREATE TABLE sync_parked (
     id        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     remote    uuid NOT NULL REFERENCES remote (id) ON DELETE CASCADE,
+    kind      text NOT NULL,
+    ref       text NOT NULL,
+    seq       bigint NOT NULL,
     doc       jsonb NOT NULL,
     reason    text NOT NULL,
     parked_at timestamptz NOT NULL DEFAULT now(),
-    attempts  integer NOT NULL DEFAULT 1
+    attempts  integer NOT NULL DEFAULT 1,
+    UNIQUE (remote, kind, ref)
 );
-CREATE INDEX sync_parked_remote ON sync_parked (remote, id);
+CREATE INDEX sync_parked_remote ON sync_parked (remote, seq, id);
 
 -- Файлы копии, которые не скачались: следующая попытка — не раньше next_at (пауза растёт), остальные качаются.
 CREATE TABLE sync_fetch (

@@ -693,44 +693,73 @@ APPLY_ERRORS = (SyncError, psycopg.errors.IntegrityError, psycopg.errors.DataErr
                 psycopg.errors.InvalidTextRepresentation, KeyError, TypeError, ValueError, AttributeError)
 
 
+PARKED_MAX = 10_000                     # отложенных документов на подключение; сверх — остановка conflict
+
+
+def _identity(d: dict) -> tuple[str, str]:
+    """Тождество документа для отложенных: вид и id (у человека — uid, у папки — путь)."""
+    kind = str(d.get("type"))
+    key = d.get("uid") if kind == "person" else d.get("path") if kind == "folder" else d.get("id")
+    if key is None:
+        import hashlib
+        key = hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return kind, str(key)[:200]
+
+
+def _park(conn, remote: Remote, d: dict, reason: str, seq: int) -> None:
+    """Отложить документ: одна строка на документ; пришедший позже (seq не меньше) заменяет прежний."""
+    kind, ref = _identity(d)
+    conn.execute(
+        "INSERT INTO sync_parked (remote, kind, ref, seq, doc, reason) VALUES (%s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (remote, kind, ref) DO UPDATE SET doc = EXCLUDED.doc, reason = EXCLUDED.reason, "
+        "seq = EXCLUDED.seq, attempts = sync_parked.attempts + 1 WHERE EXCLUDED.seq >= sync_parked.seq",
+        (remote.id, kind, ref, seq, Jsonb(d), reason[:2000]))
+
+
 def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
-    """Применить порцию в одной транзакции вместе со сдвигом отметки (и отложенные раньше документы — снова).
-    Порция целиком не та (формат, база, кристалл, отметка) — SyncError, ничего не применено. Документ, который нельзя
-    применить (ссылка вне кристалла, чужой id, нарушение ограничений), откладывается в sync_parked целиком — это и есть
-    его надёжное хранение — и обмен идёт дальше: один такой документ не останавливает копию. Отметка копии уже не та
-    (порцию применил соседний обмен) — ничего. Вернуть число применённых документов."""
+    """Применить порцию в одной транзакции вместе со сдвигом отметки. Порция целиком не та (формат, база, кристалл,
+    отметка) — SyncError, ничего не применено. Документ, который нельзя применить (ссылка вне кристалла, чужой id,
+    нарушение ограничений), откладывается в sync_parked — это его надёжное хранение — и обмен идёт дальше.
+
+    Отложенные пробуются снова, только когда порция что-то принесла (пустая порция их не трогает): каждая строка —
+    сама по себе, применилась — удаляется, нет — у неё растёт число попыток; таблица не переписывается целиком.
+    Отложенных больше PARKED_MAX — порция не применяется, SyncError too_many_parked (состояние conflict): копия
+    останавливается видимо, а не теряет документы молча. Отметка копии уже не та (порцию применил соседний обмен) —
+    ничего. Вернуть число применённых документов."""
     docs = _check_batch(batch, remote)
+    seq = batch["next"]
     with applying(conn):
         row = conn.execute("SELECT cursor FROM remote WHERE id = %s FOR UPDATE", (remote.id,)).fetchone()
         if row is None or row[0] != batch["after"]:
             return 0
-        parked = conn.execute("DELETE FROM sync_parked WHERE remote = %s RETURNING doc, attempts",
-                              (remote.id,)).fetchall()
-        attempts = {}
-        pending = []
-        for doc, n in parked:
-            attempts[id(doc)] = n
-            pending.append(doc)
-        everything = _order(pending + list(docs))
+        parked = conn.execute("SELECT id, doc FROM sync_parked WHERE remote = %s ORDER BY seq, id",
+                              (remote.id,)).fetchall() if docs else []
+        rank = {t: i for i, t in enumerate(ORDER)}
+        everything = [(doc, pid) for pid, doc in parked if isinstance(doc, dict) and doc.get("type") in ORDER] + \
+                     [(d, None) for d in docs]
+        everything.sort(key=lambda item: (rank[item[0]["type"]], str(item[0].get("record") or ""),
+                                          item[0].get("n") if isinstance(item[0].get("n"), int) else 0))
         inside = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE remote = %s AND kind = 'atom'",
                                              (remote.id,)).fetchall()}
         objects_ = {r[0] for r in conn.execute("SELECT object_id FROM sync_object WHERE remote = %s",
                                                (remote.id,)).fetchall()}
-        for d in everything:                        # записи и объекты порции, которые прошли проверку
+        for d, _ in everything:                     # записи и объекты, которые прошли проверку
             if d["type"] in ("record", "object"):
                 try:
                     _check_doc(d, remote, inside, objects_)
                     (inside if d["type"] == "record" else objects_).add(_uuid(d["id"], "id"))
                 except SyncError:
                     pass
-        work = _Apply(conn, remote, everything)
+        work = _Apply(conn, remote, [d for d, _ in everything])
         applied = 0
-        for d in everything:
+        for d, pid in everything:
             try:
                 _check_doc(d, remote, inside, objects_)
                 with conn.transaction():
                     getattr(work, d["type"])(d)
                 applied += 1
+                if pid is not None:
+                    conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
             except APPLY_ERRORS as e:
                 work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
                 if d["type"] == "record":
@@ -738,8 +767,16 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
                 if d["type"] == "object":
                     objects_.discard(_safe_uuid(d.get("id")))
                 reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
-                conn.execute("INSERT INTO sync_parked (remote, doc, reason, attempts) VALUES (%s, %s, %s, %s)",
-                             (remote.id, Jsonb(d), reason[:2000], attempts.get(id(d), 0) + 1))
+                if pid is not None:
+                    conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
+                                 (reason[:2000], pid))
+                else:
+                    _park(conn, remote, d, reason, seq)
+        count = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
+        if count > PARKED_MAX:
+            raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
+                            "exchange stops here — nothing is dropped; update amemo or ask the administrator",
+                            code="too_many_parked")
         conn.execute("UPDATE remote SET cursor = %s, cursor_mark = %s, sync_state = 'in_sync', sync_error = NULL, "
                      "synced_at = now() WHERE id = %s", (batch["next"], batch.get("mark"), remote.id))
     remote.cursor = batch["next"]
