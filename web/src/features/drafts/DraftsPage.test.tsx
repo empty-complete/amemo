@@ -1,0 +1,229 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { Library } from "../../app/shell/Library";
+import session from "../../mocks/fixtures/session.json";
+import { server } from "../../mocks/node";
+import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
+import { renderWithApp } from "../../test/render";
+import { newQuickDraft, type QuickDraft, readQuickDrafts, storeQuickDraft } from "../write/quickDrafts";
+import { captureScope } from "./drafts";
+
+const scope = captureScope(session);
+const accepted = {
+  changeset_id: "fixture",
+  complete: true,
+  records: [{ ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ff" }],
+  queued: [],
+  report: {},
+};
+const HELD_ID = "0123456789abcdef0123456789abcdef";
+const heldFile = `held/${HELD_ID}.0a1b2c3d.json`;
+
+function draft(text: string, extra: Partial<QuickDraft> = {}) {
+  const d = { ...newQuickDraft(null, "ru"), text, homeScope: scope, ...extra };
+  storeQuickDraft(d);
+  return d;
+}
+
+/** The device answers with one held thought of this vault. */
+function held() {
+  const deleted: string[] = [];
+  server.use(
+    http.get("*/api/v1/drafts", () =>
+      HttpResponse.json({
+        drafts: deleted.length
+          ? []
+          : [
+              {
+                v: 1,
+                id: HELD_ID,
+                text: "Мачта после ветра\nвторая строка",
+                slot: "ru",
+                about: null,
+                updated: "2026-12-10T08:00:00Z",
+                file: heldFile,
+                state: "conflict",
+                held: { reason: "conflict" },
+              },
+            ],
+      }),
+    ),
+    http.delete("*/api/v1/drafts/:id", ({ request }) => {
+      deleted.push(new URL(request.url).searchParams.get("file") ?? "");
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return deleted;
+}
+
+afterEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+test("the library shows «Черновики» under «Все записи» only while there is a draft", async () => {
+  const view = await renderWithApp(<Library />);
+  const library = await screen.findByRole("region", { name: "Библиотека" });
+  await within(library).findByRole("link", { name: "Все записи" });
+  expect(within(library).queryByRole("link", { name: /^Черновики \d/ })).toBeNull();
+  draft("Проверить датчик В-2");
+  const entry = await within(library).findByRole("link", { name: "Черновики 1" });
+  expect(entry).toHaveAttribute("href", "/drafts");
+  // directly below «Все записи»
+  expect(within(library).getByRole("link", { name: "Все записи" }).nextElementSibling).toBe(entry);
+  view.unmount();
+});
+
+test("the draft being typed in the home field does not count", async () => {
+  const typed = draft("Пишу прямо сейчас");
+  sessionStorage.setItem(`amemo.home:${scope}`, typed.id);
+  await renderWithApp(<Library />);
+  const library = await screen.findByRole("region", { name: "Библиотека" });
+  await within(library).findByRole("link", { name: "Все записи" });
+  expect(within(library).queryByRole("link", { name: /^Черновики \d/ })).toBeNull();
+});
+
+test("the list shows the first line, the time and the reason; another vault's drafts stay out", async () => {
+  held();
+  draft("Сравнить с психрометром\nв 8:00");
+  draft("Нет ответа", { delivery: "unconfirmed" });
+  draft("Скрыто <private>секрет</private>");
+  draft("Чужой кристалл", { homeScope: JSON.stringify(["другая", "person:other"]) });
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  expect(await screen.findByRole("heading", { name: "Черновики", level: 1 })).toBeVisible();
+  const first = await draftRow("Сравнить с психрометром");
+  expect(first.querySelector("time")).not.toBeNull();
+  expect(within(first).getByRole("button", { name: "Продолжить" })).toBeVisible();
+  expect(within(first).getByRole("button", { name: "Запомнить" })).toBeVisible();
+  expect(within(first).getByRole("button", { name: "Удалить" })).toBeVisible();
+  expect(
+    within(await draftRow("Нет ответа")).getByText("Сохранение не подтверждено: служба не ответила"),
+  ).toBeVisible();
+  const hidden = await draftRow("Скрыто");
+  expect(within(hidden).getByText("Есть скрытый текст: хранится только в этом браузере")).toBeVisible();
+  expect(within(hidden).queryByRole("button", { name: "Запомнить" })).toBeNull();
+  expect(
+    within(await draftRow("Мачта после ветра")).getByText("Не сохранено: ключ занят другой записью"),
+  ).toBeVisible();
+  expect(screen.queryByText("Чужой кристалл")).toBeNull();
+  expect(screen.getByText("4 черновика")).toBeVisible();
+});
+
+test("continue opens the draft in the home capture field", async () => {
+  draft("Обсудить обогрев корпуса");
+  const { field } = await continueFromList("Обсудить обогрев корпуса");
+  expect(field).toHaveValue("Обсудить обогрев корпуса");
+});
+
+test("continue on a held thought opens it as a new draft that recovers it", async () => {
+  held();
+  const { field } = await continueFromList("Мачта после ветра");
+  expect(field).toHaveValue("Мачта после ветра\nвторая строка");
+  expect(readQuickDrafts()).toMatchObject([{ text: "Мачта после ветра\nвторая строка", recover: heldFile }]);
+});
+
+test("remember sends the draft; after the last one the list is empty and the entry goes", async () => {
+  const sent: { proposals: { payload: { body: Record<string, string>; tags?: string[] } }[] }[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      sent.push((await request.json()) as (typeof sent)[number]);
+      return HttpResponse.json(accepted);
+    }),
+  );
+  draft("Ставим мачту на 2 м #мачта");
+  await renderWithApp(
+    <>
+      <Library />
+      <DraftsOrHome />
+    </>,
+    "/drafts",
+  );
+  const library = await screen.findByRole("region", { name: "Библиотека" });
+  await within(library).findByRole("link", { name: "Черновики 1" });
+  await userEvent.click(
+    within(await draftRow("Ставим мачту на 2 м #мачта")).getByRole("button", { name: "Запомнить" }),
+  );
+  await screen.findByText("Мысль сохранена.");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.proposals[0]?.payload.body).toEqual({ ru: "Ставим мачту на 2 м #мачта" });
+  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["мачта"]);
+  expect(await screen.findByText("Черновиков нет.")).toBeVisible();
+  expect(readQuickDrafts()).toEqual([]);
+  await waitFor(() => expect(within(library).queryByRole("link", { name: /^Черновики \d/ })).toBeNull());
+});
+
+test("a refused send keeps the draft as it was and says why", async () => {
+  server.use(
+    http.post("*/api/v1/submit", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Unprocessable", status: 422, detail: "Запись отклонена службой" },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const d = draft("Нужен ли обогрев В-2 зимой?");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  await userEvent.click(
+    within(await draftRow("Нужен ли обогрев В-2 зимой?")).getByRole("button", { name: "Запомнить" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(/отклонена/);
+  expect(readQuickDrafts()).toMatchObject([{ id: d.id, text: d.text }]);
+  expect(readQuickDrafts()[0]?.delivery).toBeUndefined();
+});
+
+test("delete asks once, then the draft and its held thought go", async () => {
+  const deleted = held();
+  draft("Вернуться к мачте");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  await userEvent.click(within(await draftRow("Вернуться к мачте")).getByRole("button", { name: "Удалить" }));
+  const ask = await screen.findByRole("dialog");
+  expect(within(ask).getByRole("heading")).toHaveTextContent("Удалить черновик «Вернуться к мачте»?");
+  await userEvent.click(within(ask).getByRole("button", { name: "Отмена" }));
+  expect(readQuickDrafts()).toHaveLength(1);
+  await userEvent.click(within(await draftRow("Вернуться к мачте")).getByRole("button", { name: "Удалить" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(readQuickDrafts()).toEqual([]));
+  expect(screen.queryByText("Вернуться к мачте")).toBeNull();
+  await userEvent.click(within(await draftRow("Мачта после ветра")).getByRole("button", { name: "Удалить" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(deleted).toEqual([heldFile]));
+  expect(await screen.findByText("Черновиков нет.")).toBeVisible();
+});
+
+test("several drafts are selected and deleted at once", async () => {
+  draft("Первый");
+  draft("Второй");
+  draft("Третий");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  await userEvent.click(await screen.findByRole("checkbox", { name: "Выбрать «Первый»" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Выбрать «Второй»" }));
+  const bar = screen.getByRole("toolbar", { name: "Выбранные черновики" });
+  expect(within(bar).getByText("Выбрано 2 черновика")).toBeVisible();
+  await userEvent.click(within(bar).getByRole("button", { name: "Удалить" }));
+  const ask = await screen.findByRole("dialog");
+  expect(within(ask).getByRole("heading")).toHaveTextContent("Удалить 2 черновика?");
+  await userEvent.click(within(ask).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(readQuickDrafts().map((d) => d.text)).toEqual(["Третий"]));
+  expect(screen.queryByRole("toolbar")).toBeNull();
+});
+
+test("every action is reachable from the keyboard and named", async () => {
+  draft("Клавиатура");
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const row = await draftRow("Клавиатура");
+  within(row).getByRole("checkbox").focus();
+  await userEvent.tab();
+  expect(within(row).getByRole("button", { name: "Продолжить" })).toHaveFocus();
+  await userEvent.tab();
+  expect(within(row).getByRole("button", { name: "Запомнить" })).toHaveFocus();
+  await userEvent.tab();
+  expect(within(row).getByRole("button", { name: "Удалить" })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(await screen.findByRole("dialog")).toBeVisible();
+});
+
+test("the empty list says so", async () => {
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  expect(await screen.findByText("Черновиков нет.")).toBeVisible();
+});

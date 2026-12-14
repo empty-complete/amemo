@@ -20,6 +20,8 @@ export interface QuickDraft {
   /** Interface language when the capture opened: only for a text without letters (ui/lang textLang). The
    * thought's slot comes from its own letters, so switching the interface before saving changes nothing. */
   lang?: "ru" | "en";
+  /** When the browser copy was last written (ISO-8601): the drafts list shows it. */
+  updated?: string;
 }
 
 const PREFIX = "amemo.capture:";
@@ -31,9 +33,89 @@ export function newQuickDraft(about: string | null, lang?: "ru" | "en"): QuickDr
   return { id, text: "", about, ...(lang ? { lang } : {}) };
 }
 
+// --- changes for the drafts list (features/drafts): this tab announces its writes, other tabs come as "storage" ---
+const listeners = new Set<() => void>();
+let announced = false;
+function changed() {
+  // after the caller's own follow-up writes (QuickWrite marks its current draft in sessionStorage next)
+  if (announced) return;
+  announced = true;
+  queueMicrotask(() => {
+    announced = false;
+    for (const f of listeners) f();
+  });
+}
+/** Call `f` after any change of the browser drafts, here or in another tab. */
+export function onDraftsChange(f: () => void) {
+  listeners.add(f);
+  const other = (e: StorageEvent) => {
+    if (e.key === null || e.key.startsWith(PREFIX)) f();
+  };
+  window.addEventListener("storage", other);
+  return () => {
+    listeners.delete(f);
+    window.removeEventListener("storage", other);
+  };
+}
+
 export function storeQuickDraft(d: QuickDraft) {
-  if (d.text.length || d.files?.length) localStorage.setItem(PREFIX + d.id, JSON.stringify(d));
+  if (d.text.length || d.files?.length)
+    localStorage.setItem(PREFIX + d.id, JSON.stringify({ ...d, updated: new Date().toISOString() }));
   else localStorage.removeItem(PREFIX + d.id);
+  changed();
+}
+
+export function dropQuickDraft(id: string) {
+  localStorage.removeItem(PREFIX + id);
+  changed();
+}
+
+/** Drafts open in a capture field of this tab: being typed, they stay out of the drafts list. */
+const open = new Map<string, number>();
+export function holdOpen(id: string) {
+  open.set(id, (open.get(id) ?? 0) + 1);
+  changed();
+  return () => {
+    const n = (open.get(id) ?? 1) - 1;
+    if (n > 0) open.set(id, n);
+    else open.delete(id);
+    changed();
+  };
+}
+export const isOpen = (id: string) => open.has(id);
+
+/** The home capture's current draft of this vault and login (QuickWrite keeps it for the tab). */
+export function homeDraftId(scope: string): string | null {
+  try {
+    return sessionStorage.getItem(`amemo.home:${scope}`);
+  } catch {
+    return null;
+  }
+}
+
+/** Open a draft in the home capture field at its next start (the drafts list's "continue"). */
+export function continueInHome(id: string, scope: string) {
+  try {
+    sessionStorage.setItem(`amemo.home:${scope}`, id);
+    sessionStorage.setItem(`amemo.continue:${scope}`, id);
+  } catch {
+    // without session storage the capture field opens a new draft; the draft stays in the list
+  }
+  changed();
+}
+/** The draft the drafts list asked the home capture to open; the capture forgets it at its first write. */
+export function continuedId(scope: string): string | null {
+  try {
+    return sessionStorage.getItem(`amemo.continue:${scope}`);
+  } catch {
+    return null;
+  }
+}
+
+/** A browser draft of this vault and login; plain sheet drafts written before the binding belong to any. */
+export function inCaptureScope(draft: QuickDraft, scope: string | undefined, sheet: boolean) {
+  if (draft.homeScope) return draft.homeScope === scope;
+  return sheet && !draft.files?.length; // Plain legacy sheet drafts have no vault binding.
 }
 
 export function readQuickDrafts(): QuickDraft[] {
@@ -157,27 +239,42 @@ export async function forgetOnDevice(id: string, updated: string): Promise<void>
     throw new Error(`device draft: HTTP ${res.status}`);
 }
 
-/** A generation delivery kept on the device (held/): this vault's, with its text. */
-export interface HeldDraft {
+/** A draft on the device (GET /drafts): text only for this vault's drafts without a private span. */
+export interface DeviceDraft {
   id: string;
-  text: string;
+  text?: string;
   file: string;
   state: string;
+  updated: string | null;
 }
 
-/** Held drafts of this vault (the service sends text only for those; private and foreign ones stay native). */
-export async function readHeld(): Promise<HeldDraft[]> {
+/** A generation delivery kept on the device (held/): this vault's, with its text. */
+export type HeldDraft = DeviceDraft & { text: string };
+
+/** Every draft on the device; none where the service keeps no drafts for this person (403 on a shared service). */
+export async function readDevice(): Promise<DeviceDraft[]> {
   const res = await apiFetch(
     `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/drafts`,
   );
   if (!res.ok) return [];
-  const body = (await res.json()) as { drafts?: Partial<HeldDraft>[] };
+  const body = (await res.json()) as { drafts?: Partial<DeviceDraft>[] };
   return (body.drafts ?? []).flatMap((d) =>
-    typeof d.text === "string" && d.id && d.file?.startsWith("held/") && d.state
-      ? [{ id: d.id, text: d.text, file: d.file, state: d.state }]
+    d.id && d.file && d.state
+      ? [
+          {
+            id: d.id,
+            file: d.file,
+            state: d.state,
+            updated: d.updated ?? null,
+            ...(typeof d.text === "string" ? { text: d.text } : {}),
+          },
+        ]
       : [],
   );
 }
+
+export const isHeld = (d: DeviceDraft): d is HeldDraft =>
+  typeof d.text === "string" && d.file.startsWith("held/");
 
 /** Drop one held generation by its token (after its thought is in the base, or when the person discards it). */
 export async function dropHeld(file: string): Promise<void> {
