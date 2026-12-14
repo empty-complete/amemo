@@ -363,6 +363,9 @@ def _check(item: dict, agent: str, method: str, now: datetime) -> None:
     if item["state"] == "claimed" and item["claimed_by"] != agent and item["claimed_until"] >= now:
         raise ReviewError(f"the item {item['id']} is claimed by {item['claimed_by']} until {item['claimed_until']}",
                           code="claimed")
+    if item["reason"] == "duplicate":
+        raise ReviewError(f"the item {item['id']} is a duplicate pair: merge the records (POST /merges) or mark them "
+                          "different (POST /duplicates/distinct)", code="invalid")
     if item["reason"] not in _allowed(agent):
         raise ReviewError(f"only a person (person:) resolves the item {item['id']} ({item['reason']})",
                           code="forbidden")

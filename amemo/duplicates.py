@@ -13,6 +13,7 @@ import uuid
 import psycopg
 
 from . import lang, names, vocab
+from .ids import uuid7
 
 LIVE = ("draft", "needs_review", "auto_verified", "verified")
 ROWS_MAX = 500          # строк кандидатов из индекса на одно тело, не больше: частое имя не замедляет запись
@@ -69,3 +70,51 @@ def distinct(conn: psycopg.Connection, a, b) -> bool:
 def team_copy(conn: psycopg.Connection, crystal) -> bool:
     """Кристалл — своя копия командного: менять его может только сервер команды."""
     return conn.execute("SELECT 1 FROM remote WHERE crystal = %s", (crystal,)).fetchone() is not None
+
+
+# --- очередь: пары и «это разные» ---
+
+REASON_MAX = 500
+
+
+def queue_pair(conn: psycopg.Connection, older, newer, rule: str, *, agent: str, why: str | None = None, at=None):
+    """Пункт duplicate на более новой записи пары (план, решение 8): details {pair, rule, why?, same, differs}. Вызывается
+    в транзакции, где newer заблокирована, а агент записан. Ответ — пункт или None (такой открытый уже есть)."""
+    from . import merges, review
+    cur_new = conn.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (newer,)).fetchone()
+    cur_old = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (older,)).fetchone()
+    if cur_new is None or cur_old is None:
+        return None
+    same, differs = merges.compare(cur_old[0], cur_new[1])
+    details = {"pair": f"atm:{older}", "rule": rule, "same": same, "differs": differs, **({"why": why} if why else {})}
+    when = at or conn.execute("SELECT now()").fetchone()[0]
+    return review.insert_item(conn, "atom", newer, cur_new[0], "duplicate", changeset_id=None, details=details,
+                              agent=agent, at=when)
+
+
+def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | None = None, review_item=None) -> dict:
+    """«Это разные»: пара больше не предлагается ни проверкой, ни обходом, ни подсказкой (distinct_pair). Пункт, из
+    которого решили, — done; другие открытые пункты duplicate этой пары — тоже done."""
+    from . import records, review
+    records._require_autocommit(conn)
+    x, y = ordered(records.as_uuid(a, "a"), records.as_uuid(b, "b"))
+    if x == y:
+        raise records.RecordError("a record is not a different thing from itself")
+    text = (reason or "").strip() or "marked different in review"
+    if not 3 <= len(text) <= REASON_MAX:
+        raise records.RecordError(f"reason: from 3 to {REASON_MAX} characters")
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        last = records._lock_many(conn, [("atom", x), ("atom", y)])
+        at = max(records._now(), last)
+        conn.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s) "
+                     "ON CONFLICT (a, b) DO NOTHING", (uuid7(), x, y, text, agent, at))
+        if review_item is not None:
+            conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, "
+                         "claimed_until = NULL WHERE id = %s AND reason = 'duplicate' AND state = ANY(%s)",
+                         (at, records.as_uuid(review_item, "review_item"), list(review.OPEN)))
+        conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
+                     "WHERE reason = 'duplicate' AND state = ANY(%s) AND ((record_id = %s AND details->>'pair' = %s) "
+                     "OR (record_id = %s AND details->>'pair' = %s))",
+                     (at, list(review.OPEN), x, f"atm:{y}", y, f"atm:{x}"))
+    return {"a": f"atm:{x}", "b": f"atm:{y}", "reason": text}

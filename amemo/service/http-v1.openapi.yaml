@@ -3263,6 +3263,29 @@ components:
         current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет" }
         proposed: { type: [object, "null"], description: "для edit и imported — ревизия пункта (те же поля и changes — отличия от текущей, пути RFC 6901)" }
         versions: { type: [object, "null"], description: "для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to)" }
+        pair: { oneOf: [{ $ref: "#/components/schemas/DuplicatePair" }, { type: "null" }], description: "for duplicate — the other record of the pair and the proposed merged text" }
+
+    DuplicatePair:
+      type: object
+      required: [other, rule, same, differs]
+      properties:
+        other: { $ref: "#/components/schemas/RecordView" }
+        rule: { type: string, enum: [same_name, other_name, initials, meaning] }
+        why: { type: string, description: "Catalyst's one sentence why (a pair it found by meaning)" }
+        same: { type: array, items: { type: string }, description: "Fields equal in both records" }
+        differs: { type: array, items: { type: string }, description: "Fields that differ" }
+        proposal: { oneOf: [{ $ref: "#/components/schemas/MergeProposal" }, { type: "null" }] }
+
+    MergeProposal:
+      type: object
+      required: [survivor, retired, revision, body, same, differs]
+      properties:
+        survivor: { type: string, description: "The record that stays (by default the older one)" }
+        retired: { type: string, description: "The record that becomes superseded" }
+        revision: { type: integer, description: "Current revision of the survivor the proposal starts from" }
+        body: { type: object, description: "Proposed merged body (amem.atom/1): the survivor, plus names and texts of the other one it lacks" }
+        same: { type: array, items: { type: string } }
+        differs: { type: array, items: { type: string } }
 
     ReviewStats:
       type: object

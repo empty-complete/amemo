@@ -1587,7 +1587,9 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
                                          "kind": payload.get("kind") or payload.get("entity_class")})
     view = {"item": item, "record": record(conn, row["ref"], revision=None if row["reason"] in COMPARED
                                           else pinned["revision"]),
-            "current": None, "proposed": None, "versions": None}
+            "current": None, "proposed": None, "versions": None, "pair": None}
+    if row["reason"] == "duplicate":
+        view["pair"] = _duplicate_pair(conn, row)
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
@@ -1608,6 +1610,23 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
             objects_.append({**entry, "from": o.get("from", []), "to": o.get("to")})
         view["versions"] = {"objects": objects_}
     return view
+
+
+def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:
+    """Пара пункта duplicate: другая запись (RecordView), признак, что совпало и что различается, предложенный текст
+    (остаётся более старая запись — та, что в details.pair)."""
+    details = row["details"] or {}
+    other = details.get("pair")
+    if not isinstance(other, str):
+        return None
+    try:
+        proposal = merges.proposal(conn, other, row["ref"])
+    except merges.MergeError:
+        proposal = None
+    return {"other": record(conn, other), "rule": details.get("rule", "same_name"),
+            **({"why": details["why"]} if details.get("why") else {}),
+            "same": details.get("same", proposal["same"] if proposal else []),
+            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal}
 
 
 def _number(value, name: str, *, low: float, high: float) -> float | None:

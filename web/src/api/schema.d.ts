@@ -3032,6 +3032,32 @@ export interface components {
             proposed?: Record<string, never> | null;
             /** @description для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to) */
             versions?: Record<string, never> | null;
+            /** @description for duplicate — the other record of the pair and the proposed merged text */
+            pair?: components["schemas"]["DuplicatePair"] | null;
+        };
+        DuplicatePair: {
+            other: components["schemas"]["RecordView"];
+            /** @enum {string} */
+            rule: "same_name" | "other_name" | "initials" | "meaning";
+            /** @description Catalyst's one sentence why (a pair it found by meaning) */
+            why?: string;
+            /** @description Fields equal in both records */
+            same: string[];
+            /** @description Fields that differ */
+            differs: string[];
+            proposal?: components["schemas"]["MergeProposal"] | null;
+        };
+        MergeProposal: {
+            /** @description The record that stays (by default the older one) */
+            survivor: string;
+            /** @description The record that becomes superseded */
+            retired: string;
+            /** @description Current revision of the survivor the proposal starts from */
+            revision: number;
+            /** @description Proposed merged body (amem.atom/1): the survivor, plus names and texts of the other one it lacks */
+            body: Record<string, never>;
+            same: string[];
+            differs: string[];
         };
         ReviewStats: {
             /**
