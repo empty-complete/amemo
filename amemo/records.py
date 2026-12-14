@@ -543,10 +543,11 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     given = _PRESET.get()
     if given is not None and record_id in given.revisions:
         wanted_n = given.revisions[record_id][1]
-        if not plan.new and wanted_n < n:
+        if not plan.new and not n <= wanted_n <= n + 1000:
             # своя ревизия существующей записи (отправка снова после восстановления сервера) — только с номером
             # больше всех ревизий записи: ни одна ревизия не переписывается
-            raise RecordError(f"id_taken: {plan.label}: revision {wanted_n} is already taken on this server")
+            raise RecordError(f"id_taken: {plan.label}: revision {wanted_n} is taken on this server or too far ahead "
+                              f"(the next is {n})")
         revision_id, n = given.revisions[record_id]
         _taken(conn, f"{target}_revision", revision_id, "revision")
         if not isinstance(n, int) or isinstance(n, bool) or n < 1:
