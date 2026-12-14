@@ -69,8 +69,16 @@ def test_a_record_in_a_unit_without_an_answer_is_not_edited_until_the_answer(two
     a, server = two["a"], two["server"]
     record_id = rid(a.write(doc("Ушла без ответа")))
     a.transport.drop_answer = 1
+
+    def no_pull(method, path, answer):                     # и получение в том же обмене не удалось
+        if path.endswith("/sync/changes"):
+            return sync.Answer(503, json.dumps({"code": "unavailable", "detail": "busy"}).encode())
+        return answer
+
+    a.transport.rewrite = no_pull
     with pytest.raises(sync.SyncError):
         a.exchange()
+    a.transport.rewrite = None
     assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
     with pytest.raises(psycopg.errors.RaiseException, match="has not answered"):
         a.write(records=[(record_id, 1, doc("Правка в полёте"))])

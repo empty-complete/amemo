@@ -223,7 +223,7 @@ def test_a_parked_document_is_kept_once_and_its_row_is_not_rewritten(two):
     a.exchange()
     batch = _page(b)
     bad = _broken_revision(batch)
-    batch["documents"] = [d for d in batch["documents"] if d["id"] != bad["id"]] + [bad]
+    batch["documents"] = [d for d in batch["documents"] if d.get("id") != bad["id"]] + [bad]
     sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
     first = b.conn.execute("SELECT id, attempts FROM sync_parked").fetchall()
     assert len(first) == 1 and first[0][1] == 1
@@ -310,7 +310,7 @@ def test_parked_documents_make_the_copy_partial_and_say_which_records(two, tmp_p
     a.exchange()
     batch = _page(b)
     bad = _broken_revision(batch)
-    batch["documents"] = [d for d in batch["documents"] if d["id"] != bad["id"]] + [bad]
+    batch["documents"] = [d for d in batch["documents"] if d.get("id") != bad["id"]] + [bad]
     sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
     assert sync.get(b.conn, "team").state == "partial"
     listed = {c["id"]: c for c in api.crystal_list(b.conn)["crystals"]}
@@ -432,8 +432,10 @@ def test_a_removed_member_gets_the_text_of_an_unanswered_unit_out(two):
     a, server, world = two["a"], two["server"], two["world"]
     record_id = rid(a.write(doc("Ушла без ответа")))
     a.transport.drop_answer = 1
+    a.transport.rewrite = _no_pull                          # и получение в том же обмене не удалось
     with pytest.raises(sync.SyncError):
         a.exchange()
+    a.transport.rewrite = None
     assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
     team.remove(server, a.uid, actor=uuid.UUID(world["admin"]["uid"]))
     with pytest.raises(sync.SyncError):
@@ -446,3 +448,10 @@ def test_a_removed_member_gets_the_text_of_an_unanswered_unit_out(two):
     assert a.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
                           (record_id,)).fetchone()[0] == "Правлю у себя"
     assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == []    # копия удалена вместе с очередью
+
+
+def _no_pull(method, path, answer):
+    """Получение изменений не отвечает (сервер жив, но порции не отдаёт)."""
+    if path.endswith("/sync/changes"):
+        return sync.Answer(503, json.dumps({"code": "unavailable", "detail": "busy"}).encode())
+    return answer
