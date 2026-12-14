@@ -125,6 +125,7 @@ def test_a_superseded_record_and_a_closed_question_are_news(two):
     b.write(deviation, answer, links=[{"rel": "supersedes", "src": "@x", "dst": original},
                                       {"rel": "answers", "src": "@d", "dst": question}])
     b.exchange()
+    assert b.conn.execute("SELECT state, reason FROM sync_outbox WHERE state <> 'accepted'").fetchall() == []
     seen = refs(server_news(two, a))
     assert ("superseded", original) in seen and ("question_closed", question) in seen
     assert any(event == "created" and kind_ref != original for event, kind_ref in seen)

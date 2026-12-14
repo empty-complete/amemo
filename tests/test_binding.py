@@ -5,11 +5,12 @@ import uuid
 
 import pytest
 
-from amemo import api, binding, team, team_kinds
+from amemo import api, binding
 from amemo.agents import hook_tool, hooks
+from amemo.ids import uuid7
 from test_mcp import call, connect, sync
 
-pytest_plugins = ["test_service_write", "test_cli", "test_team_service"]     # kb, env, run; world, server_
+pytest_plugins = ["test_service_write", "test_cli"]     # kb, env, run (сервер команды — в test_team_kinds)
 
 PERSON = "person:ann"
 MODEL = "model:claude-code"
@@ -88,7 +89,7 @@ def test_states_of_a_binding(kb, tmp_path):
     missing = binding.resolve(kb, hooks.project_root(repo(tmp_path, f'crystal = "{absent}"\n', "other")))
     assert missing.state == "missing" and missing.crystal == absent
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'team', 'https://t.example', "
-               "'amt_x', %s, 'reader')", (uuid.uuid4(), target))
+               "'amt_x', %s, 'reader')", (uuid7(), target))
     assert binding.resolve(kb, hooks.project_root(repo(tmp_path, f'crystal = "{target}"\n', "third"))).state == \
         "read_only"
     with pytest.raises(api.Forbidden, match="only read"):
@@ -215,15 +216,3 @@ def test_news_through_mcp_does_not_move_the_mark(kb, env, store, docs):
             assert not err and topic["crystals"][0]["unread"] == 0
     sync(main_)
 
-
-def test_a_model_never_writes_a_person_record_into_the_team_crystal_through_mcp(server_, world, kb):
-    from test_team_service import _call_tool, _mcp_session, auth
-    team_kinds.store(kb, team.crystal(kb)["id"], [*team_kinds.DEFAULT_ALLOWED, "person"], [], agent=None)
-    client = server_()
-    headers = auth(world, "member")
-    sid = _mcp_session(client, headers)
-    payload = {"ref": "@p", "kind": "person", "label": text("Анна любит утренние созвоны"),
-               "summary_plain": text("О человеке.")}
-    done = _call_tool(client, headers, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": payload}]})
-    result = done.json()["result"]
-    assert result.get("isError") and "personal_kind" in result["content"][0]["text"], result

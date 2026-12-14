@@ -123,8 +123,10 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
     read. Одним снимком; ничего не пишет."""
     limit, topic = _limit(limit), _topic_text(topic)
     mode = "log" if _server(conn) else "time"
+    fresh = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
     with conn.transaction():
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        if fresh:                                         # внутри чужой транзакции — её снимок
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         seq, at = _mark(conn, crystal, person)
         last = conn.execute("SELECT coalesce(max(seq), 0) FROM sync_log").fetchone()[0] if mode == "log" else 0
         now = conn.execute("SELECT clock_timestamp()").fetchone()[0]

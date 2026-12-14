@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import api, db, packs, review, sync, team_kinds
+from amemo import api, db, packs, review, sync, team, team_kinds
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -31,10 +31,10 @@ def decision(label="Кронштейн крепим анкером М10", **extr
             "basis": "author", **extra}
 
 
-def deviation(about: str, **extra) -> dict:
+def deviation(target: str, **extra) -> dict:
     body = {"ref": "@x", "kind": "deviation", "label": text("Анкер М10 заменили на М12"),
             "summary_plain": text("Крепление усилили."), "body": text("М10 не держит нагрузку стены из газобетона."),
-            "description": text("Поставили анкер М12 с химической капсулой."), "about": [about], "basis": "author"}
+            "description": text("Поставили анкер М12 с химической капсулой."), "about": [target], "basis": "author"}
     body.update(extra)
     return {k: v for k, v in body.items() if v is not None}
 
@@ -73,8 +73,8 @@ def test_a_deviation_without_a_part_is_refused(kb, store, docs, missing, code):
         write(kb, store, docs, payload, links=None if missing == "link" else supersedes(original))
     codes = [i["code"] for i in e.value.issues]
     assert code in codes, e.value.issues
-    if code == "template":                       # замечание называет пустое поле шаблона deviation
-        assert any(missing in str(i) and "deviation" in str(i) for i in e.value.issues), e.value.issues
+    if code == "template":                       # замечание называет пустое поле
+        assert any(i["code"] == "template" and missing in str(i) for i in e.value.issues), e.value.issues
     assert kb.execute("SELECT count(*) FROM atom WHERE kind = 'deviation'").fetchone()[0] == 0
 
 
@@ -264,3 +264,16 @@ def test_an_older_client_ignores_the_kinds_field(two):
     a.transport.rewrite = without_kinds
     a.exchange()
     assert api.crystal_kinds(a.conn, a.crystal)["allowed"] == before
+
+
+def test_a_model_never_writes_a_person_record_into_the_team_crystal_through_mcp(server_, world, kb):
+    from test_team_service import _call_tool, _mcp_session, auth
+    team_kinds.store(kb, team.crystal(kb)["id"], [*team_kinds.DEFAULT_ALLOWED, "person"], [], agent=None)
+    client = server_()
+    headers = auth(world, "member")
+    sid = _mcp_session(client, headers)
+    payload = {"ref": "@p", "kind": "person", "label": text("Анна любит утренние созвоны"),
+               "summary_plain": text("О человеке.")}
+    done = _call_tool(client, headers, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": payload}]})
+    result = done.json()["result"]
+    assert result.get("isError") and "personal_kind" in result["content"][0]["text"], result

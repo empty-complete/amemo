@@ -145,7 +145,8 @@ def _prepare(pg, monkeypatch, *extra: Path) -> dict[str, dict]:
 
 def test_active_reads_bodies_of_active_versions(pg, monkeypatch):
     active = _prepare(pg, monkeypatch)
-    core = {"has_label", "has_source", "has_value", "decision", "note", "parameter", "object", *PRESET}
+    core = {"has_label", "has_source", "has_value", "decision", "note", "parameter", "object", *PRESET,
+            "deviation"}                                    # пакет team поставляется рядом с ядром
     assert set(active) == core | {"rule", "idea"}
     assert active["rule"]["version"] == "1.0.0" and active["rule"]["applies_to"] == "rule"
     monkeypatch.delenv("AMEMO_PACKS")
