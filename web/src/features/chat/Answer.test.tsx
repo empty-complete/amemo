@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
 import { Answer } from "./Answer";
-import { renderAnswer } from "./render";
 import { terms } from "./glossary";
+import { renderAnswer } from "./render";
 
 const ref = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 // запись из моков (records-b.json): её название приходит по /records/{ref}

@@ -6,8 +6,8 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { pickText } from "../../ui/lang";
-import { renderAnswer, type Source } from "./render";
 import { langOf, terms } from "./glossary";
+import { renderAnswer, type Source } from "./render";
 
 export function refTarget(ref: string) {
   return ref.startsWith("obj:")

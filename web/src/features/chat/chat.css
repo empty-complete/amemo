@@ -14,6 +14,7 @@
   align-items: flex-start;
   gap: var(--s-xs);
   padding-bottom: var(--s-xs);
+  border-bottom: 1px solid var(--separator);
 }
 .chat-header__name {
   flex: 1;
@@ -58,7 +59,6 @@
   align-items: center;
   gap: var(--s-2xs);
   padding-block: var(--s-2xs);
-  border-top: 1px solid var(--separator);
 }
 .chat-subhead h3 {
   margin: 0;
@@ -66,6 +66,7 @@
   font-weight: 600;
 }
 .chat-log {
+  position: relative;
   flex: 1;
   min-height: 4rem;
   overflow: auto;
@@ -180,12 +181,12 @@
 }
 a.chat-ref {
   display: inline;
-  padding: 0 var(--s-2xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
   background: var(--surface-secondary);
-  color: var(--foreground);
-  font-size: 0.875em;
+  color: var(--ink-2, var(--foreground));
+  font-size: var(--t-meta);
+  white-space: normal;
   text-decoration: none;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
@@ -411,17 +412,21 @@ a.chat-ref:focus-visible {
   color: var(--muted);
   font-size: var(--t-meta);
 }
+/* значки строки — вместо даты при наведении и фокусе; на сенсорном экране — всегда */
 .chat-thread__actions {
-  display: flex;
-  opacity: 0;
+  display: none;
 }
 .chat-thread:hover .chat-thread__actions,
 .chat-thread:focus-within .chat-thread__actions {
-  opacity: 1;
+  display: flex;
+}
+.chat-thread:hover .chat-thread__date,
+.chat-thread:focus-within .chat-thread__date {
+  display: none;
 }
 @media (hover: none) {
   .chat-thread__actions {
-    opacity: 1;
+    display: flex;
   }
 }
 .chat-thread__edit,

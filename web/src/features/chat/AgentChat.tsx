@@ -233,11 +233,17 @@ function Conversation({
     qc.setQueryData<History>(keyOf(updated.thread), (old) =>
       old ? { ...old, turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
     );
-  const empty = !turns.length && !send.isPending;
+  // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
+  const failed = send.isError && last && last.thread === thread ? last : null;
+  const empty = !turns.length && !send.isPending && !failed;
   const starters = useStarters(scope, empty && !!history.data);
   const n = turns.length;
+  // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
   useEffect(() => {
-    if (log.current && (n || send.isPending)) log.current.scrollTop = log.current.scrollHeight;
+    const el = log.current;
+    if (!el || !(n || send.isPending)) return;
+    const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
+    el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
   const error = send.error ?? history.error ?? run.error;
   const code = error instanceof ApiError ? error.code : null;
@@ -293,6 +299,11 @@ function Conversation({
           <div className="chat-turn">
             <p className="chat-q">{send.variables.text}</p>
             <WaitingIndicator stage={stage} />
+          </div>
+        )}
+        {failed && (
+          <div className="chat-turn">
+            <p className="chat-q">{failed.text}</p>
           </div>
         )}
         {!send.isPending && <Chips label={t("chat.followups")} items={followups} onPick={submit} />}
