@@ -166,8 +166,11 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
-        <AuthorMark agent={view.agent} />
-        {agentName(view.agent, lang, view.person)}
+        {/* значок и имя автора — одним куском строки: на узком экране значок не уходит на свою строку */}
+        <span>
+          <AuthorMark agent={view.agent} />
+          {agentName(view.agent, lang, view.person)}
+        </span>
         {p.confidence != null && view.agent.startsWith("model:") && (
           <span className="muted">
             {" · "}

@@ -1142,6 +1142,28 @@ const scenes = {
       visible: await write.isVisible(),
     });
   },
+  // 38. строка автора со значком провайдера: в образце у модели-автора нет провайдера (model:extractor), поэтому
+  // ответ службы о записи подменяется одним полем — автор model:claude-code; остальное — настоящая запись
+  async "38-author-mark"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await page.route(
+      (url) =>
+        url.pathname.endsWith(`/api/v1/records/${encodeURIComponent(ref)}`) &&
+        !url.searchParams.has("revision"),
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({ response, json: { ...body, agent: "model:claude-code" } });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
+    const mark = page.locator(".props .provmark--inline").first();
+    await mark.waitFor();
+    await shot(page, "38-author-mark", {
+      mark: await box(mark),
+      foot: await box(page.locator(".foot .provmark--inline").first()),
+    });
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };
