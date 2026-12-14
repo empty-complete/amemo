@@ -7,8 +7,8 @@
 
 События после отметки (по умолчанию — решения, отклонения и вопросы; everything — любые новые записи):
 - created — новая запись (ревизия 1): на сервере — первая строка журнала этой ревизии после отметки;
-- superseded — запись выведена из оборота (статус superseded): строку status_log записала транзакция, чья строка
-  журнала этой записи — после отметки (сверка по номеру транзакции, а не по часам);
+- superseded — запись выведена из оборота (статус superseded): строка status_log не раньше первой строки журнала
+  этой записи после отметки (с запасом SKEW: событие у самой отметки может повториться, но не потеряется);
 - divergence — открытый пункт расхождения, первая строка журнала которого после отметки;
 - question_closed — действующая связь answers от решения к вопросу, первая строка журнала которой после отметки.
 Автор события — человек пакета (changeset.person) или, у статуса, человек агента status_log. Свои события (тот же
@@ -31,6 +31,7 @@ from . import lang
 KINDS = ("decision", "deviation", "question")
 LIMIT_DEFAULT, LIMIT_MAX = 20, 100
 TOPIC_MAX = 400
+SKEW = "1 second"              # запас сверки времени строки status_log с журналом (_touched)
 EVENTS = ("created", "superseded", "divergence", "question_closed")
 
 
@@ -53,12 +54,12 @@ def _since(mode: str, ref: str, time: str) -> str:
 
 
 def _touched(mode: str, ref: str, row: str, time: str) -> str:
-    """Строка status_log row записи ref записана после отметки: по журналу — её транзакция записала строку журнала
-    этой записи после отметки (sync_log.tx — xid8, xmin строки — младшие 32 бита того же номера; часы не нужны);
-    по времени — time после отметки."""
+    """Строка status_log row записи ref — после отметки: по журналу — не раньше первой строки журнала этой записи
+    после отметки, с запасом SKEW (время строки берёт код и бывает чуть раньше начала её транзакции, а номер
+    транзакции не годится: запись в точке сохранения получает свой); по времени — time после отметки."""
     if mode == "log":
-        return (f"EXISTS (SELECT 1 FROM sync_log o WHERE o.ref = {ref} AND o.kind = 'atom' AND o.seq > %(mark)s "
-                f"AND o.seq <= %(last)s AND (o.tx::text::bigint %% 4294967296) = {row}.xmin::text::bigint)")
+        return (f"{time} >= (SELECT min(o.at) FROM sync_log o WHERE o.ref = {ref} AND o.kind = 'atom' "
+                f"AND o.seq > %(mark)s AND o.seq <= %(last)s) - interval '{SKEW}'")
     return f"({time} > %(at)s AND {time} <= %(now)s)"
 
 
