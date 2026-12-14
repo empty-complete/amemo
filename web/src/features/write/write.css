@@ -94,6 +94,12 @@
   gap: var(--s-2xs);
   outline: none;
 }
+/* «Настроить виды» видна и у длинного списка видов: список прокручивается под ней */
+.kindpop__in > .navlink {
+  position: sticky;
+  bottom: 0;
+  background: var(--overlay);
+}
 .kindopt {
   width: 100%;
   border: 0;

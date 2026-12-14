@@ -1015,14 +1015,19 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
                 items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})["links"].append(link_id)
         new = []
         for (agent, cs), u in items.items():          # пределы сервера: длинный пакет — несколько единиц
+            # пакет, который помещается в одну единицу, уходит с записями и связями вместе: сервер проверяет их одной
+            # пачкой, и обязательная связь шаблона (supersedes отклонения, план 2026-12-14-amemo-team-work) — в ней
+            together = len(u["records"]) <= PUSH_RECORDS and u["records"]
+            links = u["links"][:PUSH_LINKS] if together else []
+            rest = u["links"][len(links):]
             for i in range(0, max(len(u["records"]), 1), PUSH_RECORDS):
                 part = {"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
-                        "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": []}
+                        "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": links if i == 0 else []}
                 if part["records"]:
                     new.append(part)
-            for i in range(0, len(u["links"]), PUSH_LINKS):
+            for i in range(0, len(rest), PUSH_LINKS):
                 new.append({"agent": agent, "changeset": cs, "records": [], "revisions": [],
-                            "links": u["links"][i:i + PUSH_LINKS]})
+                            "links": rest[i:i + PUSH_LINKS]})
         new = _in_reference_order(conn, new)
         used: set = set()
         for u in new:
