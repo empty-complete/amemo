@@ -100,7 +100,13 @@
       "hide": "Hide",
       "failed": "The search for links failed: {{reason}} Check the connection in Settings.",
       "hours_one": "{{count}} h so far",
-      "hours_other": "{{count}} h so far"
+      "hours_other": "{{count}} h so far",
+      "minutes_few": "{{count}} min so far",
+      "minutes_many": "{{count}} min so far",
+      "hours_few": "{{count}} h so far",
+      "hours_many": "{{count}} h so far",
+      "done_few": "The search is over. {{count}} links wait for review.",
+      "done_many": "The search is over. {{count}} links wait for review."
     }
   },
   "speech": {

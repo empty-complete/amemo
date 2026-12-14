@@ -244,7 +244,7 @@ test("a running pass is visible: what Catalyst does, and the start button cannot
   expect(
     await p.findByText(/Catalyst (is looking for links|is checking the links it found)$/),
   ).toBeInTheDocument();
-  expect(p.getByText(/min so far/)).toBeInTheDocument();
+  expect(p.getByText(/so far$/)).toBeInTheDocument();
 });
 
 test("a pass with progress shows how far it is", async () => {

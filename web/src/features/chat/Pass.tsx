@@ -85,6 +85,16 @@ export function PassStatus() {
     const id = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(id);
   }, [running]);
+  // запрошенный проход ещё без итога: служба может начать его не сразу, а кончить быстро — спрашивать часто,
+  // пока не придёт итог этого прохода (иначе опрос раз в минуту)
+  const doneAt = s?.last_run?.finished_at ? Date.parse(s.last_run.finished_at) : 0;
+  const waiting = !!asked && !running && doneAt < asked - 5_000 && !run.isError;
+  const { refetch } = status;
+  useEffect(() => {
+    if (!waiting) return;
+    const id = setInterval(() => void refetch(), 3_000);
+    return () => clearInterval(id);
+  }, [waiting, refetch]);
   const elapsed = (minutes: number) =>
     minutes < 60
       ? t("chat.pass.minutes", { count: minutes })
@@ -101,13 +111,18 @@ export function PassStatus() {
         </div>
       );
   }
-  if (running || run.isPending) {
+  if (running || run.isPending || waiting) {
     const stage = s?.runs.find((r) => r.state === "running");
     const what = stage?.role === "reviewer" ? t("chat.pass.reviewing") : t("chat.pass.linking");
     const progress = progressOf(s);
     const how = progress
       ? t("chat.pass.progress", { done: progress.done, total: progress.total })
-      : elapsed(minutesSince(stage?.started_at ?? s?.last_run?.started_at, now));
+      : elapsed(
+          minutesSince(
+            stage?.started_at ?? (asked ? new Date(asked).toISOString() : s?.last_run?.started_at),
+            now,
+          ),
+        );
     return (
       <div className="chat-passline" role="status">
         <span className="chat-passline__what">{what}</span>
