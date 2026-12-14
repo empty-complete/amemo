@@ -58,7 +58,7 @@ def object_kinds(conn: psycopg.Connection) -> list[str]:
 
 def entries(conn: psycopg.Connection, scheme: str) -> list[dict]:
     """Понятия схемы по коду: code, label (ru, en), definition (или None), pack — откуда понятие (имя пакета,
-    schema — служебный перечень схемы, agent — добавил агент), broader (или None); у вида атома ещё family,
+    schema — служебный перечень схемы, agent — добавил агент), broader (или None); у вида атома ещё family и naming,
     у величины (scheme property) — unit: единица UCUM по умолчанию из словаря или None.
     Схема без понятий — пустой список. Устаревшая схема entity_class (до 0.3.0) — виды семьи object в прежней форме."""
     if scheme == "entity_class":
@@ -78,6 +78,8 @@ def entries(conn: psycopg.Connection, scheme: str) -> list[dict]:
                  "broader": data.get("broader")}
         if scheme == "kind":
             entry["family"] = data.get("family") or DEFAULT_FAMILY
+            naming_ = data.get("naming")
+            entry["naming"] = naming_ if naming_ in NAMINGS else ("thing" if entry["family"] == "object" else "none")
             entry["aliases"] = aliases.get(code, [])
         elif scheme == "property":
             entry["unit"] = data.get("unit")

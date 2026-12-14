@@ -405,8 +405,9 @@ def test_vocab_family_and_entries(kb, monkeypatch):
     assert fact == {"code": "fact", "label": {"ru": "факт", "en": "fact"},
                     "definition": {"ru": "Утверждение о мире или наблюдение из документа, не являющееся нормой "
                                          "или решением."},
-                    "pack": "core", "broader": None, "family": "source",
+                    "pack": "core", "broader": None, "family": "source", "naming": "none",
                     "aliases": []}                                     # reviewed aliases (amemo/enrichment.py)
+    assert next(e for e in kinds if e["code"] == "person")["naming"] == "person"
     idea = next(e for e in kinds if e["code"] == "idea")
     assert idea["pack"] == "example" and idea["family"] == "work"
     classes = vocab.entries(kb, "entity_class")                       # устаревшее: виды семьи object

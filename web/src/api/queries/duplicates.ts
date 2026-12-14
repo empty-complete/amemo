@@ -1,0 +1,69 @@
+// Дубликаты записей (спецификация 2026-12-15-amemo-duplicates-design): похожие под полем записи, предложенный
+// объединённый текст, объединение, отмена и «это разные». Компоненты зовут только эти функции.
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { api, data } from "../client";
+import type { components } from "../schema";
+
+export type MergeProposal = components["schemas"]["MergeProposal"];
+export type MergeResult = components["schemas"]["MergeResult"];
+export type MergeText = {
+  label?: Record<string, string>;
+  aliases?: string[];
+  summary_plain?: Record<string, string> | null;
+  body?: Record<string, string> | null;
+};
+
+export const dup = {
+  /** Действующие записи того же вида с тем же названием — подсказка под полем записи. */
+  candidates: (kind: string, label: string, exclude?: string | null) =>
+    queryOptions({
+      queryKey: ["duplicates", kind, label, exclude ?? null],
+      enabled: !!kind && label.trim().length > 1,
+      queryFn: async ({ signal }) =>
+        data(
+          await api.GET("/duplicates/candidates", {
+            params: { query: { kind, label: label.trim(), ...(exclude ? { exclude } : {}) } },
+            signal,
+          }),
+        ),
+      staleTime: 10_000,
+      retry: false,
+    }),
+  /** Предложенный объединённый текст: остаётся survivor, вторая — retired. */
+  preview: (survivor: string, retired: string) =>
+    queryOptions({
+      queryKey: ["merge-preview", survivor, retired],
+      enabled: !!survivor && !!retired,
+      queryFn: async () =>
+        data(await api.GET("/merges/preview", { params: { query: { survivor, retired } } })),
+    }),
+};
+
+export async function mergeRecords(body: {
+  survivor: string;
+  retired: string;
+  text?: MergeText;
+  review_item?: string;
+}): Promise<MergeResult> {
+  return data(await api.POST("/merges", { body: body as never }));
+}
+
+export async function undoMerge(id: string) {
+  return data(await api.POST("/merges/{id}/undo", { params: { path: { id } } }));
+}
+
+export async function markDistinct(body: { a: string; b: string; reason?: string; review_item?: string }) {
+  return data(await api.POST("/duplicates/distinct", { body }));
+}
+
+/** После объединения или отмены меняются обе записи, их связи, очередь, списки и карта — всё читается заново:
+ * действие редкое, а частичный сброс легко забыл бы экран. */
+export function refreshAfterMerge(qc: QueryClient) {
+  void qc.invalidateQueries();
+}
+
+/** Старшая из двух записей (id UUIDv7 растёт со временем создания) — по умолчанию она остаётся. */
+export function older(a: string, b: string): string {
+  const id = (r: string) => r.replace(/^(atm|ent):/, "");
+  return id(a) <= id(b) ? a : b;
+}

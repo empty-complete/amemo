@@ -23,6 +23,7 @@ import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
 import { RecordEditor } from "../write/RecordEditor";
+import { namesThing } from "../write/SameNameHint";
 import { usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { Body, type WikiTarget } from "./Body";
@@ -30,6 +31,8 @@ import { type Content, RecordContent } from "./Content";
 import { type DerivedDialog, DerivedWidget } from "./Derived";
 import { recordToDocument } from "./doc";
 import { KindWidget } from "./Kind";
+import { MergeDialog } from "./MergeDialog";
+import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
@@ -148,6 +151,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [toCrystal, setToCrystal] = useState(false);
   const { crystals } = useCrystal();
   const canCrystal = person && crystals.length > 1 && !!view.crystal;
+  // «Объединить с…»: человек, действующая запись вида, который называет вещь (дубликаты)
+  const [merging, setMerging] = useState(false);
+  const kindEntry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
+    (e) => e.code === String((view.payload as { kind?: string }).kind ?? ""),
+  );
+  const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
+  const canMerge = person && live && namesThing(kindEntry);
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
@@ -252,6 +262,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
                     if (key === "split" || key === "group") setDerived(key);
+                    if (key === "merge") setMerging(true);
                   }}
                 >
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
@@ -269,6 +280,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   {canCrystal && (
                     <Dropdown.Item id="crystal" textValue={t("crystals.move_menu")}>
                       <Label>{t("crystals.move_menu")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canMerge && (
+                    <Dropdown.Item id="merge" textValue={t("merge.menu")}>
+                      <Label>{t("merge.menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {owner && (
@@ -355,6 +371,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           </>
         ) : (
           <>
+            <MergedBar merge={view.merge} person={person} />
             <h1 id="rec-title" className="title">
               {label}
             </h1>
@@ -408,6 +425,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           open={moving}
           onClose={() => setMoving(false)}
         />
+        {merging && (
+          <MergeDialog
+            current={{ ref: view.ref, label: label || view.ref }}
+            kind={kind}
+            onClose={() => setMerging(false)}
+            onMerged={(done) => {
+              if (done.survivor !== view.ref) navigate(recordPath(done.survivor));
+            }}
+          />
+        )}
         {toCrystal && (
           <MoveCrystalDialog
             records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}

@@ -2059,5 +2059,61 @@
       "member": "member",
       "admin": "administrator"
     }
+  },
+  "merge": {
+    "menu": "Merge with…",
+    "title": "Merge records",
+    "intro": "“{{label}}” and another record of the same kind become one. The other is not deleted: it becomes superseded and leads to this one.",
+    "find": "Find a record of the same kind",
+    "none": "No records of the same kind found.",
+    "keep": "Keep",
+    "other_superseded": "“{{label}}” becomes superseded.",
+    "name": "Name",
+    "aliases": "Other names, one per line",
+    "text": "Description",
+    "body": "Text",
+    "cancel": "Cancel",
+    "do": "Merge",
+    "into": "Merged into:",
+    "from": "Merged into this one:",
+    "by_catalyst": "merged by Catalyst",
+    "undo": "Undo the merge",
+    "why": {
+      "already_undone": "The merge is already undone",
+      "merged_again": "Cannot undo: the record was merged again",
+      "edited_later": "Cannot undo: the record was edited since",
+      "status_changed": "Cannot undo: the record's status changed"
+    }
+  },
+  "dup": {
+    "title": "Duplicate",
+    "stays": "Stays",
+    "goes": "Becomes superseded",
+    "same": "Same",
+    "differs": "Differs",
+    "merge": "Merge",
+    "different": "Different",
+    "later": "Later",
+    "after_merge": "Merge — one record with both texts; the other becomes superseded. You can undo it.",
+    "after_different": "Different — the pair is not proposed again.",
+    "done_merged": "The records are merged.",
+    "done_different": "Noted: these are different records.",
+    "already": "Already here",
+    "rule": {
+      "same_name": "One name",
+      "other_name": "One's name is another name of the other",
+      "initials": "One surname, matching initials",
+      "meaning": "Catalyst thinks these are one thing"
+    },
+    "f": {
+      "label": "name",
+      "aliases": "other names",
+      "summary_plain": "description",
+      "body": "text",
+      "tags": "tags",
+      "about": "about",
+      "sources": "sources",
+      "codes": "codes"
+    }
   }
 }

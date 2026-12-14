@@ -3250,6 +3250,11 @@ export interface components {
              * @enum {string}
              */
             family?: "source" | "work" | "object";
+            /**
+             * @description Only for an atom kind: how it names a thing — thing (one name, one thing), person (also one surname with compatible initials), none (records with one title may say different things)
+             * @enum {string}
+             */
+            naming?: "thing" | "person" | "none";
             /** @description Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code */
             aliases?: {
                 code: string;

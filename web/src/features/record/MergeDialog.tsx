@@ -1,0 +1,223 @@
+// «Объединить с…» (спецификация дубликатов): вторая запись того же вида, какая остаётся (по умолчанию старшая) и
+// объединённый текст — предложенный службой, его можно править. Из очереди проверки вторая запись уже известна.
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
+import {
+  dup,
+  type MergeResult,
+  type MergeText,
+  mergeRecords,
+  older,
+  refreshAfterMerge,
+} from "../../api/queries/duplicates";
+import { Icon } from "../../ui/icons";
+import "../write/write.css";
+import "./merge.css";
+
+type Rec = { ref: string; label: string };
+type Lang = Record<string, string>;
+const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
+
+/** Слот языка, в котором человек правит текст: язык интерфейса, если он есть в названии, иначе первый. */
+function slotOf(value: Lang | undefined, lang: string): string {
+  if (!value || value[lang] !== undefined) return lang;
+  return Object.keys(value)[0] ?? lang;
+}
+
+function Picker({ kind, current, onPick }: { kind: string; current: string; onPick: (r: Rec) => void }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState("");
+  const found = useQuery(q.search({ q: text, kind: [kind], status: LIVE, limit: 8 }));
+  const items = (found.data?.items ?? []).filter((h) => h.ref !== current);
+  return (
+    <div className="merge__pick">
+      <input
+        className="fld"
+        type="search"
+        // biome-ignore lint/a11y/noAutofocus: окно открыто ради этого поля
+        autoFocus
+        aria-label={t("merge.find")}
+        placeholder={t("merge.find")}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {text.trim() && found.isSuccess && items.length === 0 && <p className="muted">{t("merge.none")}</p>}
+      <ul className="merge__found">
+        {items.map((h) => (
+          <li key={h.ref}>
+            <button
+              type="button"
+              className="merge__hit"
+              onClick={() => onPick({ ref: h.ref, label: h.label ?? h.ref })}
+            >
+              {h.label ?? h.ref}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export function MergeDialog({
+  current,
+  kind,
+  other: given,
+  reviewItem,
+  onClose,
+  onMerged,
+}: {
+  current: Rec;
+  kind: string;
+  /** Вторая запись, если уже известна (пункт очереди «дубликат»). */
+  other?: Rec;
+  reviewItem?: string;
+  onClose: () => void;
+  onMerged?: (r: MergeResult) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const [other, setOther] = useState<Rec | undefined>(given);
+  const [keep, setKeep] = useState<string | null>(null);
+  const survivor = other ? (keep ?? older(current.ref, other.ref)) : "";
+  const retired = other ? (survivor === current.ref ? other.ref : current.ref) : "";
+  const preview = useQuery(dup.preview(survivor, retired));
+  const body = preview.data?.body as
+    | { label?: Lang; aliases?: string[]; summary_plain?: Lang; body?: Lang }
+    | undefined;
+  const slot = slotOf(body?.label, i18n.language);
+  const [label, setLabel] = useState("");
+  const [aliases, setAliases] = useState("");
+  const [summary, setSummary] = useState("");
+  const [long, setLong] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // предложенный текст приходит заново, когда меняется, какая запись остаётся
+  useEffect(() => {
+    if (!body) return;
+    setLabel(body.label?.[slot] ?? "");
+    setAliases((body.aliases ?? []).join("\n"));
+    setSummary(body.summary_plain?.[slot] ?? "");
+    setLong(body.body?.[slot] ?? "");
+  }, [body, slot]);
+  const names = useMemo(
+    () => ({ [current.ref]: current.label, ...(other ? { [other.ref]: other.label } : {}) }),
+    [current, other],
+  );
+  const submit = async () => {
+    if (!other || !body) return;
+    const text: MergeText = {
+      label: { ...(body.label ?? {}), [slot]: label.trim() },
+      aliases: aliases
+        .split("\n")
+        .map((a) => a.trim())
+        .filter(Boolean),
+      summary_plain: summary.trim() ? { ...(body.summary_plain ?? {}), [slot]: summary.trim() } : null,
+      ...(body.body || long.trim()
+        ? { body: long.trim() ? { ...(body.body ?? {}), [slot]: long } : null }
+        : {}),
+    };
+    setBusy(true);
+    setError(null);
+    try {
+      const done = await mergeRecords({
+        survivor,
+        retired,
+        text,
+        ...(reviewItem ? { review_item: reviewItem } : {}),
+      });
+      refreshAfterMerge(qc);
+      onMerged?.(done);
+      onClose();
+    } catch (e) {
+      setError(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
+      <Modal className="modal modal--wide merge">
+        <Dialog className="modal__in" aria-describedby="merge-text">
+          <Heading slot="title">{t("merge.title")}</Heading>
+          <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
+          {!other ? (
+            <Picker kind={kind} current={current.ref} onPick={setOther} />
+          ) : (
+            <>
+              <RadioGroup
+                aria-label={t("merge.keep")}
+                className="merge__keep"
+                value={survivor}
+                onChange={(v) => setKeep(v)}
+              >
+                <span className="merge__lbl">{t("merge.keep")}</span>
+                {[current.ref, other.ref].map((ref) => (
+                  <Radio key={ref} value={ref} className="merge__opt">
+                    {({ isSelected }) => (
+                      <>
+                        <span className="merge__name" title={names[ref]}>
+                          {names[ref]}
+                        </span>
+                        {isSelected && <Icon name="check" />}
+                      </>
+                    )}
+                  </Radio>
+                ))}
+              </RadioGroup>
+              <p className="muted">{t("merge.other_superseded", { label: names[retired] })}</p>
+              {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
+              <label className="merge__field">
+                <span className="merge__lbl">{t("merge.name")}</span>
+                <input className="fld" value={label} onChange={(e) => setLabel(e.target.value)} />
+              </label>
+              <label className="merge__field">
+                <span className="merge__lbl">{t("merge.aliases")}</span>
+                <textarea
+                  className="fld"
+                  rows={2}
+                  value={aliases}
+                  onChange={(e) => setAliases(e.target.value)}
+                />
+              </label>
+              <label className="merge__field">
+                <span className="merge__lbl">{t("merge.text")}</span>
+                <textarea
+                  className="fld"
+                  rows={4}
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                />
+              </label>
+              {(body?.body || long) && (
+                <label className="merge__field">
+                  <span className="merge__lbl">{t("merge.body")}</span>
+                  <textarea className="fld" rows={6} value={long} onChange={(e) => setLong(e.target.value)} />
+                </label>
+              )}
+            </>
+          )}
+          {error && (
+            <p className="fielderr" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="crymerge__actions">
+            <Button size="sm" variant="ghost" onPress={onClose}>
+              {t("merge.cancel")}
+            </Button>
+            <Button size="sm" isDisabled={!other || !body || !label.trim() || busy} onPress={submit}>
+              <Icon name="merge" />
+              {t("merge.do")}
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
