@@ -40,7 +40,7 @@ mkdirSync(out, { recursive: true });
 // иначе полный вид кристалла Каталиста (сцена 39) снимался бы откатом
 const browser = await chromium.launch({
   ignoreDefaultArgs: ["--hide-scrollbars"],
-  args: ["--enable-unsafe-swiftshader"],
+  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
 });
 const api = await browser.newContext();
 const find = async (q) => {
