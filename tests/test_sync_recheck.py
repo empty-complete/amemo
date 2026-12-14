@@ -299,3 +299,35 @@ def test_a_parked_document_superseded_by_a_newer_one_is_dropped(two):
 
 def _page_from(member, after: int) -> dict:
     return member.transport.request("GET", f"{V1}/sync/changes", params={"after": after}).json()
+
+
+# --- N2: отложенное меняет видимое состояние ---
+
+def test_parked_documents_make_the_copy_partial_and_say_which_records(two, tmp_path, capsys, monkeypatch):
+    from amemo import api, cli
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Неполная")))
+    a.exchange()
+    batch = _page(b)
+    bad = _broken_revision(batch)
+    batch["documents"] = [d for d in batch["documents"] if d["id"] != bad["id"]] + [bad]
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
+    assert sync.get(b.conn, "team").state == "partial"
+    listed = {c["id"]: c for c in api.crystal_list(b.conn)["crystals"]}
+    remote = listed[str(b.crystal)]["remote"]
+    assert remote["state"] == "partial" and remote["parked"] == 1
+    assert remote["parked_reasons"][0]["count"] == 1 and "not a record of the connected crystal" in \
+        remote["parked_reasons"][0]["reason"]
+    assert remote["incomplete"] == [f"atm:{record_id}"]
+    assert "set aside" in remote["error"]
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: b.transport)
+    env = {"AMEMO_DSN": _dsn(b.conn), "HOME": str(tmp_path / "home"), "USER": "bella",
+           "AMEMO_DATA": str(tmp_path / "objects"), "AMEMO_STATE": str(tmp_path / "state")}
+    assert cli.main(["remote", "status"], env=env) == 0
+    out = capsys.readouterr().out
+    assert "partial" in out and "1 set aside" in out and f"atm:{record_id}" in out
+    # что не хватало, пришло — копия снова полная
+    b.conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL WHERE name = 'team'")
+    b.conn.execute("DELETE FROM sync_parked")
+    b.exchange()
+    assert sync.get(b.conn, "team").state == "in_sync"

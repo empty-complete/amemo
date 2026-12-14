@@ -2559,18 +2559,20 @@ components:
 
     CrystalRemote:
       type: object
-      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, synced_at]
+      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, synced_at]
       properties:
         name: { type: string }
         url: { type: string }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
         sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
-        state: { type: [string, "null"], enum: [in_sync, offline, revoked, other_server, history_changed, format_newer, conflict, detached, null] }
+        state: { type: [string, "null"], enum: [in_sync, partial, offline, revoked, other_server, history_changed, format_newer, conflict, detached, null], description: "partial — everything is received but the copy is incomplete (documents set aside); the reason is in error" }
         error: { type: [string, "null"] }
         unsent: { type: integer, description: "Records written here that the server does not have yet" }
         rejected: { type: integer, description: "Unsent records the server refused, with the reason in the outbox" }
         diverged: { type: integer, description: "Records with an open divergence item" }
-        parked: { type: integer, description: "Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried at every exchange" }
+        parked: { type: integer, description: "Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried when a page brings documents" }
+        parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
+        incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
         synced_at: { type: [string, "null"], format: date-time }
 
     CrystalList:

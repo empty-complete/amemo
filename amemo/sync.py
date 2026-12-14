@@ -43,7 +43,7 @@ PAYLOAD_MAX = 1 << 20
 STRING_MAX = 100_000
 BODY_MAX = 64 << 20
 N_MAX = 100_000                         # номер ревизии: больше — не принимается ни с сервера, ни в push
-STATES = ("in_sync", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict", "detached")
+STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict", "detached")
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
@@ -785,8 +785,9 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
             raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
                             "exchange stops here — nothing is dropped; update amemo or ask the administrator",
                             code="too_many_parked")
-        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = %s, sync_state = 'in_sync', sync_error = NULL, "
-                     "synced_at = now() WHERE id = %s", (batch["next"], batch.get("mark"), remote.id))
+        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = %s, synced_at = now() WHERE id = %s",
+                     (batch["next"], batch.get("mark"), remote.id))
+        settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark")
     return applied
@@ -851,8 +852,8 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
         raise
-    conn.execute("UPDATE remote SET sync_state = 'in_sync', sync_error = NULL, synced_at = now() WHERE id = %s",
-                 (remote.id,))
+    conn.execute("UPDATE remote SET synced_at = now() WHERE id = %s", (remote.id,))
+    settle(conn, remote)
     if store is not None:
         fetch_files(conn, remote, transport, store)
     return {"applied": applied, "batches": batches}
@@ -1226,6 +1227,28 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     return answer.json()
 
 
+def _gaps(conn, remote: Remote) -> list[str]:
+    """Чего не хватает копии, которая получила всё: отложенные документы (с главной причиной)."""
+    out = []
+    parked = conn.execute("SELECT count(*), (SELECT reason FROM sync_parked WHERE remote = %(r)s GROUP BY reason "
+                          "ORDER BY count(*) DESC, reason LIMIT 1) FROM sync_parked WHERE remote = %(r)s",
+                          {"r": remote.id}).fetchone()
+    if parked[0]:
+        out.append(f"{parked[0]} documents of the server are set aside and not applied (for example: {parked[1]})")
+    return out
+
+
+def settle(conn: psycopg.Connection, remote: Remote) -> str:
+    """Состояние связи после удачного обмена: in_sync — копия полная; partial — получено всё, но копия неполная
+    (отложенные документы, …): причина — в sync_error. Ошибки обмена ставят свои состояния сами."""
+    gaps = _gaps(conn, remote)
+    state = "partial" if gaps else "in_sync"
+    conn.execute("UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s",
+                 (state, "; ".join(gaps)[:2000] or None, remote.id))
+    remote.state = state
+    return state
+
+
 def summary(conn: psycopg.Connection, crystal) -> dict | None:
     """Поля подключённого кристалла для GET /crystals: роль, состояние, неотправленные, отклонённые, расхождения."""
     remote = by_crystal(conn, crystal)
@@ -1241,9 +1264,18 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
         "SELECT count(DISTINCT i.record_id) FROM review_item i JOIN atom a ON a.id = i.record_id "
         "WHERE a.crystal = %s AND i.reason = 'divergence' AND i.state IN ('queued', 'claimed')", (crystal,)).fetchone()[0]
     parked = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
+    reasons = [{"reason": r, "count": c} for r, c in conn.execute(
+        "SELECT reason, count(*) FROM sync_parked WHERE remote = %s GROUP BY reason ORDER BY count(*) DESC, reason "
+        "LIMIT 5", (remote.id,)).fetchall()]
+    # записи, которым чего-то не хватает: запись отложенного документа (у ревизии, связи, пункта — их запись)
+    incomplete = [r[0] for r in conn.execute(
+        "SELECT DISTINCT coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' THEN ref END) AS rec "
+        "FROM sync_parked WHERE remote = %s AND coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' "
+        "THEN ref END) IS NOT NULL ORDER BY rec LIMIT 50", (remote.id,)).fetchall()]
     row = conn.execute("SELECT synced_at, sync_error FROM remote WHERE id = %s", (remote.id,)).fetchone()
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
+            "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
             "synced_at": row[0].isoformat() if row[0] else None}
 
 

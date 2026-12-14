@@ -137,7 +137,7 @@ ALTER TABLE remote
     ADD COLUMN sync boolean NOT NULL DEFAULT false,
     ADD COLUMN cursor bigint NOT NULL DEFAULT 0 CHECK (cursor >= 0),
     ADD COLUMN cursor_mark uuid,
-    ADD COLUMN sync_state text CHECK (sync_state IN ('in_sync', 'offline', 'revoked', 'other_server', 'detached',
+    ADD COLUMN sync_state text CHECK (sync_state IN ('in_sync', 'partial', 'offline', 'revoked', 'other_server', 'detached',
                                                      'history_changed', 'format_newer', 'conflict')),
     ADD COLUMN sync_error text,
     ADD COLUMN synced_at timestamptz;

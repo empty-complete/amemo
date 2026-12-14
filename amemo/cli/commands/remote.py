@@ -101,6 +101,8 @@ def _status_line(r: dict) -> str:
     extra = [f"{s['unsent']} unsent"] if s["unsent"] else []
     extra += [f"{s['rejected']} refused by the server"] if s["rejected"] else []
     extra += [f"{s['diverged']} diverged"] if s["diverged"] else []
+    extra += [f"{s['parked']} set aside: {s['parked_reasons'][0]['reason']}"] if s.get("parked") else []
+    extra += [f"incomplete: {', '.join(s['incomplete'][:5])}"] if s.get("incomplete") else []
     tail = f" ({', '.join(extra)})" if extra else ""
     return f"{s['name']}  {r['name']}  {s['role'] or '?'}  {state}{tail}" + (f"  — {s['error']}" if s["error"] and
                                                                          state not in ("in_sync",) else "")

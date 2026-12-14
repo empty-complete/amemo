@@ -2326,8 +2326,11 @@ export interface components {
             role: "reader" | "member" | "admin" | null;
             /** @description Synchronisation is on: the records of the crystal are in this base and follow the server */
             sync: boolean;
-            /** @enum {string|null} */
-            state: "in_sync" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | null;
+            /**
+             * @description partial — everything is received but the copy is incomplete (documents set aside); the reason is in error
+             * @enum {string|null}
+             */
+            state: "in_sync" | "partial" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | null;
             error: string | null;
             /** @description Records written here that the server does not have yet */
             unsent: number;
@@ -2335,8 +2338,15 @@ export interface components {
             rejected: number;
             /** @description Records with an open divergence item */
             diverged: number;
-            /** @description Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried at every exchange */
+            /** @description Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried when a page brings documents */
             parked: number;
+            /** @description The most frequent reasons documents were set aside */
+            parked_reasons: {
+                reason: string;
+                count: number;
+            }[];
+            /** @description Records of the copy that lack a document from the server (atm:<id>), up to 50 */
+            incomplete: string[];
             /** Format: date-time */
             synced_at: string | null;
         };
