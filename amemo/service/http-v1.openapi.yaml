@@ -1498,6 +1498,7 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
+                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass (undo on the record page). On initially. Owner only; never on a team server." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -3621,6 +3622,7 @@ components:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Катализ может записывать своё»; on by default" }
+        auto_merge: { type: boolean, default: true, description: "«Каталист объединяет явные дубликаты»; on by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }

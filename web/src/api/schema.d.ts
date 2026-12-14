@@ -3440,6 +3440,11 @@ export interface components {
              * @default true
              */
             keeper_writes: boolean;
+            /**
+             * @description «Каталист объединяет явные дубликаты»; on by default
+             * @default true
+             */
+            auto_merge: boolean;
             /** @description «Проверять другой моделью»; off by default */
             independent_review: boolean;
             paused: boolean;
@@ -6514,6 +6519,8 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass (undo on the record page). On initially. Owner only; never on a team server. */
+                    auto_merge?: boolean;
                 };
             };
         };

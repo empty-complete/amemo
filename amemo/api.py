@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, merges, migrate, notes_md, team, verbatim
+from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, notes_md, team, verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1479,6 +1479,70 @@ def crystal_merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> 
     if not isinstance(into, str):
         raise BadRequest("into: the id of the crystal to merge into is required")
     return crystals.merge(conn, crystal_id, into, agent=agent)
+
+
+# --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
+
+CANDIDATES_MAX = 10                 # похожих записей под полем записи, не больше
+
+
+def _merge_person(agent: str, what: str) -> None:
+    """Объединяет, отменяет и решает «это разные» человек; модель — только Каталист своим обходом (duplicates.scan)."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) {what}, not {agent}")
+
+
+def duplicates_candidates(conn: psycopg.Connection, *, kind, label, aliases=None, crystal=None, exclude=None,
+                          lang=None) -> dict:
+    """Действующие записи того же вида и кристалла с тем же названием (признаки 1–3) — подсказка под полем записи:
+    {items: [{ref, label, kind, rule}]}. Вид, который вещь не называет, — пусто."""
+    kind, label = _str(kind, "kind"), _str(label, "label")
+    if not kind or not label:
+        raise BadRequest("kind and label are required")
+    names_ = [_str(a, "aliases") for a in (aliases or [])] if isinstance(aliases, list) else []
+    payload = {"kind": kind, "label": {"ru": label}, **({"aliases": [a for a in names_ if a]} if names_ else {})}
+    skip = [records.resolve(conn, _atm(_str(exclude, "exclude")))[1]] if exclude else []
+    found = duplicates.candidates(conn, payload, crystal=_crystal(conn, crystal), exclude=skip,
+                                  of=skip[0] if skip else None, limit=CANDIDATES_MAX, lang_=lang)
+    return {"items": [{k: c[k] for k in ("ref", "label", "kind", "rule")} for c in found]}
+
+
+def merge_preview(conn: psycopg.Connection, survivor, retired) -> dict:
+    """MergeProposal: предложенный объединённый текст, что совпало и что различается; ничего не пишет."""
+    return merges.proposal(conn, _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired")))
+
+
+def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str) -> dict:
+    """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
+    текст (text — правка человека: label, aliases, summary_plain, body)."""
+    _merge_person(agent, "merges records")
+    if text is not None and not isinstance(text, dict):
+        raise BadRequest("text: an object {label, aliases, summary_plain, body} is required")
+    item = _item_id(review_item) if review_item is not None else None
+    return merges.merge(conn, _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired")), agent=agent,
+                        text=text, review_item=item)
+
+
+def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
+    """Отменить объединение, пока остающуюся запись не правили (человек)."""
+    _merge_person(agent, "undoes a merge")
+    return merges.undo(conn, _str(merge_id, "id"), agent=agent)
+
+
+def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str) -> dict:
+    """«Это разные» (человек): пара больше не предлагается."""
+    _merge_person(agent, "marks records different")
+    item = _item_id(review_item) if review_item is not None else None
+    x = records.resolve(conn, _atm(_str(a, "a")))[1]
+    y = records.resolve(conn, _atm(_str(b, "b")))[1]
+    return duplicates.mark_distinct(conn, x, y, agent=agent, reason=_note(reason), review_item=item)
+
+
+def duplicates_scan(conn: psycopg.Connection, *, agent: str, merge: bool = True) -> dict:
+    """Обход дубликатов по команде владельца: явные дубликаты объединяет Каталист (если включено и не сервер
+    команды), остальные — в очередь."""
+    _merge_person(agent, "starts the duplicate scan")
+    return duplicates.scan(conn, auto=None if merge else False)
 
 
 # --- очередь проверки ---

@@ -1,0 +1,64 @@
+"""Обход дубликатов: задача прохода обслуживания и команда владельца amemo duplicates (план
+2026-12-15-amemo-duplicates, задача 10, раздел 10)."""
+import json
+import os
+
+import pytest
+
+from amemo import cli, db
+from amemo.maintenance import runner, runs
+from merge_support import OWNER, owner_pair, put
+
+
+@pytest.fixture
+def kb(pg):
+    db.prepare(pg)
+    return pg
+
+
+@pytest.fixture
+def run(dsn, tmp_path, docs, capsys, monkeypatch):
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    env = {"AMEMO_DSN": dsn, "HOME": str(tmp_path / "home"), "USER": "ann", "AMEMO_DATA": str(tmp_path / "objects"),
+           "AMEMO_STATE": str(tmp_path / "state"), "AMEMO_DOCS": str(docs), "PATH": os.environ.get("PATH", "")}
+
+    def call(*argv):
+        code = cli.main(list(argv), env=env)
+        out, err = capsys.readouterr()
+        return code, out, err
+    return call
+
+
+def test_the_pass_merges_and_queues_before_the_agents(kb):
+    owner_pair(kb)
+    put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
+    put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"]})
+    assert runner._duplicates(kb) == {"pairs": 2, "merged": 1, "queued": 1}
+
+
+def test_owner_command_scans_and_tells_what_it_did(kb, run):
+    a, b = owner_pair(kb)
+    code, out, err = run("duplicates", "scan")
+    assert code == 0, err
+    assert out.splitlines()[0] == "Pairs found: 1. Merged: 1. Queued for review: 0."
+    assert f"merged atm:{b} into atm:{a} (undo: amemo duplicates undo " in out
+    merge_id = kb.execute("SELECT id FROM record_merge").fetchone()[0]
+    code, out, err = run("duplicates", "undo", str(merge_id))
+    assert code == 0 and out.strip() == f"Undone: atm:{b} is separate from atm:{a} again"
+
+
+def test_owner_command_without_merging(kb, run):
+    owner_pair(kb)
+    code, out, _ = run("duplicates", "scan", "--no-merge", "--json")
+    done = json.loads(out)
+    assert code == 0 and done["merged"] == [] and len(done["queued"]) == 1
+
+
+def test_owner_turns_automatic_merging_off(kb, run):
+    code, out, _ = run("duplicates", "auto", "off")
+    assert code == 0 and out.strip() == "Catalyst only queues duplicates for review."
+    assert runs.state(kb)["auto_merge"] is False
+    put(kb, dict(OWNER))
+    put(kb, dict(OWNER))
+    code, out, _ = run("duplicates", "scan")
+    assert out.splitlines()[0] == "Pairs found: 1. Merged: 0. Queued for review: 1."

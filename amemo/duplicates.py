@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import json
+import re
 import uuid
 
 import psycopg
@@ -118,3 +120,176 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
                      "OR (record_id = %s AND details->>'pair' = %s))",
                      (at, list(review.OPEN), x, f"atm:{y}", y, f"atm:{x}"))
     return {"a": f"atm:{x}", "b": f"atm:{y}", "reason": text}
+
+
+# --- обход: пары во всём кристалле и автоматическое объединение ---
+
+CATALYST = "model:catalyst"
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+TEXTS = ("label", "summary_plain", "body", "description")
+SINGLE = ("edition_of", "valid_from", "valid_to")
+
+
+def naming_kinds(conn: psycopg.Connection) -> dict[str, str]:
+    """Виды, которые называют вещь: {код: thing | person}."""
+    out = {}
+    for (code,) in conn.execute("SELECT code FROM concept WHERE scheme = 'kind' ORDER BY code"):
+        naming = vocab.naming(conn, code)
+        if naming != "none":
+            out[code] = naming
+    return out
+
+
+def pairs(conn: psycopg.Connection) -> list[dict]:
+    """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3:
+    [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Пары из distinct_pair не выдаются."""
+    kinds = naming_kinds(conn)
+    if not kinds:
+        return []
+    people = [k for k, v in kinds.items() if v == "person"]
+    rows = conn.execute(
+        "SELECT DISTINCT k1.record_id, k2.record_id FROM record_name k1 "
+        "JOIN record_name k2 ON k2.key = k1.key AND k2.record_id > k1.record_id "
+        "JOIN atom a1 ON a1.id = k1.record_id JOIN atom a2 ON a2.id = k2.record_id "
+        "WHERE a1.kind = a2.kind AND a1.crystal = a2.crystal AND a1.kind = ANY(%(kinds)s) "
+        "AND a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
+        "AND (k1.key LIKE 'n:%%' OR a1.kind = ANY(%(people)s)) "
+        "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a1.crystal) "
+        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id) "
+        "ORDER BY 1, 2", {"kinds": list(kinds), "live": list(LIVE), "people": people}).fetchall()
+    out = []
+    for x, y in rows:
+        info = {r[0]: r for r in conn.execute(
+            "SELECT a.id, a.kind, a.created_at, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+            "WHERE a.id = ANY(%s::uuid[])", ([str(x), str(y)],))}
+        if len(info) < 2:
+            continue
+        rule = names.rule(info[x][3], info[y][3], kinds[info[x][1]])
+        if rule is None:
+            continue
+        older, newer = sorted((x, y), key=lambda i: (info[i][2], str(i)))
+        out.append({"older": older, "newer": newer, "kind": info[x][1], "rule": rule})
+    return out
+
+
+def _touched_by_person(conn, record_id) -> bool:
+    """Запись создал, правил или проверял человек (условие д): любая ревизия или решение проверки не модели, смена
+    статуса не моделью, статус verified. Перенос в папку текст не меняет и не мешает."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+        "  WHERE r.atom_id = %(id)s AND (c.agent NOT LIKE 'model:%%' OR coalesce(r.reviewed_by, 'model:') "
+        "  NOT LIKE 'model:%%')) "
+        "OR EXISTS (SELECT 1 FROM status_log s WHERE s.record_id = %(id)s AND s.agent NOT LIKE 'model:%%') "
+        "OR EXISTS (SELECT 1 FROM atom a WHERE a.id = %(id)s AND a.status = 'verified')",
+        {"id": record_id}).fetchone()[0]
+
+
+def _numbers(payload: dict) -> set[str]:
+    texts = []
+    for field in TEXTS:
+        value = payload.get(field)
+        texts += [v for v in value.values() if isinstance(v, str)] if isinstance(value, dict) else []
+    return {n.replace(",", ".") for t in texts for n in _NUMBER.findall(t)}
+
+
+def contradiction(conn, a, b) -> str | None:
+    """Почему тексты пары, возможно, противоречат (условие з): contradicts, values, field, numbers; None — нет."""
+    if conn.execute("SELECT 1 FROM link WHERE rel = 'contradicts' AND retired_at IS NULL AND ((src_atom = %s AND "
+                    "dst_atom = %s) OR (src_atom = %s AND dst_atom = %s))", (a, b, b, a)).fetchone():
+        return "contradicts"
+    pa, pb = (conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (x,)).fetchone()[0] for x in (a, b))
+
+    def values(p):
+        out: dict[str, set] = {}
+        for v in (p.get("content") or {}).get("values") or []:
+            if isinstance(v, dict) and isinstance(v.get("property"), str):
+                out.setdefault(v["property"], set()).add(json.dumps({k: x for k, x in v.items() if k != "qualifiers"},
+                                                                    sort_keys=True, ensure_ascii=False))
+        return out
+    va, vb = values(pa), values(pb)
+    if any(va[p] != vb[p] for p in set(va) & set(vb)):
+        return "values"
+    if any(pa.get(f) is not None and pb.get(f) is not None and pa[f] != pb[f] for f in SINGLE):
+        return "field"
+    na, nb = _numbers(pa), _numbers(pb)
+    if na and nb and not (na <= nb or nb <= na):
+        return "numbers"
+    return None
+
+
+def auto_blocker(conn: psycopg.Connection, pair: dict) -> str | None:
+    """Почему пару нельзя объединить автоматически (план, решение 7, условия г–з); None — можно. Условия а–в
+    проверяет scan (настройка, сервер команды, кристалл, вид)."""
+    a, b = pair["older"], pair["newer"]
+    if pair["rule"] != "same_name":
+        return "rule"
+    if _touched_by_person(conn, a) or _touched_by_person(conn, b):
+        return "person"
+    if conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = ANY(%s::uuid[]) AND review_state = 'pending'",
+                    ([str(a), str(b)],)).fetchone():
+        return "pending"
+    if distinct(conn, a, b):
+        return "distinct"
+    if conn.execute("SELECT 1 FROM record_merge WHERE undone_at IS NOT NULL AND ((survivor = %s AND retired = %s) "
+                    "OR (survivor = %s AND retired = %s))", (a, b, b, a)).fetchone():
+        return "undone"
+    return contradiction(conn, a, b)
+
+
+def auto_setting(conn: psycopg.Connection) -> bool:
+    """«Каталист объединяет явные дубликаты» (условие а): настройка обслуживания; на сервере команды — никогда."""
+    from . import team
+    if team.initialised(conn):
+        return False
+    row = conn.execute("SELECT auto_merge FROM maintenance_state WHERE id = 1").fetchone()
+    return True if row is None else bool(row[0])
+
+
+def _open_item(conn, older, newer) -> bool:
+    return conn.execute("SELECT 1 FROM review_item WHERE reason = 'duplicate' AND state IN ('queued', 'claimed') "
+                        "AND ((record_id = %s AND details->>'pair' = %s) OR (record_id = %s AND details->>'pair' = %s))",
+                        (newer, f"atm:{older}", older, f"atm:{newer}")).fetchone() is not None
+
+
+def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None = None) -> dict:
+    """Обход (план, раздел 10): пары признаков 1–3; явные дубликаты объединяются (auto, по умолчанию — настройка),
+    остальные встают в очередь пунктами duplicate. Ответ: pairs, merged [{id, survivor, retired}], queued
+    [{id, record, pair, rule}], skipped (пара уже в очереди или запись занята)."""
+    from . import merges, records
+    records._require_autocommit(conn)
+    # явное auto=True (команда владельца) не обходит сервер команды; auto=None — настройка
+    auto = auto_setting(conn) if auto is None else (auto and not _team(conn))
+    found = pairs(conn)
+    out = {"pairs": len(found), "merged": [], "queued": [], "skipped": 0}
+    gone: set = set()
+    for pair in found:
+        older, newer = pair["older"], pair["newer"]
+        if older in gone or newer in gone:
+            continue
+        if auto and auto_blocker(conn, pair) is None:
+            try:
+                done = merges.merge(conn, older, newer, agent=agent, auto=True, rule="same_name")
+            except merges.MergeError:
+                out["skipped"] += 1
+                continue
+            gone.add(newer)
+            out["merged"].append({"id": done["id"], "survivor": done["survivor"], "retired": done["retired"]})
+            continue
+        if _open_item(conn, older, newer):
+            out["skipped"] += 1
+            continue
+        with conn.transaction():
+            records._ensure_agent(conn, agent)
+            records._lock(conn, "atom", newer)
+            item = queue_pair(conn, older, newer, pair["rule"], agent=agent)
+        if item is None:
+            out["skipped"] += 1
+        else:
+            out["queued"].append({"id": str(item["id"]), "record": f"atm:{newer}", "pair": f"atm:{older}",
+                                  "rule": pair["rule"]})
+    return out
+
+
+def _team(conn) -> bool:
+    from . import team
+    return team.initialised(conn)
