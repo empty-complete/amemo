@@ -122,7 +122,9 @@ e2e; `ui-review.yml`: снимки). Шаг «проверить» в каждо
 
 ### 4. Значения: Tailwind v4 и HeroUI
 
-- `src/styles/amorph.css`, подключён в `app.css` после `theme.css`: на `:root` — `--am-radius-{4…48,full}`,
+- `src/styles/amorph.css` подключают компоненты оболочки (`Shell.tsx`), а не `app.css`: первая загрузка CSS на
+  `main` — 42.74 из 43 КБ, а в шаге 1 оболочка есть только на странице-образце; в шаге 2 оболочка в корне — значения
+  приходят в первую загрузку вместе с ней, и бюджет CSS пересматривается в том же PR. На `:root` — `--am-radius-{4…48,full}`,
   `--am-space-*`, `--am-frame-thickness`, `--am-window-radius`, `--am-join-radius`, `--am-dur-*`, `--am-ease-*`,
   `--am-state-hover/press`; цветовые роли Material 3 — `--am-surface`, `--am-surface-container-{low,…,highest}`,
   `--am-on-surface(-variant)`, `--am-outline(-variant)`, `--am-primary`, `--am-on-primary`, `--am-error`,
@@ -130,10 +132,9 @@ e2e; `ui-review.yml`: снимки). Шаг «проверить» в каждо
   цвета ссылаются на нынешние (`--foreground`, `--accent`…), поэтому выбор основного цвета в «Оформлении» поменяет их
   вместе. Рамка — `--am-surface` (светлая: бумага `#faf9f6`, тёмная: `#1b1b1a`), окно содержимого —
   `--am-surface-container-low` (на шаг темнее в светлой, на шаг светлее в тёмной).
-- Tailwind: `@theme inline { --radius-am-16: var(--am-radius-16); --spacing-am-12: …; --ease-am-shape: …;
+- Tailwind: `src/styles/amorph-theme.css` (подключён в `app.css` после `theme.css`): `@theme inline { --radius-am-16: var(--am-radius-16); --spacing-am-12: …; --ease-am-shape: …;
   --color-am-surface: … }` — утилиты `rounded-am-16`, `p-am-12`, `ease-am-shape`, `bg-am-surface`. Префикс `am-` не
-  пересекается с умолчаниями Tailwind и темой HeroUI; `inline` не порождает своих переменных — CSS растёт только на
-  блок `:root` (≈0.6 КБ сжатого).
+  пересекается с умолчаниями Tailwind и темой HeroUI; `inline` не порождает своих переменных и, пока утилиты не используются, не добавляет в сборку ничего.
 - Длительности и кривые повторены в `src/ui/amorph/motion.ts` для JS; тест сверяет их с CSS.
 - **Сосуществование до шага 4.** Шаги 1–3 ничего старого не меняют: новые классы берут `--am-*`, старые — `--radius`,
   `--s-*`, `--dur-*`, `--surface…`. В шаге 4 HeroUI переводится на новые значения в `theme.css`: `--radius:
@@ -197,7 +198,9 @@ e2e; `ui-review.yml`: снимки). Шаг «проверить» в каждо
 Файлы:
 
 ```
-web/src/styles/amorph.css            значения (переменные и @theme inline); +1 строка @import в app.css
+web/src/styles/amorph.css            значения (переменные); подключает Shell.tsx
+web/src/styles/amorph-theme.css      @theme inline (утилиты am-*); +1 строка @import в app.css
+web/.size-limit.json                 свой бюджет у ленивого куска shell-demo
 web/src/ui/amorph/geometry.ts        shellShape, panelRect, contentRect, panelClip
 web/src/ui/amorph/geometry.test.ts
 web/src/ui/amorph/motion.ts          CURVES, DURATIONS, cubicBezier, PanelClock, opacityAt
@@ -222,8 +225,8 @@ web/tools/ui-review-shell.mjs        (+ шаг в .github/workflows/ui-review.ym
 - [ ] Тест (`motion.test.ts`, «durations and curves are the same in the CSS tokens and in the script») читает
       `src/styles/amorph.css` и ищет `--am-dur-<имя>: <мс>ms;` и `--am-ease-<имя>: cubic-bezier(…);` для каждого
       значения из `motion.ts` — падает, пока файла нет.
-- [ ] `web/src/styles/amorph.css` — как в решении 4 (полный текст — в коммите); в `app.css` после
-      `@import "./theme.css";` — `@import "./amorph.css";`.
+- [ ] `web/src/styles/amorph.css` и `amorph-theme.css` — как в решении 4 (полный текст — в коммите); в `app.css`
+      после `@import "./theme.css";` — `@import "./amorph-theme.css";`.
 - [ ] Коммит `feat(web): add the design values of the amorphous shell`.
 
 ### Task 1.2: расчёт контура

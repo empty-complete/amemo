@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 // Значения спецификации (2026-12-14-amemo-amorphous-shell-design.md, «Значения» и «Цвет») — в переменных CSS.
 const css = readFileSync(resolve(process.cwd(), "src/styles/amorph.css"), "utf8");
+const themeCss = readFileSync(resolve(process.cwd(), "src/styles/amorph-theme.css"), "utf8");
 const block = (selector: string) => {
   const at = css.indexOf(`${selector} {`);
   expect(at, `нет блока ${selector}`).toBeGreaterThanOrEqual(0);
@@ -65,7 +66,7 @@ test("surface roles exist in both themes; the content window is one step from th
 });
 
 test("Tailwind utilities map to the same values under the am- prefix only", () => {
-  const theme = css.slice(css.indexOf("@theme inline {"));
+  const theme = themeCss.slice(themeCss.indexOf("@theme inline {"));
   expect(theme).toContain("--radius-am-16: var(--am-radius-16);");
   expect(theme).toContain("--ease-am-shape: var(--am-ease-shape);");
   expect(theme).toContain("--color-am-surface: var(--am-surface);");
@@ -73,7 +74,10 @@ test("Tailwind utilities map to the same values under the am- prefix only", () =
   for (const m of theme.matchAll(/^\s+--([a-z]+)-([a-z0-9-]+):/gm)) expect(m[2]).toMatch(/^am-/);
 });
 
-test("the app stylesheet imports the values after the old theme", () => {
+test("the app stylesheet maps the utilities; the values come with the shell components", () => {
   const app = readFileSync(resolve(process.cwd(), "src/styles/app.css"), "utf8");
-  expect(app.indexOf('@import "./amorph.css";')).toBeGreaterThan(app.indexOf('@import "./theme.css";'));
+  expect(app.indexOf('@import "./amorph-theme.css";')).toBeGreaterThan(app.indexOf('@import "./theme.css";'));
+  expect(app).not.toContain('@import "./amorph.css";');
+  const shell = readFileSync(resolve(process.cwd(), "src/ui/amorph/Shell.tsx"), "utf8");
+  expect(shell).toContain('import "../../styles/amorph.css";');
 });

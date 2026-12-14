@@ -15,6 +15,7 @@ import {
 } from "react";
 import { NARROW_BELOW, ShellEngine } from "./engine";
 import type { Frame } from "./geometry";
+import "../../styles/amorph.css";
 import "./amorph.css";
 
 /** Части рамки в точках CSS: верхняя полоса, правая кромка, строка состояния, колонка. */
