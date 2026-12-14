@@ -30,13 +30,15 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const panel = page.getByRole("region", { name: "Катализ", exact: true });
   await panel.getByRole("button", { name: "Подключить модель" }).click();
   const settings = page.getByRole("dialog");
-  await settings.getByRole("button", { name: /Агент по умолчанию/ }).click();
-  await page.getByRole("option", { name: "ChatGPT" }).click();
-  await settings.getByRole("combobox", { name: "Модель" }).selectOption("gpt-5.5-codex");
-  await expect(bar).toContainText("ChatGPT");
+  await settings.getByRole("button", { name: /Провайдер/ }).click();
+  await page.getByRole("option", { name: "OpenAI" }).click();
+  const model = settings.getByRole("button", { name: /Модель/ });
+  await model.click();
+  await page.getByRole("option", { name: /GPT-5\.5 Codex/ }).click();
+  await expect(model).toContainText("gpt-5.5-codex");
+  await expect(bar).toContainText("OpenAI");
   await expect(bar).not.toContainText("Claude");
   // Escape must start inside the dialog, where a person's focus would be
-  const model = settings.getByRole("combobox", { name: "Модель" });
   await model.focus();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);

@@ -336,10 +336,11 @@ def test_owner_reads_providers_and_models_and_saves_a_listed_model(serve, tmp_pa
     assert c.get(V1 + "/chat/providers").status_code == 403
     assert c.get(V1 + "/session", headers=SAME).json()["owner"]
     states = {p["id"]: p["account"]["state"] for p in c.get(V1 + "/chat/providers").json()["providers"]}
-    assert states == {"claude": "missing", "chatgpt": "signed_in", "openai": "signed_out", "opencode": "missing"}
-    models = c.get(V1 + "/chat/providers/chatgpt/models").json()
-    assert models == {"provider": "chatgpt", "source": "cli",
-                      "models": [{"id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "exact": True}]}
+    assert states == {"claude": "missing", "openai": "signed_in", "opencode": "missing"}
+    models = c.get(V1 + "/chat/providers/openai/models").json()
+    assert models == {"provider": "openai", "client": "codex", "source": "cli", "stale": False, "checked": None,
+                      "models": [{"id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "exact": True, "aliases": [],
+                                  "efforts": [], "default_effort": None}]}
     assert c.get(V1 + "/chat/providers/antigravity/models").status_code == 404
     missing = c.get(V1 + "/chat/providers/claude/models")
     assert missing.status_code == 409 and missing.json()["code"] == "executor_missing"

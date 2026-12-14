@@ -26,24 +26,14 @@ export function chatHandlers() {
       login: "claude /login",
     },
     {
-      id: "chatgpt",
-      name: "ChatGPT",
+      id: "openai",
+      name: "OpenAI",
       client: "codex",
       installed: true,
       account: { state: "signed_in", label: null },
       accounts: [system()],
-      api_keys: false,
-      login: "codex login",
-    },
-    {
-      id: "openai",
-      name: "OpenAI API",
-      client: "codex-api",
-      installed: true,
-      account: { state: "signed_out", label: null },
-      accounts: [system()],
       api_keys: true,
-      login: null,
+      login: "codex login",
     },
     {
       id: "opencode",
@@ -60,20 +50,45 @@ export function chatHandlers() {
   const choose = (p: (typeof providers)[number], id: string) => {
     p.accounts = p.accounts.map((a) => ({ ...a, active: a.id === id }));
   };
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const entry = (
+    id: string,
+    label: string,
+    aliases: string[] = [],
+    default_effort: string | null = null,
+  ) => ({
+    id,
+    label,
+    exact: true,
+    aliases,
+    efforts: levels,
+    default_effort,
+  });
   const models: Record<string, components["schemas"]["ProviderModels"]> = {
     claude: {
       provider: "claude",
-      source: "aliases",
+      client: "claude-code",
+      source: "cli",
+      stale: false,
+      checked: null,
       models: [
-        { id: "opus", label: "Opus", exact: false },
-        { id: "sonnet", label: "Sonnet", exact: false },
-        { id: "haiku", label: "Haiku", exact: false },
+        entry("claude-opus-5-5", "Opus 5.5", ["default", "opus"]),
+        entry("claude-fable-5-2", "Fable 5.2", ["fable"]),
+        entry("claude-sonnet-5-5", "Sonnet 5.5", ["sonnet"]),
+        entry("claude-haiku-5-5", "Haiku 5.5", ["haiku"]),
+        { ...entry("claude-haiku-4-5-20251001", "Haiku 4.5"), efforts: [] },
       ],
     },
-    chatgpt: {
-      provider: "chatgpt",
+    openai: {
+      provider: "openai",
+      client: "codex",
       source: "cli",
-      models: [{ id: "gpt-5.5-codex", label: "GPT-5.5 Codex", exact: true }],
+      stale: false,
+      checked: null,
+      models: [
+        entry("gpt-6.2-sol", "GPT-6.2-Sol", [], "low"),
+        entry("gpt-5.5-codex", "GPT-5.5 Codex", [], "medium"),
+      ],
     },
   };
   const state: Agents = {
@@ -86,6 +101,7 @@ export function chatHandlers() {
       connected: false,
       client: "",
       model: "",
+      effort: null,
       source: "settings",
       available: false,
       reason: "agent_not_connected",
@@ -156,14 +172,19 @@ export function chatHandlers() {
           );
     }),
     http.put("/api/v1/chat/agents", async ({ request }) => {
-      const body = (await request.json()) as { slot: Slot; profile: string | null; process_new?: boolean };
+      const body = (await request.json()) as {
+        slot: Slot;
+        profile: string | null;
+        effort?: string | null;
+        process_new?: boolean;
+      };
       const [client, model] = (body.profile ?? "").split(":");
       const agent = state.agents.find((a) => a.slot === body.slot);
-      const exact = client === "claude-code" && model && !model.includes("-") ? `claude-${model}-5-5` : model;
       if (agent)
         Object.assign(agent, {
           client,
-          model: exact ?? "",
+          model: model ?? "",
+          effort: body.effort ?? null,
           available: !!client,
           connected: !!client,
           reason: client ? null : "agent_not_connected",
