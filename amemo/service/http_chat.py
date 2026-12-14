@@ -222,6 +222,6 @@ ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers/{provider}/login", provider_login, methods=["POST"]),
           Route(API + "/chat/conversations/{slot}", conversation, methods=["GET", "POST"]),
           Route(API + "/chat/threads/{slot}", thread_list, methods=["GET"]),
-          Route(API + "/chat/threads/{slot}/{thread_id:uuid}", thread_item, methods=["PATCH", "DELETE"]),
+          Route(API + "/chat/threads/{slot}/{thread_id}", thread_item, methods=["PATCH", "DELETE"]),
           Route(API + "/chat/starters", starters, methods=["GET"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

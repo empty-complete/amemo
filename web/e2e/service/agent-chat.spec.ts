@@ -111,8 +111,12 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   const chats = panel.getByRole("list", { name: "Чаты" });
   await expect(chats.getByRole("listitem")).toHaveCount(3);
   const first = chats.getByRole("listitem").filter({ hasText: "Где мой камертон?" });
+  await first.hover();
   await first.getByRole("button", { name: "Удалить" }).click();
-  await chats.getByRole("group", { name: "Удалить этот чат?" }).getByRole("button", { name: "Удалить" }).click();
+  await chats
+    .getByRole("group", { name: "Удалить этот чат?" })
+    .getByRole("button", { name: "Удалить" })
+    .click();
   await expect(chats.getByRole("listitem")).toHaveCount(2);
   await panel.getByRole("button", { name: "Новый чат" }).click();
   await expect(panel).not.toContainText("Где мой камертон?");

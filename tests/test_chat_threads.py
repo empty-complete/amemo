@@ -1,5 +1,6 @@
 """Чаты с Каталистом: отдельные разговоры с границами, перенос прежней переписки миграцией 0038, первые вопросы по
 состоянию кристалла, блок следующих вопросов из того же ответа модели и имя на языке интерфейса."""
+import hashlib
 import json
 import os
 import uuid
@@ -113,7 +114,9 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
 
 
 def test_rename_and_delete_over_http(connected, pg):
-    turn = ask(pg, "Привет")
+    agent = connected.get(V1 + "/session").json()["agent"]
+    login = hashlib.sha256(f"agent:{agent}".encode()).hexdigest()       # как http_chat._login в локальной службе
+    turn = ask(pg, "Привет", login=login)
     url = f"{THREADS}/{turn['thread']}"
     assert connected.patch(url, json={"title": "  Насосы  "}).json()["title"] == "Насосы"
     assert connected.patch(url, json={"title": " "}).status_code == 400
@@ -125,6 +128,7 @@ def test_rename_and_delete_over_http(connected, pg):
     assert connected.delete(url).json()["code"] == "no_thread"
     assert pg.execute("SELECT count(*) FROM agent_chat_turn").fetchone()[0] == 0
     assert connected.get(SLOT, params={"profile": PROFILE, "thread": "x"}).status_code == 400
+    assert connected.delete(THREADS + "/x").status_code == 400
 
 
 def test_chats_are_bounded_in_number_length_and_age(connected, pg, monkeypatch):
