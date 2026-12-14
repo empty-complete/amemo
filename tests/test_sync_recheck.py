@@ -79,3 +79,37 @@ def test_issue_messages_carry_no_ids_of_other_crystals(two):
     assert str(hidden) not in text
     assert f"atm:{mine}" in report["issues"][0]["message"]
     assert report["issues"][0]["details"]["candidates"] == []
+
+
+# --- N5: запись, зафиксированная во время amemo team init, попадает в журнал ---
+
+def _dsn(conn) -> str:
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+    params = conninfo_to_dict(conn.info.dsn)
+    params["password"] = conn.info.password
+    return make_conninfo(**params)
+
+
+def test_a_record_committed_while_team_init_runs_is_logged(pg2, monkeypatch):
+    import psycopg
+
+    from amemo import db, team
+    from amemo.ids import uuid7
+    db.prepare(pg2)
+    writer = psycopg.connect(_dsn(pg2))                    # своя транзакция, ещё не зафиксирована
+    atom = uuid7()
+    writer.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at) "
+                   "VALUES (%s, 'document', 'draft', now(), now())", (atom,))
+    original = team._invite
+
+    def commit_meanwhile(*args, **kw):
+        writer.commit()                                     # писатель фиксируется, пока init ещё идёт
+        return original(*args, **kw)
+
+    monkeypatch.setattr(team, "_invite", commit_meanwhile)
+    try:
+        team.init(pg2)
+    finally:
+        writer.close()
+    logged = pg2.execute("SELECT count(*) FROM sync_log WHERE kind = 'atom' AND ref = %s", (atom,)).fetchone()[0]
+    assert logged >= 1
