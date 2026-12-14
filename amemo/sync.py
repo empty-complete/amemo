@@ -1284,15 +1284,27 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     """Отправить снова ревизии, которые сервер потерял: тело последней такой ревизии записи — правкой на сервер от
     его текущей ревизии (она станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не
     удаляется) и перестаёт числиться потерянной."""
-    remote = get(conn, name)
     transport = transport or transport_for(conn, name)
-    sent = []
-    headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+    # сначала получить: ревизии, которые сервер ещё не успел подтвердить после переподключения, — не потеряны
+    pull(conn, name, transport)
+    remote = get(conn, name)
+    sent, skipped = [], []
     for atom_id, rev_id in lost_revisions(conn, remote):
-        payload, n = conn.execute("SELECT payload, n FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()
+        payload, n, author = conn.execute(
+            "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+            "WHERE r.id = %s", (rev_id,)).fetchone()
         base = conn.execute(
             "SELECT max(r.n) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
             "WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
+        if base is None:
+            # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
+            # а сказать (текст остаётся здесь)
+            skipped.append(f"atm:{atom_id}")
+            continue
+        # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
+        # человека — без заголовка (человек на сервере — владелец токена)
+        sender = author if isinstance(author, str) and author.startswith("model:") else agent
+        headers = {} if sender.startswith("person:") else {"X-Amemo-Agent": sender}
         # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
         # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
         unit = {"id": str(uuid7()), "records": [{"id": str(atom_id), "revision": str(rev_id), "n": n,
@@ -1308,7 +1320,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
                                    "payload": payload}],
                     "reason": f"sent again after the server lost revision {rev_id}"}
-            forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, transport=transport)
+            forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
             # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
             # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная
             # ревизия сервера с этим номером применяется: столкновение заканчивается, текст — на сервере
@@ -1316,7 +1328,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             _drop_if_held(conn, remote, atom_id, rev_id)
         sent.append(f"atm:{atom_id}")
     pull(conn, name, transport)
-    return {"name": name, "resent": sent}
+    return {"name": name, "resent": sent, "skipped": skipped}
 
 
 def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:

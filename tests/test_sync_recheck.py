@@ -675,3 +675,57 @@ def test_a_lost_revision_after_the_server_moved_on_ends_as_a_divergence(two):
     summary = sync.summary(a.conn, a.crystal)
     assert summary["parked"] == 0 and summary["lost"] == 0 and summary["diverged"] == 1
     assert sync.get(a.conn, "team").state == "in_sync"
+
+
+# --- resend-lost: от автора ревизии, после получения, без остановки на записи без подтверждённой ревизии ---
+
+def test_resend_lost_sends_a_model_text_as_the_model(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Человек")))
+    a.exchange()
+    _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    agent = server.execute("SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                           "WHERE r.atom_id = %s AND r.payload->'label'->>'ru' = 'Текст модели'",
+                           (record_id,)).fetchone()[0]
+    assert agent == "model:claude"
+
+
+def test_resend_lost_pulls_first_and_resends_nothing_the_server_has(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Есть на сервере")))
+    a.exchange()
+    a.conn.execute("UPDATE sync_known SET confirmed = false WHERE kind = 'revision'")   # как после переподключения
+    a.conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL")
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert done["resent"] == []
+    assert server.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0] == 1
+    assert server.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND reason = 'divergence'",
+                          (record_id,)).fetchone()[0] == 0
+
+
+def test_resend_lost_skips_a_record_without_a_confirmed_revision_and_goes_on(two):
+    a, server = two["a"], two["server"]
+    bare = rid(a.write(doc("Без подтверждённой ревизии")))
+    other = rid(a.write(doc("Другая")))
+    a.exchange()
+    a.conn.execute("DELETE FROM sync_known WHERE kind = 'revision' AND ref IN (SELECT id FROM atom_revision "
+                   "WHERE atom_id = %s)", (bare,))
+    _lost_revision(a, other, "Потеряна")
+    transport = a.transport
+    real = transport.request
+
+    def no_pull(method, path, **kw):                         # полный обмен не подтвердит ревизию bare снова
+        if path.endswith("/sync/changes"):
+            remote = sync.get(a.conn, "team")
+            return sync.Answer(200, json.dumps({"format": "amem.sync/1", "base": str(remote.base),
+                                                "crystal": str(remote.crystal), "after": remote.cursor,
+                                                "next": remote.cursor, "mark": str(remote.cursor_mark),
+                                                "more": False, "documents": []}).encode())
+        return real(method, path, **kw)
+
+    transport.request = no_pull
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=transport)
+    transport.request = real
+    assert done["skipped"] == [f"atm:{bare}"] and done["resent"] == [f"atm:{other}"]
+    assert server.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (other,)).fetchone()[0] == 2
