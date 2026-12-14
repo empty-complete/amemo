@@ -36,12 +36,7 @@ const t = (key) => {
 
 mkdirSync(out, { recursive: true });
 // Playwright прячет полосы прокрутки в безголовом Chromium; здесь они нужны — их видимость и сдвиг меряем
-// без видеокарты WebGL2 даёт только программный SwiftShader; новые Chromium включают его лишь по флагу —
-// иначе полный вид кристалла Каталиста (сцена 39) снимался бы откатом
-const browser = await chromium.launch({
-  ignoreDefaultArgs: ["--hide-scrollbars"],
-  args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-});
+const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 const api = await browser.newContext();
 const find = async (q) => {
   const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
@@ -1172,52 +1167,80 @@ const scenes = {
   // 39. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
   // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
   // блока); затем живой полный вид с замером времени кадра (crystal.json)
-  async "39-crystal"(page) {
-    const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
-    const views = {};
-    for (const state of states) {
-      await open(page, `/ui/lab/crystal?state=${state}&t=0.6`, 300);
-      const spot = page.getByTestId("crystal-spot");
-      await spot.waitFor();
-      const first = spot.locator(".cr").first();
-      if ((await first.getAttribute("data-view")) === "full")
-        await first
-          .locator("canvas")
-          .waitFor({ timeout: 5000 })
-          .catch(() => {});
-      await page.waitForTimeout(300);
-      views[state] = await first.getAttribute("data-view");
-      if (state === "idle") {
-        // сетка выше окна: на время снимка окно вытягивается, чтобы все восемь строк были в 100 %
-        const size = page.viewportSize();
-        await page.setViewportSize({ width: size.width, height: 2100 });
-        await page.waitForTimeout(300);
-        await page
-          .getByTestId("crystal-grid")
-          .screenshot({ path: join(out, `39-crystal-grid-${theme}-${viewportName}.png`) });
-        await page.setViewportSize(size);
-        console.log("39-crystal-grid");
-      }
-      await spot.screenshot({ path: join(out, `39-crystal-spot-${state}-${theme}-${viewportName}.png`) });
-      console.log(`39-crystal-spot-${state}`);
-    }
-    await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
-    const stats = await page
-      .waitForFunction(() => window.__crystalStats, null, { timeout: 15_000 })
-      .then((h) => h.jsonValue())
-      .catch(() => null);
-    const gpu = await page.evaluate(() => {
-      const gl = document.createElement("canvas").getContext("webgl2");
-      if (!gl) return null;
-      const info = gl.getExtension("WEBGL_debug_renderer_info");
-      return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  async "39-crystal"(shared) {
+    // без видеокарты WebGL2 даёт только программный SwiftShader; новые Chromium включают его лишь по флагу —
+    // иначе полный вид снимался бы откатом. Свой браузер только для этой сцены: остальные сцены — без WebGL,
+    // как и раньше
+    const gpuBrowser = await chromium.launch({
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
     });
-    writeFileSync(
-      join(out, "crystal.json"),
-      `${JSON.stringify({ theme, viewport: viewportName, views, gpu, frame: stats }, null, 2)}\n`,
-    );
+    const ctx = await gpuBrowser.newContext({ ...device, colorScheme: theme, locale: "ru-RU" });
+    await ctx.addInitScript((th) => {
+      try {
+        localStorage.setItem("amemo.locale", "ru");
+        localStorage.setItem("amemo.theme", th);
+      } catch {
+        // без хранилища тема и язык — по умолчанию
+      }
+    }, theme);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(TIMEOUT);
+    void shared;
+    try {
+      await crystalScene(page);
+    } finally {
+      await gpuBrowser.close();
+    }
   },
 };
+
+/** Сцена 39 в своём браузере с WebGL2 (см. выше). */
+async function crystalScene(page) {
+  const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
+  const views = {};
+  for (const state of states) {
+    await open(page, `/ui/lab/crystal?state=${state}&t=0.6`, 300);
+    const spot = page.getByTestId("crystal-spot");
+    await spot.waitFor();
+    const first = spot.locator(".cr").first();
+    if ((await first.getAttribute("data-view")) === "full")
+      await first
+        .locator("canvas")
+        .waitFor({ timeout: 5000 })
+        .catch(() => {});
+    await page.waitForTimeout(300);
+    views[state] = await first.getAttribute("data-view");
+    if (state === "idle") {
+      // сетка выше окна: на время снимка окно вытягивается, чтобы все восемь строк были в 100 %
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: size.width, height: 2100 });
+      await page.waitForTimeout(300);
+      await page
+        .getByTestId("crystal-grid")
+        .screenshot({ path: join(out, `39-crystal-grid-${theme}-${viewportName}.png`) });
+      await page.setViewportSize(size);
+      console.log("39-crystal-grid");
+    }
+    await spot.screenshot({ path: join(out, `39-crystal-spot-${state}-${theme}-${viewportName}.png`) });
+    console.log(`39-crystal-spot-${state}`);
+  }
+  await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
+  const stats = await page
+    .waitForFunction(() => window.__crystalStats, null, { timeout: 15_000 })
+    .then((h) => h.jsonValue())
+    .catch(() => null);
+  const gpu = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return null;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  });
+  writeFileSync(
+    join(out, "crystal.json"),
+    `${JSON.stringify({ theme, viewport: viewportName, views, gpu, frame: stats }, null, 2)}\n`,
+  );
+}
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };
 
