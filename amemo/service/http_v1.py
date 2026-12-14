@@ -503,6 +503,42 @@ async def revert_changeset(request: Request) -> JSONResponse:
         conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"))))
 
 
+# --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
+
+def duplicate_candidates(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.duplicates_candidates(
+            conn, kind=_q(request, "kind"), label=_q(request, "label"),
+            aliases=request.query_params.getlist("alias") or None, crystal=_q(request, "crystal"),
+            exclude=_q(request, "exclude"), lang=_q(request, "lang")))
+
+
+def merge_preview(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.merge_preview(conn, _q(request, "survivor"), _q(request, "retired")))
+
+
+async def merge_records(request: Request) -> JSONResponse:
+    body = await _body(request)
+    done = await _call(request, lambda conn: api.merge_records(
+        conn, survivor=body.get("survivor"), retired=body.get("retired"), text=body.get("text"),
+        review_item=body.get("review_item"), agent=request.state.agent, store=request.app.state.store))
+    return JSONResponse(done, status_code=201)
+
+
+async def undo_merge(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.merge_undo(
+        conn, request.path_params["id"], agent=request.state.agent)))
+
+
+async def mark_distinct(request: Request) -> JSONResponse:
+    body = await _body(request)
+    done = await _call(request, lambda conn: api.mark_distinct(
+        conn, a=body.get("a"), b=body.get("b"), reason=body.get("reason"), review_item=body.get("review_item"),
+        agent=request.state.agent, store=request.app.state.store))
+    return JSONResponse(done, status_code=201)
+
+
 async def enqueue_review(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.review_enqueue(
@@ -1067,6 +1103,11 @@ ROUTES = [
     Route(f"{API}/review/items/{{id}}/resolve", resolve_review_item, methods=["POST"]),
     Route(f"{API}/review/enqueue", enqueue_review, methods=["POST"]),
     Route(f"{API}/changesets/{{id}}/revert", revert_changeset, methods=["POST"]),
+    Route(f"{API}/duplicates/candidates", duplicate_candidates, methods=["GET"]),
+    Route(f"{API}/duplicates/distinct", mark_distinct, methods=["POST"]),
+    Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
+    Route(f"{API}/merges", merge_records, methods=["POST"]),
+    Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),
     Route(f"{API}/tasks", list_tasks, methods=["GET"]),
     Route(f"{API}/tasks", create_task, methods=["POST"]),

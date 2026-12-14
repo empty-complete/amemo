@@ -863,6 +863,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/duplicates/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live records of the same kind and crystal with the same name (same name, a name equal to another name, for people one surname with compatible initials) — the hint under the capture field. A kind that names nothing — no items. Pairs marked different are not offered */
+        get: operations["duplicateCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/duplicates/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected team crystal — decided on the team server */
+        post: operations["markDistinct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/merges/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The proposed merged text of two records (the survivor's body plus names and texts of the other it lacks), what is the same and what differs. Writes nothing */
+        get: operations["mergePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/merges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected team crystal — merged on the team server */
+        post: operations["mergeRecords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/merges/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed */
+        post: operations["undoMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/enqueue": {
         parameters: {
             query?: never;
@@ -3046,6 +3131,22 @@ export interface components {
             /** @description Fields that differ */
             differs: string[];
             proposal?: components["schemas"]["MergeProposal"] | null;
+        };
+        MergeResult: {
+            /** @description Merge id: POST /merges/{id}/undo */
+            id: string;
+            changeset_id: string;
+            survivor: string;
+            retired: string;
+            /** @description The survivor's current revision after the merge */
+            revision: number;
+            auto: boolean;
+            moved: {
+                from: string;
+                to: string | null;
+                /** @enum {string} */
+                how: "moved" | "collapsed" | "dropped";
+            }[];
         };
         MergeProposal: {
             /** @description The record that stays (by default the older one) */
@@ -5727,6 +5828,182 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    duplicateCandidates: {
+        parameters: {
+            query: {
+                kind: string;
+                label: string;
+                alias?: string[];
+                crystal?: string;
+                /** @description The record being edited: not offered, and its pairs marked different are skipped */
+                exclude?: string;
+                lang?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            ref: string;
+                            label: string | null;
+                            kind: string;
+                            /** @enum {string} */
+                            rule: "same_name" | "other_name" | "initials";
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    markDistinct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    a: string;
+                    b: string;
+                    /** @description How they differ; without it — «marked different in review» */
+                    reason?: string;
+                    /**
+                     * Format: uuid
+                     * @description The duplicate item this decides: it is closed
+                     */
+                    review_item?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Remembered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        a: string;
+                        b: string;
+                        reason: string;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergePreview: {
+        parameters: {
+            query: {
+                survivor: string;
+                retired: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergeRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The record that stays */
+                    survivor: string;
+                    /** @description The record that becomes superseded */
+                    retired: string;
+                    /** @description The person's merged text over the proposal: label, aliases, summary_plain, body */
+                    text?: {
+                        label?: Record<string, never>;
+                        aliases?: string[];
+                        summary_plain?: Record<string, never> | null;
+                        body?: Record<string, never> | null;
+                    };
+                    /**
+                     * Format: uuid
+                     * @description The duplicate item this decides: it is closed
+                     */
+                    review_item?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Merged */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeResult"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changeset_id: string;
+                        survivor: string;
+                        retired: string;
+                        /** @description Links of the other record written again */
+                        links: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

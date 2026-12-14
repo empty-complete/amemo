@@ -1073,6 +1073,144 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /duplicates/candidates:
+    get:
+      tags: [read]
+      operationId: duplicateCandidates
+      summary: "Live records of the same kind and crystal with the same name (same name, a name equal to another name, for people one surname with compatible initials) — the hint under the capture field. A kind that names nothing — no items. Pairs marked different are not offered"
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string } }
+        - { name: label, in: query, required: true, schema: { type: string } }
+        - { name: alias, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: exclude, in: query, schema: { type: string }, description: "The record being edited: not offered, and its pairs marked different are skipped" }
+        - { name: lang, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [ref, label, kind, rule]
+                      properties:
+                        ref: { type: string }
+                        label: { type: [string, "null"] }
+                        kind: { type: string }
+                        rule: { type: string, enum: [same_name, other_name, initials] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /duplicates/distinct:
+    post:
+      tags: [write]
+      operationId: markDistinct
+      summary: "«These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected team crystal — decided on the team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [a, b]
+              properties:
+                a: { type: string }
+                b: { type: string }
+                reason: { type: string, description: "How they differ; without it — «marked different in review»" }
+                review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+      responses:
+        "201":
+          description: Remembered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [a, b, reason]
+                properties:
+                  a: { type: string }
+                  b: { type: string }
+                  reason: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /merges/preview:
+    get:
+      tags: [read]
+      operationId: mergePreview
+      summary: "The proposed merged text of two records (the survivor's body plus names and texts of the other it lacks), what is the same and what differs. Writes nothing"
+      parameters:
+        - { name: survivor, in: query, required: true, schema: { type: string } }
+        - { name: retired, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeProposal" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /merges:
+    post:
+      tags: [write]
+      operationId: mergeRecords
+      summary: "Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected team crystal — merged on the team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [survivor, retired]
+              properties:
+                survivor: { type: string, description: "The record that stays" }
+                retired: { type: string, description: "The record that becomes superseded" }
+                text:
+                  type: object
+                  description: "The person's merged text over the proposal: label, aliases, summary_plain, body"
+                  properties:
+                    label: { type: object }
+                    aliases: { type: array, items: { type: string } }
+                    summary_plain: { type: [object, "null"] }
+                    body: { type: [object, "null"] }
+                review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+      responses:
+        "201":
+          description: Merged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeResult" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /merges/{id}/undo:
+    post:
+      tags: [write]
+      operationId: undoMerge
+      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Undone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changeset_id, survivor, retired, links]
+                properties:
+                  changeset_id: { type: string }
+                  survivor: { type: string }
+                  retired: { type: string }
+                  links: { type: integer, description: "Links of the other record written again" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /review/enqueue:
     post:
       tags: [review]
@@ -3276,6 +3414,26 @@ components:
         same: { type: array, items: { type: string }, description: "Fields equal in both records" }
         differs: { type: array, items: { type: string }, description: "Fields that differ" }
         proposal: { oneOf: [{ $ref: "#/components/schemas/MergeProposal" }, { type: "null" }] }
+
+    MergeResult:
+      type: object
+      required: [id, changeset_id, survivor, retired, revision, moved, auto]
+      properties:
+        id: { type: string, description: "Merge id: POST /merges/{id}/undo" }
+        changeset_id: { type: string }
+        survivor: { type: string }
+        retired: { type: string }
+        revision: { type: integer, description: "The survivor's current revision after the merge" }
+        auto: { type: boolean }
+        moved:
+          type: array
+          items:
+            type: object
+            required: [from, to, how]
+            properties:
+              from: { type: string }
+              to: { type: [string, "null"] }
+              how: { type: string, enum: [moved, collapsed, dropped] }
 
     MergeProposal:
       type: object

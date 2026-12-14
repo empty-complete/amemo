@@ -1512,15 +1512,37 @@ def merge_preview(conn: psycopg.Connection, survivor, retired) -> dict:
     return merges.proposal(conn, _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired")))
 
 
-def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str) -> dict:
+def _team_copy_remote(conn: psycopg.Connection, ref: str):
+    """Подключение командного кристалла, копии которого принадлежит запись ref (или None): её меняет только сервер."""
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return None
+    from . import sync
+    _, record_id = records.resolve(conn, ref)
+    row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (record_id,)).fetchone()
+    return sync.by_crystal(conn, row[0]) if row else None
+
+
+def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str,
+                  store=None) -> dict:
     """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
-    текст (text — правка человека: label, aliases, summary_plain, body)."""
+    текст (text — правка человека: label, aliases, summary_plain, body). Записи подключённого командного кристалла
+    объединяет сервер команды (нужна связь); копия догоняет сразу."""
     _merge_person(agent, "merges records")
     if text is not None and not isinstance(text, dict):
         raise BadRequest("text: an object {label, aliases, summary_plain, body} is required")
+    survivor, retired = _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired"))
+    if not survivor or not retired:
+        raise BadRequest("survivor and retired are required")
+    remote = _team_copy_remote(conn, survivor)
+    if remote is not None:
+        from . import sync
+        body = {"survivor": survivor, "retired": retired, **({"text": text} if text is not None else {}),
+                **({"review_item": str(review_item)} if review_item is not None else {})}
+        result = sync.forward(conn, remote, "POST", "/api/v1/merges", body, agent=agent)
+        _catch_up(conn, remote, store)
+        return result
     item = _item_id(review_item) if review_item is not None else None
-    return merges.merge(conn, _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired")), agent=agent,
-                        text=text, review_item=item)
+    return merges.merge(conn, survivor, retired, agent=agent, text=text, review_item=item)
 
 
 def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
@@ -1529,9 +1551,18 @@ def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
     return merges.undo(conn, _str(merge_id, "id"), agent=agent)
 
 
-def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str) -> dict:
-    """«Это разные» (человек): пара больше не предлагается."""
+def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str, store=None) -> dict:
+    """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
+    сервер команды."""
     _merge_person(agent, "marks records different")
+    remote = _team_copy_remote(conn, _atm(_str(a, "a")) or "")
+    if remote is not None:
+        from . import sync
+        body = {"a": a, "b": b, **({"reason": reason} if reason is not None else {}),
+                **({"review_item": str(review_item)} if review_item is not None else {})}
+        result = sync.forward(conn, remote, "POST", "/api/v1/duplicates/distinct", body, agent=agent)
+        _catch_up(conn, remote, store)
+        return result
     item = _item_id(review_item) if review_item is not None else None
     x = records.resolve(conn, _atm(_str(a, "a")))[1]
     y = records.resolve(conn, _atm(_str(b, "b")))[1]

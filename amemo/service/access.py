@@ -49,7 +49,7 @@ HOOK = "the plugin hook reads files on the machine of the service: on a team ser
 class Rule:
     role: int
     person: bool = False            # только сам человек, без X-Amemo-Agent
-    scope: str | None = None        # own_changeset
+    scope: str | None = None        # own_changeset, own_merge
     why: str | None = None          # у OFF — почему выключено
 
 
@@ -95,6 +95,12 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
+    # дубликаты (спецификация 2026-12-15-amemo-duplicates-design): видеть похожие и предложенный текст — читателю;
+    # объединить и «это разные» — участнику-человеку («писать записи», «проверять черновики»); отменить объединение —
+    # как отменить пакет: участник — своё, администратор — любое. Каталист на сервере выключен: сам не объединяет
+    ("GET", f"{V}/duplicates/candidates"): R, ("GET", f"{V}/merges/preview"): R,
+    ("POST", f"{V}/merges"): _r(MEMBER, person=True), ("POST", f"{V}/duplicates/distinct"): _r(MEMBER, person=True),
+    ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
@@ -248,6 +254,21 @@ def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | No
     row = conn.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()
     if row is None or row[0] != principal.person:
         return Refusal(403, "forbidden", "a member reverts only their own batches; an administrator reverts any")
+    return None
+
+
+def own_merge(conn, principal: team.Principal, merge_id) -> Refusal | None:
+    """Отмена объединения: администратор — любое, участник — своё (объединил он сам). Чужое и несуществующее
+    участнику — один и тот же 403."""
+    if principal.role == "admin":
+        return None
+    try:
+        mid = uuid.UUID(str(merge_id))
+    except ValueError:
+        return None                                   # неверный id разберёт обработчик (400)
+    row = conn.execute("SELECT agent FROM record_merge WHERE id = %s", (mid,)).fetchone()
+    if row is None or row[0] != principal.agent:
+        return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
     return None
 
 
