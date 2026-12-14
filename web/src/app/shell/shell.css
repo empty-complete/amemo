@@ -525,6 +525,10 @@ kbd {
   margin: 0;
   font-size: var(--t-section);
 }
+/* кнопки окна входа — по своей ширине, как «Войти»: ссылка «Открыть кристалл» не растягивается на всю строку */
+.signin__box > .pillbtn {
+  justify-self: start;
+}
 
 /* выбор заметок в дереве (Ctrl, Shift), как в Obsidian */
 .sidebar li[data-picked] > .frec {

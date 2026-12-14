@@ -564,7 +564,7 @@ function PreviewStep({
         </span>
       </form>
       {error && (
-        <p id="migr-name-error" className="cryrow__error" role="alert">
+        <p id="migr-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
           {error}
         </p>
       )}
@@ -574,6 +574,10 @@ function PreviewStep({
     </div>
   );
 }
+
+// The name field is the last thing in the preview step: a refusal under it would stay below the fold of the
+// settings window, so the error is brought into view when it appears (a stable ref: not on every keystroke).
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
 
 function RunStep({
   id,
