@@ -182,6 +182,15 @@ const paths = {
     </>
   ),
   zip: <path d="M4 2h5l3 3v9H4ZM7 4.5h1.6M7 7h1.6M7 9.5h1.6" />,
+  help: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="M6.3 6.4a1.75 1.75 0 1 1 2.4 1.6c-.45.2-.7.55-.7 1v.3M8 11.3v.1" />
+    </>
+  ),
+  compose: <path d="M13 9.2V13H3V3h3.8M10.6 2.6l2.8 2.8L8 10.8l-3.1.3.3-3.1Z" />,
+  trash: <path d="M3 4.5h10M6.4 4.5V3h3.2v1.5M4.4 4.5l.6 8.5h6l.6-8.5" />,
+  back: <path d="M10 3.8 5.8 8l4.2 4.2" />,
 } as const;
 
 export type IconName = keyof typeof paths;
