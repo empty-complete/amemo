@@ -6,8 +6,11 @@ import type { components } from "../../api/schema";
 
 export type Provider = components["schemas"]["AgentProvider"];
 export type ProviderModels = components["schemas"]["ProviderModels"];
+export type Model = ProviderModels["models"][number];
 export const PROVIDERS_KEY = ["chat-providers"] as const;
-const modelsKey = (provider: string) => ["chat-models", provider] as const;
+// у OpenAI список зависит от активного аккаунта (вход Codex или ключ API), поэтому в ключе есть клиент
+const modelsKey = (provider: string, client?: string) =>
+  (client ? ["chat-models", provider, client] : ["chat-models", provider]) as readonly string[];
 
 /** Провайдер готов отдать модели: установлен и вход выполнен (или задан ключ). */
 export const ready = (p: Provider | undefined) =>
@@ -27,7 +30,7 @@ export function useProviders(enabled: boolean) {
 
 export function useModels(provider: Provider | undefined) {
   return useQuery({
-    queryKey: modelsKey(provider?.id ?? ""),
+    queryKey: modelsKey(provider?.id ?? "", provider?.client ?? ""),
     enabled: !!provider && usable(provider),
     staleTime: 600_000,
     retry: false,
@@ -44,12 +47,12 @@ export function useModels(provider: Provider | undefined) {
 export function useRefresh() {
   const qc = useQueryClient();
   return {
-    models: async (provider: string) =>
+    models: async (provider: Provider) =>
       qc.setQueryData(
-        modelsKey(provider),
+        modelsKey(provider.id, provider.client),
         data(
           await api.GET("/chat/providers/{provider}/models", {
-            params: { path: { provider }, query: { refresh: true } },
+            params: { path: { provider: provider.id }, query: { refresh: true } },
           }),
         ),
       ),

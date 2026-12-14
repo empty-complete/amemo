@@ -1,7 +1,7 @@
-// Подключение Хранителя по образцу настроек Orca: вверху одна строка «Катализ» — провайдер и модель из его списка,
-// ниже карточки провайдеров с учётными записями. Выбор сохраняется сразу. Вторая модель — только при «Проверять
-// другой моделью». Если служба не смогла запустить выбранную модель, выбор остаётся в поле, рядом — причина, ответ
-// программы и «Повторить».
+// «Настройки → Катализ» по образцу настроек Orca. Вверху «Агент и модель»: провайдер, модель с точной версией и
+// усилие. Ниже «Проверка»: переключатель второй модели и, если он включён, её провайдер, модель и усилие. Затем
+// провайдеры с аккаунтами (ProviderCard). Выбор сохраняется сразу. Если служба не смогла запустить модель, выбор
+// остаётся в поле, рядом — причина, ответ программы и «Повторить».
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -16,19 +16,23 @@ import {
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
-import { InfoTip } from "../../ui/InfoTip";
+import { formatDate } from "../../ui/format";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { type Agent, type Connections, useConnections } from "../chat/api";
 import { MAINTENANCE_KEY, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
-import { type Provider, providerOf, usable, useModels, useProviders, useRefresh } from "./api";
+import { type Model, type Provider, providerOf, usable, useModels, useProviders, useRefresh } from "./api";
 import { ProviderCard } from "./ProviderCard";
 
 const NONE = "none";
+const DEFAULT = "default";
 
-/** Выбор агента со значками провайдеров: значок перед именем и в поле, и в списке. */
-function AgentPicker({
+type Save = { profile: string | null; effort: string | null };
+
+/** Выбор провайдера со значками: значок перед именем и в поле, и в списке. */
+function ProviderPicker({
   label,
   value,
   providers,
@@ -63,6 +67,69 @@ function AgentPicker({
             <ListBoxItem key={p.id} id={p.id} textValue={p.name} className="crymenu__item">
               <ProviderMark id={p.id} size={20} />
               <span className="crymenu__name">{p.name}</span>
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </Select>
+  );
+}
+
+/** Выбор модели: имя, точная версия и псевдонимы, которые сейчас указывают на эту модель. */
+function ModelPicker({
+  label,
+  value,
+  models,
+  pending,
+  disabled,
+  invalid,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  models: Model[];
+  pending: boolean;
+  disabled: boolean;
+  invalid: boolean;
+  onChange: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Select
+      aria-label={label}
+      className="agentsel"
+      value={value || null}
+      placeholder={pending ? t("keeper.models_loading") : t("keeper.model_pick")}
+      isDisabled={disabled || pending}
+      isInvalid={invalid || undefined}
+      onChange={(key) => key != null && onChange(String(key))}
+    >
+      <RacButton className="fld agentsel__btn">
+        <SelectValue className="agentsel__value">
+          {({ selectedText, isPlaceholder, defaultChildren }) =>
+            isPlaceholder ? (
+              defaultChildren
+            ) : (
+              <>
+                <span className="crymenu__name">{selectedText}</span>
+                <code className="modelsel__id">{value}</code>
+              </>
+            )
+          }
+        </SelectValue>
+        <Icon name="chev" size={10} className="agentsel__chev" />
+      </RacButton>
+      <Popover className="crymenu agentsel__menu modelsel__menu" placement="bottom start" offset={4}>
+        <ListBox className="crymenu__list">
+          {models.map((m) => (
+            <ListBoxItem key={m.id} id={m.id} textValue={m.label} className="crymenu__item modelsel__item">
+              <span className="crymenu__name">{m.label}</span>
+              {m.aliases.length > 0 && (
+                <span className="modelsel__alias" title={t("keeper.alias_title")}>
+                  {m.aliases.join(", ")}
+                </span>
+              )}
+              <code className="modelsel__id">{m.id}</code>
             </ListBoxItem>
           ))}
         </ListBox>
@@ -113,26 +180,23 @@ function SaveFailure({
   );
 }
 
-function AgentRow({
+/** Провайдер, модель и усилие одного слота: три строки настройки. */
+function AgentRows({
   agent,
   providers,
-  label,
-  agentLabel,
-  modelLabel,
+  labels,
   busy,
   error,
   onSave,
 }: {
   agent: Agent;
   providers: Provider[];
-  label: string;
-  agentLabel: string;
-  modelLabel: string;
+  labels: { provider: string; model: string; effort: string };
   busy: boolean;
   error: unknown;
-  onSave: (profile: string | null) => void;
+  onSave: (save: Save) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const locked = agent.source === "env";
   const [id, setId] = useState(agent.connected ? (providerOf(providers, agent.client)?.id ?? "") : "");
   // модель, которую выбрал человек: остаётся в поле, пока служба её проверяет, и после неудачной проверки
@@ -143,78 +207,95 @@ function AgentRow({
   const current = agent.connected && provider?.client === agent.client ? agent.model : "";
   const options = models.data?.models ?? [];
   const value = chosen || current;
-  const shown =
-    value && !options.some((m) => m.id === value) ? [{ id: value, label: value }, ...options] : options;
-  const save = (model: string) => {
-    setChosen(model);
-    if (provider) onSave(`${provider.client}:${model}`);
+  const shown: Model[] =
+    value && !options.some((m) => m.id === value)
+      ? [{ id: value, label: value, exact: true, aliases: [], efforts: [], default_effort: null }, ...options]
+      : options;
+  const model = shown.find((m) => m.id === value);
+  const effort = value === current ? (agent.effort ?? "") : "";
+  const save = (next: string, level: string | null) => {
+    setChosen(next);
+    if (provider) onSave({ profile: `${provider.client}:${next}`, effort: level });
   };
-  const chosenLabel = chosen ? (shown.find((m) => m.id === chosen)?.label ?? chosen) : null;
+  const level = (e: string) => t(`keeper.effort_level.${e}`, { defaultValue: e });
+  const fallback = model?.default_effort
+    ? t("keeper.effort_default_is", { level: level(model.default_effort) })
+    : t("keeper.effort_default");
   return (
-    <div className="settings__row keeper-set__pick">
-      <span>
-        {label}
-        {locked && <small className="muted">{t("keeper.env_locked")}</small>}
-      </span>
-      <span className="settings__ctl">
-        <AgentPicker
-          label={agentLabel}
+    <>
+      <Row label={labels.provider} hint={locked ? t("keeper.env_locked") : undefined}>
+        <ProviderPicker
+          label={labels.provider}
           value={id}
           disabled={busy || locked}
           providers={providers.filter((p) => usable(p) || p.id === id)}
           onChange={(next) => {
             setId(next);
             setChosen("");
-            if (!next) onSave(null);
+            if (!next) onSave({ profile: null, effort: null });
           }}
         />
-        {provider &&
-          (models.isError ? (
-            <span role="alert">{errorText(models.error, t("keeper.models_failed"))}</span>
-          ) : (
-            <select
-              className="fld"
-              aria-label={modelLabel}
-              aria-invalid={error && chosen ? true : undefined}
-              value={value}
-              disabled={busy || locked || models.isPending}
-              onChange={(e) => e.target.value && save(e.target.value)}
-            >
-              <option value="">
-                {models.isPending ? t("keeper.models_loading") : t("keeper.model_pick")}
-              </option>
-              {shown.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          ))}
-        {models.data?.source === "aliases" && <InfoTip align="end">{t("keeper.alias_hint")}</InfoTip>}
-        {provider && (
-          <span title={t("keeper.refresh_models")}>
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              aria-label={t("keeper.refresh_models")}
+      </Row>
+      {provider && (
+        <div className="settings__row">
+          <span>{labels.model}</span>
+          <span className="settings__ctl">
+            {models.isError ? (
+              <span role="alert">{errorText(models.error, t("keeper.models_failed"))}</span>
+            ) : (
+              <ModelPicker
+                label={labels.model}
+                value={value}
+                models={shown}
+                pending={models.isPending}
+                disabled={busy || locked}
+                invalid={!!error && !!chosen}
+                onChange={(next) => save(next, null)}
+              />
+            )}
+            <IconButton
+              icon="refresh"
+              label={t("keeper.refresh_models")}
               isDisabled={busy}
-              onPress={() => void refresh.models(provider.id)}
-            >
-              <Icon name="refresh" size={16} />
-            </Button>
+              onPress={() => void refresh.models(provider)}
+            />
           </span>
-        )}
-      </span>
+          {models.data?.stale && (
+            <small className="muted keeper-set__stale">
+              {t("keeper.models_stale", {
+                date: models.data.checked ? formatDate(models.data.checked, i18n.language) : "",
+              })}
+            </small>
+          )}
+        </div>
+      )}
+      {provider && model && model.efforts.length > 0 && (
+        <Row label={labels.effort}>
+          <select
+            className="fld"
+            aria-label={labels.effort}
+            value={effort || DEFAULT}
+            disabled={busy || locked || !current}
+            onChange={(e) => save(value, e.target.value === DEFAULT ? null : e.target.value)}
+          >
+            <option value={DEFAULT}>{fallback}</option>
+            {model.efforts.map((e) => (
+              <option key={e} value={e}>
+                {level(e)}
+              </option>
+            ))}
+          </select>
+        </Row>
+      )}
       {!!error && (
         <SaveFailure
           error={error}
-          model={chosenLabel}
+          model={chosen ? (shown.find((m) => m.id === chosen)?.label ?? chosen) : null}
           busy={busy}
-          onRetry={chosen && provider ? () => save(chosen) : null}
+          onRetry={chosen && provider ? () => save(chosen, null) : null}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -226,7 +307,7 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
   const refresh = useRefresh();
   const act = useMaintenanceActions();
   const save = useMutation({
-    mutationFn: async (body: { slot: "linker" | "reviewer"; profile: string | null }) =>
+    mutationFn: async (body: { slot: "linker" | "reviewer" } & Save) =>
       data(await api.PUT("/chat/agents", { body })),
     onSuccess: (v) => {
       qc.setQueryData(key, v);
@@ -236,27 +317,42 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
   const list = providers.data?.providers ?? [];
   const keeper = connections.agents.find((a) => a.slot === "linker");
   const reviewer = connections.agents.find((a) => a.slot === "reviewer");
-  // неудачное сохранение показывается в своей строке (AgentRow), рядом с полем
+  // неудачное сохранение показывается у своих строк (AgentRows), рядом с полем
   const error = act.change.error ?? providers.error;
-  // the agent list comes from the service: until it answers there is nothing to choose from
+  // the provider list comes from the service: until it answers there is nothing to choose from
   const loading = providers.isPending && <p className="muted">{t("chat.loading")}</p>;
+  const rows = (agent: Agent, slot: "linker" | "reviewer") =>
+    loading || (
+      <AgentRows
+        key={`${slot}/${agent.client}:${agent.model}:${agent.effort ?? ""}/${list.map((p) => p.client).join()}`}
+        agent={agent}
+        providers={list}
+        labels={
+          slot === "linker"
+            ? { provider: t("keeper.provider"), model: t("keeper.model"), effort: t("keeper.effort") }
+            : {
+                provider: t("keeper.reviewer_provider"),
+                model: t("keeper.reviewer_model"),
+                effort: t("keeper.reviewer_effort"),
+              }
+        }
+        busy={save.isPending}
+        error={save.variables?.slot === slot ? save.error : null}
+        onSave={(body) => save.mutate({ slot, ...body })}
+      />
+    );
   return (
     <>
-      <section className="kcard" aria-label={t("keeper.h_connection")}>
-        {keeper &&
-          (loading || (
-            <AgentRow
-              key={`linker/${keeper.client}:${keeper.model}/${list.length}`}
-              agent={keeper}
-              providers={list}
-              label={t("keeper.pick")}
-              agentLabel={t("keeper.agent")}
-              modelLabel={t("keeper.model")}
-              busy={save.isPending}
-              error={save.variables?.slot === "linker" ? save.error : null}
-              onSave={(profile) => save.mutate({ slot: "linker", profile })}
-            />
-          ))}
+      <section className="kcard" aria-labelledby="keeper-pick">
+        <h3 id="keeper-pick" className="settings__sub">
+          {t("keeper.pick")}
+        </h3>
+        {keeper && rows(keeper, "linker")}
+      </section>
+      <section className="kcard" aria-labelledby="keeper-check">
+        <h3 id="keeper-check" className="settings__sub">
+          {t("keeper.h_check")}
+        </h3>
         <Row label={t("keeper.independent")} info={t("keeper.independent_info")}>
           <Switch
             label={t("keeper.independent")}
@@ -270,36 +366,12 @@ export function ConnectionRows({ connections }: { connections: Connections }) {
             }
           />
         </Row>
-        {connections.independent_review &&
-          reviewer &&
-          (loading || (
-            <AgentRow
-              key={`reviewer/${reviewer.client}:${reviewer.model}/${list.length}`}
-              agent={reviewer}
-              providers={list}
-              label={t("keeper.reviewer_agent")}
-              agentLabel={t("keeper.reviewer_agent")}
-              modelLabel={t("keeper.reviewer_model")}
-              busy={save.isPending}
-              error={save.variables?.slot === "reviewer" ? save.error : null}
-              onSave={(profile) => save.mutate({ slot: "reviewer", profile })}
-            />
-          ))}
+        {connections.independent_review && reviewer && rows(reviewer, "reviewer")}
         {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       </section>
       <div className="keeper-set__head">
         <h3 className="settings__sub">{t("keeper.h_accounts")}</h3>
-        <span title={t("keeper.refresh")}>
-          <Button
-            isIconOnly
-            size="sm"
-            variant="ghost"
-            aria-label={t("keeper.refresh")}
-            onPress={() => void refresh.providers()}
-          >
-            <Icon name="refresh" size={16} />
-          </Button>
-        </span>
+        <IconButton icon="refresh" label={t("keeper.refresh")} onPress={() => void refresh.providers()} />
       </div>
       {list.map((p) => (
         <ProviderCard key={p.id} provider={p} />

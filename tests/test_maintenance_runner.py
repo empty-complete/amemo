@@ -112,7 +112,8 @@ def test_one_keeper_reviews_in_a_second_run_with_its_own_model(kb):
     assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
     linker, reviewer = spawn.seen
     assert linker["secret"] != reviewer["secret"]
-    assert out["executors"]["reviewer"] == {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
+    assert out["executors"]["reviewer"] == {"client": "claude-code", "model": "claude-opus-5-5", "effort": None,
+                                            "source": "keeper",
                                             "available": True, "reason": None}
     assert "model_unattested" not in out["reasons"]
 

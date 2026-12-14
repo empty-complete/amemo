@@ -79,9 +79,10 @@ class Role:
     model: str
     source: str                 # env | settings | default | keeper (the linker reviews in its own run)
     problem: str | None         # executor_unsupported | model_unpinned | executor_missing | None
+    effort: str | None = None   # уровень усилия, выбранный владельцем; None — по умолчанию клиента
 
     def to_json(self) -> dict:
-        return {"client": self.client, "model": self.model, "source": self.source,
+        return {"client": self.client, "model": self.model, "effort": self.effort, "source": self.source,
                 "available": self.problem is None, "reason": self.problem}
 
 
@@ -109,7 +110,11 @@ def reason_label(code: str) -> str:
 
 def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str, Role]:
     """The two roles: environment over the database over the defaults. Unless the owner turned on independent_review,
-    the keeper (the linker) also reviews, in its own run (source keeper); an environment reviewer still wins."""
+    the keeper (the linker) also reviews, in its own run (source keeper); an environment reviewer still wins.
+    A stored OpenAI choice (codex or codex-api) runs with the client of the active OpenAI account
+    (agents.accounts.openai_client); a choice from the environment runs as written."""
+    from ..agents import accounts
+
     executors = executors or _executors()
     st = st if st is not None else runs.state(conn)
     out = {}
@@ -118,7 +123,7 @@ def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str
             spec, source = env[ENV[role]].strip(), "env"
         elif role == "reviewer" and not st.get("independent_review"):
             keeper = out["linker"]
-            out[role] = Role(role, keeper.client, keeper.model, "keeper", keeper.problem)
+            out[role] = Role(role, keeper.client, keeper.model, "keeper", keeper.problem, keeper.effort)
             continue
         elif st.get(role):
             spec, source = st[role], "settings"
@@ -128,6 +133,9 @@ def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str
         else:
             spec, source = DEFAULTS[role], "default"
         client, _, model = spec.partition(":")
+        effort = st.get(role + "_effort") if source == "settings" else None
+        if source != "env" and client in ("codex", "codex-api"):
+            client = accounts.openai_client(env)
         problem = None
         if client not in SUPPORTED:
             problem = "executor_unsupported"
@@ -138,7 +146,7 @@ def configured(conn, env, *, executors=None, st: dict | None = None) -> dict[str
                 problem = "model_unpinned"
         if problem is None:
             problem = executors.available(client, env=env)
-        out[role] = Role(role, client, model, source, problem)
+        out[role] = Role(role, client, model, source, problem, effort)
     return out
 
 
@@ -199,16 +207,20 @@ def _child_env(env, role: str, secret: str, client: str = "") -> dict:
     return out
 
 
-def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo: list[str]) -> list[str]:
+def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo: list[str],
+          effort: str | None = None) -> list[str]:
+    level = {"effort": effort} if effort else {}         # без выбора — ни флага, ни аргумента: уровень клиента
     if client == "claude-code":
         cfg = workdir / "mcp.json"                       # the command only; the credential stays in the environment
         cfg.write_text(json.dumps({"mcpServers": {"amemo": {"type": "stdio", "command": amemo[0],
                                                             "args": [*amemo[1:], "mcp"]}}}), encoding="utf-8")
-        return executors.claude_argv("claude", model=model, prompt=prompt, mcp_config=cfg)
+        return executors.claude_argv("claude", model=model, prompt=prompt, mcp_config=cfg, **level)
     if client == "opencode":
         from ..agents import opencode
         return opencode.command(model, prompt)
-    return executors.codex_argv("codex", model=model, prompt=prompt, amemo=amemo)
+    if client == "codex-api":
+        level = {}                                       # codex-api: усилие идёт с каталогом codex_tool_limits
+    return executors.codex_argv("codex", model=model, prompt=prompt, amemo=amemo, **level)
 
 
 def _seal(conn, store, run) -> None:
@@ -240,7 +252,7 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             secret = runs.issue_credential(conn, run)
             with tempfile.TemporaryDirectory(prefix="amemo-run-") as d:
                 cwd = Path(d)
-                argv = _argv(executors, role.client, role.model, prompt, cwd, amemo)
+                argv = _argv(executors, role.client, role.model, prompt, cwd, amemo, role.effort)
                 child_env = _child_env(env, role.role, secret, role.client)
                 if role.client == "opencode":
                     from ..agents import opencode
@@ -250,7 +262,8 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                     key = child_env.pop("OPENAI_API_KEY")
                     # An isolated provider config avoids loading account credentials or other remote services.
                     child_env["CODEX_HOME"] = str(cwd)
-                    argv[2:2] = executors.codex_tool_limits(cwd, role.model, "Use only the supplied amemo MCP tools.")
+                    argv[2:2] = executors.codex_tool_limits(cwd, role.model, "Use only the supplied amemo MCP tools.",
+                                                            **({"effort": role.effort} if role.effort else {}))
                     with responses.provider(key, role.model) as (url, token, observations):
                         child_env[responses.TOKEN_ENV] = token
                         argv[2:2] = responses.provider_args(url)
