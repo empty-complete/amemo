@@ -1229,6 +1229,45 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
+  // 40. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
+  // «Принять уверенные» со списком и отменой, настройки Каталиста со служебной памятью и заметкой не по правилам
+  async "40-review-queue"(page) {
+    await open(page, "/ui/review", 2000);
+    const head = page.locator(".qhead--reason").first();
+    await head.waitFor();
+    await shot(page, "40-review-by-reason", {
+      head: await box(head),
+      bar: await box(page.locator(".rbatchbar")),
+      groups: await page.locator(".qhead--reason").count(),
+    });
+    const advised = page.locator('.qrow:has(.recchip[data-sure="true"])').first();
+    await advised.click();
+    await page.locator(".recpanel").waitFor();
+    await shot(page, "40-review-advice", { chip: await box(page.locator(".qrow .recchip").first()) });
+    await page.locator(".rbatchbtn").first().click();
+    const dialog = page.locator(".rbatch");
+    await dialog.locator(".rbatch__list li").first().waitFor();
+    await shot(page, "40-review-batch-confirm", {
+      dialog: await box(dialog),
+      listed: await dialog.locator(".rbatch__list li").count(),
+    });
+    await dialog.locator(".rbatch__actions .pillbtn").click();
+    const done = page.locator(".rbatch-done");
+    await done.waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "40-review-batch-undo", { done: await box(done) });
+    await done.locator(".pillbtn").click();
+    await page.waitForTimeout(800);
+  },
+  async "40-catalyst-settings"(page) {
+    await keeperMocks(page);
+    await openKeeper(page);
+    const memory = page.locator(".kmem").first();
+    await memory.waitFor();
+    await memory.scrollIntoViewIfNeeded();
+    await page.locator(".kmem summary").first().click();
+    await shot(page, "40-catalyst-settings", { memory: await box(memory) });
+  },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };

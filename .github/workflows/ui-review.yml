@@ -68,6 +68,8 @@ jobs:
         run: |
           mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
           /tmp/amemo/bin/python tools/seed_sample.py
+      - name: A large review queue with Catalyst's advice
+        run: /tmp/amemo/bin/python tools/seed_review_queue.py
       - name: Extra folders for a long navigation tree
         run: |
           /tmp/amemo/bin/python - <<'PY'
