@@ -1,7 +1,7 @@
 """Перенос заметок из других программ (спецификация 2026-12-13-amemo-migration-obsidian-design).
 
-Чтение источника отделено от записи в amemo. Источник (amemo/migrate/obsidian.py; позже Notion, Evernote) читает
-свою папку и отдаёт Source — заметки Note в одном виде, вложения Attachment, ссылки в никуда, то, что не переносится,
+Чтение источника отделено от записи в amemo. Источник (amemo/migrate/obsidian.py, notion.py, evernote.py —
+спецификация 2026-12-14-amemo-migration-notion-evernote-design) читает свою выгрузку и отдаёт Source — заметки Note в одном виде, вложения Attachment, ссылки в никуда, то, что не переносится,
 и предупреждения. Запись (amemo/migrate/writer.py) одна для всех источников: просмотр без записи в базу, новый
 кристалл, атомы, связи, файлы, отчёт. Фоновые запуски службы — amemo/migrate/runs.py.
 
@@ -10,12 +10,17 @@
 с точкой) пропускаются, а число файлов и их общий размер ограничены теми же пределами, что распаковка архива
 (bundle.MAX_MEMBERS, bundle.MAX_UNPACKED). Файл читается с O_NOFOLLOW: подменённый ссылкой после обхода не
 прочитается.
+
+Notion и Evernote пишут на диск рабочую папку work (её даёт вызывающий: папка загрузки, служебная загрузка или
+временная папка CLI): части выгрузки Notion (unpack_parts) и ресурсы Evernote. Пользовательскую папку источники не
+меняют.
 """
 from __future__ import annotations
 
 import hashlib
 import os
 import stat
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -68,13 +73,14 @@ class Note:
     kind: str | None = None                 # вид атома из шапки (kind), иначе note
     summary: str | None = None              # «простыми словами» из шапки (summary, description)
     amemo_id: str | None = None             # заметка, выгруженная из amemo: та же запись
+    origin: dict[str, str] = field(default_factory=dict)    # ещё поля происхождения: import_url, import_author
 
 
 @dataclass
 class Source:
     """Что источник отдал записи: заметки, вложения, ссылки в никуда (путь заметки, как записана), неиспользуемые
     вложения, то, что не переносится (вид → число файлов или вхождений), предупреждения и предлагаемое имя кристалла."""
-    kind: str                               # obsidian
+    kind: str                               # obsidian, notion, evernote
     name: str
     notes: list[Note] = field(default_factory=list)
     attachments: list[Attachment] = field(default_factory=list)
@@ -170,3 +176,41 @@ def unpacked_root(root: Path) -> tuple[Path, str | None]:
 def posix_parent(path: str) -> str | None:
     parent = PurePosixPath(path).parent.as_posix()
     return None if parent == "." else parent
+
+
+def unpack_parts(zips: list[Path], dest: Path) -> None:
+    """Архивы-части одной выгрузки (Notion по частям: Export-…-Part-N.zip) → одна папка dest, деревья частей
+    сливаются. Каждая часть проверяется, как архив подборки (bundle._check_zip: имена без «..» и абсолютных путей,
+    без символических ссылок, сжатие не больше MAX_RATIO), а пределы bundle.MAX_MEMBERS и bundle.MAX_UNPACKED — на
+    все части вместе, до записи первого байта. Архивы внутри частей не раскрываются. Отказ — MigrationError."""
+    opened: list[zipfile.ZipFile] = []
+    try:
+        members = total = 0
+        for path in zips:
+            try:
+                z = zipfile.ZipFile(path)
+            except (OSError, zipfile.BadZipFile) as e:
+                raise MigrationError(f"{Path(path).name}: not readable as zip: {e}") from None
+            opened.append(z)
+            infos = z.infolist()
+            try:
+                bundle._check_zip(Path(path), infos)
+            except bundle.BundleError as e:
+                raise MigrationError(str(e), code="too_large" if "limit" in str(e) else "invalid") from None
+            members += len(infos)
+            total += sum(i.file_size for i in infos)
+            if members > bundle.MAX_MEMBERS:
+                raise MigrationError(f"the parts have more than {bundle.MAX_MEMBERS} files — over the limit",
+                                     code="too_large")
+            if total > bundle.MAX_UNPACKED:
+                raise MigrationError(f"the parts are over the limit of {bundle.MAX_UNPACKED} bytes unpacked",
+                                     code="too_large")
+        Path(dest).mkdir(parents=True, exist_ok=True)
+        for z in opened:
+            try:
+                z.extractall(dest)
+            except (OSError, zipfile.BadZipFile) as e:
+                raise MigrationError(f"{z.filename}: not readable as zip: {e}") from None
+    finally:
+        for z in opened:
+            z.close()

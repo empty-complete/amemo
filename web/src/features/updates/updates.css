@@ -70,3 +70,13 @@
   color: var(--press-ink);
   font-size: var(--t-label);
 }
+.upd__rolled {
+  display: grid;
+  gap: var(--s-xs);
+  justify-items: start;
+}
+.upd__rolled > p:first-child {
+  color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

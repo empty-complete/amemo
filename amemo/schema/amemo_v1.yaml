@@ -640,7 +640,7 @@ classes:
         pattern: '^(person|model):[a-z0-9_.-]+$'
       import_source:
         description: >-
-          Программа, из которой заметка перенесена (amemo.migrate): obsidian. Пишет только перенос; автор записи —
+          Программа, из которой заметка перенесена (amemo.migrate): obsidian, notion, evernote. Пишет только перенос; автор записи —
           тот, кто переносит.
         pattern: '^[a-z][a-z0-9_]*$'
       import_path:
@@ -652,6 +652,10 @@ classes:
         description: Дата создания заметки в источнике, как она там записана; системные даты amemo не подделываются.
       import_updated:
         description: Дата изменения заметки в источнике, как она там записана.
+      import_url:
+        description: Адрес, откуда заметка была сохранена в источнике (Evernote source-url).
+      import_author:
+        description: Автор заметки, как он записан в источнике (Evernote author).
 
   AtomPayload:
     description: >-

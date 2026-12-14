@@ -935,6 +935,41 @@ const scenes = {
     await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".crymove")) });
     await page.keyboard.press("Escape");
   },
+  // 36. переезд: выбор приложения и просмотр выгрузок Notion и Evernote по образцам tests/fixtures/notion-export и
+  // tests/fixtures/evernote (папки по пути). Только просмотр: кристалл не создаётся.
+  async "36-crystal-migration-sources"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await page.locator(".migr__apps").waitFor();
+    await page.locator(".migr__app", { hasText: "Notion" }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
+    const fixtures = join(here, "..", "..", "tests", "fixtures");
+    await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.locator("#migr-name").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-preview-notion");
+    await page
+      .locator(".migr__source")
+      .getByRole("button", { name: t("migrate.change") })
+      .click();
+    await page.locator(".migr__app", { hasText: "Evernote" }).click();
+    await page.locator("#migr-path").fill(join(fixtures, "evernote"));
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.locator("#migr-name").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-preview-evernote");
+    await page.locator(".migr__back").click();
+    await page.locator(".migr").waitFor({ state: "detached" });
+  },
   // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
   // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Хранилище».
   async "36-crystal-migration"(page) {

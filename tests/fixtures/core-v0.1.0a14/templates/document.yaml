@@ -1,0 +1,6 @@
+code: document
+version: 1.0.0
+target: atom
+applies_to: document
+extends: [object]
+description: {ru: "Проект, отчёт, каталог, спецификация, переписка — рабочий документ."}

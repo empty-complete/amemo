@@ -20,7 +20,8 @@ write(conn, store, docs, source, crystal=…, agent=…) — перенос в �
 не трогаются и перечисляются в отчёте (missing). Так же продолжается прерванный перенос: записанное пропускается.
 
 В каждой записи — provenance: import_source, import_path, import_hash (sha256 исходного текста), import_created и
-import_updated (даты источника, если есть). Системные даты amemo не подделываются. Язык слотов названия и текста —
+import_updated (даты источника, если есть), и что источник добавил сам (Note.origin: import_url, import_author у
+Evernote). Системные даты amemo не подделываются. Язык слотов названия и текста —
 ru, если в названии или тексте есть кириллица, иначе en."""
 from __future__ import annotations
 
@@ -68,7 +69,7 @@ def payload(note: Note, kind: str, attachments: list[dict] | None = None) -> dic
         out["aliases"] = list(note.aliases)
     if attachments:
         out["attachments"] = attachments
-    provenance = {"import_source": kind, "import_path": note.path, "import_hash": note.hash,
+    provenance = {**note.origin, "import_source": kind, "import_path": note.path, "import_hash": note.hash,
                   "import_created": note.created, "import_updated": note.updated}
     out["provenance"] = {k: v for k, v in provenance.items() if v is not None}
     return out

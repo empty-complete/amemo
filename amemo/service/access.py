@@ -103,7 +103,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/bundles/inspect"): A, ("POST", f"{V}/bundles/import"): A, ("POST", f"{V}/migrations/inspect"): A,
     ("POST", f"{V}/migrations"): A, ("GET", f"{V}/migrations/{{id}}"): A, ("POST", f"{V}/migrations/{{id}}/stop"): A,
     ("GET", f"{V}/updates"): A, ("PUT", f"{V}/updates"): A, ("POST", f"{V}/updates/check"): A,
-    ("POST", f"{V}/updates/install"): A, ("GET", f"{V}/backups"): A,
+    ("POST", f"{V}/updates/install"): A, ("POST", f"{V}/updates/retry"): A, ("GET", f"{V}/backups"): A,
     # команда: свои устройства — любой участник; состав, приглашения и журнал — администратор
     ("GET", f"{V}/team/members"): A, ("PATCH", f"{V}/team/members/{{uid}}"): A,
     ("DELETE", f"{V}/team/members/{{uid}}"): A, ("GET", f"{V}/team/invitations"): A,

@@ -38,6 +38,13 @@ IDLE секунд и ни одного занятого соединения п�
 сменилась — ready и перезапуск в простое. Код всего пакета служба импортирует при старте (preload): до перезапуска
 она работает на коде из памяти, а /ui отдаёт из копии прежней сборки.
 
+Откат (rolled_back в статусе): версия, которая не встала, и причина — ошибка, с которой упала установка. Ставит службу
+приложение для Windows — откат записывает оно: skipped_runtime и skipped_reason в state.json приложения
+(desktop/src-tauri/src/upgrade.rs; папка приложения — AMEMO_APP_HOME или запускатель AMEMO_LAUNCHER). Ставит сама
+служба — rolled_back в updates.json. «Повторить» (retry) снимает метку: версия пробуется снова; у приложения служба
+затем завершается, и приложение поднимает её заново — с переходом на свой комплект. Следующая версия пробуется и без
+этого: метка держит только ту версию, что откатилась.
+
 Состояние — AMEMO_STATE/updates.json (замок updates.json.lock, запись — временный файл и переименование): переключатель
 auto из веба, ETag и список релизов, итог проверки, последняя доступная версия, не вставшие версии, журнал (что,
 когда, каким способом ставилось). checking и installing не пишутся в файл: их показывает сам процесс (и замок
@@ -445,6 +452,40 @@ def restart_process(path: str, args: Sequence[str]) -> None:
     os.execv(path, list(args))
 
 
+def _leave_soon(delay: float = 1.0) -> None:
+    """Завершить процесс службы через delay секунд (ответ на запрос успевает уйти): приложение для Windows следит
+    за службой и поднимает её заново (desktop/src-tauri/src/service.rs, watch)."""
+    def go():
+        time.sleep(delay)
+        log.info("update: the service exits so that the app tries the update again")
+        os._exit(0)
+
+    threading.Thread(target=go, name="amemo-update-retry", daemon=True).start()
+
+
+APP_REASON_KEPT = 1500         # знаков причины отката из state.json приложения
+
+
+def app_state_file(env: Mapping[str, str] | None = None) -> Path | None:
+    """state.json приложения для Windows, которое запустило эту службу: AMEMO_APP_HOME или папка над bin\\amemo.exe
+    (AMEMO_LAUNCHER); не из приложения — None."""
+    env = os.environ if env is None else env
+    home = env.get("AMEMO_APP_HOME", "").strip()
+    if home:
+        return Path(home) / "state.json"
+    launcher = env.get("AMEMO_LAUNCHER", "").strip()
+    if launcher and Path(launcher).name.lower() == "amemo.exe" and Path(launcher).parent.name.lower() == "bin":
+        return Path(launcher).parent.parent / "state.json"
+    return None
+
+
+def _newer(version, current: str) -> bool:
+    try:
+        return isinstance(version, str) and Version(version) > Version(current)
+    except InvalidVersion:
+        return False
+
+
 class Updater:
     """Обновления одного процесса (служба или CLI) над AMEMO_STATE. Всё внешнее подставляется: get — HTTP GET,
     run — шаги установки, backup — бэкап (dsn, папка) → манифест, clock — монотонные часы, now — время UTC,
@@ -455,7 +496,8 @@ class Updater:
                  clock: Callable[[], float] = time.monotonic, now: Callable[[], datetime] = _utcnow,
                  execv: Callable | None = None, python: str = sys.executable, argv: Sequence[str] | None = None,
                  versions: Callable[[], dict] | None = None, disk: Callable[[], str | None] | None = None,
-                 windows: bool = portable.WINDOWS, sleep: Callable[[float], None] = time.sleep) -> None:
+                 windows: bool = portable.WINDOWS, sleep: Callable[[float], None] = time.sleep,
+                 app_state: Path | None | bool = True, leave: Callable[[], None] | None = None) -> None:
         self.settings = settings
         self.root = Path(settings.state)
         self.kind = install if install is not None else detect()
@@ -473,6 +515,10 @@ class Updater:
         self.windows = windows
         self.baseline = self.disk()            # версия на диске при старте: сменилась — поставил кто-то другой
         self.sleep = sleep
+        # state.json приложения для Windows (True — найти по окружению); leave — завершить службу, чтобы приложение
+        # подняло её заново (retry): по умолчанию — выход процесса чуть позже ответа
+        self.app_state = app_state_file() if app_state is True else (app_state or None)
+        self.leave = leave or _leave_soon
         self.before_restart: Callable[[], None] = lambda: None
         self.before_install: Callable[[], None] = lambda: None    # служба: копия /ui прежней сборки
         # служба задаёт: idle — простой (IDLE секунд без запросов и пул свободен), free — нет запросов в работе
@@ -575,10 +621,65 @@ class Updater:
             state = "checking"
         if message is None:
             message = self._describe(state, latest, data)
+        rolled = self.rolled_back(data)
+        if rolled is not None and rolled["by"] == "app":     # у службы причина уже в её сообщении «Update to X failed»
+            line = f"The update to {rolled['version']} was rolled back: {' '.join(rolled['reason'].split())}"
+            message = f"{line}\n{message}"
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,
                 "auto": self.auto(data), "auto_locked": not self.settings.auto_update, "state": state,
-                "checked_at": data.get("checked_at"), "message": message}
+                "checked_at": data.get("checked_at"), "message": message, "rolled_back": rolled}
+
+    def _app_state(self) -> dict:
+        if self.app_state is None:
+            return {}
+        try:
+            data = json.loads(self.app_state.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def rolled_back(self, data: dict | None = None) -> dict | None:
+        """Версия новее текущей, установка которой откатилась, и причина: {version, reason, by} (by — app или service);
+        нет — None. Метку приложения для Windows (skipped_runtime) читает из его state.json."""
+        app = self._app_state()
+        version = app.get("skipped_runtime")
+        if _newer(version, self.current):
+            reason = app.get("skipped_reason")
+            reason = reason.strip()[-APP_REASON_KEPT:] if isinstance(reason, str) and reason.strip() else \
+                "the reason was not recorded (see logs\\amemo.log of the app)"
+            return {"version": version, "reason": reason, "by": "app"}
+        data = self.read() if data is None else data
+        mine = data.get("rolled_back")
+        if isinstance(mine, dict) and _newer(mine.get("version"), self.current) \
+                and mine.get("version") in (data.get("failed") or []):
+            return {"version": mine["version"], "reason": str(mine.get("reason") or "unknown"), "by": "service"}
+        return None
+
+    def retry(self) -> dict:
+        """Снять метку отката: версия пробуется снова. Метка приложения — в его state.json, и служба завершается
+        (приложение поднимет её заново и перейдёт на свой комплект); метка службы — из списка failed, затем проверка."""
+        rolled = self.rolled_back()
+        if rolled is None:
+            raise UpdateError("no_update", "No rolled back update to try again.")
+        if rolled["by"] == "app":
+            app = self._app_state()
+            app.pop("skipped_runtime", None)
+            app.pop("skipped_reason", None)
+            tmp = self.app_state.with_name(f".{self.app_state.name}.{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(app, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, self.app_state)
+            with self._lock, self._changing() as data:
+                self._journal(data, "retry", rolled["version"], "the app will try the update again")
+                status = self.status(data)
+            self.leave()
+            return status
+        with self._lock, self._changing() as data:
+            data["failed"] = [v for v in data.get("failed") or [] if v != rolled["version"]]
+            data["rolled_back"] = None
+            data["state"], data["message"] = "idle", None
+            self._journal(data, "retry", rolled["version"])
+        return self.check()
 
     def _describe(self, state: str, latest: dict | None, data: dict) -> str:
         summaries = {"checking": "Checking for releases.", "installing": "Installing the update.",
@@ -772,6 +873,13 @@ class Updater:
                 data[key] = value
             if state == "failed":
                 data["failed"] = sorted({*(data.get("failed") or []), version}, key=Version)
+                # причина отката — для статуса (rolled_back): сообщение без «Update to X failed»
+                reason = message or ""
+                for prefix in (f"Update to {version} failed: ", f"Update to {version} failed. "):
+                    reason = reason.removeprefix(prefix)
+                data["rolled_back"] = {"version": version, "reason": reason[-OUTPUT_KEPT:]}
+            elif state == "ready":
+                data["rolled_back"] = None
             self._journal(data, event, version, detail)
 
     def _folder(self, version: str) -> Path:

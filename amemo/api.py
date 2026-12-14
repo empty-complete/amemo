@@ -42,7 +42,8 @@ from psycopg.types.json import Jsonb
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, identity, link_review, migrate, notes_md, team, verbatim
-from .migrate import obsidian as migrate_obsidian, writer as migrate_writer
+from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
+    writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
 from .check import level1
 from .ids import uuid7
@@ -2547,7 +2548,8 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
     Не подборка (не zip, нет манифеста, вредный архив) — BundleError (422), и загрузка удаляется. Распакованная
     загрузка сверх предела места владельца (quota) — QuotaExceeded, и она тоже удаляется. Заметки Markdown — один
     .md (filename) или zip без манифеста с .md внутри (хранилище Obsidian, выгрузка notes_md): отчёт notes_md.inspect,
-    import_ потом вливает их как заметки."""
+    import_ потом вливает их как заметки. Выгрузки для переноса (POST /migrations): один .enex (filename) — файл в
+    папке загрузки как есть; zip с .enex или с частями .zip выгрузки Notion — отчёт _export_report."""
     folder = Path(state) / UPLOADS / upload_id
     try:
         folder.mkdir()
@@ -2555,17 +2557,35 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
             root = folder / UPLOAD_DIR
             root.mkdir()
             os.replace(part, root / (notes_md._safe(Path(filename).stem, "заметка") + ".md"))
+        elif filename and filename.lower().endswith(".enex") and not zipfile.is_zipfile(part):
+            root = folder / UPLOAD_DIR
+            root.mkdir()
+            os.replace(part, root / (notes_md._safe(Path(filename).stem, "Evernote") + ".enex"))
         else:
             root = bundle.unpack(part, folder / UPLOAD_DIR)
             Path(part).unlink()
         _within_quota(state, owner, quota, folder, "bundle upload")
-        report = notes_md.inspect(root) if notes_md.is_notes(root) else bundle.inspect(root)
+        report = notes_md.inspect(root) if notes_md.is_notes(root) else _export_report(root) or bundle.inspect(root)
         _write_meta(folder, {"owner": owner, "created_at": _now()})
     except BaseException:
         _remove(folder)
         Path(part).unlink(missing_ok=True)
         raise
     return {"upload_id": upload_id, "report": _jsonable(report)}
+
+
+def _export_report(root: Path) -> dict | None:
+    """Отчёт загрузки выгрузки другой программы (не подборки): блокноты Evernote (.enex) или части выгрузки Notion
+    (.zip наверху); иначе None — тогда это должна быть подборка."""
+    if (root / "manifest.json").is_file():
+        return None
+    top, _ = migrate.unpacked_root(root)
+    enex = [f for f in top.rglob("*.enex") if f.is_file() and not f.is_symlink()]
+    parts = [f for f in top.iterdir() if f.suffix.lower() == ".zip" and f.is_file() and not f.is_symlink()]
+    if not enex and not parts:
+        return None
+    return {"format": "enex" if enex else "parts", "counts": {"files": len(enex or parts)}, "ok": True,
+            "damaged": [], "unexpected": []}
 
 
 def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upload_id, *, agent: str, owner: str,
@@ -2599,31 +2619,101 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
 
 # --- перенос из других программ (amemo.migrate, спецификация 2026-12-13-amemo-migration-obsidian-design) ---
 
-MIGRATION_SOURCES = ("obsidian",)
+MIGRATION_SOURCES = ("obsidian", "notion", "evernote")
+MIGRATION_UPLOADS = 100             # загрузок .enex в одном переносе Evernote
+WORK_DIR = "work"                   # рабочая папка источника в папке загрузки: части Notion, ресурсы Evernote
 
 
-def _migration_source(state: Path, *, source, path, upload_id, owner: str, local_owner: bool) -> migrate.Source:
-    """Прочитать источник: папку на этой машине (path) или распакованную загрузку (upload_id, как у подборок).
+def _migration_work(state: Path, owner: str, key: str) -> Path:
+    """Рабочая папка чтения папки по пути: служебная загрузка владельца (живёт сутки, как загрузка; убирает sweep).
+    id — из владельца и пути, так что повторный просмотр той же папки её переиспользует."""
+    wid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"amemo-migration\x00{owner}\x00{key}"))
+    folder = Path(state) / UPLOADS / wid
+    try:
+        _stored(state, UPLOADS, wid, owner)
+    except Missing:
+        _remove(folder)
+        folder.mkdir(parents=True)
+        _write_meta(folder, {"owner": owner, "created_at": _now()})
+    return folder / WORK_DIR
+
+
+def _read_kind(kind: str, roots: list[Path], work: Path, *, name: str | None = None) -> migrate.Source:
+    """Прочитать источник kind: Obsidian и Notion — одна папка (Notion — ещё и .zip выгрузки у CLI), Evernote —
+    файлы .enex и папки с ними."""
+    if kind == "evernote":
+        return migrate_evernote.read(roots, work, name=name)
+    root = roots[0]
+    if kind == "notion":
+        if root.is_file():                                  # CLI: amemo migrate notion export.zip
+            dest = work / "zip"
+            shutil.rmtree(dest, ignore_errors=True)
+            work.mkdir(parents=True, exist_ok=True)
+            try:
+                bundle.unpack(root, dest)
+            except bundle.BundleError as e:
+                raise migrate.MigrationError(str(e), code="too_large" if "limit" in str(e) else "invalid") from None
+            top, folder = migrate.unpacked_root(dest)
+            return migrate_notion.read(top, work, name=folder or root.stem)
+        return migrate_notion.read(root, work, name=name or root.name)
+    return migrate_obsidian.read(root, name=name)
+
+
+def _local_paths(paths) -> list[Path]:
+    """Пути CLI: абсолютные, существующие; иначе MigrationError."""
+    if not isinstance(paths, list) or not paths:
+        raise BadRequest("paths: one or more files or folders are required")
+    out = []
+    for p in paths:
+        if not isinstance(p, str) or not p.strip() or "\x00" in p:
+            raise BadRequest("paths: a file or folder path is required")
+        path = Path(p.strip()).expanduser()
+        if not path.is_absolute():
+            raise migrate.MigrationError(f"{p}: an absolute path is required")
+        if not path.exists():
+            raise migrate.MigrationError(f"{p}: no such file or folder", code="not_found")
+        out.append(path.resolve())
+    return out
+
+
+def _migration_source(state: Path, *, source, path, upload_id, owner: str, local_owner: bool, paths=None,
+                      work: Path | None = None) -> migrate.Source:
+    """Прочитать источник source (obsidian по умолчанию, notion, evernote): папку на этой машине (path), загрузку
+    (upload_id, как у подборок; у Evernote — и список загрузок .enex) или пути CLI (paths, с временной work).
     Папку по пути читает только владелец локальной службы (local_owner): у службы на сервере и у модели — 403."""
-    _enum(source, "source", MIGRATION_SOURCES, default="obsidian")
+    kind = _enum(source, "source", MIGRATION_SOURCES, default="obsidian")
+    if paths is not None:
+        if not local_owner or work is None:
+            raise Forbidden("files are read by their paths only by the command line on this machine")
+        return _read_kind(kind, _local_paths(paths), Path(work))
     if (path is None) == (upload_id is None):
         raise BadRequest("exactly one of path (a folder on this machine) and upload_id (POST /bundles/inspect) is "
                          "required")
     if path is not None:
         if not local_owner:
-            raise Forbidden("a folder is read by its path only for the owner of the local service: upload a .zip "
-                            "of the vault instead (POST /bundles/inspect, then upload_id)")
-        return migrate_obsidian.read(migrate.folder_root(_str(path, "path")))
-    folder, _ = _stored(state, UPLOADS, upload_id, owner)
-    root, top = migrate.unpacked_root(folder / UPLOAD_DIR)
+            raise Forbidden("a folder is read by its path only for the owner of the local service: upload the "
+                            "export instead (POST /bundles/inspect, then upload_id)")
+        root = migrate.folder_root(_str(path, "path"))
+        if kind == "obsidian":
+            return migrate_obsidian.read(root)
+        return _read_kind(kind, [root], _migration_work(state, owner, f"{kind}:{root}"))
+    ids = upload_id if isinstance(upload_id, list) else [upload_id]
+    if not ids or len(ids) > MIGRATION_UPLOADS or (len(ids) > 1 and kind != "evernote"):
+        raise BadRequest(f"upload_id: one upload, or for evernote a list of 1–{MIGRATION_UPLOADS} uploads")
+    folders = [_stored(state, UPLOADS, i, owner)[0] for i in ids]
+    if kind == "evernote":
+        return _read_kind(kind, [f / UPLOAD_DIR for f in folders], folders[0] / WORK_DIR)
+    root, top = migrate.unpacked_root(folders[0] / UPLOAD_DIR)
+    if kind == "notion":                                    # папка загрузки «bundle» — не имя выгрузки
+        return migrate_notion.read(root, folders[0] / WORK_DIR, name=top)
     return migrate_obsidian.read(root, name=top or "Obsidian")
 
 
 def migration_inspect(conn: psycopg.Connection, state: Path, *, agent: str, owner: str, local_owner: bool,
-                      source=None, path=None, upload_id=None) -> dict:
+                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None) -> dict:
     """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет."""
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
-                             local_owner=local_owner)
+                             local_owner=local_owner, paths=paths, work=work)
     return _jsonable(migrate_writer.preview(conn, read, agent=agent))
 
 
@@ -2669,9 +2759,11 @@ def migration_stop(runs, run_id, *, owner: str) -> dict:
     return _jsonable(found)
 
 
-def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path, name=None,
-                  crystal=None, source=None) -> dict:
-    """Перенос папки на этой машине сразу, без фона (CLI amemo migrate): ответ — итоговый отчёт writer.write."""
-    read = _migration_source(Path("."), source=source, path=path, upload_id=None, owner=agent, local_owner=True)
+def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path=None,
+                  name=None, crystal=None, source=None, paths=None, work: Path | None = None) -> dict:
+    """Перенос с этой машины сразу, без фона (CLI amemo migrate): папка path (Obsidian) или файлы и папки paths с
+    рабочей папкой work (Notion, Evernote); ответ — итоговый отчёт writer.write."""
+    read = _migration_source(Path("."), source=source, path=path, upload_id=None, owner=agent, local_owner=True,
+                             paths=paths, work=work)
     target = _migration_target(conn, agent=agent, can_write=True, name=name, crystal=crystal)
     return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent))

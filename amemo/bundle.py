@@ -415,9 +415,9 @@ def _copy_files(store, objects: list[dict], dst: Path) -> None:
 
 
 def _copy_packs(conn, pack_rows: list[dict], dst: Path) -> None:
-    """Копии папок пакетов (packs.discover); digest папки обязан совпасть с базой. Копируются файлы, по которым
-    считается digest (.yaml, .md), — у копии тот же digest. Пакет «Мои виды» (mine) живёт в базе: его папка
-    собирается из базы (mine.write_pack) — понятия и действующие шаблоны своих видов."""
+    """Копии папок пакетов (packs.discover); digest папки обязан совпасть с базой. Копируются файлы .yaml и .md (с ними
+    и тексты skills/) — у копии тот же digest (packs.pack_digest) и тот же дайджест прежнего вида. Пакет «Мои виды»
+    (mine) живёт в базе: его папка собирается из базы (mine.write_pack) — понятия и действующие шаблоны своих видов."""
     by_name = {p.name: p for p in packs.load_packs()}
     for row in pack_rows:
         if row["name"] == mine.NAME:
@@ -794,7 +794,8 @@ def install_packs(conn, manifest: dict, root: Path, folder: Path) -> list[str]:
     todo: list[tuple[str, str, Path]] = []
     for p in manifest["packs"]:
         name, version, digest = p.get("name"), p.get("version"), p.get("digest")
-        if not isinstance(name, str) or name in ("core", mine.NAME) or have.get((name, version)) == digest:
+        if not isinstance(name, str) or name in ("core", mine.NAME) or have.get((name, version)) == digest \
+                or (have.get((name, version)) is not None and _same_on_disk(name, version, digest)):
             continue
         src = root / "packs" / name
         if name in explicit or not (src / "pack.yaml").is_file() or not re.fullmatch(r"[a-z0-9_]+", name):
@@ -803,7 +804,7 @@ def install_packs(conn, manifest: dict, root: Path, folder: Path) -> list[str]:
             loaded = packs.load_pack(src)
         except packs.PackError as e:
             raise BundleError(f"{folder.name}: the pack {name} of the bundle does not load: {e}") from e
-        if (loaded.name, loaded.version, loaded.digest) != (name, version, digest):
+        if (loaded.name, loaded.version) != (name, version) or digest not in (loaded.digest, loaded.legacy_digest):
             raise BundleError(f"{folder.name}: the pack {name} of the bundle does not match the manifest (version or digest)")
         todo.append((name, version, src))
     if not todo:
@@ -843,6 +844,22 @@ def install_packs(conn, manifest: dict, root: Path, folder: Path) -> list[str]:
     return [f"{name} {version}" for name, version, _ in todo]
 
 
+def _same_on_disk(name, version, digest) -> bool:
+    """Дайджест из манифеста — то же содержимое, что у загружаемого сейчас пакета name той же версии (packs.same_content):
+    подборки до 0.1.0a17 записали дайджест прежнего вида, с текстами skills/."""
+    if not isinstance(digest, str):
+        return False
+    for path in packs.discover():
+        if packs.manifest_name(path) != name:
+            continue
+        try:
+            loaded = packs.load_pack(path)
+        except packs.PackError:
+            return False
+        return loaded.version == version and packs.same_content(loaded, digest)
+    return False
+
+
 def _older_core(version, loaded) -> bool:
     """Ядро подборки — версия 1.x, а в базе загружено ядро 2.x и новее: подборки amem.bundle/1 из 0.1.0a13 принимаются
     (спецификация objects-as-atoms, разд. 4.6) — коды, которых нет, отвергнет уровень 1."""
@@ -870,8 +887,8 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
             raise BundleError(f"{folder.name}/manifest.json: the pack {p!r} is not an object")
         name, version, digest = p.get("name"), p.get("version"), p.get("digest")
         got = have.get((name, version))
-        if got is not None and got == digest:
-            continue
+        if got is not None and (got == digest or _same_on_disk(name, version, digest)):
+            continue                     # подборка прежней версии несёт дайджест прежнего вида (с текстами skills/)
         if name == "core" and _older_core(version, latest.get("core")):
             continue                     # ядро 2.0.0 содержит всё ядра 1.x: классы сущностей — виды семьи object
         if name == mine.NAME:

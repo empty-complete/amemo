@@ -18,8 +18,8 @@ afterEach(() => {
 async function openFlow() {
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переехать из Obsidian" }));
-  expect(await screen.findByRole("heading", { name: "Переезд из Obsidian" })).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Переехать из другого приложения" }));
+  expect(await screen.findByRole("heading", { name: "Переезд из другого приложения" })).toBeInTheDocument();
   return user;
 }
 
@@ -30,12 +30,95 @@ test("the folder path is offered only to the owner of the local service; a .zip 
   expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
 });
 
+test("the first step offers three apps; Obsidian is chosen, the others change the texts and the files taken", async () => {
+  const user = await openFlow();
+  const apps = screen.getByRole("radiogroup", { name: "Откуда переезжаем" });
+  expect(
+    within(apps)
+      .getAllByRole("radio")
+      .map((r) => r.getAttribute("value")),
+  ).toEqual(["obsidian", "notion", "evernote"]);
+  expect(within(apps).getByRole("radio", { name: /Obsidian/ })).toBeChecked();
+  expect(screen.getByText("Папки .obsidian, .trash и .git пропускаются.")).toBeInTheDocument();
+  await user.click(within(apps).getByRole("radio", { name: /Notion/ }));
+  expect(screen.getByText("Архив выгрузки .zip")).toBeInTheDocument();
+  expect(screen.getByLabelText("Архив выгрузки .zip")).toHaveAttribute("accept", ".zip,application/zip");
+  await user.click(within(apps).getByRole("radio", { name: /Evernote/ }));
+  const files = screen.getByLabelText("Файлы .enex");
+  expect(files).toHaveAttribute("accept", ".enex,.zip,application/zip");
+  expect(files).toHaveAttribute("multiple");
+  expect(
+    screen.getByText("Зашифрованный текст, напоминания и история заметок не переносятся."),
+  ).toBeInTheDocument();
+});
+
+test("several .enex files are uploaded one by one and previewed as one Evernote source", async () => {
+  const sent: unknown[] = [];
+  let n = 0;
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () => HttpResponse.json({ upload_id: `up-${++n}`, report: {} })),
+    http.post("*/api/v1/migrations/inspect", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        source: "evernote",
+        name: "Evernote",
+        counts: {
+          notes: 6,
+          atoms: 6,
+          folders: 2,
+          tags: 4,
+          links: 1,
+          dangling: 2,
+          files: 3,
+          unused: 1,
+          rejected: 0,
+        },
+        dangling: [],
+        unused: [],
+        unsupported: [
+          { kind: "encrypted", count: 1 },
+          { kind: "reminder", count: 1 },
+        ],
+        rejected: [],
+        warnings: [],
+      });
+    }),
+  );
+  const user = await openFlow();
+  await user.click(screen.getByRole("radio", { name: /Evernote/ }));
+  await user.upload(screen.getByLabelText("Файлы .enex"), [
+    new File(["<en-export/>"], "Работа.enex", { type: "application/xml" }),
+    new File(["<en-export/>"], "Личное.enex", { type: "application/xml" }),
+  ]);
+  expect(await screen.findByRole("heading", { name: "Переезд из Evernote" })).toBeInTheDocument();
+  expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
+  expect(screen.getByText("Работа.enex, Личное.enex")).toBeInTheDocument();
+  expect(screen.getByText("Зашифрованный текст")).toBeInTheDocument();
+  expect(screen.getByText("Напоминания")).toBeInTheDocument();
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
+});
+
+test("a Notion folder: the preview names the app and its not-carried kinds", async () => {
+  asLocalOwner();
+  const user = await openFlow();
+  await user.click(screen.getByRole("radio", { name: /Notion/ }));
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Export-1");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  expect(await screen.findByRole("heading", { name: "Переезд из Notion" })).toBeInTheDocument();
+  expect(screen.getByText("2 заметки не пройдут проверку и останутся в Notion")).toBeInTheDocument();
+  expect(screen.getByText("Базы данных: виды, формулы и сам CSV")).toBeInTheDocument();
+  expect(screen.getByText("Встраивания внешних сервисов")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Изменить" }));
+  expect(screen.getByRole("radio", { name: /Notion/ })).toBeChecked();
+});
+
 test("preview with the service's numbers, the name of the new crystal, the run and «Остановить»", async () => {
   asLocalOwner();
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
   expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Переезд из Obsidian" })).toBeInTheDocument();
   const notes = screen.getByText("Заметки").closest(".migr__line") as HTMLElement;
   expect(notes).toHaveTextContent("208 из 212");
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeInTheDocument();

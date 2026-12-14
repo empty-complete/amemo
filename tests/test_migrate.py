@@ -167,5 +167,5 @@ def test_refusals(kb, store, docs, vault, tmp_path):
                               upload_id="x")
     with pytest.raises(api.BadRequest):
         api.migration_inspect(kb, tmp_path, agent=PERSON, owner=PERSON, local_owner=True, path=str(vault),
-                              source="notion")
+                              source="onenote")
     assert kb.execute("SELECT count(*) FROM crystal").fetchone()[0] == 1

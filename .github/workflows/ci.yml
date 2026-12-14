@@ -77,6 +77,61 @@ jobs:
               assert checks.get(name) == "ok", (name, checks)
           PY
 
+  # обновление у пользователей: базу создаёт выпущенный amemo (колесо этой версии с PyPI, свой venv), затем этот код
+  # готовит её (db.prepare) — как служба и приложение после обновления. Перед этим — быстрая проверка: пакет, чьё
+  # содержимое для базы изменилось с последнего выпуска, обязан поднять версию (tools/check_pack_versions.py)
+  upgrade:
+    runs-on: ubuntu-latest
+    env:
+      ADMIN_DSN: postgresql://test:test@localhost:5433/test
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0             # метки выпусков: с чем сравнивать пакеты и какие базы создавать
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Shipped packs — content for the base changed since the latest release needs a new pack version
+        run: python tools/check_pack_versions.py
+      - name: Bases created by every release users may have prepare with this code
+        run: |
+          set -euo pipefail
+          current=$(python -c "import amemo; print(amemo.__version__)")
+          releases=$(python tools/upgrade_check.py releases "$current")
+          [ -n "$releases" ] || { echo "no releases to check"; exit 1; }
+          work="$RUNNER_TEMP/upgrade"
+          mkdir -p "$work"
+          cp tools/upgrade_check.py "$work/"          # вне рабочей копии: import amemo — из venv выпуска
+          failed=""
+          for version in $releases; do
+            echo "::group::amemo $version → $current"
+            db="upgrade_${version//./_}"
+            python -c "import psycopg, sys; psycopg.connect(sys.argv[1], autocommit=True).execute(f'CREATE DATABASE {sys.argv[2]}')" "$ADMIN_DSN" "$db"
+            dsn="postgresql://test:test@localhost:5433/$db"
+            python -m venv "$work/venv-$version"
+            "$work/venv-$version/bin/pip" install -q --disable-pip-version-check "amemo==$version"
+            if (cd "$work" && HOME="$work/home-$version" AMEMO_BACKEND=none "$work/venv-$version/bin/python" -I upgrade_check.py create "$dsn") \
+               && (cd "$work" && HOME="$work/home-$version" AMEMO_BACKEND=none python -I upgrade_check.py upgrade "$dsn"); then
+              echo "amemo $version → $current: ok"
+            else
+              failed="$failed $version"
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::bases created by amemo$failed do not prepare with this code"
+            exit 1
+          fi
+
   # образ службы: обе цели Dockerfile, служба из compose отвечает /health и проходит amemo doctor
   docker:
     runs-on: ubuntu-latest

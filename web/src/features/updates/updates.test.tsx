@@ -127,6 +127,28 @@ test.each([
   },
 );
 
+test.each([
+  ["ru", "Обновление до 0.1.0a17 откатилось: pack core 2.0.0: already loaded", "Попробовать снова"],
+  ["en", "The update to 0.1.0a17 was rolled back: pack core 2.0.0: already loaded", "Try again"],
+] as const)("откат обновления: причина и «Попробовать снова» (%s)", async (lang, text, retry) => {
+  await changeLocale(lang);
+  resetUpdates({
+    install: "pip",
+    latest: null,
+    state: "idle",
+    message: "The update to 0.1.0a17 was rolled back: pack core 2.0.0: already loaded\nNo updates available.",
+    rolled_back: { version: "0.1.0a17", reason: "pack core 2.0.0: already loaded", by: "app" },
+  });
+  const user = userEvent.setup();
+  await renderWithApp(<UpdatesSection />);
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText(text)).toBeVisible();
+  // строка сообщения службы не повторяется в «Сведениях службы»
+  expect(screen.getAllByText(/0\.1\.0a17/)).toHaveLength(1);
+  await user.click(within(alert).getByRole("button", { name: retry }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
 test("Docker: кнопки установки нет, объяснение — как обновить", async () => {
   resetUpdates({ install: "docker" });
   await renderWithApp(<UpdatesSection />);

@@ -1057,6 +1057,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/updates/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Снова попробовать откатившееся обновление (без тела); только человек (person:) с правом записи
+         * @description Снимает метку отката (rolled_back): версия пробуется снова. Откатило приложение для Windows — метка снимается в его state.json, и служба завершается: приложение поднимает её заново и переходит на свой комплект. Откатила служба — версия уходит из списка не вставших, затем проверка релизов. Отката нет — 409 no_update.
+         */
+        post: operations["retryUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/agents": {
         parameters: {
             query?: never;
@@ -1358,7 +1378,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** amemo.migrate: preview of moving an Obsidian vault into amemo — what is taken and what is not; writes nothing to the base. The source is a folder on this machine (path: only the owner of the local service, otherwise 403 forbidden) or an uploaded .zip (upload_id from POST /bundles/inspect) */
+        /** amemo.migrate: preview of moving an Obsidian vault, a Notion export or Evernote notebooks into amemo — what is taken and what is not; writes nothing to the base. The source is a folder on this machine (path: only the owner of the local service, otherwise 403 forbidden) or an upload (upload_id from POST /bundles/inspect: a .zip, or for evernote one or more .enex) */
         post: operations["inspectMigration"];
         delete?: never;
         options?: never;
@@ -1375,7 +1395,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** amemo.migrate: move a vault into a new crystal (name) or again into an existing one (crystal) to pull changes or continue an interrupted run. The source is read and the crystal is made before the answer; the notes are written in the background — GET /migrations/{id}. Only a person with a writable login (403 forbidden / read_only); a taken name — 409 crystal_exists */
+        /** amemo.migrate: move a vault, a Notion export or Evernote notebooks into a new crystal (name) or again into an existing one (crystal) to pull changes or continue an interrupted run. The source is read and the crystal is made before the answer; the notes are written in the background — GET /migrations/{id}. Only a person with a writable login (403 forbidden / read_only); a taken name — 409 crystal_exists */
         post: operations["startMigration"];
         delete?: never;
         options?: never;
@@ -3406,6 +3426,14 @@ export interface components {
             checked_at: string | null;
             /** @description Словами: что произошло и что делать */
             message: string;
+            /** @description Обновление до версии новее текущей откатилось, и причина — ошибка, с которой упала установка; null — такого нет. by: app — откатило приложение для Windows (метка skipped_runtime в его state.json), service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку. */
+            rolled_back?: {
+                version: string;
+                /** @description Ошибка установки как есть (текст службы или приложения) */
+                reason: string;
+                /** @enum {string} */
+                by: "app" | "service";
+            } | null;
         };
         RecordsMoved: {
             moved: {
@@ -3438,6 +3466,14 @@ export interface components {
             report?: Record<string, never>;
             complete: boolean;
         };
+        /**
+         * @description The program the notes come from: an Obsidian vault (a folder or .zip), a Notion «Markdown & CSV» export (.zip, also an outer .zip of Part-N.zip files), Evernote notebooks (.enex files or a .zip of them)
+         * @default obsidian
+         * @enum {string}
+         */
+        MigrationSource: "obsidian" | "notion" | "evernote";
+        /** @description An upload from POST /bundles/inspect; for evernote also a list of uploads (one .enex each) */
+        MigrationUpload: string | string[];
         /** @description Numbers of a migration preview or report */
         MigrationCounts: {
             /** @description Notes in the source */
@@ -3464,7 +3500,7 @@ export interface components {
             /** @description Notes that do not pass the check */
             rejected?: number;
         };
-        /** @description What is not moved: a line per kind (canvas, base, dataview, templater, block_ref, settings) with the number of files or places */
+        /** @description What is not moved: a line per kind with the number of files or places. Obsidian: canvas, base, dataview, templater, block_ref, settings; Notion: database (views, formulas and the CSV), embed; Evernote: encrypted, reminder, missing_media */
         MigrationUnsupported: {
             kind: string;
             count: number;
@@ -3475,7 +3511,7 @@ export interface components {
         }[];
         MigrationPreview: {
             source: string;
-            /** @description Suggested crystal name — the name of the vault folder */
+            /** @description Suggested crystal name: the vault folder, the top Notion page or folder without its id, the notebook */
             name: string;
             counts: components["schemas"]["MigrationCounts"];
             /** @description First links that lead nowhere */
@@ -5984,6 +6020,29 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    retryUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     getChatAgents: {
         parameters: {
             query?: never;
@@ -6581,15 +6640,10 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /**
-                     * @default obsidian
-                     * @enum {string}
-                     */
-                    source?: "obsidian";
-                    /** @description Absolute path of the vault folder on the machine of the service */
+                    source?: components["schemas"]["MigrationSource"];
+                    /** @description Absolute path of the folder on the machine of the service: the vault, the unpacked Notion export, or a folder of .enex files */
                     path?: string;
-                    /** @description An uploaded .zip of the vault (POST /bundles/inspect) */
-                    upload_id?: string;
+                    upload_id?: components["schemas"]["MigrationUpload"];
                 };
             };
         };
@@ -6619,13 +6673,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /**
-                     * @default obsidian
-                     * @enum {string}
-                     */
-                    source?: "obsidian";
+                    source?: components["schemas"]["MigrationSource"];
                     path?: string;
-                    upload_id?: string;
+                    upload_id?: components["schemas"]["MigrationUpload"];
                     /** @description Name of the new crystal */
                     name?: string;
                     /**
