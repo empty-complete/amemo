@@ -1846,6 +1846,17 @@ def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title
     return memory.write(conn, store, docs, text, title=title, run_id=run.run_id)
 
 
+def keeper_lesson(conn: psycopg.Connection, *, principal, text) -> dict:
+    """amemo_keeper_lesson: Каталист (запуск прохода любой роли) записывает технический урок в служебную память
+    (agents.lessons) — не заметку и не запись кристалла."""
+    run = _run(principal)
+    if getattr(run, "role", None) not in ("linker", "reviewer", "verifier"):
+        raise Forbidden("only a run of Catalyst's pass saves its lessons")
+    from .agents import lessons
+
+    return lessons.add(conn, text, run_id=run.run_id)
+
+
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
 
 ENRICH_QUEUE_MAX = 20

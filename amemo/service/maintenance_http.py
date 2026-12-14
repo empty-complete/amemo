@@ -191,8 +191,57 @@ async def run_maintenance(request: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_status, app), status_code=202)
 
 
+def _owner(request: Request, what: str) -> None:
+    _person_writer(request, what)
+    if request.state.agent != request.app.state.settings.agent:
+        raise api.Forbidden(f"only the crystal owner {what}")
+
+
+def _with_conn(app, work):
+    with app.state.pool.connection() as conn:
+        return work(conn)
+
+
+async def list_lessons(request: Request) -> JSONResponse:
+    """Служебная память Каталиста (agents.lessons) и найденные заметки не по правилам — только владельцу."""
+    _owner(request, "reads Catalyst's lessons")
+    from ..agents import lessons
+
+    return JSONResponse({"items": await run_in_threadpool(_with_conn, request.app, lessons.listing)})
+
+
+async def delete_lesson(request: Request) -> JSONResponse:
+    _owner(request, "deletes Catalyst's lessons")
+    from ..agents import lessons
+
+    await run_in_threadpool(_with_conn, request.app, lambda c: lessons.remove(c, request.path_params["id"]))
+    return JSONResponse({"deleted": request.path_params["id"]})
+
+
+async def list_flagged_notes(request: Request) -> JSONResponse:
+    _owner(request, "reads Catalyst's flagged notes")
+    from ..agents import lessons
+
+    return JSONResponse({"items": await run_in_threadpool(_with_conn, request.app, lessons.flagged)})
+
+
+async def decide_flagged_note(request: Request) -> JSONResponse:
+    _owner(request, "decides on Catalyst's flagged notes")
+    from ..agents import lessons
+
+    action = lessons.move if request.url.path.endswith("/move") else lessons.keep
+    agent = request.state.agent
+    return JSONResponse(await run_in_threadpool(
+        _with_conn, request.app, lambda c: action(c, request.path_params["ref"], agent=agent)))
+
+
 ROUTES = [
     Route(f"{API}/maintenance", get_maintenance, methods=["GET"]),
     Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
     Route(f"{API}/maintenance/run", run_maintenance, methods=["POST"]),
+    Route(f"{API}/maintenance/lessons", list_lessons, methods=["GET"]),
+    Route(f"{API}/maintenance/lessons/{{id}}", delete_lesson, methods=["DELETE"]),
+    Route(f"{API}/maintenance/notes", list_flagged_notes, methods=["GET"]),
+    Route(f"{API}/maintenance/notes/{{ref}}/move", decide_flagged_note, methods=["POST"]),
+    Route(f"{API}/maintenance/notes/{{ref}}/keep", decide_flagged_note, methods=["POST"]),
 ]

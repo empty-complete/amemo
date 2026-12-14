@@ -785,6 +785,14 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.keeper_note(
             conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title))
 
+    @server.tool(annotations=WRITE, description=(
+        "Save one short technical lesson for your later passes: how a tool behaves or a mistake to avoid, at most "
+        "300 characters. It is not a note: the owner sees lessons in Catalyst's settings and may delete them. Runs "
+        "of Catalyst's pass only."))
+    async def amemo_keeper_lesson(
+            text: Annotated[str, Field(description="the lesson, 1-300 characters")], ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.keeper_lesson(conn, principal=caller.run_principal, text=text))
+
     return server
 
 
@@ -794,7 +802,8 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
-         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook")
+         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
+         "amemo_keeper_lesson")
 
 
 # --- /mcp службы ---

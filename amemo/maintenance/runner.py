@@ -248,7 +248,8 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                 else:
                     prompt += (" For a clarify proposal, compare the pinned original with the replacement. Accept only "
                                "a minimal wording correction preserving the author's voice, facts and uncertainty.")
-            prompt = skill_prompt(skill, prompt)
+            from ..agents import lessons
+            prompt = skill_prompt(skill, prompt + lessons.prompt(conn))
             secret = runs.issue_credential(conn, run)
             with tempfile.TemporaryDirectory(prefix="amemo-run-") as d:
                 cwd = Path(d)
@@ -350,6 +351,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
                                                                            else flags)}
         store.reconcile(conn)
+        from ..agents import lessons
+        out["flagged_notes"] = lessons.flag_existing(conn)    # заметки Каталиста не по правилам — владельцу решать
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.
         unsealed = conn.execute(

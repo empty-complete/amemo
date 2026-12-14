@@ -119,6 +119,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/chat/conversations/{{slot}}"): CAT, ("DELETE", f"{V}/chat/conversations/{{slot}}"): CAT,
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
+    ("GET", f"{V}/maintenance/lessons"): CAT, ("DELETE", f"{V}/maintenance/lessons/{{id}}"): CAT,
+    ("GET", f"{V}/maintenance/notes"): CAT, ("POST", f"{V}/maintenance/notes/{{ref}}/move"): CAT,
+    ("POST", f"{V}/maintenance/notes/{{ref}}/keep"): CAT,
     # выключено: ключи прогонов обслуживания и история проверки связей
     ("GET", f"{V}/link-proposals"): RUN, ("POST", f"{V}/link-proposals"): RUN, ("GET", f"{V}/link-proposals/{{id}}"): RUN,
     ("POST", f"{V}/link-proposals/{{id}}/resolve"): RUN, ("POST", f"{V}/link-proposals/{{id}}/release"): RUN,
@@ -152,7 +155,7 @@ TOOLS: dict[str, Rule] = {
     **{name: RUN for name in ("amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_resolve",
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
-                              "amemo_keeper_note")},
+                              "amemo_keeper_note", "amemo_keeper_lesson")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
