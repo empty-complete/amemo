@@ -28,6 +28,7 @@ import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
 import { Questions } from "./Questions";
+import { StatsCard } from "./Stats";
 import { CatalystAvatar, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
 import "./chat.css";
@@ -68,16 +69,7 @@ function Exchange({
         <CatalystAvatar size="message" />
         <div className="chat-a__body">
           <Answer text={turn.answer} sources={turn.sources} />
-          {turn.statistics && (
-            <dl className="keeper-counts" aria-label={t("chat.statistics")}>
-              {Object.entries(turn.statistics).map(([field, count]) => (
-                <div key={field}>
-                  <dt>{t(`chat.counts.${field}`)}</dt>
-                  <dd>{count.toLocaleString(i18n.language)}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          {turn.statistics && <StatsCard stats={turn.statistics} />}
           <RecordCards items={cards} label={t("chat.cards")} />
           {turn.grouping && (
             <GroupingProposal

@@ -409,11 +409,22 @@ def completion(client, model, prompt, env):
         return answer.strip()
 
 
+REVIEW_LARGE = 100
+
+
 def _statistics(conn):
+    """Снимок кристалла для ответа о числах: атомы, файлы, связи, открытые проверки (и по причинам, и возраст самой
+    старой), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
     base = api.base(conn)
     proposals = conn.execute("SELECT (SELECT count(*) FROM link_proposal WHERE state='pending') + "
                              "(SELECT count(*) FROM enrich_proposal WHERE state='pending')").fetchone()[0]
-    return {**base["counts"], "review_open": base["review_open"], "pending_proposals": proposals}
+    rows = conn.execute("SELECT reason, count(*), min(created_at) FROM review_item WHERE state = ANY(%s) "
+                        "GROUP BY reason ORDER BY count(*) DESC, reason", (list(api.REVIEW_OPEN),)).fetchall()
+    oldest = min((r[2] for r in rows), default=None)
+    counts = {k: v for k, v in base["counts"].items() if k != "entities"}
+    return {**counts, "review_open": base["review_open"], "pending_proposals": proposals,
+            "review_reasons": {r[0]: r[1] for r in rows},
+            "review_oldest_days": (datetime.now(timezone.utc) - oldest).days if oldest else None}
 
 
 def _unlinked(conn):
@@ -521,10 +532,16 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         stage("statistics")
         totals = _statistics(conn)
         payload["statistics"] = totals
-        reply = ask("The application displays this exact snapshot next to your answer. Explain it concisely. "
-                    "atoms count all statuses (named things are atoms too; entities is always 0), links counts active links, objects counts stored files, "
-                    "review_open counts open review items, pending_proposals counts pending linking and enrichment "
-                    "proposals. Use only these figures. You have no evidence of trends over time.")
+        reply = ask("The application displays this exact snapshot next to your answer as links. Explain it "
+                    "concisely. atoms counts all records, links counts active links, objects counts stored files, "
+                    "review_open counts open review items that wait for a person (review_reasons splits them by "
+                    "reason, review_oldest_days is the age of the oldest), pending_proposals counts linking and "
+                    "enrichment proposals that wait for Catalyst's own separate check. Use only these figures. You "
+                    "have no evidence of trends over time. "
+                    f"When review_open is over {REVIEW_LARGE}, say in one sentence that the queue is large and what "
+                    "most of it is, then offer two actions: open the review queue, and turn on checking by another "
+                    "model in the Catalyst settings (a second model of another family then checks Catalyst's "
+                    "proposals). Do not invent other actions.")
         return reply, [], totals, None
     if task == "organize":
         stage("organizing")

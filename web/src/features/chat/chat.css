@@ -618,3 +618,27 @@ fieldset.chat-thread__confirm {
 .chat-passline--error {
   color: var(--danger);
 }
+.keeper-counts__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--separator);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.keeper-counts__link:hover {
+  text-decoration-color: currentColor;
+}
+.keeper-counts div {
+  cursor: help;
+}
+.keeper-counts__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2xs) var(--s-sm);
+  margin-top: var(--s-xs);
+}

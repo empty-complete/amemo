@@ -99,12 +99,18 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await panel.getByRole("button", { name: "Сколько у меня записей и связей?" }).click();
   await expect(bar).toContainText("Изучает статистику");
   const totals = panel.locator(".keeper-counts");
-  await expect(totals.locator("div").filter({ hasText: "Атомы" }).locator("dd")).toHaveText(
-    String(base.counts.atoms),
-  );
-  await expect(totals.locator("div").filter({ hasText: "Действующие связи" }).locator("dd")).toHaveText(
-    String(base.counts.links),
-  );
+  await expect(
+    totals
+      .locator("div")
+      .filter({ has: page.locator("dt", { hasText: /^Атомы/ }) })
+      .locator("dd"),
+  ).toHaveText(String(base.counts.atoms));
+  await expect(
+    totals
+      .locator("div")
+      .filter({ has: page.locator("dt", { hasText: /^Связи/ }) })
+      .locator("dd"),
+  ).toHaveText(String(base.counts.links));
   await expect(bar).toContainText("Свободен");
   // чаты сохранены: первый открывается из списка, удаление спрашивает один раз
   await panel.getByRole("button", { name: "Чаты" }).click();

@@ -39,11 +39,17 @@
     },
     "counts": {
       "atoms": "Atoms",
-      "entities": "Entities",
-      "objects": "Stored files",
-      "links": "Active links",
-      "review_open": "Open review items",
-      "pending_proposals": "Pending proposals"
+      "atoms_hint": "An atom is one thought, fact or decision, stored on its own with its source.",
+      "objects": "Files",
+      "objects_hint": "Files are the documents that records come from.",
+      "links": "Links",
+      "links_hint": "A link joins two records and tells how they relate.",
+      "review_open": "Wait for review",
+      "review_open_hint": "Records and edits that a person must check.",
+      "pending_proposals": "Catalyst's proposals",
+      "pending_proposals_hint": "Links and fields that Catalyst proposed and has not yet checked in a separate run.",
+      "open_review": "Open the review",
+      "independent": "Check with another model"
     },
     "activity": {
       "disconnected": "No agent connected",

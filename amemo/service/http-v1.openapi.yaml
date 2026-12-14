@@ -3572,10 +3572,12 @@ components:
             molecule_id: { type: [string, "null"], format: uuid }
         statistics:
           type: [object, "null"]
-          required: [atoms, entities, objects, links, review_open, pending_proposals]
+          required: [atoms, objects, links, review_open, pending_proposals]
           properties:
             atoms: { type: integer }
-            entities: { type: integer }
+            entities: { type: integer, deprecated: true, description: "Only in exchanges saved before entities became atoms (0029); always 0" }
+            review_reasons: { type: object, additionalProperties: { type: integer }, description: "Open review items by reason" }
+            review_oldest_days: { type: [integer, "null"], description: "Age of the oldest open review item in days" }
             objects: { type: integer }
             links: { type: integer }
             review_open: { type: integer }

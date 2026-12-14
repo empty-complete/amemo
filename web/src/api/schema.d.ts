@@ -3408,7 +3408,17 @@ export interface components {
             } | null;
             statistics?: {
                 atoms: number;
-                entities: number;
+                /**
+                 * @deprecated
+                 * @description Only in exchanges saved before entities became atoms (0029); always 0
+                 */
+                entities?: number;
+                /** @description Open review items by reason */
+                review_reasons?: {
+                    [key: string]: number;
+                };
+                /** @description Age of the oldest open review item in days */
+                review_oldest_days?: number | null;
                 objects: number;
                 links: number;
                 review_open: number;

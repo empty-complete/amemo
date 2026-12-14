@@ -266,8 +266,8 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, complete=complete)
     totals = chat.respond(pg, key=uuid.uuid4(), question="How many atoms?", **args)
-    assert totals["statistics"] == {"atoms": 2, "entities": 0, "objects": 0, "links": 0,
-                                   "review_open": 0, "pending_proposals": 0}
+    assert totals["statistics"] == {"atoms": 2, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
+                                   "review_reasons": {}, "review_oldest_days": None}
     org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", thread=totals["thread"],
                        **args)
     assert org["statistics"] is None and org["sources"][0]["revision"] == 1
