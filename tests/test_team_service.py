@@ -2,6 +2,7 @@
 таблицы ролей, вход по токену, отзыв и исключение на следующий запрос, частота, адрес за прокси, X-Amemo-Agent,
 файл токенов, открытость, секреты вне журналов."""
 import logging
+import re
 import uuid
 
 import pytest
@@ -376,7 +377,9 @@ def test_join_refusals_are_limited_per_address_and_successes_are_not(server_, wo
     probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
     assert probe.status_code == 409
     blocked = [client.post(f"{V1}/join", json={"code": code, "name": "Eve"}) for code in ("nope", "x" * 64)]
-    assert {(r.status_code, r.text) for r in blocked} == {(429, blocked[0].text)}     # неотличимы между собой
+    # неотличимы между собой (кроме оставшихся секунд, которые идут сами)
+    assert {(r.status_code, re.sub(r"\d+ s", "N s", r.text)) for r in blocked} == \
+        {(429, re.sub(r"\d+ s", "N s", blocked[0].text))}
     assert "retry-after" in blocked[0].headers
     probe = client.post(f"{V1}/join", json={"code": taken, "name": "Eve", "uid": world["admin"]["uid"]})
     assert probe.status_code == 429                                  # перебор uid — тоже под порогом
