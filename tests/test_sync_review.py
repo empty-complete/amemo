@@ -55,10 +55,14 @@ def test_an_edit_of_an_unsent_record_after_a_failed_exchange_reaches_the_server(
     a.transport.cut = False
     a.exchange()
     assert label_on(server, record_id) == "Исправленный текст" == label_on(a.conn, record_id)
-    sync.disable(a.conn, "team", confirm=True, agent=a.agent)
-    # копия удалена, но последний текст — на сервере
-    assert a.conn.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is None
+    done = sync.disable(a.conn, "team", confirm=True, agent=a.agent)
+    # последний текст — на сервере; первый (ревизия 1 так и не ушла — её заменила правка) — только на устройстве,
+    # поэтому запись осталась в копии целиком, а не удалена
     assert label_on(server, record_id) == "Исправленный текст"
+    assert done["kept"] == 1
+    texts = [r[0] for r in a.conn.execute("SELECT payload->'label'->>'ru' FROM atom_revision WHERE atom_id = %s "
+                                          "ORDER BY n", (record_id,))]
+    assert texts == ["Первый текст", "Исправленный текст"]
 
 
 def test_a_record_in_a_unit_without_an_answer_is_not_edited_until_the_answer(two):
@@ -241,30 +245,30 @@ def _record(payload):
     return {"id": str(uuid7()), "revision": str(uuid7()), "n": 1, "payload": payload}
 
 
-def _foreign_file(server):
-    """Объект, на который ссылается запись другого кристалла сервера."""
+def _foreign_file(two, tmp_path):
+    """Объект с файлом в хранилище сервера, на который ссылается запись другого кристалла сервера."""
+    server = two["server"]
     other = crystals.create(server, "Закрытый", agent="person:anna")["id"]
-    oid, digest = uuid7(), "sha256:" + "ef" * 32
-    server.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'тайна.pdf', now())",
-                   (oid,))
-    server.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
-                   "VALUES (%s, 'file', 1, %s, 1, now())", (oid, digest))
+    secret = tmp_path / "тайна.md"
+    secret.write_text(_md("Тайный текст."), encoding="utf-8")
+    made = objects.store_file(server, two["http"].app.state.store, secret, "тайна.md", agent="person:anna")
+    oid, digest = made.object_id, made.digest
     hidden = records.commit(server, [records.Item("atom", {**doc("Закрытая"), "sources": [
-        {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "x"}]})], agent="person:anna",
-        crystal=other).revisions[0].record_id
+        {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "Тайный текст."}]})],
+        agent="person:anna", crystal=other).revisions[0].record_id
     return hidden, oid, digest
 
 
-def test_push_refuses_an_ent_reference_outside_the_team_crystal(two):
-    hidden, _, _ = _foreign_file(two["server"])
+def test_push_refuses_an_ent_reference_outside_the_team_crystal(two, tmp_path):
+    hidden, _, _ = _foreign_file(two, tmp_path)
     got = _push(two, _unit(_record({**doc("О закрытой"), "about": [f"ent:{hidden}"]}))).json()["units"][0]
     assert got["state"] == "rejected"
 
 
-def test_push_refuses_a_source_or_attachment_naming_an_object_of_another_crystal(two):
-    _, oid, digest = _foreign_file(two["server"])
+def test_push_refuses_a_source_or_attachment_naming_an_object_of_another_crystal(two, tmp_path):
+    _, oid, digest = _foreign_file(two, tmp_path)
     source = _record({**doc("Чужой источник"), "sources": [{"object": f"obj:{oid}", "object_version": 1,
-                                                            "digest": digest, "quote": "x"}]})
+                                                            "digest": digest, "quote": "Тайный текст."}]})
     attached = _record({**doc("Чужое вложение"), "attachments": [{"object": f"obj:{oid}", "object_version": 1,
                                                                  "digest": digest}]})
     for rec in (source, attached):
@@ -481,8 +485,8 @@ def test_push_refuses_a_digest_that_is_not_a_digest(two):
     assert _push(two, unit).status_code == 400
 
 
-def test_push_never_adds_a_version_to_an_existing_object(two):
-    _, oid, digest = _foreign_file(two["server"])
+def test_push_never_adds_a_version_to_an_existing_object(two, tmp_path):
+    _, oid, digest = _foreign_file(two, tmp_path)
     rec = _record({**doc("Новая версия чужого"), "sources": [{"object": f"obj:{oid}", "object_version": 2,
                                                              "digest": "sha256:" + "12" * 32, "quote": "x"}]})
     unit = _unit(rec, objects=[{"id": str(oid), "kind": "file", "original_name": "y",

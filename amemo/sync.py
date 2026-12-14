@@ -824,6 +824,20 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         "WHERE v.digest IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_fetch f WHERE f.remote = %s "
         "AND f.digest = v.digest AND f.next_at > now()) ORDER BY v.object_id, v.n", (remote.id, remote.id)).fetchall()
     stored = 0
+    if rows:
+        from . import objects
+        with conn.transaction():
+            objects._lock(conn)
+            # корень хранилища создаётся, только пока у базы нет своих файлов (файлы копии ещё не скачаны — их
+            # строки есть, а содержимого нет): пустая папка при своих файлах — неподключённый том
+            own = conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM object_version v WHERE v.digest IS NOT NULL AND NOT EXISTS "
+                "(SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled'))").fetchone()[0]
+            try:
+                store.init(create=not own)
+            except StoreError as e:
+                log.warning("sync: the object store is not ready, files are not fetched: %s", e)
+                return 0
     for object_id, n, digest, name in rows:
         try:
             store.content(object_id, n)
