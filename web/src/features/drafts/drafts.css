@@ -4,11 +4,6 @@
   align-items: center;
   gap: var(--s-2xs);
 }
-.drafts__gap {
-  display: inline-block;
-  width: 32px;
-  height: 32px;
-}
 .drafts__row .ttl[data-private] {
   color: var(--muted);
 }

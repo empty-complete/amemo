@@ -165,7 +165,7 @@ export function DraftsPage() {
                           onPress={() => void remember(r)}
                         />
                       ) : (
-                        <span className="drafts__gap" aria-hidden="true" />
+                        <span className="iconbtn" aria-hidden="true" />
                       )}
                       <IconButton
                         icon="trash"
