@@ -39,6 +39,9 @@ interface ParsedLoop {
 }
 
 /** Контуры окна содержимого из пути (первый подпуть — прямоугольник окна — пропускается). */
+/** Шаг дуги для площади: ошибка хорды на четверти радиуса 24 — меньше 0.002. */
+const FINE = 256;
+
 function parse(d: string, steps = 16): ParsedLoop[] {
   const subpaths = d.split("Z").filter((s) => s.trim());
   expect(subpaths[0]).toMatch(/^M-1 -1H[\d.]+V[\d.]+H-1$/);
@@ -178,7 +181,7 @@ test("frame alone: one loop with four window corners of radius 24", () => {
   expect(loops).toHaveLength(1);
   expect(radii(loops)).toBe("24:1 24:1 24:1 24:1");
   const c = contentRect(DESKTOP);
-  expect(area((loops[0] as ParsedLoop).points)).toBeCloseTo(c.width * c.height - 4 * loss(24), 0);
+  expect(area((parse(s.d, FINE)[0] as ParsedLoop).points)).toBeCloseTo(c.width * c.height - 4 * loss(24), 0);
   expect(s.loops[0]?.map((v) => v.kind)).toEqual(["window", "window", "window", "window"]);
 });
 
@@ -194,7 +197,7 @@ test.each(["top", "right", "bottom", "left"] as const)(
     const r = panelRect(DESKTOP, p) as Rect;
     const c = contentRect(DESKTOP);
     const expected = c.width * c.height - r.width * r.height - 4 * loss(24) - 2 * loss(20) + 2 * loss(24);
-    expect(area((loops[0] as ParsedLoop).points)).toBeCloseTo(expected, 0);
+    expect(area((parse(s.d, FINE)[0] as ParsedLoop).points)).toBeCloseTo(expected, 0);
     const corners = s.panels[0]?.corners;
     const free = {
       top: ["bottomLeft", "bottomRight"],
@@ -415,7 +418,7 @@ test("random panels: every loop is closed, never crosses itself, and has the exp
     const rects = panels.map((p) => panelRect(f, p)).filter((r): r is Rect => r != null);
     let expected = c.width * c.height - unionArea(rects);
     for (const loop of s.loops) for (const v of loop) expected += (v.turn === "right" ? -1 : 1) * loss(v.r);
-    const got = loops.reduce((sum, l) => sum + area(l.points), 0);
+    const got = parse(s.d, FINE).reduce((sum, l) => sum + area(l.points), 0);
     expect(Math.abs(got - expected), JSON.stringify(panels)).toBeLessThan(1 + 0.05 * s.loops.flat().length);
 
     // радиусы: не больше заданных, соседние помещаются на общей стороне
@@ -438,10 +441,12 @@ test("random panels: the shape changes continuously with progress", () => {
           f,
           panels.map((p) => ({ ...p, progress: Math.min(1, p.progress) + dp })),
         ).d,
+        FINE,
       ).reduce((sum, l) => sum + area(l.points), 0);
-    // шаг прогресса 0.001 меняет площадь не больше, чем на полоску вдоль всех панелей
-    const bound = panels.reduce((s, p) => s + (p.depth + p.length) * 0.002 + 2, 0);
-    expect(Math.abs(at(0.001) - at(0)), JSON.stringify(panels)).toBeLessThan(bound + 0.05 * 40);
+    // шаг прогресса 0.001 меняет площадь панели не больше чем на 2·глубина·длина·0.001 (растут обе стороны)
+    // плюс изменения скруглений; скачок формы дал бы порядки больше
+    const bound = panels.reduce((sum, p) => sum + 2 * p.depth * p.length * 0.001 + 4, 0);
+    expect(Math.abs(at(0.001) - at(0)), JSON.stringify(panels)).toBeLessThan(bound);
   }
 });
 
