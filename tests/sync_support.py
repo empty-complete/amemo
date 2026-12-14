@@ -31,6 +31,7 @@ class AppTransport(sync.Transport):
             kw["json"] = json_body
         if data is not None:
             kw["content"] = data
+            kw["headers"]["Content-Type"] = "application/octet-stream"
         response = None
         for _ in range(1 + self.repeat):
             response = self.http.request(method, path, **kw)

@@ -42,7 +42,8 @@ def test_trigger_functions_are_renamed(pg):
                                       "AND pronamespace = current_schema()::regnamespace")}
     assert names == {"amemo_forbid_change", "amemo_revision_review", "amemo_link_retire", "amemo_source_check",
                      "amemo_review_item_check", "amemo_verbatim_revision",
-                     "amemo_changeset_person", "amemo_main_crystal", "amemo_access_log_guard"}
+                     "amemo_changeset_person", "amemo_main_crystal", "amemo_access_log_guard",
+                     "amemo_sync_note", "amemo_sync_guard"}
 
 
 def test_migrate_needs_utf8_database():
@@ -415,9 +416,6 @@ VIOLATIONS = {
     "пустое имя": (*_insert_object("file", name=""), Check),
     "имя не в NFC": (*_insert_object("file", name=NFD), Check),
     "адрес не в NFC": (*_insert_object("web", url="https://example.org/" + NFD, retrieved="2026-10-25"), Check),
-    "второй сайт с тем же адресом": (*_insert_object("web", url="https://example.org/a", retrieved="2026-10-25"),
-                                     Unique),
-    "вторая переписка с тем же названием": (*_insert_object("message", name="Письмо"), Unique),
     "путь не в NFC": ("INSERT INTO object_path (path, object_id, added_at) VALUES (%(nfd)s, %(file)s, now())",
                       {}, Check),
     "пустой путь": ("INSERT INTO object_path (path, object_id, added_at) VALUES ('', %(file)s, now())", {}, Check),
@@ -430,7 +428,6 @@ VIOLATIONS = {
     "digest без размера": (*_insert_version("bare", "file", 1, "sha256:" + "cd" * 32), Check),
     "файл без digest": (*_insert_version("bare", "file", 1), Check),
     "digest не sha256": (*_insert_version("bare", "file", 1, "sha256:XYZ", 3), Check),
-    "тот же digest второй раз": (*_insert_version("bare", "file", 1, DIGEST, 3), Unique),
     "digest у страницы сайта": (*_insert_version("web_bare", "web", 1, "sha256:" + "cd" * 32, 3), Check),
     "размер у страницы сайта": (*_insert_version("web_bare", "web", 1, size=5), Check),
     "версия 0": (*_insert_version("bare", "file", 0, "sha256:" + "cd" * 32, 3), Check),
@@ -441,8 +438,6 @@ VIOLATIONS = {
                              Check),
     "отрицательная страница текста": ("INSERT INTO object_text (digest, page, text) VALUES (%(digest)s, -1, '')", {},
                                       Check),
-    "текст неизвестного содержимого": ("INSERT INTO object_text (digest, page, text) "
-                                       "VALUES ('sha256:' || repeat('e', 64), 1, 'текст')", {}, Foreign),
     "отметка неизвестного агента": ("INSERT INTO object_status (id, object_id, status, agent, changed_at) "
                                     "VALUES (%(new)s, %(file)s, 'parsed', 'model:nobody', now())", {}, Foreign),
     "отметка неизвестного объекта": ("INSERT INTO object_status (id, object_id, status, agent, changed_at) "
@@ -469,6 +464,10 @@ VALID = [
     _insert_version("bare", "file", 1, "sha256:" + "cd" * 32, 3),
     _insert_source(verdict="ok", checked=True, page=3, anchor="Таблица 1"),
     _insert_source(position=1, revisions=("second",)),
+    # 0036: одно содержимое и один адрес могут быть у двух объектов (личного и объекта сервера команды)
+    _insert_version("bare", "file", 1, DIGEST, 3),
+    _insert_object("web", url="https://example.org/a", retrieved="2026-10-25"),
+    _insert_object("message", name="Письмо"),
 ]
 
 

@@ -143,11 +143,15 @@ def test_an_upload_is_checked_against_its_digest(server_, world):
     client = server_()
     data = "содержимое файла".encode()
     digest = "sha256:" + hashlib.sha256(data).hexdigest()
-    ok = client.put(f"{V1}/sync/objects/{digest}", content=data, headers=auth(world, "member"))
+    octet = {"Content-Type": "application/octet-stream"}
+    ok = client.put(f"{V1}/sync/objects/{digest}", content=data, headers=auth(world, "member", **octet))
     assert ok.status_code == 200, ok.text
-    wrong = client.put(f"{V1}/sync/objects/{'sha256:' + '00' * 32}", content=data, headers=auth(world, "member"))
+    wrong = client.put(f"{V1}/sync/objects/{'sha256:' + '00' * 32}", content=data,
+                       headers=auth(world, "member", **octet))
     assert wrong.status_code == 400
-    assert client.put(f"{V1}/sync/objects/{digest}", content=data, headers=auth(world, "reader")).status_code == 403
+    assert client.put(f"{V1}/sync/objects/{digest}", content=data,
+                      headers=auth(world, "reader", **octet)).status_code == 403
+    assert client.put(f"{V1}/sync/objects/{digest}", content=data, headers=auth(world, "member")).status_code == 415
 
 
 @pytest.mark.parametrize("after", ["-1", "x"])

@@ -63,7 +63,9 @@ anyio, pytest (тестовый PostgreSQL в CI), OpenAPI 3.1 + `npm run api:ty
 11. **Файлы.** `object_version.digest` перестаёт быть уникальным (согласовано с координатором): одно содержимое
     может принадлежать личному объекту и объекту сервера с разными id. Свои загрузки, подборки и перенос из
     других программ по-прежнему находят существующий объект по digest под `OBJECTS_LOCK`; второй объект с тем же
-    digest создаёт только применение порции (id сервера) и push на сервере (id участника).
+    digest создаёт только применение порции (id сервера) и push на сервере (id участника). По тому же правилу
+    уникальные индексы адреса страницы сайта (`object_web_url`) и названия переписки (`object_message_name`) стали
+    обычными: `objects._without_file` по-прежнему находит существующий объект явным поиском под `OBJECTS_LOCK`.
 12. **Выключение синхронизации** удаляет копию только по подтверждению, только когда неотправленного нет (отправлено
     или перенесено в личный кристалл), и не удаляет запись копии, на которую ссылается личная (связь, «о чём»,
     «выведено из», молекула…): такие записи-якоря остаются в кристалле, кристалл помечается выключенным
@@ -78,6 +80,17 @@ anyio, pytest (тестовый PostgreSQL в CI), OpenAPI 3.1 + `npm run api:ty
     следующая правка молча сняла бы вопрос.
 15. **Словари, шаблоны, пакеты** не передаются: запись вида, которого у участника нет, хранится и показывается
     кодом вида (известное ограничение).
+16. **Модель участника отправляет от своего имени.** Единица, пакет которой локально записала модель, уходит с
+    заголовком `X-Amemo-Agent` её имени: сервер применяет те же правила, что к `POST /submit` (статус черновика,
+    `model_taken`). Пакет человека уходит без заголовка.
+17. **Синхронизация включена по умолчанию** (`remote.add` ставит `sync = true`, копию заводит первый обмен —
+    `sync.exchange` → `sync.enable`; сети в `remote.add` не нужно). `amemo remote remove` отзывает токен и забывает
+    подключение; записи копии остаются в своём кристалле и больше не охраняются (сторож смотрит на `remote`).
+18. **Подключение заново после восстановления сервера** (`remove`, затем `add`): первый обмен отмечает то, что сервер
+    знает, а остальные записи кристалла отправляет как новые — так записи, которых сервер после восстановления не
+    имеет, возвращаются на сервер (только текущей ревизией).
+19. **Импорт подборки** сверяет ключ консервативно: занятый в любом кристалле ключ остаётся столкновением, как
+    прежде (`bundle.py` → `lookup.by_key` без кристалла).
 
 ---
 
@@ -266,7 +279,7 @@ FOR EACH ROW`) на `atom`, `atom_revision`, `link`, `review_item`, `person`, `o
 | `lookup.by_key` | основной, затем наименьший id; `crystal=` — сначала он |
 | `lookup.py` (список по `rec.key = ANY(…)`) | возвращает все записи с этим ключом — это фильтр списка |
 | `records._refresh` (`UPDATE atom SET key`) | конфликт — только внутри кристалла: `the key … is already taken by another record in this crystal` |
-| `bundle.py` (сверка ключа при импорте) | ключ ищется в кристалле импорта |
+| `bundle.py` (сверка ключа при импорте) | как прежде: занятый в любом кристалле ключ — столкновение (решение 19) |
 | `migrate/` | записи переноса — в новом кристалле, ключи сверяются внутри него |
 | уникальные индексы | `atom_crystal_key` (crystal, key) — единственный по ключу |
 
@@ -354,15 +367,16 @@ FOR EACH ROW`) на `atom`, `atom_revision`, `link`, `review_item`, `person`, `o
 | две правки одной ревизии | `test_two_edits_of_one_revision_diverge_and_keep_both_texts` + принять / отклонить / объединить |
 | клиент без сети во время восстановления сервера | `test_server_restored_from_backup_stops_exchange_and_keeps_copy` (`history_changed`, копия цела) |
 | часы расходятся | `test_client_clock_ahead_does_not_reorder_history` (время сервера в документах, порядок по номеру) |
-| участник исключён с неотправленным | `test_removed_member_keeps_unsent_records_and_cannot_push` (`revoked`, записи читаются, новые запрещены) |
+| участник исключён с неотправленным | `test_removed_member_keeps_unsent_records_and_cannot_write_new_ones` (`revoked`, записи читаются, новые запрещены) |
 | другой сервер | `test_other_base_stops_exchange` |
 | формат новее | `test_newer_format_stops_exchange` |
 | журнал при одновременных записях | `test_log_misses_nothing_under_concurrent_writers` |
 | отклонённая проверкой запись | `test_rejected_record_stays_with_reason_then_fixed_and_resent` |
-| связь командной на личную | `test_team_to_personal_link_refused_locally_and_on_server` |
+| связь командной на личную | `test_team_to_personal_link_refused_before_sending` (клиент и сторож), `test_a_link_outside_the_team_crystal_is_refused` (сервер) |
 | чужие документы | `test_pulled_document_for_a_personal_record_is_refused` (порция с id личной записи — `conflict`, ничего не тронуто) |
 | неверное содержимое файла | `test_file_with_wrong_hash_is_not_stored` |
-| одинаковый ключ | `test_same_key_in_personal_and_team_crystal` |
+| одинаковый ключ | `test_same_key_in_personal_and_team_crystal`, `test_same_key_lives_in_two_crystals_and_resolution_prefers_the_crystal` |
+| все таблицы и колонки размечены | `tests/test_sync_tables.py` |
 | выключение | `test_disable_removes_copy_only_after_unsent_is_moved_and_keeps_anchors` |
 | сторож | `test_guard_refuses_local_edits_of_known_team_records` |
 

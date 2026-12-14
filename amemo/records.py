@@ -604,8 +604,9 @@ def _write_link(conn, plan: _LinkPlan, cs: uuid.UUID, agent: str, at: datetime, 
     if existing is not None:
         return existing
     given = _PRESET.get()
-    if given is not None and (rel, plan.src, plan.dst) in given.links:
-        link_id = _taken(conn, "link", given.links[(rel, plan.src, plan.dst)], "link")
+    key = (rel, uuid.UUID(str(plan.src)), uuid.UUID(str(plan.dst)))
+    if given is not None and key in given.links:
+        link_id = _taken(conn, "link", given.links[key], "link")
     else:
         link_id = _link_id(conn, payload, keep_id, label)
     try:

@@ -51,7 +51,7 @@ def test_the_same_batch_applied_twice_changes_nothing(two):
     a.write(doc("Один"), doc("Два"))
     a.exchange()
     remote = sync.get(b.conn, "team")
-    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor}).json()
+    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     sync.apply_batch(b.conn, remote, batch)
     once = snapshot(b.conn)
     b.conn.execute("UPDATE remote SET cursor = %s WHERE name = 'team'", (batch["after"],))
@@ -64,7 +64,7 @@ def test_a_failure_inside_a_batch_rolls_back_rows_and_cursor(two):
     a.write(doc("Запись"))
     a.exchange()
     remote = sync.get(b.conn, "team")
-    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor}).json()
+    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     revision = next(d for d in batch["documents"] if d["type"] == "revision")
     batch["documents"].append({**revision, "id": str(uuid7())})            # тот же номер ревизии другим id
     before = snapshot(b.conn)
@@ -195,7 +195,7 @@ def test_a_pulled_document_for_a_personal_record_is_refused(two):
     a.write(doc("Командная"))
     a.exchange()
     remote = sync.get(b.conn, "team")
-    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor}).json()
+    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     record = next(d for d in batch["documents"] if d["type"] == "record")
     batch["documents"].append({**record, "id": str(personal), "status": "rejected", "status_log": []})
     before = snapshot(b.conn)
@@ -210,7 +210,7 @@ def test_a_body_that_does_not_match_its_hash_is_refused(two):
     a.write(doc("Честная"))
     a.exchange()
     remote = sync.get(b.conn, "team")
-    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor}).json()
+    batch = b.transport.request("GET", f"{V1}/sync/changes", params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
     revision = next(d for d in batch["documents"] if d["type"] == "revision")
     revision["payload"] = {**revision["payload"], "label": {"ru": "Подменённая"}}
     with pytest.raises(sync.SyncError):
@@ -276,9 +276,9 @@ def test_removed_member_keeps_unsent_records_and_cannot_write_new_ones(two):
 def test_client_clock_ahead_does_not_reorder_history(two, monkeypatch):
     a, b = two["a"], two["b"]
     ahead = datetime.now(timezone.utc) + timedelta(days=3)
-    monkeypatch.setattr(records, "_now", lambda: ahead)
-    record_id = rid(a.write(doc("Часы впереди")))
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "_now", lambda: ahead)
+        record_id = rid(a.write(doc("Часы впереди")))
     a.exchange()
     b.exchange()
     at = b.conn.execute("SELECT recorded_at FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]

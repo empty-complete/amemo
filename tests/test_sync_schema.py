@@ -69,8 +69,7 @@ def test_two_objects_may_share_content_and_the_text_stays_for_the_other(kb):
                    (object_id,))
         kb.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                    "VALUES (%s, 'file', 1, %s, 1, now())", (object_id, digest))
-    kb.execute("INSERT INTO object_text (digest, page, text) VALUES (%s, 0, ''), (%s, 1, 'страница')",
-               (digest, digest))
+    kb.execute("INSERT INTO object_text (digest, page, text) VALUES (%s, 1, 'страница')", (digest,))
     kb.execute("DELETE FROM object_version WHERE object_id = %s", (ids[0],))
     kb.execute("DELETE FROM object WHERE id = %s", (ids[0],))
     kb.execute("DELETE FROM object_text WHERE digest = %s AND NOT EXISTS "

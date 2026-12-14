@@ -589,7 +589,8 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
         for d in docs:
             try:
                 getattr(work, d["type"])(d)
-            except psycopg.errors.IntegrityError as e:
+            except (psycopg.errors.IntegrityError, psycopg.errors.DataError, psycopg.errors.RaiseException) as e:
+                # нарушение ограничений или триггеров базы — порция не применяется целиком (транзакция откатится)
                 raise SyncError(f"{d['type']} {d.get('id') or d.get('uid') or d.get('path')}: "
                                 f"{e.diag.message_primary}") from None
         conn.execute("UPDATE remote SET cursor = %s, cursor_mark = %s, sync_state = 'in_sync', sync_error = NULL, "

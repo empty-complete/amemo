@@ -40,7 +40,7 @@ def test_check_code_matches_spec_table():
 
 @pytest.mark.parametrize("enum, expected", [
     ("ReviewReason", {"semantic", "warning", "high_risk", "semantic_doubt", "edit", "source_changed",
-                      "audit", "calibration", "imported"}),
+                      "audit", "calibration", "imported", "divergence"}),
     ("ReviewItemState", {"queued", "claimed", "done", "obsolete"}),
     ("VerificationMethod", {"llm_judge", "human"}),
     ("VerificationOutcome", {"confirmed", "partial", "refuted", "uncertain"}),

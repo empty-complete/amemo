@@ -37,6 +37,11 @@ NOT_ENUM = {
     ("import_history", "target"),
     ("folder_log", "target"),
     ("crystal_log", "action"),  # действие с кристаллом: create, rename, move, merge
+    # синхронизация командного кристалла (0036): вид строки журнала, состояние связи, вид известного, единица
+    ("sync_log", "kind"),
+    ("remote", "sync_state"),
+    ("sync_known", "kind"),
+    ("sync_outbox", "state"),
     ("revision_verbatim", "target"),
     ("object_text", "text_source"),  # откуда взят текст страницы в кэше
     ("task", "state"),  # состояние задачи службы (TaskView)

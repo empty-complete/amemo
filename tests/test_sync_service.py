@@ -28,7 +28,7 @@ def local(two, tmp_path, monkeypatch):
     """Своя служба участника a на его базе; любой обмен идёт его транспортом."""
     a = two["a"]
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: a.transport)
-    monkeypatch.setattr(service_app, "SYNC_EVERY", 3600.0)
+    monkeypatch.setattr(service_app, "_sync_once", lambda app: True)      # фоновый обмен не мешает тесту
     environ = {"AMEMO_DSN": _dsn(a.conn), "HOME": str(tmp_path / "home-a"), "USER": "alex",
                "AMEMO_DATA": str(tmp_path / "objects-alex"), "AMEMO_BACKUPS": str(tmp_path / "backups-a")}
     client = TestClient(create_app(settings.load(environ)), base_url="http://127.0.0.1:8767")
@@ -70,12 +70,12 @@ def test_disable_needs_confirmation_through_the_service(local, two):
     assert sync.get(a.conn, "team").sync is True
 
 
-def test_a_model_does_not_publish(local, two):
+def test_a_model_does_not_publish(two):
     a = two["a"]
     personal = a.write(doc("Личная"), crystal=None)["records"][0]["ref"]
-    response = local.post(f"{V1}/crystals/{a.crystal}/publish", json={"refs": [personal]},
-                          headers={"X-Amemo-Agent": "model:claude"})
-    assert response.status_code == 403
+    with pytest.raises(api.Forbidden):
+        api.crystal_publish(a.conn, a.crystal, agent="model:claude", refs=[personal])
+    assert a.conn.execute("SELECT crystal FROM atom WHERE id = %s", (personal[4:],)).fetchone()[0] != a.crystal
 
 
 def test_the_pause_grows_after_failures_and_is_capped():
