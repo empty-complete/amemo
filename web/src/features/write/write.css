@@ -762,3 +762,25 @@ textarea.fld {
 .quick__foot .crystal-target + .pillbtn {
   margin-left: 0;
 }
+
+/* похожие записи под полем записи (спецификация дубликатов): подсказка, не ошибка */
+.samename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  margin: 0;
+  padding: var(--s-2xs) var(--s-xs);
+  border-radius: var(--field-radius);
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.samename ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs) var(--s-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
