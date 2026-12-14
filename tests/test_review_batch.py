@@ -1,0 +1,127 @@
+"""Групповое принятие рекомендаций Каталиста (спецификация 2026-12-15, раздел 2; план, Р5): только «уверен», не
+high_risk, только человек; пункт, решённый между просмотром и применением, пропускается; отмена одним действием
+возвращает статусы и пункты; очередь отдаёт рекомендацию, группы по причинам и фильтры кристалла и папки."""
+from datetime import datetime, timezone
+
+import pytest
+
+from amemo import api, check, db, folders, records, review, review_batch
+from amemo.check import Proposal
+from amemo.ids import uuid7
+from amemo.maintenance import runs
+from check_support import CHECK_PACK, PDF, atom, source_pdf
+
+PERSON = "person:ann"
+PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
+
+
+@pytest.fixture
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
+    db.prepare(pg)
+    return pg
+
+
+@pytest.fixture
+def run(kb):
+    return runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+
+
+def item(conn, store, docs, n, reason="warning", folder=None):
+    body = atom(f"@a{n}", label={"ru": f"Ветровое давление, запись {n}"}, sources=[source_pdf(PDF, 2, PAGE2)])
+    result = check.submit(conn, store, docs, [Proposal("atom", body, None)], agent="model:writer")
+    rec = result.records[0]
+    if folder:
+        api.folder_create(conn, folder, agent=PERSON)
+        folders.move(conn, f"atm:{rec['record_id']}", folder, agent=PERSON)
+    with conn.transaction():
+        records._ensure_agent(conn, PERSON)
+        made = review.insert_item(conn, "atom", rec["record_id"], rec["revision_id"], reason,
+                                  changeset_id=result.changeset_id, details={}, agent=PERSON,
+                                  at=datetime.now(timezone.utc))
+    return str(made["id"]), rec
+
+
+def recommend(conn, run, item_id, rec, recommend="accept", sure=True):
+    conn.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason, "
+                 "state, decided_at) VALUES (%s, %s, %s, %s, 'recommendation', %s, %s, %s, 'published', now())",
+                 (uuid7(), run, item_id, rec["revision_id"], recommend, sure, "Замечание не меняет смысла."))
+
+
+def status(conn, rec):
+    return conn.execute("SELECT status FROM atom WHERE id = %s", (rec["record_id"],)).fetchone()[0]
+
+
+def test_preview_lists_only_sure_and_not_high_risk(kb, store, docs, run):
+    sure, rs = item(kb, store, docs, 1)
+    unsure, ru = item(kb, store, docs, 2)
+    risky, rr = item(kb, store, docs, 3, reason="high_risk")
+    bare, _ = item(kb, store, docs, 4)
+    recommend(kb, run, sure, rs)
+    recommend(kb, run, unsure, ru, sure=False)
+    recommend(kb, run, risky, rr)
+    out = review_batch.preview(kb)
+    assert [i["item"] for i in out["items"]] == [sure] and out["count"] == 1
+    assert out["items"][0]["label"] == "Ветровое давление, запись 1"
+    assert review_batch.counts(kb) == {"warning": 1}
+    assert bare not in [i["item"] for i in out["items"]]
+
+
+def test_apply_and_undo(kb, store, docs, run):
+    a, ra = item(kb, store, docs, 1)
+    b, rb = item(kb, store, docs, 2)
+    recommend(kb, run, a, ra)
+    recommend(kb, run, b, rb, recommend="reject")
+    before = status(kb, ra)
+    out = review_batch.apply(kb, [a, b], agent=PERSON, reason="warning")
+    assert [x["status"] for x in out["applied"]] == ["verified", "rejected"] and out["skipped"] == []
+    assert kb.execute("SELECT agent, note FROM verification WHERE review_item_id = %s", (a,)).fetchone() == (
+        PERSON, review_batch.NOTE)
+    undone = review_batch.undo(kb, out["batch"], agent=PERSON)
+    assert len(undone["undone"]) == 2 and undone["skipped"] == []
+    assert status(kb, ra) == before == status(kb, rb)
+    again = [r[0] for r in kb.execute("SELECT id::text FROM review_item WHERE record_id = %s AND reason = 'warning' "
+                                      "AND state = 'queued'", (ra["record_id"],))]
+    assert len(again) == 1 and again[0] != a
+    assert review_batch.recommendations(kb, again)[again[0]]["sure"] is True
+    with pytest.raises(api.Conflict):
+        review_batch.undo(kb, out["batch"], agent=PERSON)
+
+
+def test_skips_what_changed(kb, store, docs, run):
+    a, ra = item(kb, store, docs, 1)
+    b, rb = item(kb, store, docs, 2)
+    recommend(kb, run, a, ra)
+    recommend(kb, run, b, rb)
+    review.resolve(kb, b, "refuted", agent=PERSON)              # человек решил иначе между просмотром и применением
+    out = review_batch.apply(kb, [a, b], agent=PERSON)
+    assert [x["item"] for x in out["applied"]] == [a] and out["skipped"] == [{"item": b, "code": "not_eligible"}]
+    records.set_status(kb, "atom", ra["record_id"], "needs_review", agent=PERSON, reason="changed my mind")
+    undone = review_batch.undo(kb, out["batch"], agent=PERSON)
+    assert undone["undone"] == [] and undone["skipped"] == [{"item": a, "code": "changed_since"}]
+    assert status(kb, ra) == "needs_review"
+
+
+def test_only_a_person(kb, store, docs, run):
+    a, ra = item(kb, store, docs, 1)
+    recommend(kb, run, a, ra)
+    for agent in ("model:keeper", "model:claude-code"):
+        with pytest.raises(api.Forbidden):
+            review_batch.apply(kb, [a], agent=agent)
+    assert status(kb, ra) == "draft"
+
+
+def test_queue_page_carries_recommendations_reasons_and_filters(kb, store, docs, run):
+    a, ra = item(kb, store, docs, 1, folder="Нормы")
+    b, _ = item(kb, store, docs, 2, folder="Письма")
+    recommend(kb, run, a, ra)
+    page = api.review_queue_page(kb, owner=True)
+    by_id = {i["id"]: i for i in page["items"]}
+    assert by_id[a]["recommendation"]["recommend"] == "accept" and by_id[b]["recommendation"] is None
+    assert {r["key"]: (r["count"], r["batch"]) for r in page["facets"]["reasons"]} == {"warning": (2, 1)}
+    only = api.review_queue_page(kb, owner=True, folder="Нормы")
+    assert [i["id"] for i in only["items"]] == [a]
+    main = kb.execute("SELECT id FROM crystal LIMIT 1").fetchone()[0]
+    assert len(api.review_queue_page(kb, owner=True, crystal=str(main))["items"]) == 2

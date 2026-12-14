@@ -482,7 +482,32 @@ def list_review_queue(request: Request) -> JSONResponse:
             conn, state=_q(request, "state"), reason=_q(request, "reason"), who=_q(request, "who"),
             object_ref=_q(request, "object"), about=_q(request, "about"), query=_q(request, "q"),
             limit=_q(request, "limit"), cursor=_q(request, "cursor"),
-            owner=_review_owner(request)))
+            owner=_review_owner(request), crystal=_q(request, "crystal"), folder=_q(request, "folder")))
+
+
+def preview_review_batch(request: Request) -> JSONResponse:
+    """Что примет «Принять уверенные»: пункты с уверенной рекомендацией Каталиста (review_batch.preview)."""
+    from .. import review_batch
+
+    with connection(request) as conn:
+        return JSONResponse(review_batch.preview(
+            conn, reason=_q(request, "reason"), crystal=api._crystal(conn, _q(request, "crystal")),
+            folder=_q(request, "folder") or None))
+
+
+async def apply_review_batch(request: Request) -> JSONResponse:
+    from .. import review_batch
+
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: review_batch.apply(
+        conn, body.get("items"), agent=request.state.agent, reason=body.get("reason"))))
+
+
+async def undo_review_batch(request: Request) -> JSONResponse:
+    from .. import review_batch
+
+    return JSONResponse(await _call(request, lambda conn: review_batch.undo(
+        conn, request.path_params["id"], agent=request.state.agent)))
 
 
 def get_review_item(request: Request) -> JSONResponse:
@@ -1065,6 +1090,9 @@ ROUTES = [
     Route(f"{API}/review/items", list_review_items, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}", get_review_item, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}/resolve", resolve_review_item, methods=["POST"]),
+    Route(f"{API}/review/batch", preview_review_batch, methods=["GET"]),
+    Route(f"{API}/review/batch", apply_review_batch, methods=["POST"]),
+    Route(f"{API}/review/batch/{{id}}/undo", undo_review_batch, methods=["POST"]),
     Route(f"{API}/review/enqueue", enqueue_review, methods=["POST"]),
     Route(f"{API}/changesets/{{id}}/revert", revert_changeset, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),

@@ -984,12 +984,82 @@ paths:
         - { name: object, in: query, schema: { type: string } }
         - { name: about, in: query, schema: { type: string } }
         - { name: q, in: query, schema: { type: string } }
+        - { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal" }
+        - { name: folder, in: query, schema: { type: string }, description: "Only records of this folder and its subfolders" }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
       responses:
         "200":
           description: A page of matching items and filter choices across the whole queue
           content: { application/json: { schema: { $ref: "#/components/schemas/ReviewQueuePage" } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /review/batch:
+    get:
+      tags: [review]
+      operationId: previewReviewBatch
+      summary: "Items whose sure Catalyst recommendation can be accepted as a group, with record titles"
+      description: >-
+        Never semantic (Catalyst checks those), high_risk (one at a time), edit, imported or divergence (they decide
+        a revision), nor items of a pending revision. Show the list to the person before POST.
+      parameters:
+        - { name: reason, in: query, schema: { $ref: "#/components/schemas/ReviewReason" } }
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: folder, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, count]
+                properties:
+                  count: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [item, ref, reason, recommend, why, label]
+                      properties:
+                        item: { type: string, format: uuid }
+                        ref: { type: string }
+                        reason: { $ref: "#/components/schemas/ReviewReason" }
+                        recommend: { type: string, enum: [accept, reject] }
+                        why: { type: string }
+                        label: { type: string }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [review]
+      operationId: applyReviewBatch
+      summary: "A person accepts Catalyst's sure recommendations for the listed items; each is checked again"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items: { type: array, minItems: 1, maxItems: 500, items: { type: string, format: uuid } }
+                reason: { type: [string, "null"], description: "The group the person accepted, for the history" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReviewBatchResult" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /review/batch/{id}/undo:
+    post:
+      tags: [review]
+      operationId: undoReviewBatch
+      summary: "Undo a group acceptance: statuses go back and the items are queued again where the record did not change since"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReviewBatchUndo" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /review/items:
@@ -2336,6 +2406,20 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    ReviewBatchResult:
+      type: object
+      required: [batch, applied, skipped]
+      properties:
+        batch: { type: string, format: uuid }
+        applied: { type: array, items: { type: object, required: [item, ref, status], properties: { item: { type: string }, ref: { type: string }, status: { type: string } } } }
+        skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+    ReviewBatchUndo:
+      type: object
+      required: [batch, undone, skipped]
+      properties:
+        batch: { type: string, format: uuid }
+        undone: { type: array, items: { type: object, required: [item, ref, reopened], properties: { item: { type: string }, ref: { type: string }, reopened: { type: array, items: { type: string } } } } }
+        skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
     CatalystLesson:
       type: object
       required: [id, text, origin, created_at]
@@ -3297,6 +3381,16 @@ components:
           properties:
             docs: { type: array, items: { $ref: "#/components/schemas/ReviewQueueFacet" } }
             about: { type: array, items: { $ref: "#/components/schemas/ReviewQueueFacet" } }
+            reasons:
+              type: array
+              description: "Items by reason under the same filters; batch — how many a person can accept as a group"
+              items:
+                type: object
+                required: [key, count, batch]
+                properties:
+                  key: { $ref: "#/components/schemas/ReviewReason" }
+                  count: { type: integer }
+                  batch: { type: integer }
     ReviewItem:
       type: object
       required: [id, ref, reason, state, created_at]
@@ -3325,6 +3419,15 @@ components:
           type: array
           description: "У списка очереди: о ком запись (about атома, по порядку тела); у сущности — пусто"
           items: { $ref: "#/components/schemas/RefLabel" }
+        recommendation:
+          type: [object, "null"]
+          description: "Catalyst's recommendation for this item (the queue list); it changes nothing, a person decides"
+          required: [recommend, sure, reason]
+          properties:
+            recommend: { type: string, enum: [accept, reject] }
+            sure: { type: boolean }
+            reason: { type: string }
+            at: { type: [string, "null"], format: date-time }
 
     ReviewItemView:
       type: object

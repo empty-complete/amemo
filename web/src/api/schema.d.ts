@@ -795,6 +795,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/review/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Items whose sure Catalyst recommendation can be accepted as a group, with record titles
+         * @description Never semantic (Catalyst checks those), high_risk (one at a time), edit, imported or divergence (they decide a revision), nor items of a pending revision. Show the list to the person before POST.
+         */
+        get: operations["previewReviewBatch"];
+        put?: never;
+        /** A person accepts Catalyst's sure recommendations for the listed items; each is checked again */
+        post: operations["applyReviewBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/review/batch/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo a group acceptance: statuses go back and the items are queued again where the record did not change since */
+        post: operations["undoReviewBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/items": {
         parameters: {
             query?: never;
@@ -2090,6 +2128,32 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ReviewBatchResult: {
+            /** Format: uuid */
+            batch: string;
+            applied: {
+                item: string;
+                ref: string;
+                status: string;
+            }[];
+            skipped: {
+                item: string;
+                code: string;
+            }[];
+        };
+        ReviewBatchUndo: {
+            /** Format: uuid */
+            batch: string;
+            undone: {
+                item: string;
+                ref: string;
+                reopened: string[];
+            }[];
+            skipped: {
+                item: string;
+                code: string;
+            }[];
+        };
         CatalystLesson: {
             /** Format: uuid */
             id: string;
@@ -3070,6 +3134,12 @@ export interface components {
             facets: {
                 docs: components["schemas"]["ReviewQueueFacet"][];
                 about: components["schemas"]["ReviewQueueFacet"][];
+                /** @description Items by reason under the same filters; batch — how many a person can accept as a group */
+                reasons?: {
+                    key: components["schemas"]["ReviewReason"];
+                    count: number;
+                    batch: number;
+                }[];
             };
         };
         ReviewItem: {
@@ -3100,6 +3170,15 @@ export interface components {
             } | null;
             /** @description У списка очереди: о ком запись (about атома, по порядку тела); у сущности — пусто */
             about?: components["schemas"]["RefLabel"][];
+            /** @description Catalyst's recommendation for this item (the queue list); it changes nothing, a person decides */
+            recommendation?: {
+                /** @enum {string} */
+                recommend: "accept" | "reject";
+                sure: boolean;
+                reason: string;
+                /** Format: date-time */
+                at?: string | null;
+            } | null;
         };
         ReviewItemView: {
             item: components["schemas"]["ReviewItem"];
@@ -5660,6 +5739,10 @@ export interface operations {
                 object?: string;
                 about?: string;
                 q?: string;
+                /** @description Only records of this crystal */
+                crystal?: string;
+                /** @description Only records of this folder and its subfolders */
+                folder?: string;
                 cursor?: string;
                 limit?: number;
             };
@@ -5678,6 +5761,99 @@ export interface operations {
                     "application/json": components["schemas"]["ReviewQueuePage"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewReviewBatch: {
+        parameters: {
+            query?: {
+                reason?: components["schemas"]["ReviewReason"];
+                crystal?: string;
+                folder?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        items: {
+                            /** Format: uuid */
+                            item: string;
+                            ref: string;
+                            reason: components["schemas"]["ReviewReason"];
+                            /** @enum {string} */
+                            recommend: "accept" | "reject";
+                            why: string;
+                            label: string;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyReviewBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: string[];
+                    /** @description The group the person accepted, for the history */
+                    reason?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewBatchResult"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoReviewBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewBatchUndo"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

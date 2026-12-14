@@ -89,7 +89,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", "/mcp"): R, ("POST", "/mcp"): R, ("DELETE", "/mcp"): R,
     # писать записи и связи, раскладывать по папкам, проверять черновики моделей
     ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
-    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M, ("POST", f"{V}/review/enqueue"): M,
+    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M,
+    ("GET", f"{V}/review/batch"): R, ("POST", f"{V}/review/batch"): M, ("POST", f"{V}/review/batch/{{id}}/undo"): M, ("POST", f"{V}/review/enqueue"): M,
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,

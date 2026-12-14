@@ -1506,21 +1506,32 @@ def review_items(conn: psycopg.Connection, *, state=None, reason=None, record=No
 
 
 def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=None, about=None, query=None,
-                      limit=None, cursor=None, owner=False):
-    from . import review_queue
+                      limit=None, cursor=None, owner=False, crystal=None, folder=None):
+    """Страница очереди проверки. crystal, folder — фильтры записи; у каждого пункта — действующая рекомендация
+    Каталиста (или null); facets.reasons — пункты по причинам, batch — сколько в каждой причине можно принять
+    группой (review_batch)."""
+    from . import review_batch, review_queue
 
     state = _enum(state, "state", ("open", "done"), default="open")
     tab = _enum(who, "who", ("person", "model", "all"), default="person" if state == "open" else "all")
-    rows, following, counts, docs, abouts = review_queue.page(
+    crystal_id = _crystal(conn, crystal)
+    place = _str(folder, "folder") or None
+    rows, following, counts, docs, abouts, reasons = review_queue.page(
         conn, states=list(review.OPEN) if state == "open" else ["done"], reason=_enum(reason, "reason", review.REASONS),
         who=tab, doc=_str(object_ref, "object") or None, about=_str(about, "about") or None,
         query=(_str(query, "q") or "").strip(), limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=50),
-        cursor=cursor, owner=owner)
+        cursor=cursor, owner=owner, crystal=crystal_id, folder=place)
     labels = _labels(conn, [item["key"] for item in abouts])
     for item in abouts:
         item["name"] = labels[item["key"]]["label"]
-    return {"items": _review_rows(conn, rows, hide_private_about=not owner), "next_cursor": following, "counts": counts,
-            "facets": {"docs": docs, "about": abouts}}
+    items = _review_rows(conn, rows, hide_private_about=not owner)
+    recs = review_batch.recommendations(conn, [i["id"] for i in items])
+    for item in items:
+        item["recommendation"] = recs.get(str(item["id"]))
+    batch = review_batch.counts(conn, crystal=crystal_id, folder=place) if state == "open" else {}
+    return {"items": items, "next_cursor": following, "counts": counts,
+            "facets": {"docs": docs, "about": abouts, "reasons": [{**r, "batch": batch.get(r["key"], 0)}
+                                                                   for r in reasons]}}
 
 
 def _review_rows(conn, rows, *, hide_private_about=False):

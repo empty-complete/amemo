@@ -66,7 +66,8 @@ def open_counts(conn) -> tuple[int, int]:
     row = conn.execute(
         "SELECT count(*) FILTER (WHERE ri.reason = 'semantic' AND (ri.state = 'queued' OR ri.claimed_until < now()) "
         "  AND cs.agent IS DISTINCT FROM %(k)s), "
-        "  count(*) FILTER (WHERE ri.reason <> 'semantic' AND ri.state = 'queued' AND NOT EXISTS ("
+        "  count(*) FILTER (WHERE ri.reason <> 'semantic' AND ri.state = 'queued' "
+        "    AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by = %(k)s) AND NOT EXISTS ("
         "    SELECT 1 FROM catalyst_verdict v WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' "
         "    AND v.state IN ('staged', 'published') AND v.revision_id = ri.atom_revision_id)) "
         f"FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id "
@@ -131,6 +132,8 @@ def _others(conn, limit: int) -> list[dict]:
     own = authorship.origin_sql("atom", "ri.record_id")
     rows = conn.execute(
         f"{review._ITEM} WHERE ri.state = 'queued' AND ri.reason <> 'semantic' "
+        # свой вопрос (сомнение Каталиста) ждёт ответа владельца, а не рекомендации того же Каталиста
+        "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by = %(k)s) "
         f"AND {own} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
         "  WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state IN ('staged', 'published') "
         "  AND v.revision_id = ri.atom_revision_id) "
