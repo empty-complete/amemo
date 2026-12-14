@@ -14,7 +14,7 @@ export function DraftsEntry() {
       to="/drafts"
       title={t("drafts.count", { count: rows.length })}
     >
-      <Icon name="pencil" />
+      <Icon name="text" />
       <span>{t("drafts.title")}</span> <span className="n">{rows.length}</span>
     </Link>
   );

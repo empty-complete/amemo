@@ -34,4 +34,13 @@
   .drafts__row .row__side {
     justify-content: space-between;
   }
+  /* the reason is read whole: it wraps under the crystal instead of ending in «…» */
+  .drafts__row .line2 {
+    flex-wrap: wrap;
+    row-gap: 0;
+    white-space: normal;
+  }
+  .drafts__row .line2 > span {
+    overflow: visible;
+  }
 }
