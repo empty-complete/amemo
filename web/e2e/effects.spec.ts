@@ -63,6 +63,8 @@ function fakeServices() {
 }
 
 test.beforeEach(async ({ page }) => {
+  // the built app is served on its own origin, which the shared Russian profile does not cover
+  await page.addInitScript(() => localStorage.setItem("amemo.locale", "ru"));
   await page.addInitScript(fakeServices);
 });
 
