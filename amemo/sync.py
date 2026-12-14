@@ -942,21 +942,24 @@ def _refs_of(conn, revisions: list) -> dict:
 def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     """Новые записи (их текущая ревизия) и связи кристалла, которых сервер не знает, — в единицы отправки.
 
-    У записи — одна открытая единица: её новая локальная ревизия заменяет ревизию в ещё не ушедшей единице (unsent);
+    У записи — одна открытая единица: её новая локальная ревизия того же агента заменяет ревизию в ещё не ушедшей
+    единице (unsent). Ревизия другого агента (модель правит запись человека или наоборот) не заменяет её: запись
+    уходит из той единицы в новую — от агента этой ревизии, и сервер проверяет её как запись этого агента (модель — не
+    от имени человека, со своими правилами статуса и очереди);
     единица, ушедшая без ответа (sent), не меняется — сторож не даёт править её записи до ответа; после отказа (rejected)
     новая ревизия встаёт новой единицей. Единицы — по агенту и локальному пакету, не больше пределов сервера, в порядке
     ссылок: единица, на записи которой ссылаются тела или связи другой, уходит раньше. Вернуть число новых единиц."""
     with conn.transaction():
         conn.execute("SELECT 1 FROM remote WHERE id = %s FOR UPDATE", (remote.id,))
-        units = conn.execute("SELECT id, state, records, revisions, links FROM sync_outbox WHERE remote = %s "
+        units = conn.execute("SELECT id, state, records, revisions, links, agent FROM sync_outbox WHERE remote = %s "
                              "AND state <> 'accepted' ORDER BY created_at, id", (remote.id,)).fetchall()
         taken = set()
         open_of: dict = {}
-        for unit_id, state, recs, revs, links in units:
+        for unit_id, state, recs, revs, links, unit_agent in units:
             taken |= set(revs) | set(links)
             for i, atom_id in enumerate(recs):
                 if state in ("unsent", "sent"):
-                    open_of[atom_id] = (unit_id, state, i)
+                    open_of[atom_id] = (unit_id, state, revs[i], unit_agent)
         revs = conn.execute(
             "SELECT c.atom_id, c.id, c.changeset_id, cs.agent FROM atom a JOIN atom_current c ON c.atom_id = a.id "
             "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
@@ -967,10 +970,17 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             if rev_id in taken:
                 continue
             if atom_id in open_of:
-                unit_id, state, i = open_of[atom_id]
-                if state == "unsent":             # ещё не уходила: её ревизия — нынешняя
-                    conn.execute("UPDATE sync_outbox SET revisions[%s] = %s WHERE id = %s", (i + 1, rev_id, unit_id))
-                continue
+                unit_id, state, old_rev, unit_agent = open_of[atom_id]
+                if state != "unsent":
+                    continue                       # ушла без ответа: ждёт ответа
+                if unit_agent == agent:            # ещё не уходила, тот же агент: её ревизия — нынешняя
+                    conn.execute("UPDATE sync_outbox SET revisions = array_replace(revisions, %s, %s) WHERE id = %s",
+                                 (old_rev, rev_id, unit_id))
+                    continue
+                # другой агент: запись — из той единицы (пустая удаляется) в новую единицу своего агента
+                conn.execute("UPDATE sync_outbox SET records = array_remove(records, %s), "
+                             "revisions = array_remove(revisions, %s) WHERE id = %s", (atom_id, old_rev, unit_id))
+                conn.execute("DELETE FROM sync_outbox WHERE id = %s AND records = '{}' AND links = '{}'", (unit_id,))
             items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})
             items[(agent, cs)]["records"].append(atom_id)
             items[(agent, cs)]["revisions"].append(rev_id)

@@ -361,3 +361,65 @@ def test_a_revision_the_server_lost_is_shown_and_sent_again_only_on_request(two)
     assert sync.summary(a.conn, a.crystal)["lost"] == 0
     assert sync.get(a.conn, "team").state == "in_sync"
     assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone() is not None
+
+
+# --- N1: правка модели уходит от модели и не поднимает статус ---
+
+MODEL = "model:claude"
+
+
+def _model_write(member, payload, record_id=None, base=None):
+    from amemo import api
+    proposal = {"target": "atom", "payload": payload}
+    if record_id is not None:
+        proposal |= {"record_id": str(record_id), "base_revision": base}
+    return api.submit(member.conn, member.store, member.docs, agent=MODEL, proposals=[proposal],
+                      crystal=str(member.crystal))
+
+
+def test_a_model_revision_accepted_locally_goes_to_the_server_as_the_model(two):
+    from amemo import records
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    record_id = rid(a.write(doc("Текст человека")))
+    with pytest.raises(sync.SyncError):
+        sync.push(a.conn, "team", a.transport)               # единица человека поставлена
+    edit = _model_write(a, doc("Текст модели"), record_id, 1)["records"][0]
+    assert edit["review_state"] == "pending"                 # правка моделью записи человека ждёт решения
+    with sync.local_writes(a.conn):
+        records.decide(a.conn, "atom", uuid.UUID(edit["revision_id"]), True, agent=a.agent)
+    a.transport.cut = False
+    a.exchange()
+    agent, status = server.execute(
+        "SELECT c.agent, a.status FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+        "JOIN changeset c ON c.id = r.changeset_id WHERE a.id = %s", (record_id,)).fetchone()
+    assert agent == MODEL                                    # не от имени человека
+    assert status != "verified"                              # и без статуса, который даёт запись человека
+    label = server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                           (record_id,)).fetchone()[0]
+    assert label == "Текст модели"
+
+
+def test_a_person_edit_of_a_model_unsent_record_goes_as_the_person(two):
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    record_id = rid(_model_write(a, doc("Черновик модели")))
+    with pytest.raises(sync.SyncError):
+        sync.push(a.conn, "team", a.transport)
+    a.write(records=[(record_id, 1, doc("Проверено человеком"))])
+    a.transport.cut = False
+    a.exchange()
+    agent = server.execute("SELECT c.agent FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
+                           "WHERE r.atom_id = %s", (record_id,)).fetchone()[0]
+    assert agent.startswith("person:")
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE %s = ANY(records)", (record_id,)).fetchone()[0] == 1
+
+
+def test_a_forwarded_model_edit_reaches_the_server_as_the_model(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(_model_write(a, doc("Модель создала")))
+    a.exchange()
+    _model_write(a, doc("Модель правит"), record_id, 1)
+    agent = server.execute("SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                           "WHERE r.atom_id = %s ORDER BY r.n DESC LIMIT 1", (record_id,)).fetchone()[0]
+    assert agent == MODEL
