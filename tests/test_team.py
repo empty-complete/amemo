@@ -1,0 +1,214 @@
+"""Командный кристалл на уровне базы (amemo/team.py): режим команды, приглашения, вход по токену, роли, последний
+администратор (в том числе при двух одновременных соединениях), журнал доступа."""
+import threading
+import uuid
+
+import psycopg
+import pytest
+
+from amemo import db, ids, identity, settings, team
+
+pytest_plugins = ["test_service_write"]       # фикстура kb
+
+
+def initialised(kb) -> dict:
+    """Режим команды и первый администратор Анна: {code, admin, admin_token}."""
+    made = team.init(kb)
+    joined = team.join(kb, made["invitation"]["code"], name="Anna", device="laptop")
+    return {"code": made["invitation"]["code"], "admin": uuid.UUID(joined["member"]["uid"]),
+            "admin_token": joined["token"]}
+
+
+def joined(kb, role: str, name: str, **kw) -> dict:
+    made = team.invite(kb, role=role)
+    return team.join(kb, made["code"], name=name, **kw)
+
+
+def test_secrets_are_256_bits_and_only_hashes_are_stored(kb):
+    world = initialised(kb)
+    assert len(world["code"]) == 43 and world["admin_token"].startswith("amt_") and len(world["admin_token"]) == 47
+    stored = kb.execute("SELECT hash FROM access_token UNION ALL SELECT hash FROM invitation").fetchall()
+    assert stored and all(h.startswith("sha256:") for (h,) in stored)
+    for table in ("access_token", "invitation", "access_log", "meta", "member", "person"):
+        text = kb.execute(f"SELECT coalesce(string_agg(t::text, ' '), '') FROM {table} t").fetchone()[0]
+        assert world["admin_token"] not in text and world["code"] not in text, table
+    assert kb.execute("SELECT 1 FROM access_token WHERE hash = %s",
+                      (settings.token_hash(world["admin_token"]),)).fetchone() is not None
+
+
+def test_init_turns_team_mode_on_once_and_never_off(kb):
+    assert not team.initialised(kb)
+    first = team.init(kb)
+    assert first["created"] and first["invitation"]["role"] == "admin" and team.initialised(kb)
+    again = team.init(kb)                                      # ждёт неиспользованное приглашение — нового нет
+    assert again["created"] is False and again["admin_invitations"] == 1 and "invitation" not in again
+    team.join(kb, first["invitation"]["code"], name="Anna")
+    assert team.init(kb)["created"] is False                   # есть администратор
+    assert kb.execute("SELECT count(*) FROM invitation WHERE role = 'admin'").fetchone()[0] == 1
+    assert [e["action"] for e in team.access_log(kb)["entries"]][-1] == "team_init"
+
+
+def test_init_after_an_expired_admin_invitation_makes_a_new_one(kb):
+    team.init(kb)
+    kb.execute("UPDATE invitation SET created_at = now() - interval '9 days', expires_at = now() - interval '1 day'")
+    assert team.init(kb)["created"] is True
+
+
+def test_join_creates_a_person_member_and_token(kb):
+    world = initialised(kb)
+    ann = identity.find(kb, "person:anna")
+    assert ann == {"uid": str(world["admin"]), "name": "Anna"}
+    principal = team.authenticate(kb, world["admin_token"])
+    assert (principal.person, principal.agent, principal.role) == (world["admin"], "person:anna", "admin")
+    member = team.member(kb, world["admin"])
+    assert member["role"] == "admin" and member["tokens"] == 1
+
+
+def test_join_takes_the_presented_uid_of_a_new_person(kb):
+    initialised(kb)
+    mine = ids.uuid7()
+    made = joined(kb, "member", "Boris", uid=str(mine))
+    assert made["member"]["uid"] == str(mine) and made["member"]["role"] == "member"
+
+
+def test_presented_uid_already_known_here_is_refused_and_the_code_is_kept(kb):
+    world = initialised(kb)
+    invitation = team.invite(kb, role="member")
+    with pytest.raises(team.TeamError) as e:                   # чужой uid (администратора) — не присвоить
+        team.join(kb, invitation["code"], name="Mallory", uid=str(world["admin"]))
+    assert e.value.code == "identity_taken"
+    agentless = ids.uuid7()                                     # человек, известный по перенесённым записям
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'гость')", (agentless,))
+    with pytest.raises(team.TeamError, match="already known"):
+        team.join(kb, invitation["code"], name="Mallory", uid=str(agentless))
+    assert team.join(kb, invitation["code"], name="Boris")["member"]["role"] == "member"   # код не потрачен
+
+
+def test_wrong_codes_are_indistinguishable(kb):
+    world = initialised(kb)
+    expired = team.invite(kb, role="member", hours=1)
+    kb.execute("UPDATE invitation SET created_at = now() - interval '2 hours', expires_at = now() - interval '1 hour' "
+               "WHERE id = %s", (expired["id"],))
+    answers = set()
+    for code in (world["code"], expired["code"], "x" * 43, "", None, 42, world["code"][:-1] + "A"):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, code, name="Eve", uid=str(world["admin"]))       # и с чужим uid — тот же ответ
+        answers.add((e.value.code, e.value.status, str(e.value)))
+    assert answers == {("invitation_invalid", 403, team.INVALID)}
+    refused = [e for e in team.access_log(kb)["entries"] if e["action"] == "join_refused"]
+    assert len(refused) == 7 and all(e["detail"] is None for e in refused)
+
+
+def test_invitation_is_single_use(kb):
+    initialised(kb)
+    invitation = team.invite(kb, role="reader")
+    team.join(kb, invitation["code"], name="Boris")
+    with pytest.raises(team.TeamError, match=team.INVALID):
+        team.join(kb, invitation["code"], name="Boris again")
+
+
+def test_device_invitation_keeps_the_member_and_their_role(kb):
+    world = initialised(kb)
+    boris = joined(kb, "member", "Boris")
+    uid = boris["member"]["uid"]
+    device = team.invite(kb, member=uid, actor=uuid.UUID(uid))
+    assert device["role"] is None
+    expires = kb.execute("SELECT expires_at - created_at FROM invitation WHERE id = %s", (device["id"],)).fetchone()[0]
+    assert expires.total_seconds() == team.DEVICE_HOURS * 3600
+    second = team.join(kb, device["code"], name="ignored", uid=uid, device="phone")
+    assert second["member"] == {**boris["member"]} and second["token"] != boris["token"]
+    assert team.member(kb, uid)["tokens"] == 2
+    other = team.invite(kb, member=uid, actor=world["admin"])         # восстановление администратором
+    with pytest.raises(team.TeamError) as e:
+        team.join(kb, other["code"], uid=str(world["admin"]))
+    assert e.value.code == "identity_mismatch"
+    actions = [(x["action"], x["actor"], x["person"]) for x in team.access_log(kb)["entries"]]
+    assert ("device_invite", uid, uid) in actions
+    assert ("device_invite_for_member", str(world["admin"]), uid) in actions
+    pending = team.tokens(kb, person=uid)["device_invitations"]
+    assert [p["id"] for p in pending] == [other["id"]] and pending[0]["created_by"] == str(world["admin"])
+
+
+def test_revoked_token_and_removed_member_stop_at_once(kb):
+    world = initialised(kb)
+    boris = joined(kb, "member", "Boris")
+    assert team.authenticate(kb, boris["token"]) is not None
+    team.revoke_token(kb, boris["token_id"], actor=world["admin"])
+    assert team.authenticate(kb, boris["token"]) is None
+    carol = joined(kb, "member", "Carol")
+    second = team.join(kb, team.invite(kb, member=carol["member"]["uid"])["code"])
+    gone = team.remove(kb, carol["member"]["uid"], actor=world["admin"])
+    assert gone["removed_at"] and gone["tokens"] == 0
+    assert team.authenticate(kb, carol["token"]) is None and team.authenticate(kb, second["token"]) is None
+    assert identity.find(kb, carol["member"]["agent"])["name"] == "Carol"        # записи и имя остаются
+
+
+def test_last_admin_is_neither_removed_nor_demoted(kb):
+    world = initialised(kb)
+    for action in (lambda: team.remove(kb, world["admin"], actor=world["admin"]),
+                   lambda: team.set_role(kb, world["admin"], "member", actor=world["admin"])):
+        with pytest.raises(team.TeamError) as e:
+            action()
+        assert e.value.code == "last_admin"
+    boris = joined(kb, "admin", "Boris")
+    team.set_role(kb, world["admin"], "reader", actor=uuid.UUID(boris["member"]["uid"]))
+    with pytest.raises(team.TeamError, match="last administrator"):
+        team.remove(kb, boris["member"]["uid"], actor=None)
+
+
+def test_two_connections_cannot_demote_the_last_two_admins_at_once(kb, dsn):
+    """Два администратора, два соединения: каждое понижает другого. Блокировка изменений состава ставит их в
+    очередь — второе видит, что администратор остался один, и получает last_admin."""
+    world = initialised(kb)
+    boris = uuid.UUID(joined(kb, "admin", "Boris")["member"]["uid"])
+    other = db.connect(dsn)
+    try:
+        holder = db.connect(dsn)
+        with holder.transaction():
+            team._lock(holder)                               # первое соединение держит блокировку состава
+            results = {}
+
+            def demote(conn, who, key):
+                try:
+                    results[key] = team.set_role(conn, who, "member", actor=None)["role"]
+                except team.TeamError as e:
+                    results[key] = e.code
+            first = threading.Thread(target=demote, args=(kb, world["admin"], "anna"))
+            second = threading.Thread(target=demote, args=(other, boris, "boris"))
+            first.start()
+            second.start()
+            first.join(0.5)
+            second.join(0.5)
+            assert results == {}                             # оба ждут блокировку
+        first.join(10)
+        second.join(10)
+        holder.close()
+    finally:
+        other.close()
+    assert sorted(results.values()) == ["last_admin", "member"]
+    assert kb.execute("SELECT count(*) FROM member WHERE role = 'admin' AND removed_at IS NULL").fetchone()[0] == 1
+
+
+def test_new_member_never_gets_the_agent_of_the_service_person(kb):
+    initialised(kb)
+    made = team.join(kb, team.invite(kb, role="member")["code"], name="Ann", reserved=frozenset({"person:ann"}))
+    assert made["member"]["agent"] == "person:ann-2"
+    russian = joined(kb, "reader", "Борис")
+    assert russian["member"]["agent"] == "person:member"
+
+
+def test_team_tables_are_guarded(kb):
+    initialised(kb)
+    with pytest.raises(psycopg.errors.RaiseException, match="amemo: UPDATE в таблице access_log запрещено"):
+        kb.execute("UPDATE access_log SET action = 'join'")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        kb.execute("INSERT INTO invitation (id, hash, role, member, expires_at) VALUES (%s, %s, 'member', %s, "
+                   "now() + interval '1 day')", (ids.uuid7(), "sha256:" + "0" * 64, ids.uuid7()))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        kb.execute("INSERT INTO access_token (id, hash, person, device) SELECT %s, 'plain', person, 'x' FROM member",
+                   (ids.uuid7(),))
+
+
+def test_owner_clash_is_found(kb):
+    initialised(kb)
+    assert team.owner_clash(kb, "person:anna") and not team.owner_clash(kb, "person:ann")
