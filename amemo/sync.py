@@ -539,10 +539,12 @@ class _Apply:
                               (d["id"], d["kind"], d["status"], d["created_at"], d["status_changed_at"],
                                d.get("folder"), self.remote.crystal))
         else:
+            # документ старше уже применённого (отложенный, пришедший позже) не возвращает прежний статус и папку
             self.conn.execute("UPDATE atom SET status = %s, status_changed_at = %s, folder = %s WHERE id = %s "
-                              "AND (status, status_changed_at, folder) IS DISTINCT FROM (%s, %s::timestamptz, %s)",
+                              "AND (status, status_changed_at, folder) IS DISTINCT FROM (%s, %s::timestamptz, %s) "
+                              "AND status_changed_at <= %s::timestamptz",
                               (d["status"], d["status_changed_at"], d.get("folder"), d["id"], d["status"],
-                               d["status_changed_at"], d.get("folder")))
+                               d["status_changed_at"], d.get("folder"), d["status_changed_at"]))
         for s in d.get("status_log") or []:
             self.conn.execute("INSERT INTO status_log (id, target, record_id, status, agent, reason, changed_at) "
                               "VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
@@ -732,6 +734,12 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
         row = conn.execute("SELECT cursor FROM remote WHERE id = %s FOR UPDATE", (remote.id,)).fetchone()
         if row is None or row[0] != batch["after"]:
             return 0
+        if docs:
+            # отложенный документ, который порция принесла заново, устарел: применяется новый, старый — долой
+            fresh = [list(_identity(d)) for d in docs]
+            conn.execute("DELETE FROM sync_parked p USING jsonb_to_recordset(%s) AS f(kind text, ref text) "
+                         "WHERE p.remote = %s AND p.kind = f.kind AND p.ref = f.ref",
+                         (Jsonb([{"kind": k, "ref": r} for k, r in fresh]), remote.id))
         parked = conn.execute("SELECT id, doc FROM sync_parked WHERE remote = %s ORDER BY seq, id",
                               (remote.id,)).fetchall() if docs else []
         rank = {t: i for i, t in enumerate(ORDER)}

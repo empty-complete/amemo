@@ -258,3 +258,44 @@ def test_past_the_bound_the_exchange_stops_visibly_and_drops_nothing(two, monkey
     assert e.value.code == "too_many_parked" and e.value.state == "conflict"
     assert sync.get(b.conn, "team").cursor == before                         # отметка стоит: ничего не потеряно
     assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+
+
+# --- N4: старый документ не возвращает старые статус и папку ---
+
+def _record_batch(member, record: dict) -> dict:
+    remote = sync.get(member.conn, "team")
+    return {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
+            "after": remote.cursor, "next": remote.cursor + 1, "mark": str(remote.cursor_mark), "more": False,
+            "documents": [record]}
+
+
+def test_an_older_record_document_does_not_restore_an_older_status(two):
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Статус")))
+    a.exchange()
+    b.exchange()
+    record = next(d for d in _page_from(b, 0)["documents"] if d["type"] == "record" and d["id"] == str(record_id))
+    newer = {**record, "status": "deprecated", "status_changed_at": "2030-01-02T00:00:00+00:00", "status_log": []}
+    older = {**record, "status": "draft", "status_changed_at": "2030-01-01T00:00:00+00:00", "status_log": []}
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, newer))
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, older))
+    assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "deprecated"
+
+
+def test_a_parked_document_superseded_by_a_newer_one_is_dropped(two):
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Папка")))
+    a.exchange()
+    b.exchange()
+    record = next(d for d in _page_from(b, 0)["documents"] if d["type"] == "record" and d["id"] == str(record_id))
+    broken = {**record, "folder": "x" * 1000, "status_log": []}           # не проходит проверку — отложен
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, broken))
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 1
+    newer = {**record, "folder": "Новая", "status_log": []}
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _record_batch(b, newer))
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+    assert b.conn.execute("SELECT folder FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "Новая"
+
+
+def _page_from(member, after: int) -> dict:
+    return member.transport.request("GET", f"{V1}/sync/changes", params={"after": after}).json()
