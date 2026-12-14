@@ -54,6 +54,9 @@ STYLE = ("Write short and plain: one fact per sentence, active voice, the same w
          "When the owner only greets you, reply in two short sentences: greet and ask what they need; do not list "
          "what you can do, the application shows suggested questions. Prefer plain words to the application's own "
          "terms. When you use one of these terms, use it only in this meaning: ")
+CARDS = ("The application shows every record you cite as [1], [2] as a card with its kind, title, first lines and "
+         "date. Never retell what a card shows: no list of titles, no copied text. Write only what the cards do not "
+         "show: one or two sentences with a summary or an observation, with the citations in them. ")
 FOLLOWUPS = ("After every reply that answers the owner (never after a reply that is only a routing JSON object), "
              "add on new lines <followups>, then up to three short questions the owner may ask you next, one per "
              "line, written as the owner would ask them, in the owner's language, then </followups>. The "
@@ -69,7 +72,7 @@ def instructions(language=None):
     (их определения — на том же языке), просьба о блоке следующих вопросов."""
     language = language if language in NAMES else "en"
     terms = "; ".join(f"{t[language]['term']} — {t[language]['what']}" for t in GLOSSARY["terms"])
-    return f"You are {NAMES[language]}. {LANGUAGE[language]} {KEEPER} {STYLE}{terms} {FOLLOWUPS}"
+    return f"You are {NAMES[language]}. {LANGUAGE[language]} {KEEPER} {STYLE}{terms} {CARDS}{FOLLOWUPS}"
 
 
 def split_followups(reply):

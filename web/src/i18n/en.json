@@ -12,7 +12,6 @@
     "cancel": "Cancel",
     "empty": "Catalyst has no model yet.",
     "close": "Close Catalyst",
-    "sources": "Other records of the answer",
     "errors": {
       "private_message": "Remove private spans before sending the message to your agent.",
       "stale_grouping": "A proposed note changed or became unavailable. Ask Catalyst for a new grouping.",
@@ -81,7 +80,8 @@
     "retry_send": "Try again",
     "record": "record",
     "suggestions": "What to ask",
-    "followups": "Ask next"
+    "followups": "Ask next",
+    "cards": "Records of the answer"
   },
   "speech": {
     "title": "Dictation",
@@ -2057,5 +2057,10 @@
       "member": "member",
       "admin": "administrator"
     }
+  },
+  "recordCard": {
+    "record": "Record",
+    "forbidden": "You cannot open this record.",
+    "missing": "This record no longer exists."
   }
 }

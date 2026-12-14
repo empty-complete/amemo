@@ -67,7 +67,7 @@ test("citations and record references become chips with the record title", () =>
   expect([...chips].map((a) => a.textContent)).toEqual(["Seminar", "record"]);
   expect(chips[0]?.getAttribute("href")).toBe(`/x/${ref}`);
   expect(chips[1]?.dataset.pending).toBe("");
-  expect(box.textContent).toContain("[7]"); // no such source: the text stays
+  expect(box.textContent).not.toContain("[7]"); // no such source: the bare mark is dropped
   expect(box.querySelector("code")?.textContent).toBe(ref); // code is left as it is
 });
 

@@ -49,6 +49,7 @@ def test_the_name_and_the_words_follow_the_interface_language():
     assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" in ru
     assert en.startswith("You are Catalyst.") and "Каталист" not in en
     assert "seed — A seed is a record with no accepted links." in en
+    assert "Never retell what a card shows" in en and "Never retell what a card shows" in ru
     assert chat.instructions(None) == en
     with lang.using("ru"):
         assert chat.instructions(lang.current()) == ru

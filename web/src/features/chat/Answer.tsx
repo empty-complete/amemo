@@ -6,6 +6,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { pickText } from "../../ui/lang";
+import { RecordCard } from "../../ui/RecordCard";
 import { langOf, terms } from "./glossary";
 import { renderAnswer, type Source } from "./render";
 
@@ -78,9 +79,14 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
     };
   }, [tip, tipId]);
 
+  // у пометки слова — определение, у плашки записи — её карточка (превью, не ссылка)
   const term = tip ? words.find((w) => w.id === tip.id) : undefined;
+  const previewRef = tip?.id.startsWith("ref:") ? tip.id.slice(4) : null;
+  const previewOf = sources.find((s) => s.ref === previewRef);
+  const idOf = (el: HTMLElement) =>
+    el.matches("a.chat-ref") ? `ref:${el.dataset.ref}` : (el.dataset.term ?? "");
   const termOf = (target: EventTarget | null) =>
-    target instanceof Element ? target.closest<HTMLElement>("button.chat-term") : null;
+    target instanceof Element ? target.closest<HTMLElement>("button.chat-term, a.chat-ref") : null;
 
   return (
     <div className="chat-answer">
@@ -90,7 +96,7 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
         className="chat-prose"
         onClick={(e) => {
           const target = e.target as Element;
-          const mark = termOf(target);
+          const mark = target.closest<HTMLElement>("button.chat-term");
           if (mark) {
             const id = mark.dataset.term ?? "";
             setTip((cur) => (cur?.el === mark && cur.pinned ? null : { id, el: mark, pinned: true }));
@@ -110,17 +116,14 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
         onPointerOver={(e) => {
           const mark = termOf(e.target);
           if (mark && e.pointerType === "mouse" && !tip?.pinned)
-            setTip({ id: mark.dataset.term ?? "", el: mark, pinned: false });
+            setTip({ id: idOf(mark), el: mark, pinned: false });
         }}
         onPointerOut={(e) => {
           if (termOf(e.target) && e.pointerType === "mouse") setTip((cur) => (cur?.pinned ? cur : null));
         }}
         onFocus={(e) => {
           const mark = termOf(e.target);
-          if (mark)
-            setTip((cur) =>
-              cur?.el === mark ? cur : { id: mark.dataset.term ?? "", el: mark, pinned: false },
-            );
+          if (mark) setTip((cur) => (cur?.el === mark ? cur : { id: idOf(mark), el: mark, pinned: false }));
         }}
         onBlur={(e) => {
           if (termOf(e.target)) setTip(null);
@@ -129,6 +132,11 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
       {term && (
         <span ref={bubble} id={tipId} role="tooltip" className="chat-termtip">
           <strong>{term.term}</strong> {term.what} {term.use}
+        </span>
+      )}
+      {previewRef && (
+        <span ref={bubble} id={tipId} role="tooltip" className="chat-refpreview" inert>
+          <RecordCard refId={previewRef} summary={previewOf} />
         </span>
       )}
     </div>

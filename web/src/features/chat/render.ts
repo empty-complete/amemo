@@ -64,8 +64,9 @@ function references(root: DocumentFragment, o: Options) {
       const index = m.index ?? 0;
       let el: HTMLElement | null = null;
       if (m[1]) {
+        // [n] без такой записи не показывается текстом: метка просто убирается
         const source = o.sources[Number(m[1]) - 1];
-        if (source) el = chip(source.ref, source.label, o);
+        el = source ? chip(source.ref, source.label, o) : document.createElement("span");
       } else if (m[2]) {
         const ref = m[2].toLowerCase();
         const known = o.sources.find((s) => s.ref === ref || s.ref === ref.replace(/^ent:/, "atm:"));

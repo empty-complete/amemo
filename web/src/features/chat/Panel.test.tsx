@@ -187,3 +187,43 @@ test("not connected: one sentence and a button to the Catalyst settings", async 
   expect(p.getByRole("button", { name: "Connect a model" })).toBeInTheDocument();
   expect(p.queryByRole("textbox")).toBeNull();
 });
+
+test("records of an answer are cards, and the bare [n] marks never show as text", async () => {
+  const ref = "atm:0193b7c2-5e1a-7d40-9f2e-000000000016";
+  const thread = "0193b7c2-5e1a-7d40-9f2e-0000000000ad";
+  server.use(
+    http.get("/api/v1/chat/threads/:slot", () =>
+      HttpResponse.json({
+        threads: [
+          {
+            id: thread,
+            title: "Latest",
+            created_at: "2026-12-05T05:10:00Z",
+            updated_at: "2026-12-05T05:10:00Z",
+          },
+        ],
+      }),
+    ),
+    http.get("/api/v1/chat/conversations/:slot", () =>
+      HttpResponse.json({
+        thread: null,
+        turns: [
+          {
+            id: "0193b7c2-5e1a-7d40-9f2e-0000000000ae",
+            created_at: "2026-12-05T05:10:00Z",
+            question: "Latest notes",
+            answer: "One note is about icing [1]. [9]",
+            sources: [{ ref, revision: 1, label: "Icing", snippet: "x" }],
+            task: "ask",
+            thread,
+            followups: [],
+          },
+        ],
+      }),
+    ),
+  );
+  const p = await panel();
+  const cards = await p.findByRole("list", { name: "Records of the answer" });
+  expect(await within(cards).findByRole("link", { name: /В-2 завышает влажность/ })).toBeInTheDocument();
+  expect(p.getByText(/One note is about icing/).textContent).not.toMatch(/\[\d\]/);
+});

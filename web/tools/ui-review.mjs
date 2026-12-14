@@ -675,6 +675,15 @@ const scenes = {
     const at = (h) => new Date(now - h * 3600_000).toISOString();
     const T = (n) => `0193b7c2-5e1a-7d40-9f2e-${String(n).padStart(12, "0")}`;
     let threads = [];
+    // настоящие записи образца: их карточки читаются у службы
+    const hits = await (
+      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
+    ).json();
+    const real = hits.items
+      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+      .slice(0, 3)
+      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref, snippet: "" }));
+    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
     const long = {
       id: T(101),
       thread: T(1),
@@ -702,10 +711,7 @@ const scenes = {
         "",
         "Выгрузить записи можно так: `amemo export --kind note`.",
       ].join("\n"),
-      sources: [
-        { ref: `atm:${T(201)}`, revision: 1, label: "Монтаж датчика влажности", snippet: "" },
-        { ref: `atm:${T(202)}`, revision: 1, label: "Проверка датчиков раз в месяц", snippet: "" },
-      ],
+      sources: real.slice(0, 2),
       statistics: null,
       grouping: null,
       followups: ["Как связать эти записи?", "Какие ещё записи о подвале?", "Что такое стадия роста?"],
@@ -718,6 +724,16 @@ const scenes = {
       answer: "Здравствуйте. Что найти в ваших записях?",
       sources: [],
       followups: [],
+    };
+    // ответ о нескольких записях: записи — карточками, текст — только вывод
+    const latest = {
+      ...long,
+      id: T(102),
+      created_at: at(0.5),
+      question: "Покажи последние записи о точке росы",
+      answer: `Нашёл ${real.length} записи [1], [2]${real[2] ? ", [3]" : ""}. Две считают точку росы разными способами.`,
+      sources: real,
+      followups: ["Чем отличаются эти способы?"],
     };
     let hold = null;
     await page.route(
@@ -743,7 +759,7 @@ const scenes = {
             json({ type: "about:blank", title: "x", status: 503, code: "timeout", detail: "timeout" }, 503),
           );
         }
-        return route.fulfill(json({ thread: threads[0] ?? null, turns: [short, long] }));
+        return route.fulfill(json({ thread: threads[0] ?? null, turns: [short, long, latest] }));
       },
     );
     const panel = page.locator("#agent-chat-panel .agent-chat");
@@ -777,7 +793,16 @@ const scenes = {
       { id: T(3), title: "Сколько у меня записей и связей?", created_at: at(200), updated_at: at(190) },
     ];
     await openPanel();
-    await panel.locator(".chat-ref").first().waitFor();
+    await panel.locator(".reccard__title").last().waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "14b-catalyst-cards", {
+      cards: await panel.locator(".reccards").last().locator("li").count(),
+    });
+    await panel
+      .locator(".chat-turn")
+      .nth(1)
+      .evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(300);
     await shot(page, "14b-catalyst-answer");
     await panel.locator(".chat-log").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
@@ -793,6 +818,15 @@ const scenes = {
     await panel.locator(".chat-termtip").waitFor();
     await shot(page, "14b-catalyst-term", { tip: await box(panel.locator(".chat-termtip")) });
     await page.keyboard.press("Escape");
+    if (!phone) {
+      const chip = panel.locator(".chat-prose a.chat-ref").first();
+      await chip.scrollIntoViewIfNeeded();
+      await chip.hover();
+      await panel.locator(".chat-refpreview .reccard").waitFor();
+      await page.waitForTimeout(500);
+      await shot(page, "14b-catalyst-preview", { preview: await box(panel.locator(".chat-refpreview")) });
+      await page.mouse.move(0, 0);
+    }
     if (!phone) {
       await panel.locator(".chat-turn").last().hover();
       await page.waitForTimeout(300);

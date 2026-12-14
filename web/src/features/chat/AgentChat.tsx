@@ -2,17 +2,17 @@
 // открытого чата, подсказки «что спросить» и поле вопроса. Чаты, вопросы и слова — в той же панели вместо переписки.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { IconButton } from "../../ui/IconButton";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
+import { RecordCards } from "../../ui/RecordCard";
 import { useCopy } from "../../ui/useCopy";
 import { reasonBase, useMaintenanceActions } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
-import { Answer, refTarget } from "./Answer";
+import { Answer } from "./Answer";
 import {
   type Agent,
   historyParams,
@@ -34,8 +34,14 @@ import "./chat.css";
 type Ask = { id: string; text: string; task: Task; thread: string | null };
 type History = { thread: unknown; turns: Turn[] };
 
-function cited(answer: string) {
-  return new Set([...answer.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1));
+/** Записи ответа карточками: процитированные — в порядке первого упоминания; без цитат — все источники. */
+function cardsOf(turn: Turn) {
+  const order = [...new Set([...turn.answer.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1))];
+  const picked = order.flatMap((i) => (turn.sources[i] ? [turn.sources[i]] : []));
+  return (picked.length ? picked : turn.sources).map((s) => ({
+    ref: s.ref,
+    summary: { label: s.label, snippet: s.snippet },
+  }));
 }
 
 function Exchange({
@@ -53,8 +59,7 @@ function Exchange({
 }) {
   const { t, i18n } = useTranslation();
   const { copy, message } = useCopy(t("chat.copy_failed"));
-  const used = useMemo(() => cited(turn.answer), [turn.answer]);
-  const rest = turn.sources.filter((_, i) => !used.has(i));
+  const cards = useMemo(() => cardsOf(turn), [turn]);
   return (
     <li className="chat-turn">
       <p className="chat-q">{turn.question}</p>
@@ -72,20 +77,7 @@ function Exchange({
               ))}
             </dl>
           )}
-          {rest.length > 0 && (
-            <ul className="chat-sources" aria-label={t("chat.sources")}>
-              {rest.map((s) => (
-                <li key={s.ref}>
-                  <Link
-                    className="chat-ref"
-                    {...(refTarget(s.ref) as { to: "/atom/$ref"; params: { ref: string } })}
-                  >
-                    {s.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          <RecordCards items={cards} label={t("chat.cards")} />
           {turn.grouping && (
             <GroupingProposal
               turn={turn}
