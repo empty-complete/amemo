@@ -179,3 +179,69 @@
   display: grid;
   gap: var(--s-3xs);
 }
+
+/* выбор агента (Select со значками провайдеров): выглядит как остальные поля */
+.agentsel {
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.agentsel__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 11rem;
+  max-width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+.agentsel__btn[data-disabled] {
+  cursor: default;
+  opacity: 0.6;
+}
+.agentsel__value {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.agentsel__value .crymenu__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agentsel__chev {
+  flex-shrink: 0;
+  rotate: 90deg;
+  color: var(--muted);
+}
+.agentsel__menu .crymenu__item[data-selected] {
+  font-weight: 600;
+}
+/* модель не запустилась: причина под полем, ответ программы, «Повторить» */
+.keeper-set__fail {
+  display: grid;
+  grid-column: 1 / -1;
+  justify-items: start;
+  gap: var(--s-2xs);
+  margin-top: var(--s-2xs);
+  padding: var(--s-xs) var(--s-sm);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.keeper-set__fail p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.keeper-set__said {
+  color: var(--muted);
+}
+.keeper-set__said code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

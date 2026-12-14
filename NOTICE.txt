@@ -22,3 +22,7 @@ licensed under the MIT license, as stated in each pack.yaml.
 Releases made before the change to AGPL-3.0-only remain available under the
 MIT license. A commercial license without the AGPL conditions is available from
 the author: open an issue at https://github.com/empty-complete/amemo.
+
+The provider marks in web/src/assets/providers (Claude, OpenAI, OpenCode) are
+trademarks of their owners, used only to identify the services amemo connects
+to; their sources and terms are listed in web/src/assets/providers/NOTICE.md.

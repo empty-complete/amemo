@@ -340,3 +340,13 @@ def test_owner_reads_providers_and_models_and_saves_a_listed_model(serve, tmp_pa
     assert saved["agents"][0]["model"] == "gpt-5.6-luna" and saved["agents"][0]["connected"]
     assert "clients" not in saved and saved["independent_review"] is False
     assert saved["agents"][1]["source"] == "keeper" and saved["agents"][1]["connected"]
+
+
+def test_a_chosen_model_that_cannot_run_answers_why_with_what_the_client_said(client):
+    # в PATH службы нет claude: проверка псевдонима не может запустить Claude Code
+    assert client.get(V1 + "/session", headers=SAME).json()["owner"]
+    r = client.put(AGENTS, json={"slot": "linker", "profile": "claude-code:opus"})
+    assert r.status_code == 503, r.text
+    body = r.json()
+    assert body["code"] == "agent_missing" and "PATH" in body["detail"]
+    assert body["exit_code"] is None and "claude" in body["client_output"]

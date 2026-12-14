@@ -1299,7 +1299,7 @@ paths:
     put:
       operationId: configureChatAgent
       summary: Choose the keeper or, with checking by another model on, the second model.
-      description: Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model.
+      description: Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID one minimal run reports; 503 model_unresolved when it does not name one model. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
       requestBody:
         required: true
         content:
@@ -3254,6 +3254,7 @@ components:
             state: { type: string, enum: [signed_in, api_key, signed_out, missing, unknown] }
             label: { type: [string, "null"], description: "Account e-mail or organization when the CLI reports it" }
             plan: { type: [string, "null"], description: "Subscription plan when the CLI reports it (Claude: max, pro, …)" }
+            note: { type: string, enum: [settings_key, env_key], description: "With signed_out (Claude): a sign-in exists that the headless turn will not have — settings_key, a key from Claude Code's own settings (env or apiKeyHelper), which the turn does not load; env_key, ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN of the service, which amemo never passes on" }
         accounts: { type: array, items: { $ref: "#/components/schemas/KeeperAccount" }, description: "The system login first, then the API-key accounts the owner added" }
         api_keys: { type: boolean, description: "Whether API-key accounts can be added for this provider" }
         login: { type: [string, "null"], description: "The provider's own sign-in command, e.g. claude /login" }
