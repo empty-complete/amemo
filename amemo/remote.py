@@ -60,12 +60,12 @@ def base_url(value: str) -> str:
     host = parts.hostname or ""
     if parts.scheme not in ("http", "https") or not host or parts.path or parts.query or parts.fragment \
             or parts.username or parts.password:
-        raise RemoteError(f"the address {value!r}: https://host or https://host:port is required")
+        raise RemoteError(f"the address {value!r}: https://host or https://host:port is required", code="bad_address")
     from .service.server import loopback
 
     if parts.scheme == "http" and not loopback(host):
         raise RemoteError(f"the address {value!r}: a team server is reached only over https (an invitation code "
-                          f"and a token must not travel in plain text)")
+                          f"and a token must not travel in plain text)", code="not_https")
     return f"{parts.scheme}://{parts.netloc.lower()}"
 
 
@@ -99,6 +99,59 @@ def _name(value: str | None, fallback: str) -> str:
     if not NAME.fullmatch(name):
         raise RemoteError(f"the name {value!r}: lowercase Latin letters, digits and «_.-» are required")
     return name
+
+
+def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -> dict:
+    """Что даст приглашение сервера address, не тратя код (POST /api/v1/join/preview): кристалл, роль, приглашение
+    ли это устройства, срок; и что из этого следует здесь — имя, которое кристалл получит (свободное), подключён ли он
+    уже. Сервер без предпросмотра (старее этой версии) — server_old; формат обмена новее своего — update_required."""
+    from . import sync
+
+    url = base_url(address)
+    try:
+        seen = _request("POST", f"{url}/api/v1/join/preview", body={"code": (code or "").strip()}, opener=opener)
+    except RemoteError as e:
+        if e.status in (404, 405) and e.code in ("not_found", "http_404", "http_405"):
+            raise RemoteError("the server runs an older amemo without this check: ask its administrator to update "
+                              "it", code="server_old", status=409) from None
+        raise
+    if seen.get("format") != sync.FORMAT:
+        raise RemoteError(f"the server exchanges records in a newer format ({seen.get('format')}): update amemo",
+                          code="update_required", status=409)
+    crystal = seen.get("crystal") or {}
+    held = conn.execute("SELECT name, sync_state FROM remote WHERE crystal = %s", (crystal.get("id"),)).fetchone() \
+        if crystal.get("id") else None
+    wanted = _name(None, crystal.get("name") or urlsplit(url).hostname or "team")
+    final, n = wanted, 1
+    while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
+        n += 1
+        final = f"{wanted[:60]}-{n}"
+    if held is not None:
+        row = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal.get("id"),)).fetchone()
+        label = row[0] if row else crystal.get("name") or final
+    else:
+        label = free_label(conn, crystal.get("name") or final)
+    return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
+            "label": label,
+            "device": bool(seen.get("device")), "expires_at": seen.get("expires_at"),
+            "name": held[0] if held else final,
+            "connected": held is not None and held[1] != "detached", "detached": held is not None and
+            held[1] == "detached"}
+
+
+def free_label(conn: psycopg.Connection, wanted: str) -> str:
+    """Имя кристалла здесь: wanted, а если его носит другой действующий кристалл — «wanted (2)», «(3)», …"""
+    from . import crystals
+
+    wanted = crystals.check_name(wanted[:crystals.NAME_MAX])
+    final, n = wanted, 1
+    while True:
+        try:
+            crystals._free(conn, final)
+            return final
+        except crystals.CrystalError:
+            n += 1
+            final = f"{wanted[:crystals.NAME_MAX - 6]} ({n})"
 
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,

@@ -1209,7 +1209,19 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
 
 
+BUSY: set[str] = set()                # имена подключений, у которых сейчас идёт обмен (для интерфейса: «обмен идёт»)
+
+
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
+    """Обмен с отметкой «идёт» (BUSY) на время обмена: список кристаллов показывает его как обмен, а не как связь."""
+    BUSY.add(name)
+    try:
+        return _exchange(conn, name, transport, store=store)
+    finally:
+        BUSY.discard(name)
+
+
+def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
     """Обмен: формат и база сервера; отправить своё; получить чужое (и своё принятое — с данными сервера). Сбой
     отправки не мешает получению: копия догоняет сервер, а состояние связи и ошибка отправки остаются видны."""
     transport = transport or transport_for(conn, name)
@@ -1410,8 +1422,9 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
         "SELECT DISTINCT coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' THEN ref END) AS rec "
         "FROM sync_parked WHERE remote = %s AND coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' "
         "THEN ref END) IS NOT NULL ORDER BY rec LIMIT 50", (remote.id,)).fetchall()]
-    row = conn.execute("SELECT synced_at, sync_error FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    row = conn.execute("SELECT synced_at, sync_error, member FROM remote WHERE id = %s", (remote.id,)).fetchone()
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
+            "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
             "lost": len(lost_revisions(conn, remote)),
@@ -1423,6 +1436,15 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
 def enable(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
     """Включить синхронизацию: база и кристалл — из /sync/state сервера; в своей базе — кристалл с id кристалла
     сервера (имя — как на сервере, при совпадении с другим — с номером); затем порции с начала журнала."""
+    transport = transport or transport_for(conn, name)
+    crystal = attach(conn, name, transport)
+    return {"name": name, "crystal": str(crystal), **pull(conn, name, transport, store=store)}
+
+
+def attach(conn: psycopg.Connection, name: str, transport: Transport | None = None) -> uuid.UUID:
+    """Первая часть включения: база и кристалл — из /sync/state сервера; в своей базе — кристалл с id кристалла
+    сервера (имя — crystal_name подключения, при совпадении с другим — с номером). Записи не скачиваются: их приносит
+    обмен (pull). Так кристалл виден в списке сразу после подключения, пока идёт первый обмен."""
     from . import crystals
 
     transport = transport or transport_for(conn, name)
@@ -1451,7 +1473,7 @@ def enable(conn: psycopg.Connection, name: str, transport: Transport | None = No
             conn.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, final))
         conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = true, sync_state = NULL, sync_error = NULL, "
                      "role = coalesce(%s, role) WHERE id = %s", (base, crystal, state.get("role"), remote.id))
-    return {"name": name, "crystal": str(crystal), **pull(conn, name, transport, store=store)}
+    return crystal
 
 
 def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
@@ -1686,7 +1708,7 @@ def exchange_all(conn: psycopg.Connection, *, store=None, now=None) -> bool:
                                         "sync_state <> ALL(%s)) ORDER BY name", (list(STOPPED),)).fetchall()]
     for name in names:
         failures, due = _BACKOFF.get(name, (0, 0.0))
-        if now < due:
+        if now < due or name in BUSY:             # идёт свой обмен (первый после подключения, «обменяться сейчас»)
             continue
         try:
             exchange(conn, name, store=store)
@@ -1706,3 +1728,133 @@ def exchange_all(conn: psycopg.Connection, *, store=None, now=None) -> bool:
             else:
                 log.info("sync %s: %s (%s)", name, e, e.state)
     return True
+
+
+# --- для интерфейса: что будет, состояние записей, что тянет за собой публикация ---
+
+def _label(payload) -> str:
+    from . import lang
+
+    payload = payload or {}
+    return lang.pick(payload.get("label"), lang.current()) or ""
+
+
+def _labels(conn, ids: list) -> dict:
+    if not ids:
+        return {}
+    return {a: _label(p) for a, p in conn.execute(
+        "SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)", (list(ids),)).fetchall()}
+
+
+PLAN_LIST = 200          # сколько неотправленных записей план называет поимённо
+
+
+def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
+    """Что сделает выключение синхронизации (disable) или отключение (disconnect), без изменений — ответ службы для
+    окна подтверждения: сколько записей в копии, какие записи не отправлены (поимённо, до PLAN_LIST), нужен ли личный
+    кристалл для них, и что мешает сделать это сейчас (blocked: in_flight — ушедшее ждёт ответа, unsent_links — связи
+    записей сервера не отправлены). Считает то же, что disable и remote.remove, теми же запросами."""
+    remote = get(conn, name)
+    if action not in ("disable", "disconnect"):
+        raise SyncError("action: disable or disconnect", code="bad_request", status=400)
+    records_ = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (remote.crystal,)).fetchone()[0] \
+        if remote.crystal else 0
+    atoms, links = _unsent(conn, remote) if remote.crystal else ([], [])
+    labels = _labels(conn, atoms[:PLAN_LIST])
+    unsent = [{"ref": f"atm:{a}", "label": labels.get(a, "")} for a in atoms[:PLAN_LIST]]
+    blocked = None
+    if action == "disable":
+        if remote.state not in STOPPED and conn.execute(
+                "SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent'", (remote.id,)).fetchone():
+            blocked = "in_flight"
+        else:
+            moving = set(atoms)
+            if any(conn.execute("SELECT src_atom FROM link WHERE id = %s", (link,)).fetchone()[0] not in moving
+                   for link in links):
+                blocked = "unsent_links"
+    return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
+            "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
+            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked}
+
+
+def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
+    """Записи подключённого кристалла не в обычном состоянии, для пометок в списках и на странице записи:
+    unsent — сервер её не знает (sent — ушла, ответа нет); rejected — сервер отказал, с причиной из отчёта;
+    diverged — открыт пункт «расхождение» (item — его id); lost — у записи есть ревизия, которой у сервера больше нет.
+    Обычные записи (сервер знает, вопросов нет) не перечисляются."""
+    remote = by_crystal(conn, crystal)
+    if remote is None or remote.crystal is None:
+        return []
+    out: dict[uuid.UUID, dict] = {}
+    for atom_id, state, reason in conn.execute(
+            "SELECT a.id, (SELECT o.state FROM sync_outbox o WHERE o.remote = %(r)s AND a.id = ANY(o.records) "
+            "ORDER BY o.created_at DESC LIMIT 1), (SELECT o.reason FROM sync_outbox o WHERE o.remote = %(r)s AND "
+            "a.id = ANY(o.records) ORDER BY o.created_at DESC LIMIT 1) FROM atom a WHERE a.crystal = %(c)s AND NOT "
+            "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id)", {"r": remote.id, "c": remote.crystal}):
+        if state == "rejected":
+            issues = [i for i in (reason or {}).get("issues") or [] if isinstance(i, dict)]
+            text = "; ".join(dict.fromkeys(str(i.get("message") or i.get("code") or "") for i in issues if
+                                           i.get("severity") in (None, "violation", "error")) or
+                             dict.fromkeys(str(i.get("message") or i.get("code") or "") for i in issues))
+            out[atom_id] = {"state": "rejected", "reason": text[:2000] or None}
+        else:
+            out[atom_id] = {"state": "sent" if state == "sent" else "unsent", "reason": None}
+    for atom_id, item in conn.execute(
+            "SELECT DISTINCT ON (i.record_id) i.record_id, i.id FROM review_item i JOIN atom a ON a.id = i.record_id "
+            "WHERE a.crystal = %s AND i.reason = 'divergence' AND i.state IN ('queued', 'claimed') "
+            "ORDER BY i.record_id, i.created_at", (remote.crystal,)).fetchall():
+        out.setdefault(atom_id, {"state": "diverged", "reason": None})["item"] = str(item)
+        out[atom_id]["state"] = out[atom_id]["state"] if out[atom_id]["state"] != "unsent" else "diverged"
+    for atom_id, _ in lost_revisions(conn, remote):
+        out.setdefault(atom_id, {"state": "lost", "reason": None})
+    labels = _labels(conn, list(out))
+    return [{"ref": f"atm:{a}", "label": labels.get(a, ""), "item": None, **v} for a, v in
+            sorted(out.items(), key=lambda kv: str(kv[0]))]
+
+
+def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dict:
+    """Что тянет за собой публикация записей refs, без изменений: records — сами записи; missing — личные записи, на
+    которые они ссылаются (связи из них, «о чём», «выведено из»…) и которых нет в refs, каждая с тем, на что ссылается
+    она сама (refers), и пометкой person (запись о человеке не публикуется); chain — вся цепочка, которую возьмёт
+    with_links. Тот же обход, что у publish."""
+    remote = get(conn, name)
+    if not remote.sync:
+        raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
+    start = [records.resolve(conn, ref)[1] for ref in refs]
+
+    def targets(atom_id) -> set:
+        out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
+                                          (atom_id,))}
+        body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+        for ref in body_refs(body[0]) if body else []:
+            if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
+                out.add(_safe_uuid(ref[4:]))
+        personal = set()
+        for t in out:
+            home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
+            if home is not None and home[0] != remote.crystal and t != atom_id:
+                personal.add(t)
+        return personal
+
+    chosen = set(start)
+    missing = set()
+    for a in start:
+        missing |= targets(a) - chosen
+    chain, frontier = set(chosen), list(chosen)
+    while frontier:
+        for t in targets(frontier.pop()):
+            if t not in chain:
+                chain.add(t)
+                frontier.append(t)
+    kinds = dict(conn.execute("SELECT id, kind FROM atom WHERE id = ANY(%s)", (list(chain),)).fetchall())
+    labels = _labels(conn, list(chain))
+
+    def row(a, *, refers: bool = False) -> dict:
+        out = {"ref": f"atm:{a}", "label": labels.get(a, ""), "kind": kinds.get(a), "person": kinds.get(a) == "person"}
+        if refers:
+            out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
+        return out
+
+    return {"name": name, "records": [row(a) for a in start],
+            "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
+            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)]}

@@ -344,6 +344,28 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     return {**result, "crystal": crystal(conn)}
 
 
+def preview(conn: psycopg.Connection, code) -> dict:
+    """Что даст приглашение, не тратя его: кристалл, роль (у приглашения устройства — роль участника), приглашение ли
+    это устройства, до какого времени оно действует, формат обмена и версия amemo сервера. Так человек видит, куда он
+    подключается, до того как сервер выдаст токен. Неверный, неизвестный, истёкший, использованный код и код, который
+    создатель больше не вправе выдать, — тот же invitation_invalid, что у join."""
+    wanted = digest(code)
+    row = conn.execute("SELECT hash, role, member, created_by, expires_at, (used_at IS NULL AND expires_at > now()) "
+                       "FROM invitation WHERE hash = %s", (wanted,)).fetchone() if initialised(conn) else None
+    if row is None or not hmac.compare_digest(row[0], wanted) or not row[5] or not _issuer_may(conn, row[3], row[1],
+                                                                                                    row[2]):
+        raise TeamError(INVALID, code="invitation_invalid")
+    _, role, member, _, expires_at, _ = row
+    if member is not None:
+        held = conn.execute("SELECT role FROM member WHERE person = %s AND removed_at IS NULL", (member,)).fetchone()
+        if held is None:                              # участника исключили после приглашения
+            raise TeamError(INVALID, code="invitation_invalid")
+        role = held[0]
+    from . import __version__
+    return {"crystal": crystal(conn), "role": role, "device": member is not None,
+            "expires_at": expires_at.isoformat(), "format": "amem.sync/1", "version": __version__}
+
+
 def _issuer_may(conn, created_by, role, member) -> bool:
     """Может ли создатель приглашения выдать его сейчас: приглашение CLI (created_by NULL) — да; иначе создатель —
     действующий участник, и обычное приглашение или приглашение устройства другого человека — только если он

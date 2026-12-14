@@ -10,10 +10,11 @@ POST /submit. Вне режима команды эти пути отвечаю�
 from __future__ import annotations
 
 import json
+import logging
 import re
 
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from .. import api, sync_docs
@@ -21,6 +22,7 @@ from . import problems
 from .app import API, connection
 from .http_v1 import _call, _stream
 
+log = logging.getLogger("amemo.service.sync")
 PUSH_LIMIT = 16 << 20          # байт тела push
 PUSH_TOTAL = 600.0             # с на всё тело push
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -148,7 +150,7 @@ async def crystal_sync(request: Request) -> JSONResponse:
     store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: api.crystal_sync(
         conn, request.path_params["id"], agent=request.state.agent, action=body.get("action"),
-        confirm=body.get("confirm", False), move_to=body.get("move_to"), store=store)))
+        confirm=body.get("confirm", False), move_to=body.get("move_to"), store=store, refs=body.get("refs"))))
 
 
 async def crystal_publish(request: Request) -> JSONResponse:
@@ -159,7 +161,96 @@ async def crystal_publish(request: Request) -> JSONResponse:
         with_links=body.get("with_links", False))))
 
 
+async def remote_preview(request: Request) -> JSONResponse:
+    """Что даст приглашение сервера, не тратя код. Код — только в теле, в ответе его нет; в журнал он не пишется."""
+    from .http_v1 import _body
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.remote_preview(
+        conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"))),
+        headers={"Cache-Control": "no-store"})
+
+
+def _first_exchange(app, name: str) -> None:
+    """Первый обмен после подключения — в своём потоке: запрос «Подключить» не ждёт, пока придут все записи; ход
+    обмена виден в GET /crystals (busy, число записей)."""
+    from .. import sync
+    try:
+        with app.state.pool.connection() as conn:
+            sync.exchange(conn, name, store=app.state.store)
+    except Exception as e:                           # noqa: BLE001 — состояние связи уже записано обменом
+        log.info("first exchange of %s: %s: %s", name, type(e).__name__, e)
+    finally:
+        sync.BUSY.discard(name)
+
+
+async def remote_connect(request: Request) -> JSONResponse:
+    """Подключить командный кристалл: принять приглашение, завести кристалл и начать первый обмен в фоне."""
+    import threading
+
+    from .. import sync
+    from .http_v1 import _body
+    body = await _body(request)
+    made = await _call(request, lambda conn: api.remote_connect(
+        conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label")))
+    sync.BUSY.add(made["name"])
+    threading.Thread(target=_first_exchange, args=(request.app, made["name"]), daemon=True,
+                     name=f"amemo-first-exchange-{made['name']}").start()
+    return JSONResponse(made, status_code=201)
+
+
+async def remote_disconnect(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.remote_disconnect(
+        conn, request.path_params["id"], agent=request.state.agent)))
+
+
+async def crystal_sync_plan(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.crystal_sync_plan(
+        conn, request.path_params["id"], action=request.query_params.get("action"))))
+
+
+async def crystal_sync_records(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.crystal_sync_records(conn, request.path_params["id"])))
+
+
+async def crystal_publish_preview(request: Request) -> JSONResponse:
+    from .http_v1 import _body
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_publish_preview(
+        conn, request.path_params["id"], refs=body.get("refs"))))
+
+
+def _team_proxy(path: str):
+    """Обработчик раздела «Команда» подключённого кристалла: тот же путь сервера /api/v1/team/<path>."""
+    async def handler(request: Request) -> Response:
+        from .http_v1 import _body
+        body = await _body(request) if request.method in ("POST", "PATCH") else None
+        tail = path.format(**request.path_params)
+        out = await _call(request, lambda conn: api.remote_team(
+            conn, request.path_params["id"], agent=request.state.agent, method=request.method, path=tail, body=body,
+            query=dict(request.query_params)))
+        if out is None:
+            return Response(status_code=204)
+        return JSONResponse(out, status_code=201 if request.method == "POST" else 200,
+                            headers={"Cache-Control": "no-store"})
+    return handler
+
+
+TEAM = f"{API}/crystals/{{id}}/team"
+
 ROUTES = [
+    Route(f"{API}/remotes/preview", remote_preview, methods=["POST"]),
+    Route(f"{API}/remotes", remote_connect, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/remote", remote_disconnect, methods=["DELETE"]),
+    Route(f"{API}/crystals/{{id}}/sync/plan", crystal_sync_plan, methods=["GET"]),
+    Route(f"{API}/crystals/{{id}}/sync/records", crystal_sync_records, methods=["GET"]),
+    Route(f"{API}/crystals/{{id}}/publish/preview", crystal_publish_preview, methods=["POST"]),
+    Route(f"{TEAM}/members", _team_proxy("members"), methods=["GET"]),
+    Route(f"{TEAM}/members/{{uid}}", _team_proxy("members/{uid}"), methods=["PATCH", "DELETE"]),
+    Route(f"{TEAM}/invitations", _team_proxy("invitations"), methods=["GET", "POST"]),
+    Route(f"{TEAM}/invitations/{{iid}}", _team_proxy("invitations/{iid}"), methods=["DELETE"]),
+    Route(f"{TEAM}/tokens", _team_proxy("tokens"), methods=["GET"]),
+    Route(f"{TEAM}/tokens/{{tid}}", _team_proxy("tokens/{tid}"), methods=["DELETE"]),
+    Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
     Route(f"{API}/sync/changes", sync_changes, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_object, methods=["GET"]),

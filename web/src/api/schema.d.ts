@@ -1900,7 +1900,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A connected team crystal on the member's own amemo: now — exchange now; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server */
+        /** A connected team crystal on the member's own amemo: now — exchange now; resend — send refused records again; resend_lost — send lost revisions again; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server */
         post: operations["syncCrystal"];
         delete?: never;
         options?: never;
@@ -1921,6 +1921,271 @@ export interface paths {
         put?: never;
         /** Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server */
         post: operations["publishToCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/join/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** team.preview: what an invitation gives, without spending the code — the crystal, the role (of the member for a device invitation), whether it adds a device, its expiry, the exchange format and the version of the server. The same refusals and the same rate limit as POST /join (403 invitation_invalid, 429) */
+        post: operations["previewTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remotes/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Connect a crystal», step 1, on the member's own amemo: ask the team server url what the invitation code gives (POST /join/preview there); the code is not spent. Errors: bad_address, not_https (400), unreachable (503), invitation_invalid (403), too_many_requests (429), server_old, update_required (409). Only a person. Off on a team server */
+        post: operations["previewRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). A crystal connected already — 409 already_connected, the code is not spent; a label taken here — 409 crystal_exists. The same errors as /remotes/preview. Only a person. Off on a team server */
+        post: operations["connectRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/remote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Disconnect a team crystal (amemo remote remove): the token of this device is revoked on the server when it answers; a local copy stays readable and guarded (detached), nothing is deleted; connecting the same crystal again resumes the exchange. Only a person. Off on a team server */
+        delete: operations["disconnectRemote"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/sync/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** What turning synchronisation off (disable) or disconnecting (disconnect) would do, without changing anything: records in the copy, the records not sent (by name, up to 200), whether a personal crystal is required for them, and what blocks it now. Off on a team server */
+        get: operations["planCrystalSync"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/sync/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has). Off on a team server */
+        get: operations["listCrystalSyncRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/publish/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What publishing refs would take along, without changing anything: the records, the personal records they refer to that are not in refs (missing — publish is refused while it is not empty) and the whole chain with_links takes. A record about a person is marked: it is not published. Off on a team server */
+        post: operations["previewPublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/members of the team server of a connected crystal, with the token of this device; the server decides by its role table (administrator). No connection — 409 needs_connection. Only a person. Off on a team server */
+        get: operations["listRemoteTeamMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/members/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /team/members/{uid} of the team server. Only a person. Off on a team server */
+        delete: operations["removeRemoteTeamMember"];
+        options?: never;
+        head?: never;
+        /** PATCH /team/members/{uid} of the team server (a new role). Only a person. Off on a team server */
+        patch: operations["changeRemoteTeamMember"];
+        trace?: never;
+    };
+    "/crystals/{id}/team/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/invitations of the team server. Only a person. Off on a team server */
+        get: operations["listRemoteTeamInvitations"];
+        put?: never;
+        /** POST /team/invitations of the team server; the code is in the answer once and is not stored here. Only a person. Off on a team server */
+        post: operations["createRemoteTeamInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/invitations/{iid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                iid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /team/invitations/{id} of the team server. Only a person. Off on a team server */
+        delete: operations["deleteRemoteTeamInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/tokens of the team server (all=true — of every member, administrator). Only a person. Off on a team server */
+        get: operations["listRemoteTeamTokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/tokens/{tid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                tid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /team/tokens/{id} of the team server. Only a person. Off on a team server */
+        delete: operations["revokeRemoteTeamToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/log of the team server. Only a person. Off on a team server */
+        get: operations["getRemoteTeamLog"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2193,6 +2458,8 @@ export interface components {
             person?: components["schemas"]["PersonRef"] | null;
             /** @description Team server: the role of the signed-in member; null elsewhere */
             role?: components["schemas"]["TeamRole"] | null;
+            /** @description Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere */
+            off?: string[];
         };
         /** @enum {string} */
         TeamRole: "reader" | "member" | "admin";
@@ -2321,6 +2588,13 @@ export interface components {
         };
         CrystalRemote: {
             name: string;
+            /** @description An exchange with the server runs now (the first one after connecting, exchange now, the background one) */
+            busy: boolean;
+            /**
+             * Format: uuid
+             * @description The uid of this person on the team server
+             */
+            member: string | null;
             url: string;
             /** @enum {string|null} */
             role: "reader" | "member" | "admin" | null;
@@ -2351,6 +2625,94 @@ export interface components {
             lost: number;
             /** Format: date-time */
             synced_at: string | null;
+        };
+        TeamInvitationPreview: {
+            crystal: {
+                /** Format: uuid */
+                id: string | null;
+                name: string | null;
+            };
+            role: components["schemas"]["TeamRole"];
+            /** @description A device invitation: it adds this device to an existing member */
+            device: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            /** @description The exchange format of the server (amem.sync/1) */
+            format: string;
+            /** @description The amemo version of the server */
+            version: string;
+        };
+        RemotePreview: {
+            /** @description The address as it will be stored: https://host[:port] */
+            url: string;
+            crystal: {
+                /** Format: uuid */
+                id: string | null;
+                name: string | null;
+            };
+            /** @enum {string|null} */
+            role: "reader" | "member" | "admin" | null;
+            /** @description The name the crystal would get here (the server's name, numbered when taken) */
+            label: string;
+            device: boolean;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** @description The connection name it would get (amemo remote list) */
+            name: string;
+            /** @description This crystal is connected here already */
+            connected: boolean;
+            /** @description This crystal was disconnected and its copy is kept: connecting resumes it */
+            detached: boolean;
+        };
+        CrystalSyncPlan: {
+            name: string;
+            /** @enum {string} */
+            action: "disable" | "disconnect";
+            /** @description Records in the local copy */
+            records: number;
+            unsent_count: number;
+            /** @description Records not sent, up to 200 */
+            unsent: components["schemas"]["RefLabel"][];
+            unsent_links: number;
+            /** @description disable: records not sent must go to a personal crystal (move_to) */
+            move_required: boolean;
+            /** @description disconnect: the copy stays here, readable */
+            copy_kept: boolean;
+            /**
+             * @description in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first
+             * @enum {string|null}
+             */
+            blocked: "in_flight" | "unsent_links" | null;
+        };
+        SyncRecordState: {
+            ref: string;
+            label: string;
+            /** @enum {string} */
+            state: "unsent" | "sent" | "rejected" | "diverged" | "lost";
+            /** @description rejected: the server's reason */
+            reason: string | null;
+            /**
+             * Format: uuid
+             * @description diverged: the open divergence item (GET /review/items/{id})
+             */
+            item: string | null;
+        };
+        PublishPreview: {
+            name: string;
+            records: components["schemas"]["PublishRecord"][];
+            /** @description Personal records refs refer to that are not in refs */
+            missing: components["schemas"]["PublishRecord"][];
+            /** @description Everything with_links takes besides refs */
+            chain: components["schemas"]["PublishRecord"][];
+        };
+        PublishRecord: {
+            ref: string;
+            label: string;
+            kind: string | null;
+            /** @description A record about a person: it is not published */
+            person: boolean;
+            /** @description Personal records this one refers to */
+            refers?: string[];
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
@@ -7578,12 +7940,17 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    action: "now" | "enable" | "disable";
+                    /**
+                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person)
+                     * @enum {string}
+                     */
+                    action: "now" | "enable" | "disable" | "resend" | "resend_lost";
                     /** @default false */
                     confirm?: boolean;
                     /** Format: uuid */
                     move_to?: string | null;
+                    /** @description resend: the refused records */
+                    refs?: string[];
                 };
             };
         };
@@ -7631,6 +7998,437 @@ export interface operations {
                         name: string;
                         published: string[];
                     };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationPreview"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description https://host[:port] of the team server */
+                    url: string;
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemotePreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    connectRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    code: string;
+                    /** @description The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes */
+                    label?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The connection name (amemo remote list) */
+                        name: string;
+                        crystal: components["schemas"]["CrystalRef"];
+                        /** @enum {string|null} */
+                        role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disconnectRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        removed: boolean;
+                        token_revoked: boolean;
+                        copy_kept?: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    planCrystalSync: {
+        parameters: {
+            query: {
+                action: "disable" | "disconnect";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalSyncPlan"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCrystalSyncRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        records: components["schemas"]["SyncRecordState"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewPublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    refs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishPreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRemoteTeamMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMemberList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeRemoteTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMember"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeRemoteTeamMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    role: components["schemas"]["TeamRole"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamMember"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRemoteTeamInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRemoteTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    role?: components["schemas"]["TeamRole"];
+                    /** Format: uuid */
+                    member?: string;
+                    days?: number;
+                    hours?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamInvitationMade"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRemoteTeamInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                iid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRemoteTeamTokens: {
+        parameters: {
+            query?: {
+                all?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamTokenList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeRemoteTeamToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                tid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRemoteTeamLog: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamLog"];
                 };
             };
             default: components["responses"]["Problem"];

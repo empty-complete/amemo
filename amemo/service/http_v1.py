@@ -128,7 +128,10 @@ def get_session(request: Request) -> JSONResponse:
     # the owner may withdraw and restore links; the UI shows those actions only to the owner (never on a team server)
     owner = member is None and api.is_owner(request.state.agent, request.state.can_write,
                                             request.app.state.settings.agent)
-    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None,
+    # a team server: what the role table refuses this member, so that the UI leaves it out instead of failing
+    off = access.off_features(member, model=not request.state.agent.startswith("person:")) \
+        if member is not None else []
+    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None, "off": off,
                          # the person of the local service: a migration may read a folder on this machine by path
                          "local": _local_owner(request)})
 
