@@ -1257,11 +1257,11 @@ async function fxCatalyst(page) {
 }
 
 // место поля записи до и после появления эффекта: эффект не сдвигает разметку
-async function fxSteady(step, locator, act) {
+async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]) {
   const before = await box(locator);
   await act();
   const after = await box(locator);
-  for (const k of ["x", "y", "width", "height"]) {
+  for (const k of keys) {
     if (before && after && Math.abs(before[k] - after[k]) > 0.5) {
       layoutFailures.push({ step, what: `${k} of the capture field`, before: before[k], after: after[k] });
       console.error(`сдвиг разметки: ${step}: ${k} ${before[k]} → ${after[k]}`);
@@ -1301,11 +1301,17 @@ function fxScenes(level) {
       await input.click();
       await page.keyboard.type(lines[0]);
       const field = page.locator(".thought-composer");
-      await fxSteady(`40-fx-save-${level}`, field, async () => {
-        await page.locator(".thought-submit").click();
-        await page.locator(".capture-receipt").waitFor();
-        await page.waitForTimeout(900);
-      });
+      await fxSteady(
+        `40-fx-save-${level}`,
+        field,
+        async () => {
+          await page.locator(".thought-submit").click();
+          await page.locator(".capture-receipt").waitFor();
+          await page.waitForTimeout(900);
+        },
+        // the field may get shorter once it is empty; it must not move
+        ["x", "y", "width"],
+      );
       await shot(page, `40-fx-save-${level}`, {
         wave: await page.locator("main > canvas").count(),
       });
