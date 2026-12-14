@@ -135,3 +135,35 @@ def test_a_personal_file_prefers_a_personal_object_over_a_team_copy_object(two):
     (a.docs / "ещё.md").write_text(content, encoding="utf-8")
     again = objects.ingest(a.conn, a.store, a.docs, "ещё.md", agent=a.agent)
     assert again.object_id == mine.object_id != early
+
+
+# --- N8: присланный файл — свой у каждого участника ---
+
+def test_one_members_push_does_not_take_the_staged_file_of_another(two):
+    import hashlib
+
+    from amemo.ids import uuid7
+    from test_sync_server import body
+    from test_team_service import auth
+    http, world, server = two["http"], two["world"], two["server"]
+    data = "# Общий\n\n## Пункт\n\nОдин файл у двоих.\n".encode()
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    octet = {"Content-Type": "application/octet-stream"}
+    for role in ("member", "admin"):                        # оба присылают один и тот же файл, до push
+        assert http.put(f"{V1}/sync/objects/{digest}", content=data,
+                        headers=auth(world, role, **octet)).status_code == 200
+
+    def unit(label):
+        oid = uuid7()
+        rec = {"id": str(uuid7()), "revision": str(uuid7()), "n": 1,
+               "payload": {**doc(label), "sources": [{"object": f"obj:{oid}", "object_version": 1, "digest": digest,
+                                                       "selectors": [{"type": "heading", "value": "Пункт"}],
+                                                       "quote": "Один файл у двоих."}]}}
+        return {"id": str(uuid7()), "records": [rec], "links": [],
+                "objects": [{"id": str(oid), "kind": "file", "original_name": "общий.md",
+                             "versions": [{"n": 1, "digest": digest, "size": len(data)}]}]}
+
+    first = http.post(f"{V1}/sync/push", json=body(server, unit("Первый")), headers=auth(world, "member")).json()
+    second = http.post(f"{V1}/sync/push", json=body(server, unit("Второй")), headers=auth(world, "admin")).json()
+    assert first["units"][0]["state"] == "accepted", first
+    assert second["units"][0]["state"] == "accepted", second

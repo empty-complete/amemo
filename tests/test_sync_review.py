@@ -138,7 +138,7 @@ def test_a_team_record_citing_personal_content_gets_its_own_object_and_sends_not
     assert not any(d in p for d in drafts for p in puts)        # черновики v1 и v2 личного объекта не ушли
     from pathlib import Path
     staged = Path(http.app.state.settings.state) / sync_docs.UPLOADS
-    assert not staged.exists() or not any(staged.iterdir())        # присланное удалено после push
+    assert not staged.exists() or not any(p.is_file() for p in staged.rglob("*"))    # присланное удалено
     assert a.conn.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (mine,)).fetchone()[0] == 3
 
 

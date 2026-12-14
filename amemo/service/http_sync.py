@@ -95,13 +95,13 @@ async def sync_object(request: Request) -> FileResponse:
 async def sync_upload(request: Request) -> JSONResponse:
     """Файл участника для push: потоком во временный файл (в памяти — только текущий кусок), с пределом размера;
     затем сверка sha256. Присланное и не взятое push удаляется через сутки (sync_docs.sweep_uploads)."""
-    _team(request)
+    principal = _team(request)
     digest = request.path_params["digest"]
     if not DIGEST.fullmatch(digest):
         raise problems.Problem(400, "bad_request", "digest: sha256:<64 hex> is required")
     state_dir = request.app.state.settings.state
     from starlette.concurrency import run_in_threadpool
-    out, tmp = await run_in_threadpool(sync_docs.stage_open, state_dir, digest)
+    out, tmp = await run_in_threadpool(sync_docs.stage_open, state_dir, digest, principal.person)
     size = 0
     try:
         with out:
@@ -116,7 +116,7 @@ async def sync_upload(request: Request) -> JSONResponse:
             os.unlink(tmp)
         raise
     try:
-        await run_in_threadpool(sync_docs.stage_finish, state_dir, digest, tmp)
+        await run_in_threadpool(sync_docs.stage_finish, state_dir, digest, tmp, principal.person)
     except sync_docs.SyncError as e:
         raise _problem(e) from None
     return JSONResponse({"digest": digest, "stored": True})

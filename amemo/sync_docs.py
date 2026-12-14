@@ -471,12 +471,13 @@ def _answer(conn, unit_id: uuid.UUID, *, replayed: bool) -> dict:
 DIGEST = __import__("re").compile(r"sha256:[0-9a-f]{64}")
 
 
-def _staged(state_dir, digest: str):
-    """Путь присланного файла; digest — только sha256:<64 hex>, иначе путь вёл бы куда угодно."""
+def _staged(state_dir, digest: str, person):
+    """Путь присланного файла: своя папка у каждого участника (uid), имя — хэш содержимого. Два участника с одним
+    файлом не делят копию: push одного не удаляет файл, который ждёт push другого. digest — только sha256:<64 hex>."""
     from pathlib import Path
     if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise SyncError("digest: sha256:<64 hex> is required", code="bad_request")
-    return Path(state_dir) / UPLOADS / digest.removeprefix("sha256:")
+    return Path(state_dir) / UPLOADS / str(uuid.UUID(str(person))) / digest.removeprefix("sha256:")
 
 
 def sweep_uploads(state_dir, *, age: float = STAGED_AGE, now: float | None = None) -> int:
@@ -488,7 +489,7 @@ def sweep_uploads(state_dir, *, age: float = STAGED_AGE, now: float | None = Non
     removed = 0
     if not root.is_dir():
         return 0
-    for path in root.iterdir():
+    for path in root.rglob("*"):
         try:
             if path.is_file() and now - path.stat().st_mtime > age:
                 path.unlink()
@@ -498,10 +499,10 @@ def sweep_uploads(state_dir, *, age: float = STAGED_AGE, now: float | None = Non
     return removed
 
 
-def stage_open(state_dir, digest: str):
+def stage_open(state_dir, digest: str, person):
     """Начать приём файла: (открытый временный файл, его путь). Его дописывает служба потоком, проверяет stage_finish."""
     import tempfile
-    target = _staged(state_dir, digest)
+    target = _staged(state_dir, digest, person)
     target.parent.mkdir(parents=True, exist_ok=True)
     sweep_uploads(state_dir)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".part-")
@@ -509,11 +510,11 @@ def stage_open(state_dir, digest: str):
     return os.fdopen(fd, "wb"), tmp
 
 
-def stage_finish(state_dir, digest: str, tmp: str) -> None:
+def stage_finish(state_dir, digest: str, tmp: str, person) -> None:
     """Сверить sha256 дописанного файла и положить его под digest; не тот — удалить, SyncError."""
     import hashlib
     import os
-    target = _staged(state_dir, digest)
+    target = _staged(state_dir, digest, person)
     try:
         h = hashlib.sha256()
         with open(tmp, "rb") as f:
@@ -527,9 +528,9 @@ def stage_finish(state_dir, digest: str, tmp: str) -> None:
             os.unlink(tmp)
 
 
-def stage_upload(state_dir, digest: str, stream) -> None:
+def stage_upload(state_dir, digest: str, stream, person) -> None:
     """Файл участника целиком (итератор кусков): во временный файл, с пределом размера и сверкой sha256."""
-    out, tmp = stage_open(state_dir, digest)
+    out, tmp = stage_open(state_dir, digest, person)
     size = 0
     try:
         with out:
@@ -543,11 +544,11 @@ def stage_upload(state_dir, digest: str, stream) -> None:
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    stage_finish(state_dir, digest, tmp)
+    stage_finish(state_dir, digest, tmp, person)
 
 
 def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tuple[uuid.UUID, int]], *,
-                    agent: str) -> tuple[str | None, list]:
+                    agent: str, person) -> tuple[str | None, list]:
     """Объекты источников единицы — с id участника. Версия уже есть — сверка digest. Объекта нет — он создаётся
     (у файла — из присланного файла, со сверкой хэша при записи в хранилище). К существующему объекту новые версии не
     добавляются: участник не переписывает чужой объект. Вернуть (код отказа или None, использованные присланные
@@ -592,7 +593,7 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         if kind == "file":
             if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
                 return "object_missing", used
-            path = _staged(state_dir, digest)
+            path = _staged(state_dir, digest, person)
             if not path.is_file():
                 return "file_missing", used
             conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
@@ -687,7 +688,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                                              "crystal (publish it first)"))
                     if wanted:
                         code, used = _ensure_objects(conn, store, state_dir, unit["objects"],
-                                                     {(o, n) for o, n in wanted if isinstance(n, int)}, agent=agent)
+                                                     {(o, n) for o, n in wanted if isinstance(n, int)}, agent=agent,
+                                                     person=person)
                         if code:
                             raise _Undo(_report(code, "the files of the sources are missing or differ: send them "
                                                       "first"))
