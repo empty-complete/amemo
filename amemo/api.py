@@ -1177,6 +1177,7 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
         if docs is None:
             raise BadRequest(f"{path}: the document is not in the crystal and the documents folder is not set "
                              "(AMEMO_DOCS)")
+        objects.require_accepted(conn, path)          # сервер команды: только уже принятый файл
         ref = f"obj:{objects.ingest(conn, store, docs, path, agent=agent).object_id}"
     objects.mark(conn, ref, status, agent=agent, note=_note(note))
     return object_status(conn, ref) | {"path": path}

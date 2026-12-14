@@ -476,6 +476,23 @@ def message(conn: psycopg.Connection, title: str) -> Version:
     return _without_file(conn, "message", title, None)
 
 
+def _team_server(conn) -> bool:
+    from . import team
+    return team.initialised(conn)
+
+
+def require_accepted(conn, path: str) -> None:
+    """Сервер команды не открывает файл папки документов по пути, который прислал участник (источник записи,
+    отметка документа): только файл, уже принятый службой (загрузка через интерфейс — object_path). Иначе участник
+    заставил бы сервер прочесть и выдать читателям любой файл папки документов сервера. Вне режима команды — ничего."""
+    if not _team_server(conn):
+        return
+    key = _nfc(posixpath.normpath(_clean(path)))
+    if conn.execute("SELECT 1 FROM object_path WHERE path = %s", (key,)).fetchone() is None:
+        raise ObjectError(f"{path}: on a team server a document is a file uploaded to the server, and this path is "
+                          "not one — upload the file, or cite an object (obj:)", code="not_found")
+
+
 def _resolve_path(conn, store, docs, path: str, agent: str) -> Version:
     """Существующий файл или путь, похожий на файл, — файл (нет файла — ошибка); адрес — сайт; иначе — переписка.
 
@@ -484,6 +501,7 @@ def _resolve_path(conn, store, docs, path: str, agent: str) -> Version:
     docs, raw, path = Path(docs).resolve(), path.strip(), _clean(path)
     _check_relative(path)
     if _locate(docs, path) is not None or sources.looks_like_file(path):
+        require_accepted(conn, path)
         return ingest(conn, store, docs, path, agent=agent)
     for suffix in GUESS_SUFFIXES:
         if _locate(docs, path + suffix) is not None:
