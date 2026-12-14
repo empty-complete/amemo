@@ -1,0 +1,6 @@
+code: person
+version: 1.0.0
+target: atom
+applies_to: person
+extends: [object]
+description: {ru: "Человек — автор, специалист, участник проекта."}

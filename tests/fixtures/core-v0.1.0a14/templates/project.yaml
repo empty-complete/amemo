@@ -1,0 +1,6 @@
+code: project
+version: 1.0.0
+target: atom
+applies_to: project
+extends: [object]
+description: {ru: "Работа с целью и сроками — продукт, исследование, стройка, кампания."}

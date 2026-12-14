@@ -1,0 +1,6 @@
+code: software
+version: 1.0.0
+target: atom
+applies_to: software
+extends: [object]
+description: {ru: "Расчётная или проектная программа — COMSOL, WINDOW."}
