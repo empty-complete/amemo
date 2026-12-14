@@ -36,7 +36,12 @@ const t = (key) => {
 
 mkdirSync(out, { recursive: true });
 // Playwright прячет полосы прокрутки в безголовом Chromium; здесь они нужны — их видимость и сдвиг меряем
-const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+// без видеокарты WebGL2 даёт только программный SwiftShader; новые Chromium включают его лишь по флагу —
+// иначе полный вид кристалла Каталиста (сцена 39) снимался бы откатом
+const browser = await chromium.launch({
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+  args: ["--enable-unsafe-swiftshader"],
+});
 const api = await browser.newContext();
 const find = async (q) => {
   const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
@@ -1163,6 +1168,44 @@ const scenes = {
       mark: await box(mark),
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
+  },
+  // 39. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
+  // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
+  // блока); затем живой полный вид с замером времени кадра (crystal.json)
+  async "39-crystal"(page) {
+    const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
+    const views = {};
+    for (const state of states) {
+      await open(page, `/ui/lab/crystal?state=${state}&t=0.6`, 300);
+      const spot = page.getByTestId("crystal-spot");
+      await spot.waitFor();
+      const first = spot.locator(".cr").first();
+      if ((await first.getAttribute("data-view")) === "full")
+        await first
+          .locator("canvas")
+          .waitFor({ timeout: 5000 })
+          .catch(() => {});
+      await page.waitForTimeout(300);
+      views[state] = await first.getAttribute("data-view");
+      if (state === "idle") await shot(page, "39-crystal-grid", { view: views[state] });
+      await spot.screenshot({ path: join(out, `39-crystal-spot-${state}-${theme}-${viewportName}.png`) });
+      console.log(`39-crystal-spot-${state}`);
+    }
+    await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
+    const stats = await page
+      .waitForFunction(() => window.__crystalStats, null, { timeout: 15_000 })
+      .then((h) => h.jsonValue())
+      .catch(() => null);
+    const gpu = await page.evaluate(() => {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      if (!gl) return null;
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    });
+    writeFileSync(
+      join(out, "crystal.json"),
+      `${JSON.stringify({ theme, viewport: viewportName, views, gpu, frame: stats }, null, 2)}\n`,
+    );
   },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };

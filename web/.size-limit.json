@@ -23,7 +23,8 @@
       "!python/amemo_web/dist/assets/Settings*-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
-      "!python/amemo_web/dist/assets/physics-*.js"
+      "!python/amemo_web/dist/assets/physics-*.js",
+      "!python/amemo_web/dist/assets/CrystalGlass-*.js"
     ],
     "limit": "485 kB",
     "gzip": true
@@ -44,6 +45,12 @@
     "name": "Лениво: общая укладка и живая физика графа 2D и 3D",
     "path": "python/amemo_web/dist/assets/physics-*.js",
     "limit": "47 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: стеклянный кристалл Каталиста (свой шейдер WebGL2, без библиотек)",
+    "path": "python/amemo_web/dist/assets/CrystalGlass-*.js",
+    "limit": "8 kB",
     "gzip": true
   },
   {

@@ -1,4 +1,17 @@
 {
+  "crystal": {
+    "label": "Каталист: {{state}}",
+    "state": {
+      "idle": "свободен",
+      "listening": "слушает",
+      "thinking": "думает",
+      "answering": "отвечает",
+      "done": "готово",
+      "attention": "ждёт вашего решения",
+      "error": "ошибка",
+      "sleeping": "спит"
+    }
+  },
   "chat": {
     "title": "Катализ",
     "connect": "Подключить агента",

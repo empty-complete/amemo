@@ -1,4 +1,17 @@
 {
+  "crystal": {
+    "label": "Catalyst: {{state}}",
+    "state": {
+      "idle": "free",
+      "listening": "listening",
+      "thinking": "thinking",
+      "answering": "answering",
+      "done": "done",
+      "attention": "waiting for your decision",
+      "error": "error",
+      "sleeping": "asleep"
+    }
+  },
   "chat": {
     "title": "Catalyst",
     "connect": "Connect an agent",

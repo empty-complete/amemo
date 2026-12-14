@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { clientName, keeperOf, useConnections } from "./api";
 import "./chat.css";
 
@@ -23,7 +24,7 @@ export function AgentStatusBar() {
           activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: label }) : undefined
         }
       >
-        <span aria-hidden="true" className="keeper-status__light" />
+        <CatalystCrystal size={16} />
         <span className="keeper-status__name">{t("chat.title")}</span>
         {keeper && (
           <span className="keeper-status__client" title={keeper.model}>
