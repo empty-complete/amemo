@@ -1,4 +1,5 @@
 import { setupWorker } from "msw/browser";
+import { handlersCrystals } from "./crystals";
 import bundleZipUrl from "./fixtures/bundle-sample.zip?url";
 import manualPdfUrl from "./fixtures/manual.pdf?url";
 import { handlers } from "./handlers";
@@ -18,6 +19,7 @@ const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 export const worker = setupWorker(
   ...handlersF(async () => (await fetch(bundleZipUrl)).arrayBuffer()),
   ...handlersU,
+  ...handlersCrystals,
   ...chatHandlers(),
   ...handlersLinking,
   ...handlersE,

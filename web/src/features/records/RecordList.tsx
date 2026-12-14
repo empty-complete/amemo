@@ -9,12 +9,17 @@ import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
+import { CrystalLabel } from "../../ui/CrystalLabel";
+import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { StatusText } from "../../ui/StatusText";
 import { ExportForm } from "../bundles/ExportForm";
+import { CrystalSelect } from "../crystals/CrystalSelect";
+import { useCrystal } from "../crystals/choice";
+import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
@@ -42,9 +47,12 @@ export function RecordRow({
   vocab,
   selected,
   onPick,
+  crystal,
 }: {
   r: Summary;
   vocab?: Vocab;
+  /** Name the record's crystal in the second line (every crystal is shown). */
+  crystal?: boolean;
   /** Есть — строку можно выбрать: флажок, Ctrl/⌘-щелчок, Shift-щелчок. */
   selected?: boolean;
   onPick?: (p: Pick) => void;
@@ -92,6 +100,7 @@ export function RecordRow({
             <span className="ttl">{r.label}</span>
           </span>
           <span className="line2">
+            {crystal && r.crystal && <CrystalLabel name={r.crystal.name} />}
             {r.about?.map((a) => (
               <span key={a.ref}>{a.label}</span>
             ))}
@@ -111,7 +120,7 @@ export function RecordRow({
 export function RecordList({
   folder,
   title,
-  filter = {},
+  filter: given = {},
   onFilter,
 }: {
   folder: string | null;
@@ -121,6 +130,11 @@ export function RecordList({
   onFilter?: (f: RecordFilter) => void;
 }) {
   const { t } = useTranslation();
+  // the crystal switcher narrows the list like the other filters
+  const { id: crystal, labels, crystals } = useCrystal();
+  const session = useQuery(q.session());
+  const person = !!session.data?.can_write && !!session.data.agent.startsWith("person:");
+  const filter: RecordFilter = crystal ? { ...given, crystal } : given;
   const list = useInfiniteQuery(q.recordPages(folder, filter));
   const vocab = useQuery(q.vocab("kind"));
   const end = useRef<HTMLDivElement>(null);
@@ -145,6 +159,7 @@ export function RecordList({
   const [all, setAll] = useState(false);
   const anchor = useRef<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [toCrystal, setToCrystal] = useState(false);
   const [exporting, setExporting] = useState<string[] | null>(null);
   const moveMany = useMoveRecords();
   const scope = JSON.stringify([folder, filter]);
@@ -184,7 +199,13 @@ export function RecordList({
         <h1 id="records-title">{title}</h1>
         {list.data && <span className="count">{t("records.count", { count: total })}</span>}
       </div>
-      {onFilter && <RecordFilters value={filter} onChange={onFilter} />}
+      {onFilter ? (
+        <RecordFilters value={given} onChange={onFilter} lead={<CrystalSelect />} />
+      ) : (
+        <div className="filters recfilters">
+          <CrystalSelect />
+        </div>
+      )}
       {onFilter && chosen > 0 && (
         <div className="selbar" role="toolbar" aria-label={t("select.bar")}>
           <span className="selbar__n" aria-live="polite">
@@ -199,6 +220,12 @@ export function RecordList({
           <Button size="sm" variant="outline" onPress={() => setMoving(true)}>
             {t("select.move")}
           </Button>
+          {person && crystals.length > 1 && (
+            <Button size="sm" variant="outline" onPress={() => setToCrystal(true)}>
+              <Icon name="moveTo" />
+              {t("crystals.move_menu")}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onPress={() => void refs().then(setExporting)}>
             {t("select.export")}
           </Button>
@@ -225,6 +252,7 @@ export function RecordList({
                 key={r.ref}
                 r={r}
                 vocab={vocab.data}
+                crystal={labels}
                 selected={onFilter ? all || sel.has(r.ref) : undefined}
                 onPick={onFilter ? (p) => pick(i, p) : undefined}
               />
@@ -255,6 +283,17 @@ export function RecordList({
           clear();
         }}
       />
+      {toCrystal && (
+        <MoveCrystalDialog
+          records={items
+            .filter((r) => all || sel.has(r.ref))
+            .map((r) => ({ ref: r.ref, label: r.label, crystal: r.crystal }))}
+          count={chosen}
+          refs={all ? () => allRecordRefs(folder, filter) : [...sel]}
+          onClose={() => setToCrystal(false)}
+          onMoved={clear}
+        />
+      )}
       <ModalOverlay
         isOpen={exporting != null}
         onOpenChange={(o) => !o && setExporting(null)}

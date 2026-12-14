@@ -11,6 +11,11 @@ class Recorder {
   strokes: string[] = [];
   beginPath() {}
   moveTo() {}
+  lines = 0;
+  lineTo() {
+    this.lines++;
+  }
+  closePath() {}
   arc() {
     this.arcs++;
   }
@@ -85,4 +90,22 @@ test("a selection fades records that are not its neighbours and rings the select
   const ctx = paint(nodes, state({ selected: "a", model: { neighbours: new Map([["a", new Set(["b"])]]) } }));
   expect(ctx.fills.sort()).toEqual(["green 0.45", "green 1"]);
   expect(ctx.strokes).toEqual(["ink", "ink"]); // a's selection ring and c's pending ring
+});
+
+test("a map of every crystal draws each crystal's records with its shape, one fill per shape", () => {
+  const nodes = [
+    node("a", "work", 10, 10, { crystal: "main" }),
+    node("b", "work", 20, 20, { crystal: "obsidian" }),
+    node("c", "work", 30, 30, { crystal: "obsidian" }),
+    node("d", "work", 40, 40, { crystal: "lab" }),
+  ];
+  const shapes = new Map([
+    ["main", "circle" as const],
+    ["obsidian", "diamond" as const],
+    ["lab", "square" as const],
+  ]);
+  const ctx = paint(nodes, state({ shapes }));
+  expect(ctx.arcs).toBe(1);
+  expect(ctx.lines).toBe(3 + 3 + 3);
+  expect(ctx.fills).toEqual(["green 1", "green 1", "green 1"]);
 });

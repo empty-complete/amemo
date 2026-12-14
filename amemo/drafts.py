@@ -3,7 +3,10 @@ service (PUT /api/v1/drafts for the web editor) and the Windows shell (desktop/s
 screen while the service is stopped). Format version 1:
 
     {"v": 1, "id": "<32 lowercase hex>", "text": "<verbatim>", "slot": "ru" | "en", "about": null | "<ref>",
-     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"}
+     "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"]}
+
+"crystal" (optional) is the crystal chosen in the editor (amemo.crystals): the delivered note goes there; a crystal
+that is gone by then (merged or unknown) gives way to the main one. Without it — the main crystal.
 
 Layout:
 - `drafts/<id>.json` — the editor's current version. Only editors write it (temporary file, fsync, rename).
@@ -29,10 +32,11 @@ import os
 import re
 import secrets
 import unicodedata
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import api, private, titles
+from . import api, crystals, private, titles
 
 log = logging.getLogger(__name__)
 
@@ -95,7 +99,16 @@ def _validate(draft: dict) -> dict:
         raise ValueError("draft about: a record reference or null is required")
     if vault is not None and (not isinstance(vault, str) or not vault or len(vault) > 200):
         raise ValueError("draft vault: a base id or null is required")
-    return {"v": VERSION, "id": draft["id"], "text": text, "slot": slot, "about": about, "vault": vault}
+    crystal = draft.get("crystal")
+    if crystal is not None:
+        try:
+            crystal = str(uuid.UUID(crystal)) if isinstance(crystal, str) else None
+        except ValueError:
+            crystal = None
+        if crystal is None:
+            raise ValueError("draft crystal: a crystal UUID or null is required")
+    return {"v": VERSION, "id": draft["id"], "text": text, "slot": slot, "about": about, "vault": vault,
+            **({"crystal": crystal} if crystal else {})}
 
 
 def _write(path: Path, data: dict) -> None:
@@ -352,7 +365,12 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
         return
     client_key = key(id_, draft["text"])
     try:
-        api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key)
+        try:
+            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key,
+                       crystal=draft.get("crystal"))
+        except crystals.CrystalError:
+            # the chosen crystal is gone (merged or unknown): the thought still lands, in the main crystal
+            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key)
     except api.ReceiptConflict:
         if not _same_thought(conn, client_key, agent, draft):
             row = _receipt(conn, client_key)

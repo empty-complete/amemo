@@ -216,3 +216,44 @@
   gap: 2px;
   overflow-wrap: anywhere;
 }
+
+/* legend of crystal shapes (K-09): top left of the map stage; on a phone, bottom left */
+.crylegend {
+  position: absolute;
+  z-index: 2;
+  top: 17px;
+  left: var(--s-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs) var(--s-md);
+  max-width: calc(100% - 2 * var(--s-md));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  pointer-events: none;
+}
+.crylegend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  max-width: 200px;
+}
+.crylegend li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crylegend__mark {
+  flex-shrink: 0;
+  fill: var(--muted);
+}
+@media (max-width: 40rem) {
+  .crylegend {
+    top: auto;
+    bottom: var(--s-sm);
+  }
+}

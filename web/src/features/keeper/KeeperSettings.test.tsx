@@ -65,13 +65,18 @@ test("карточка провайдера: системный вход пер�
   expect(
     within(claude).getByText("Claude Code: по подписке Claude или по ключу API Anthropic."),
   ).toBeInTheDocument();
+  // the accounts are under «Ещё»
+  await user.click(within(claude).getByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Показать учётные записи" }));
   const system = within(claude).getByText("Системный вход").closest("li") as HTMLElement;
   expect(within(system).getByText("Активна")).toBeInTheDocument();
-  // у ChatGPT ключей API нет — только системный вход
+  // у ChatGPT ключей API нет: «Добавить аккаунт или ключ» есть только там, где можно войти или добавить ключ
   expect(
-    within(screen.getByRole("region", { name: "ChatGPT" })).queryByRole("button", { name: "Добавить" }),
-  ).toBeNull();
-  await user.click(within(claude).getByRole("button", { name: "Добавить" }));
+    within(screen.getByRole("region", { name: "OpenCode" })).getByRole("button", {
+      name: "Добавить аккаунт или ключ",
+    }),
+  ).toBeDisabled();
+  await user.click(within(claude).getByRole("button", { name: "Добавить аккаунт или ключ" }));
   await user.type(within(claude).getByLabelText("Название"), "Рабочий");
   await user.type(within(claude).getByLabelText("Ключ API"), "sk-ant-test-key-1234");
   await user.click(within(claude).getByRole("button", { name: "Сохранить" }));
@@ -112,8 +117,11 @@ test("без входа карточка так и говорит и даёт «
   const claude = await screen.findByRole("region", { name: "Claude" });
   expect(within(claude).getByText("Вход не выполнен")).toBeInTheDocument();
   expect(within(claude).queryByText("Активна")).toBeNull();
+  // the first row action signs in while there is no sign-in
   await user.click(within(claude).getByRole("button", { name: "Войти" }));
   expect(await within(claude).findByText("claude /login")).toBeInTheDocument();
+  await user.click(within(claude).getByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Показать учётные записи" }));
   // пояснение — за «i», не строкой
   expect(within(claude).getByRole("tooltip", { hidden: true })).toHaveTextContent("ANTHROPIC_API_KEY");
 });

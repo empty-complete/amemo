@@ -13,6 +13,9 @@ import templatesFx from "./fixtures/templates.json";
 
 const clone = <T>(x: T): T => structuredClone(x);
 
+/** The main crystal has the id of the base (fixtures/base.json). */
+export const MAIN_CRYSTAL = "0193b000-0000-7000-8000-000000000001";
+
 type Summary = (typeof recordsFx.items)[number];
 type View = (typeof viewsFx)[keyof typeof viewsFx];
 type Card = typeof cardFx;
@@ -62,6 +65,15 @@ function fresh() {
     submits: 0,
     /** Прежние тела записей по номеру ревизии: GET /records/{ref}?revision=n. */
     revisions: {} as Record<string, Record<number, unknown>>,
+    /** Crystals of the base (main first); a record without a placement is in the main one. */
+    crystals: [{ id: MAIN_CRYSTAL, name: "Основной", main: true, created_at: "2026-01-10T09:00:00Z" }] as {
+      id: string;
+      name: string;
+      main: boolean;
+      created_at: string;
+      retired?: boolean;
+    }[],
+    placement: {} as Record<string, string>,
   };
 }
 

@@ -7,7 +7,7 @@ import unicodedata
 import psycopg
 import pytest
 
-from amemo import api, db, drafts, titles
+from amemo import api, crystals, db, drafts, titles
 
 OWNER, MODEL = "person:ann", "model:writer"
 TEXT = "Первая строка мысли\n\n  второй абзац с отступом, #тег, @кто и https://example.org/a?b=1  \n"
@@ -160,6 +160,37 @@ def test_deliver_two_drafts_once_across_crash(kb, store, docs, tmp_path, monkeyp
     assert sorted(report["delivered"]) == [ID1, ID2]
     assert drafts.load_all(tmp_path) == []
     assert atom_texts(kb) == {TEXT, "Вторая мысль"}
+
+
+def crystal_of_notes(conn):
+    return {r[0] for r in conn.execute("SELECT crystal::text FROM atom").fetchall()}
+
+
+def test_deliver_into_the_crystal_chosen_in_the_editor(kb, store, docs, tmp_path):
+    """The editor chose a crystal: the device copy carries it and a delivery writes the note there; the editor's own
+    submit with the same key and crystal is the same batch, so a lost answer is cleared once."""
+    work = crystals.create(kb, "Работа", agent=OWNER)["id"]
+    saved = drafts.save(tmp_path, {**draft(ID1), "crystal": work}, vault=VAULT)
+    assert saved["crystal"] == work
+    assert json.loads((tmp_path / "drafts" / f"{ID1}.json").read_text("utf-8"))["crystal"] == work
+    api.submit(kb, store, docs, agent=OWNER, proposals=drafts.proposal(draft(ID1)), links=[],
+               client_key=drafts.key(ID1, TEXT), crystal=work)
+    report = drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)
+    assert report["delivered"] == [ID1] and atom_count(kb) == 1 and crystal_of_notes(kb) == {work}
+    drafts.save(tmp_path, {**draft(ID2, "Другая мысль"), "crystal": work}, vault=VAULT)
+    report = drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)
+    assert report["delivered"] == [ID2] and crystal_of_notes(kb) == {work}
+
+
+def test_deliver_into_a_merged_crystal_lands_in_the_main_one(kb, store, docs, tmp_path):
+    work = crystals.create(kb, "Работа", agent=OWNER)["id"]
+    main = str(crystals.main_id(kb))
+    drafts.save(tmp_path, {**draft(ID1), "crystal": work}, vault=VAULT)
+    crystals.merge(kb, work, main, agent=OWNER)
+    report = drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)
+    assert report["delivered"] == [ID1] and crystal_of_notes(kb) == {main}
+    with pytest.raises(ValueError):
+        drafts.save(tmp_path, {**draft(ID2), "crystal": "work"}, vault=VAULT)
 
 
 def test_deliver_skips_private_file(kb, store, docs, tmp_path):

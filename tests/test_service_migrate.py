@@ -75,6 +75,39 @@ def test_a_folder_path_only_for_the_owner_of_the_local_service(start, kb, vault,
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 0
 
 
+def test_a_running_migration_stops_and_a_new_run_continues_it(start, kb, vault, monkeypatch):
+    """«Остановить»: the run ends as interrupted between steps; a run into the same crystal takes the rest."""
+    from amemo.migrate import writer
+    real = writer.write
+
+    def held(*args, cancel=None, **kwargs):
+        deadline = time.monotonic() + 30
+        while cancel is not None and not cancel.is_set() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        return real(*args, cancel=cancel, **kwargs)
+
+    monkeypatch.setattr(writer, "write", held)
+    client = start(person=True)
+    assert client.get(f"{V1}/session").json()["local"] is True
+    assert start().get(f"{V1}/session").json()["local"] is False
+    run = contract.check(client.post(f"{V1}/migrations", json={"path": str(vault), "name": "Стоп"}),
+                         "/migrations", "post")
+    problem(start().post(f"{V1}/migrations/{run['id']}/stop"), 404, "not_found", "/migrations/{id}/stop", "post")
+    stopped = contract.check(client.post(f"{V1}/migrations/{run['id']}/stop"), "/migrations/{id}/stop", "post")
+    assert stopped["id"] == run["id"]
+    done = wait(client, run["id"])
+    assert done["state"] == "interrupted" and "again" in done["error"]
+    monkeypatch.setattr(writer, "write", real)
+    again = client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": run["crystal"]["id"]})
+    finished = wait(client, contract.check(again, "/migrations", "post")["id"])
+    counts = finished["report"]["counts"]
+    assert finished["state"] == "done" and counts["atoms"] + counts["same"] == 7
+    assert contract.check(client.post(f"{V1}/migrations/{run['id']}/stop"), "/migrations/{id}/stop",
+                          "post")["state"] == "interrupted"
+    problem(client.post(f"{V1}/migrations/0193b7c2-5e1a-7d40-9f2e-000000000099/stop"), 404, "not_found",
+            "/migrations/{id}/stop", "post")
+
+
 def test_a_zip_goes_through_the_upload(start, kb, vault, tmp_path):
     client = start(person=True)
     archive = shutil.make_archive(str(tmp_path / "vault"), "zip", vault.parent, vault.name)

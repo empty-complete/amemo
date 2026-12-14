@@ -1400,6 +1400,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/migrations/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop an own running migration between steps: it ends as interrupted (the records written so far stay), and a new run into the same crystal continues it. A finished run is left as it is; another's or unknown — 404 */
+        post: operations["stopMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/derived": {
         parameters: {
             query?: never;
@@ -1957,6 +1974,8 @@ export interface components {
             can_write: boolean;
             /** @description the authenticated owner with write access: may withdraw and restore links */
             owner?: boolean;
+            /** @description the person of the local service (no tokens): a migration may read a folder on this machine by path */
+            local?: boolean;
             person?: components["schemas"]["PersonRef"] | null;
             /** @description Team server: the role of the signed-in member; null elsewhere */
             role?: components["schemas"]["TeamRole"] | null;
@@ -3805,6 +3824,11 @@ export interface operations {
                 "application/json": {
                     /** @description An empty string selects recent thoughts. */
                     text: string;
+                    /**
+                     * Format: uuid
+                     * @description Only thoughts of this crystal (GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found
+                     */
+                    crystal?: string | null;
                 };
             };
         };
@@ -3820,6 +3844,7 @@ export interface operations {
                         title: string;
                         /** Format: date-time */
                         recorded_at: string;
+                        crystal: components["schemas"]["CrystalRef"];
                     }[];
                 };
             };
@@ -4009,6 +4034,11 @@ export interface operations {
                     slot: "ru" | "en";
                     /** @description Record the thought is about */
                     about?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal
+                     */
+                    crystal?: string | null;
                 };
             };
         };
@@ -6418,6 +6448,29 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Migration"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopMigration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run as it is now (it turns interrupted after the current step) */
             200: {
                 headers: {
                     [name: string]: unknown;

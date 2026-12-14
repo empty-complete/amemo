@@ -125,6 +125,7 @@ paths:
               required: [text]
               properties:
                 text: { type: string, maxLength: 512, description: "An empty string selects recent thoughts." }
+                crystal: { type: [string, "null"], format: uuid, description: "Only thoughts of this crystal (GET /crystals); without it — every crystal. Not a UUID — 400, unknown id — 404 crystal_not_found" }
       responses:
         "200":
           description: "Current, active thoughts ordered by relevance, then recency. Private notes are excluded."
@@ -135,11 +136,12 @@ paths:
                 maxItems: 3
                 items:
                   type: object
-                  required: [ref, title, recorded_at]
+                  required: [ref, title, recorded_at, crystal]
                   properties:
                     ref: { type: string }
                     title: { type: string }
                     recorded_at: { type: string, format: date-time }
+                    crystal: { $ref: "#/components/schemas/CrystalRef" }
         default: { $ref: "#/components/responses/Problem" }
 
   /similar:
@@ -242,6 +244,7 @@ paths:
                 text: { type: string, description: "Verbatim text" }
                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
                 about: { type: [string, "null"], description: "Record the thought is about" }
+                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal" }
       responses:
         "404": { $ref: "#/components/responses/Problem" }
         "200":
@@ -1655,6 +1658,16 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /migrations/{id}/stop:
+    post:
+      tags: [bundles]
+      operationId: stopMigration
+      summary: "Stop an own running migration between steps: it ends as interrupted (the records written so far stay), and a new run into the same crystal continues it. A finished run is left as it is; another's or unknown — 404"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "The run as it is now (it turns interrupted after the current step)", content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/derived:
     get:
       tags: [derived]
@@ -2228,6 +2241,7 @@ components:
         semantic: { type: string, enum: [used, unavailable] }
         can_write: { type: boolean }
         owner: { type: boolean, description: "the authenticated owner with write access: may withdraw and restore links" }
+        local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
 

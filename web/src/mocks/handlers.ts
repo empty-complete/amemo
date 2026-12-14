@@ -1,4 +1,5 @@
 import { delay, HttpResponse, http } from "msw";
+import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree } from "./db";
 import base from "./fixtures/base.json";
 import search from "./fixtures/search.json";
@@ -66,7 +67,7 @@ export const handlers = [
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", () => HttpResponse.json(folderTree())),
   http.post("/api/v1/thought-suggestions", async ({ request }) => {
-    const { text } = (await request.json()) as { text: string };
+    const { text, crystal } = (await request.json()) as { text: string; crystal?: string | null };
     const terms = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     const rows = db.records
       .filter((r) => r.target === "atom" && !["rejected", "deprecated", "superseded"].includes(r.status))
@@ -81,16 +82,22 @@ export const handlers = [
         return [{ ref: r.ref, title: r.label, recorded_at: r.recorded_at, score }];
       })
       .sort((a, b) => b.score - a.score || b.recorded_at.localeCompare(a.recorded_at))
+      .filter((r) => !crystal || crystalIdOf(r.ref) === crystal)
       .slice(0, 3)
-      .map(({ ref, title, recorded_at }) => ({ ref, title, recorded_at }));
+      .map(({ ref, title, recorded_at }) => ({ ref, title, recorded_at, crystal: crystalOf(ref) }));
     return HttpResponse.json(rows);
   }),
   http.get("/api/v1/records", async ({ request }) => {
     await delay(120);
     const url = new URL(request.url);
-    const items = byScope(
-      filterSummaries(db.records, url).map((r) => ({ ...r, author: mockAuthor(r.agent) })),
-      url,
+    const unknown = unknownCrystal(url);
+    if (unknown) return unknown;
+    const items = byCrystal(
+      byScope(
+        filterSummaries(db.records, url).map((r) => ({ ...r, author: mockAuthor(r.agent) })),
+        url,
+      ),
+      url.searchParams.get("crystal"),
     );
     // страницы, как у службы: limit (по умолчанию 50, до 200) и cursor — здесь смещение
     const limit = Math.min(Number(url.searchParams.get("limit") ?? 50), 200);
@@ -150,9 +157,12 @@ export const handlers = [
     const result = q === "без смысла" ? searchSemanticOff : search;
     const author = (ref: string) =>
       mockAuthor(db.records.find((r) => r.ref === ref)?.agent ?? "person:sample");
-    let items = byScope(
-      (q ? result.items : []).map((i) => ({ ...i, author: author(i.ref) })),
-      url,
+    let items = byCrystal(
+      byScope(
+        (q ? result.items : []).map((i) => ({ ...i, author: author(i.ref) })),
+        url,
+      ),
+      url.searchParams.get("crystal"),
     );
     if (kinds.length) items = items.filter((i) => kinds.includes(i.kind));
     const statuses = url.searchParams.getAll("status");

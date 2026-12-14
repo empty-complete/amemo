@@ -11,6 +11,8 @@ export interface RecordFilter {
   kind?: string[];
   status?: components["schemas"]["Status"][];
   about?: string;
+  /** Only records of this crystal (GET /crystals); absent — every crystal. */
+  crystal?: string;
 }
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
@@ -22,6 +24,7 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
     ...(f.kind?.length ? { kind: f.kind } : {}),
     ...(f.status?.length ? { status: f.status } : {}),
     ...(f.about ? { about: f.about } : {}),
+    ...(f.crystal ? { crystal: f.crystal } : {}),
   };
 }
 
@@ -51,10 +54,16 @@ export const q = {
       queryFn: async () => data(await api.GET("/session")),
       staleTime: 5 * 60_000,
     }),
-  thoughtSuggestions: (text: string, scope: string, locale: string) =>
+  thoughtSuggestions: (text: string, scope: string, locale: string, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["thought-suggestions", scope, locale, text],
-      queryFn: async ({ signal }) => data(await api.POST("/thought-suggestions", { body: { text }, signal })),
+      queryKey: ["thought-suggestions", scope, locale, text, crystal ?? null],
+      queryFn: async ({ signal }) =>
+        data(
+          await api.POST("/thought-suggestions", {
+            body: { text, ...(crystal ? { crystal } : {}) },
+            signal,
+          }),
+        ),
       gcTime: text ? 0 : 60_000,
       retry: false,
       refetchOnWindowFocus: false,
@@ -99,7 +108,14 @@ export const q = {
         ),
       getNextPageParam: (last) => last.next_cursor ?? null,
     }),
-  search: (p: { q: string; kind: string[]; status: string[]; limit: number; author?: Scope }) =>
+  search: (p: {
+    q: string;
+    kind: string[];
+    status: string[];
+    limit: number;
+    author?: Scope;
+    crystal?: string | null;
+  }) =>
     queryOptions({
       queryKey: ["search", p],
       enabled: p.q.trim().length > 0,
@@ -113,19 +129,22 @@ export const q = {
                 status: p.status.length ? (p.status as never) : undefined,
                 limit: p.limit,
                 author: p.author && p.author !== "all" ? p.author : undefined,
+                crystal: p.crystal || undefined,
               },
             },
           }),
         ),
     }),
   /** Newest records of one author scope: Mine before a search query is typed. */
-  recent: (author: Scope, limit = 10) =>
+  recent: (author: Scope, limit = 10, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["records", "recent", author, limit],
+      queryKey: ["records", "recent", author, limit, crystal ?? null],
       queryFn: async () =>
         data(
           await api.GET("/records", {
-            params: { query: { author: author === "all" ? undefined : author, limit } },
+            params: {
+              query: { author: author === "all" ? undefined : author, limit, crystal: crystal || undefined },
+            },
           }),
         ),
     }),
@@ -324,6 +343,7 @@ export const q = {
     tag?: string[];
     kind?: string;
     folder?: string;
+    crystal?: string | null;
   }) =>
     queryOptions({
       queryKey: ["graph", p],
@@ -339,14 +359,20 @@ export const q = {
                 ...(p.tag?.length ? { tag: p.tag } : {}),
                 ...(p.kind ? { kind: [p.kind] } : {}),
                 ...(p.folder ? { folder: p.folder } : {}),
+                ...(p.crystal ? { crystal: p.crystal } : {}),
               },
             },
           }),
         ),
       staleTime: 60_000,
     }),
-  overview: (scope: { project?: string; tag?: string[]; kind?: string; folder?: string }) =>
-    q.graph({ ...scope, limit: "all" }),
+  overview: (scope: {
+    project?: string;
+    tag?: string[];
+    kind?: string;
+    folder?: string;
+    crystal?: string | null;
+  }) => q.graph({ ...scope, limit: "all" }),
   /** Compact roles of the semantic graph in an author scope (rules graph-roles/1). */
   graphRoles: (scope: Scope = "all") =>
     queryOptions({
@@ -361,6 +387,13 @@ export const q = {
       queryFn: async () => data(await api.GET("/graph/roles/bridge", { params: { query: p } })),
       staleTime: 60_000,
       retry: false,
+    }),
+  /** Active crystals of the base, each with its record count (the main one first). */
+  crystals: () =>
+    queryOptions({
+      queryKey: ["crystals"],
+      queryFn: async () => data(await api.GET("/crystals")),
+      staleTime: 30_000,
     }),
   changes: (p: { who: "all" | "person" | "model"; since?: string }) =>
     queryOptions({

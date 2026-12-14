@@ -128,7 +128,9 @@ def get_session(request: Request) -> JSONResponse:
     # the owner may withdraw and restore links; the UI shows those actions only to the owner (never on a team server)
     owner = member is None and api.is_owner(request.state.agent, request.state.can_write,
                                             request.app.state.settings.agent)
-    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None})
+    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None,
+                         # the person of the local service: a migration may read a folder on this machine by path
+                         "local": _local_owner(request)})
 
 
 def _journal(request: Request, result: dict, query: str, started: float) -> None:
@@ -170,7 +172,8 @@ def similar(request: Request) -> JSONResponse:
 
 async def thought_suggestions(request: Request) -> JSONResponse:
     body = await _body(request)
-    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text")))
+    rows = await _call(request, lambda conn: api.thought_suggestions(conn, body.get("text"),
+                                                                     body.get("crystal")))
     return JSONResponse(rows, headers={"Cache-Control": "no-store"})
 
 
@@ -964,6 +967,11 @@ def get_migration(request: Request) -> JSONResponse:
                                           owner=session.owner(request)))
 
 
+def stop_migration(request: Request) -> JSONResponse:
+    return JSONResponse(api.migration_stop(request.app.state.migrations, request.path_params["id"],
+                                           owner=session.owner(request)))
+
+
 # --- обновления (amemo/updates.py) ---
 
 def _person_writer(request: Request, what: str) -> None:
@@ -1081,5 +1089,6 @@ ROUTES = [
     Route(f"{API}/migrations/inspect", inspect_migration, methods=["POST"]),
     Route(f"{API}/migrations", start_migration, methods=["POST"]),
     Route(f"{API}/migrations/{{id}}", get_migration, methods=["GET"]),
+    Route(f"{API}/migrations/{{id}}/stop", stop_migration, methods=["POST"]),
     Route(f"{API}/openapi.json", get_openapi, methods=["GET"]),
 ]

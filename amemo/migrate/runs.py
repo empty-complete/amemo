@@ -34,6 +34,7 @@ class Runs:
         self.state, self.connect, self.store, self.docs = Path(state), connect, store, docs
         self.cancel = threading.Event()
         self.threads: dict[str, threading.Thread] = {}
+        self.stops: dict[str, threading.Event] = {}
         self.lock = threading.Lock()
 
     def _folder(self, run_id: str) -> Path:
@@ -61,21 +62,23 @@ class Runs:
                              "total": len(source.attachments) + len(source.notes)},
                 "started_at": time.time()}
         self._save(run_id, meta)
-        thread = threading.Thread(target=self._run, args=(run_id, meta, source, agent),
+        stop = threading.Event()
+        thread = threading.Thread(target=self._run, args=(run_id, meta, source, agent, _Either(self.cancel, stop)),
                                   name=f"amemo-migration-{run_id}", daemon=True)
         with self.lock:
             self.threads[run_id] = thread
+            self.stops[run_id] = stop
         thread.start()
         return view(meta, alive=True)
 
-    def _run(self, run_id: str, meta: dict, source: Source, agent: str) -> None:
+    def _run(self, run_id: str, meta: dict, source: Source, agent: str, cancel) -> None:
         def progress(state: dict) -> None:
             meta["progress"] = state
             self._save(run_id, meta)
         try:
             with self.connect() as conn:
                 meta["report"] = writer.write(conn, self.store, self.docs, source, crystal=meta["crystal"]["id"],
-                                              agent=agent, progress=progress, cancel=self.cancel)
+                                              agent=agent, progress=progress, cancel=cancel)
             meta["state"] = "done"
         except writer.Interrupted as e:
             meta["state"], meta["error"] = "interrupted", str(e)
@@ -87,6 +90,7 @@ class Runs:
             self._save(run_id, meta)
             with self.lock:
                 self.threads.pop(run_id, None)
+                self.stops.pop(run_id, None)
 
     def get(self, run_id, *, owner: str) -> dict | None:
         """Вид своего запуска; нет, чужой, не UUID — None."""
@@ -102,12 +106,33 @@ class Runs:
             alive = run_id in self.threads
         return view(meta, alive=alive)
 
+    def stop(self, run_id, *, owner: str) -> dict | None:
+        """Ask an own running migration to stop between steps (it ends as interrupted); its view, or None."""
+        found = self.get(run_id, owner=owner)
+        if found is None:
+            return None
+        with self.lock:
+            stop = self.stops.get(found["id"])
+        if stop is not None:
+            stop.set()
+        return found
+
     def close(self, timeout: float | None = 60) -> None:
         self.cancel.set()
         with self.lock:
             threads = list(self.threads.values())
         for thread in threads:
             thread.join(timeout)
+
+
+class _Either:
+    """Stop when the service stops or the person stops this run (writer.write checks is_set between steps)."""
+
+    def __init__(self, *events: threading.Event):
+        self.events = events
+
+    def is_set(self) -> bool:
+        return any(e.is_set() for e in self.events)
 
 
 def _iso(value) -> str | None:

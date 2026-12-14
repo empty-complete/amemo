@@ -42,7 +42,16 @@ for (const locale of ["en", "ru"] as const) {
       await expect.soft(search).toHaveAttribute("placeholder", copy.search);
       await expect.soft(search).toHaveAccessibleName(copy.search);
       await expect.soft(bar.locator('a[href$="/review"], a[href$="/changes"]')).toHaveCount(0);
-      await expect(write).toHaveText(copy.write);
+      // an icon button: the name is the aria-label, the same text shows as a tooltip on hover and focus
+      await expect(write).toHaveText("");
+      await expect(write).toHaveAttribute("aria-label", copy.write);
+      if (!isMobile) {
+        // React Aria opens a hover tooltip once the page has seen the pointer move, as a real mouse does
+        await page.mouse.move(400, 400);
+        await write.hover();
+        await expect(page.getByRole("tooltip")).toHaveText(copy.write);
+        await page.mouse.move(0, 400);
+      }
       await expect(write).toBeInViewport({ ratio: 1 });
       await expect(search).toBeInViewport({ ratio: 1 });
       await expect(bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Катализ" })).toHaveCount(
@@ -156,4 +165,25 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(search).toBeFocused();
+});
+
+test("the capture button stays in the header on every screen but the capture home, settings open or not", async ({
+  page,
+  isMobile,
+}) => {
+  const write = page.locator(".bar .bar__write");
+  // the capture home has its own «Запомнить» under the field: the header one steps aside there, as before
+  await page.goto("./");
+  await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  await expect(write).toBeHidden();
+  for (const path of ["./records", "./search?q=датчик", "./?view=map"]) {
+    await page.goto(path);
+    await expect(write).toBeVisible();
+    await expect(write).toHaveAttribute("aria-label", "Запомнить");
+  }
+  await page.goto("./records");
+  if (isMobile) await page.locator(".bar__menu").click();
+  await page.locator(".profile-link").click();
+  await expect(page.locator(".setwin .setview")).toBeVisible();
+  await expect(write).toBeVisible();
 });

@@ -266,6 +266,60 @@ async function storageShift(page) {
   await page.waitForTimeout(300);
 }
 
+// Кристаллы образца, как в макете: «Obsidian» и «Манипулятор» рядом с основным. Создаются один раз через API со
+// страницы (cookie человека), записи переносятся по точному названию.
+const CRYSTALS = {
+  Obsidian: [
+    "Руководство МС-1",
+    "Точка росы",
+    "Точка росы по формуле Магнуса",
+    "В-2 и психрометр: наблюдения с инеем",
+  ],
+  Манипулятор: [
+    "Проверить крепление мачты после ветра",
+    "Ставим мачту на 2 м",
+    "Нужен ли обогрев В-2 зимой?",
+  ],
+};
+async function ensureCrystals(page) {
+  await open(page, "/ui/", 400);
+  return page.evaluate(async (plan) => {
+    const call = async (method, path, body) => {
+      const r = await fetch(`/api/v1${path}`, {
+        method,
+        headers: body ? { "content-type": "application/json" } : {},
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
+      return r.json();
+    };
+    const { crystals } = await call("GET", "/crystals");
+    const out = {};
+    for (const [name, labels] of Object.entries(plan)) {
+      let c = crystals.find((x) => x.name === name);
+      if (!c) c = await call("POST", "/crystals", { name });
+      const refs = [];
+      for (const label of labels) {
+        const found = await call("GET", `/search?limit=20&q=${encodeURIComponent(label)}`);
+        const hit = found.items.find((x) => x.label === label);
+        if (hit) refs.push(hit.ref);
+      }
+      if (refs.length) await call("POST", `/crystals/${c.id}/atoms`, { refs });
+      out[name] = { id: c.id, moved: refs.length };
+    }
+    return out;
+  }, CRYSTALS);
+}
+
+/** Открыть переключатель кристалла (первый на странице). */
+async function openCrystalMenu(page) {
+  const trigger = page.locator(".crysel__btn").first();
+  await trigger.click();
+  await page.locator(".crymenu").waitFor();
+  await page.waitForTimeout(300);
+  return trigger;
+}
+
 const scenes = {
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
@@ -634,6 +688,18 @@ const scenes = {
     await shot(page, "17-keeper-top", { overflow: await overflow() });
     const claude = page.locator(".kprov").filter({ hasText: "Claude" }).first();
     await claude.scrollIntoViewIfNeeded();
+    // ПР-01: строки провайдеров со значками; подсказка у «Добавить аккаунт или ключ» (на компьютере)
+    if (!phone) {
+      await page.mouse.move(10, 10);
+      await claude.getByRole("button", { name: t("keeper.add_account") }).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "17-keeper-provider-rows", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    } else await shot(page, "17-keeper-provider-rows");
+    // учётные записи — под «Ещё»
+    await claude.getByRole("button", { name: t("keeper.more") }).click();
+    await page.getByRole("menuitem", { name: t("keeper.accounts_show") }).click();
+    await claude.locator(".kprov__list").waitFor();
     const tip = claude.locator(".kacc .infotip__btn").first();
     await tip.hover();
     await claude.locator(".infotip[data-open] .infotip__text").waitFor();
@@ -646,7 +712,10 @@ const scenes = {
     // an open tooltip stays inside the settings body: no horizontal scrolling
     sameWidth("17-keeper-system-info", "scrollWidth", opened.clientWidth, opened.scrollWidth);
     await page.mouse.move(0, 0);
-    await claude.getByRole("button", { name: t("keeper.add") }).click();
+    if (phone) {
+      await claude.getByRole("button", { name: t("keeper.more") }).click();
+      await page.getByRole("menuitem", { name: t("keeper.add_account") }).click();
+    } else await claude.getByRole("button", { name: t("keeper.add_account") }).click();
     await claude.locator(".kprov__add input").first().fill("Рабочий ключ");
     await claude.locator(".kprov__add input[type=password]").fill("sk-ant-review-0000");
     await page.waitForTimeout(300);
@@ -714,6 +783,213 @@ const scenes = {
     await page.getByRole("button", { name: t("join.enter") }).click();
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
+  },
+  // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
+  async "30-crystal-search"(page) {
+    const made = await ensureCrystals(page);
+    await open(page, `/ui/search?q=${encodeURIComponent("влажности")}`);
+    await page.locator(".crysel__btn").first().waitFor();
+    await shot(page, "30-crystal-search-all", { made });
+    const trigger = await openCrystalMenu(page);
+    anchors.crystalMenu = anchor(await box(trigger), await box(page.locator(".crymenu")));
+    await shot(page, "30-crystal-search-menu", {
+      options: await page.locator(".crymenu [role=option]").allTextContents(),
+    });
+    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    // a choice made with the mouse leaves no focus ring on the trigger
+    await shot(page, "30-crystal-search-one", {
+      url: page.url(),
+      triggerRing: await page
+        .locator(".crysel__btn")
+        .first()
+        .evaluate((el) => {
+          const cs = getComputedStyle(el);
+          return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
+        }),
+    });
+  },
+  // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами
+  async "31-crystal-records-home"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/records");
+    await page.locator(".crysel__btn").first().waitFor();
+    await shot(page, "31-crystal-records-all");
+    await open(page, "/ui/");
+    await page.locator(".thought-suggestions .crysel__btn").waitFor();
+    await shot(page, "31-crystal-home-all");
+    await openCrystalMenu(page);
+    await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    // K-08: one crystal chosen — the composer names where the note goes
+    await page.locator("textarea[data-home-input]").fill(lines[0]);
+    await page.locator(".crystal-target").waitFor();
+    const target = page.locator(".crystal-target");
+    const compact = (await target.getAttribute("data-compact")) !== null;
+    await shot(page, "31-crystal-home-one", {
+      target: await box(target),
+      compact,
+      cut: await target.evaluate((el) =>
+        [...el.querySelectorAll(":scope > .crylabel .crylabel__name")].some(
+          (n) => n.scrollWidth > n.clientWidth,
+        ),
+      ),
+    });
+    if (compact) {
+      // the glyph alone: its tooltip from the keyboard
+      for (let i = 0; i < 8; i++) {
+        await page.keyboard.press("Tab");
+        if (await page.locator(".crystal-target__glyph:focus").count()) break;
+      }
+      await page.locator(".icontip").waitFor();
+      await shot(page, "31-crystal-home-one-tip", { tip: await box(page.locator(".icontip")) });
+    }
+    await page.locator("textarea[data-home-input]").fill("");
+    await open(page, "/ui/records");
+    await shot(page, "31-crystal-records-remembered", {
+      switcher: await page.locator(".crysel__btn").first().textContent(),
+    });
+  },
+  // 32. карта памяти: переключатель рядом с фильтром автора
+  async "32-crystal-map"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/?view=map", 4500);
+    await page.locator(".memory-map").waitFor();
+    await shot(page, "32-crystal-map-all");
+  },
+  // 33. страница записи: свойство «Кристалл»
+  async "33-crystal-record"(page) {
+    await ensureCrystals(page);
+    const ref = await find("Проверить крепление мачты");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.locator(".props .crylabel").waitFor();
+    await shot(page, "33-crystal-record");
+  },
+  // 34. настройки «Кристаллы»: список, подсказка у «Влить», создание в строке, имя занято, подтверждение вливания
+  async "34-crystal-settings"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    const list = page.locator(".crylist");
+    await list.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "34-crystals-list");
+    const obsidian = page.locator(".cryrow__item").filter({ hasText: "Obsidian" });
+    if (!phone) {
+      await obsidian.getByRole("button", { name: t("crystals.merge") }).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "34-crystals-merge-tip", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    }
+    await page.getByRole("button", { name: t("crystals.create") }).click();
+    const field = page.locator(".cryrow__field");
+    await field.fill("Чтение");
+    await shot(page, "34-crystals-create");
+    await field.fill("obsidian");
+    await page.locator(".cryrow__error").waitFor();
+    await shot(page, "34-crystals-taken", { error: await box(page.locator(".cryrow__error")) });
+    await field.press("Escape");
+    await obsidian.getByRole("button", { name: t("crystals.rename") }).click();
+    await page.locator(".cryrow__field").fill("Obsidian · заметки");
+    await shot(page, "34-crystals-rename");
+    await page.locator(".cryrow__field").press("Escape");
+    await obsidian.getByRole("button", { name: t("crystals.merge") }).click();
+    await page.locator(".crymerge").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "34-crystals-merge-dialog", { dialog: await box(page.locator(".crymerge")) });
+    await page.getByRole("button", { name: t("crystals.cancel") }).click();
+  },
+  // 35. перенос в кристалл: меню «Ещё» записи и окно выбора; полоса выбранных в списке и окно для трёх записей
+  async "35-crystal-move"(page) {
+    await ensureCrystals(page);
+    const ref = await find("Проверить крепление мачты");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("crystals.move_menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "35-move-menu");
+    await item.click();
+    await page.locator(".crymove").waitFor();
+    await page.locator(".crymove__opt").filter({ hasText: "Obsidian" }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".crymove")) });
+    await page.keyboard.press("Escape");
+    await open(page, "/ui/records");
+    const boxes = page.locator(".row__chk");
+    await boxes.first().waitFor();
+    for (const i of [1, 2, 3]) await boxes.nth(i).click({ force: true });
+    await page.locator(".selbar").waitFor();
+    await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
+    await page.getByRole("button", { name: t("crystals.move_menu") }).click();
+    await page.locator(".crymove").waitFor();
+    await page.locator(".crymove__opt").filter({ hasText: "Манипулятор" }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".crymove")) });
+    await page.keyboard.press("Escape");
+  },
+  // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
+  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Хранилище».
+  async "36-crystal-migration"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await page.locator(".migr").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-source");
+    const path = page.locator("#migr-path");
+    await path.fill("/tmp/sample/state");
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.locator(".migr__empty").waitFor();
+    await shot(page, "36-migration-empty");
+    await page.getByRole("button", { name: t("migrate.change") }).click();
+    await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    const name = page.locator("#migr-name");
+    await name.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "36-migration-preview");
+    await name.fill("obsidian");
+    await page.locator(".migr .cryrow__error").waitFor();
+    await shot(page, "36-migration-name-taken");
+    await name.fill("Хранилище");
+    await page.locator(".migr__name button[type=submit]").click();
+    await page.locator(".migr__bar, .migr__done").first().waitFor();
+    await shot(page, "36-migration-running");
+    await page.locator(".migr__done").waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(400);
+    await shot(page, "36-migration-result");
+    const rejected = page.locator(".migr__actions button", { hasText: /не принят/ });
+    if (await rejected.count()) {
+      await rejected.click();
+      await page.locator(".migr__rejected").waitFor();
+      await shot(page, "36-migration-rejected");
+    }
+  },
+  // 37. кнопка «Запомнить» в шапке: на «Все записи» и поверх открытых настроек (на главной её заменяет кнопка поля)
+  async "37-capture-button"(page) {
+    await open(page, "/ui/records");
+    const write = page.locator(".bar .bar__write");
+    await write.waitFor();
+    await shot(page, "37-capture-button-records", { button: await box(write) });
+    await openSettings(page);
+    await shot(page, "37-capture-button-settings", {
+      button: await box(write),
+      visible: await write.isVisible(),
+    });
   },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };

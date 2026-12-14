@@ -10,10 +10,14 @@ import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
+import { CrystalSelect } from "../crystals/CrystalSelect";
+import { sortCrystals, useCrystal } from "../crystals/choice";
+import { CrystalLegend } from "../map/CrystalLegend";
 import { type MapSummary, MemoryMap } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
 import { type AuthorScope, vaultStats } from "../map/roles";
+import { crystalShapes } from "../map/shapes";
 import type { MapView } from "../map/view";
 import { ScopeSelect } from "../search/ScopeSelect";
 import { placeStore } from "../write/place";
@@ -75,6 +79,12 @@ export function HomeMap({
     select: (s) => (s.location.search as { author?: AuthorScope }).author ?? "all",
   });
   const roles = useQuery({ ...q.graphRoles(authorScope), enabled: statsOpen });
+  const { id: crystal, crystal: chosen, crystals } = useCrystal();
+  // every crystal on one map: shapes tell them apart, a legend names them
+  const plan = useMemo(
+    () => (!crystal && crystals.length > 1 ? crystalShapes(sortCrystals(crystals, i18n.language)) : null),
+    [crystal, crystals, i18n.language],
+  );
   // ?molecule=<id>: highlight a named group on the same map (MemoryMap narrows it to visible members)
   const group = useMoleculeHighlight();
   const filtersId = useId();
@@ -108,7 +118,7 @@ export function HomeMap({
     set(clean);
   };
   const graph = useQuery(
-    center ? q.graph({ ref: center, depth, project }) : q.overview({ project, ...scope }),
+    center ? q.graph({ ref: center, depth, project, crystal }) : q.overview({ project, ...scope, crystal }),
   );
 
   useLayoutEffect(
@@ -158,7 +168,15 @@ export function HomeMap({
     )?.focus({ preventScroll: true });
   }, [graph.data, graph.isFetching, selected, visit]);
 
-  if (graph.data && graph.data.nodes.length === 0 && !center && !scoped && !fams.size && !pending) {
+  if (
+    graph.data &&
+    graph.data.nodes.length === 0 &&
+    !center &&
+    !scoped &&
+    !crystal &&
+    !fams.size &&
+    !pending
+  ) {
     return (
       <div ref={home} className="home home--empty">
         <RegionState
@@ -171,9 +189,18 @@ export function HomeMap({
   }
 
   const folders = flatFolders(tree.data?.folders ?? []);
+  // the title is the switcher's value; with one crystal only, the name of the base (= its main crystal)
+  const title = chosen?.name ?? (crystals.length > 1 ? t("crystals.all") : (base.data?.name ?? "amemo"));
   const line = summary
     ? t("home.summary", {
-        scope: center ? t("map.around") : scoped ? t("home.filtered") : t("map.name"),
+        scope:
+          center || scoped || chosen || crystals.length < 2
+            ? center
+              ? t("map.around")
+              : scoped
+                ? t("home.filtered")
+                : t("map.name")
+            : `${t("map.name")} · ${t("crystals.count", { count: crystals.length })}`,
         atoms: t("home.atoms", { count: summary.atoms }),
         objects: t("home.objects", { count: summary.objects }),
         links: t("map.links", { count: summary.links }),
@@ -213,7 +240,7 @@ export function HomeMap({
     <div ref={home} className="home">
       <header className="home__head">
         <div className="home__intro">
-          <h1>{base.data?.name ?? "amemo"}</h1>
+          <h1>{title}</h1>
           {line && <p className="home__line">{line}</p>}
         </div>
         <div className="home__actions">
@@ -226,6 +253,7 @@ export function HomeMap({
             value={authorScope}
             onChange={(value) => set({ author: value === "all" ? undefined : value })}
           />
+          <CrystalSelect />
           <Button
             ref={statsButton}
             size="sm"
@@ -284,8 +312,11 @@ export function HomeMap({
           onSummary={setSummary}
           scope={center ? undefined : scope}
           author={authorScope}
+          crystal={crystal}
+          shapes={plan?.shapes}
           group={group}
         />
+        {plan && <CrystalLegend plan={plan} />}
         <section
           id={`${filtersId}-stats`}
           hidden={!statsOpen}

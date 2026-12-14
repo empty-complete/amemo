@@ -17,6 +17,8 @@ export interface MapNode {
   r: number;
   /** Original author relative to the owner of the base; unknown when the origin is not recorded. */
   author?: "owner" | "agent" | "keeper" | "person" | "unknown";
+  /** Crystal id of the record (amemo.crystals); its node shape on a map of every crystal. */
+  crystal?: string;
 }
 export interface Link {
   source: string;
@@ -78,6 +80,7 @@ export function buildMap(g: Graph): MapModel {
       degree,
       depth: n.depth ?? 0,
       author: n.author ?? "unknown",
+      ...(n.crystal ? { crystal: n.crystal.id } : {}),
       r: nodeRadius(neighbours.get(n.ref)?.size ?? 0),
     };
   });

@@ -13,6 +13,8 @@ import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { useCopy } from "../../ui/useCopy";
+import { useCrystal } from "../crystals/choice";
+import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
@@ -141,6 +143,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
   const [moving, setMoving] = useState(false);
+  // «Перенести в кристалл»: a person, and another crystal to go to
+  const [toCrystal, setToCrystal] = useState(false);
+  const { crystals } = useCrystal();
+  const canCrystal = person && crystals.length > 1 && !!view.crystal;
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
@@ -243,6 +249,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "ref") copy(view.ref, t("record.copied"));
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
+                    if (key === "crystal") setToCrystal(true);
                     if (key === "split" || key === "group") setDerived(key);
                   }}
                 >
@@ -258,6 +265,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   <Dropdown.Item id="move" textValue={t("folders.move_to")}>
                     <Label>{t("folders.move_to")}</Label>
                   </Dropdown.Item>
+                  {canCrystal && (
+                    <Dropdown.Item id="crystal" textValue={t("crystals.move_menu")}>
+                      <Label>{t("crystals.move_menu")}</Label>
+                    </Dropdown.Item>
+                  )}
                   {owner && (
                     <Dropdown.Item id="split" textValue={t("derived.menu_split")}>
                       <Label>{t("derived.menu_split")}</Label>
@@ -395,6 +407,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           open={moving}
           onClose={() => setMoving(false)}
         />
+        {toCrystal && (
+          <MoveCrystalDialog
+            records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}
+            count={1}
+            refs={[view.ref]}
+            onClose={() => setToCrystal(false)}
+          />
+        )}
         <footer className="foot">
           <span>
             {agentName(view.agent, lang, view.person)} · {formatDate(view.recorded_at, lang)}
