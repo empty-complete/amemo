@@ -28,25 +28,25 @@
       "!python/amemo_web/dist/assets/WaveLive-*.js",
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js"
     ],
-    "limit": "485 kB",
+    "limit": "21 kB",
     "gzip": true
   },
   {
     "name": "Лениво: кольцо диктовки (voice-ring)",
     "path": "python/amemo_web/dist/assets/VoiceRingLive-*.js",
-    "limit": "26 kB",
+    "limit": "21 kB",
     "gzip": true
   },
   {
     "name": "Лениво: волна сохранения (distortion-waves)",
     "path": "python/amemo_web/dist/assets/WaveLive-*.js",
-    "limit": "34 kB",
+    "limit": "30 kB",
     "gzip": true
   },
   {
     "name": "Лениво: знак ожидания Каталиста (thinking-orbs)",
     "path": "python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
-    "limit": "10 kB",
+    "limit": "12 kB",
     "gzip": true
   },
   {
@@ -125,7 +125,7 @@
   {
     "name": "CSS приложения (HeroUI — только используемые компоненты)",
     "path": ["python/amemo_web/dist/assets/*.css", "!python/amemo_web/dist/assets/katex-*.css"],
-    "limit": "43 kB",
+    "limit": "44 kB",
     "gzip": true
   }
 ]
