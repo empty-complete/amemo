@@ -1,0 +1,58 @@
+/* Пара «дубликат» в очереди проверки: две колонки, на узком экране — одна под другой. */
+.dpair__why {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.dpair__cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--s-sm);
+}
+.dpair__side {
+  display: grid;
+  align-content: start;
+  gap: var(--s-2xs);
+  min-width: 0;
+  padding: var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+}
+.dpair__side p,
+.dpair__side h2 {
+  margin: 0;
+}
+.dpair__name {
+  font-size: var(--t-section);
+  overflow-wrap: anywhere;
+}
+.dpair__role {
+  font-size: var(--t-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dpair__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs);
+  font-size: var(--t-label);
+}
+.dpair__text {
+  overflow-wrap: anywhere;
+}
+.dpair__cmp {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.dpair__cmp li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}

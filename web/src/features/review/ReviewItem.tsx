@@ -18,6 +18,7 @@ import { Properties } from "../record/Properties";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
 import { DiffFields } from "./DiffFields";
+import { DuplicatePair } from "./DuplicatePair";
 import { fieldDiff, wordDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
 
@@ -249,6 +250,7 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
           </ul>
         </section>
       )}
+      {item.reason === "duplicate" && v.data.pair && <DuplicatePair pair={v.data.pair} record={record} />}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
       {item.reason === "source_changed" && <Versions v={v.data} />}
 

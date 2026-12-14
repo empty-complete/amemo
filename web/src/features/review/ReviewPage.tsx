@@ -8,6 +8,7 @@ import { q } from "../../api/queries";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { DuplicateDecide } from "./DuplicateDecide";
 import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
 import { ReviewItemPane } from "./ReviewItem";
@@ -105,7 +106,8 @@ export function ReviewPage({
 
   const idx = current ? ordered.indexOf(current) : -1;
   const act = (outcome: Outcome) => {
-    if (!current || state === "done") return;
+    // пару «дубликат» решают «Объединить» и «Это разные», а не «верно / неверно»
+    if (!current || state === "done" || current.reason === "duplicate") return;
     setAlready(null);
     // после решения — следующий пункт той же группы: документ разбирается подряд
     const n = nextAfter(ordered, current, grouping)?.id ?? null;
@@ -320,7 +322,17 @@ export function ReviewPage({
             <div className="review__scroll">
               <ReviewItemPane key={itemId} id={itemId} onBack={() => go(null)} />
             </div>
-            {state !== "done" && current && (
+            {state !== "done" && current?.reason === "duplicate" && (
+              <DuplicateDecide
+                itemId={current.id}
+                onSkip={skip}
+                onDone={(text) => {
+                  setAlready(text);
+                  go(nextAfter(ordered, current, grouping)?.id ?? null);
+                }}
+              />
+            )}
+            {state !== "done" && current && current.reason !== "duplicate" && (
               <fieldset className="decide">
                 <legend className="sr-only">{t("review.title")}</legend>
                 <input

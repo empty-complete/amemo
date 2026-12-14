@@ -1,0 +1,69 @@
+// Пункт очереди «дубликат» (спецификация дубликатов): обе записи рядом (на телефоне — одна под другой), что
+// совпадает и что различается, фраза Каталиста у пары по смыслу. Действия — в полосе решения (DuplicateDecide).
+import { Link } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
+import type { components } from "../../api/schema";
+import { agentName, formatDate } from "../../ui/format";
+import { Icon } from "../../ui/icons";
+import { type LangString, pickText } from "../../ui/lang";
+import { StatusText } from "../../ui/StatusText";
+import { recordPath } from "../records/RecordList";
+import "./duplicate.css";
+
+type View = components["schemas"]["RecordView"];
+type Pair = components["schemas"]["DuplicatePair"];
+
+function Side({ view, keep }: { view: View; keep: boolean }) {
+  const { t, i18n } = useTranslation();
+  const p = view.payload as {
+    label?: LangString;
+    aliases?: string[];
+    summary_plain?: LangString;
+    body?: LangString;
+  };
+  const text = pickText(p.summary_plain, i18n.language) || pickText(p.body, i18n.language);
+  return (
+    <section className="dpair__side" aria-label={pickText(p.label, i18n.language) || view.ref}>
+      <p className="dpair__role muted">{keep ? t("dup.stays") : t("dup.goes")}</p>
+      <h2 className="dpair__name">
+        <Link {...recordPath(view.ref)}>{pickText(p.label, i18n.language) || view.ref}</Link>
+      </h2>
+      {!!p.aliases?.length && <p className="muted">{p.aliases.join(" · ")}</p>}
+      <p className="muted dpair__meta">
+        <StatusText status={view.status} /> {agentName(view.agent, i18n.language, view.person)} ·{" "}
+        {formatDate(view.recorded_at, i18n.language)}
+      </p>
+      {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}
+    </section>
+  );
+}
+
+export function DuplicatePair({ pair, record }: { pair: Pair; record: View }) {
+  const { t } = useTranslation();
+  const field = (f: string) => t(`dup.f.${f}`, { defaultValue: f.replaceAll("_", " ") });
+  return (
+    <section className="widget dpair" aria-label={t("dup.title")}>
+      <p className="dpair__why">
+        <Icon name="merge" />
+        {t(`dup.rule.${pair.rule}`)}
+        {pair.why && <span className="muted"> · {pair.why}</span>}
+      </p>
+      <div className="dpair__cols">
+        <Side view={pair.other} keep />
+        <Side view={record} keep={false} />
+      </div>
+      <ul className="dpair__cmp">
+        {pair.same.length > 0 && (
+          <li>
+            <Icon name="check" /> {t("dup.same")}: {pair.same.map(field).join(", ")}
+          </li>
+        )}
+        {pair.differs.length > 0 && (
+          <li>
+            <Icon name="dash" /> {t("dup.differs")}: {pair.differs.map(field).join(", ")}
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
