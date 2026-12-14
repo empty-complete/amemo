@@ -86,7 +86,16 @@ def world(kb):
 
 
 @pytest.fixture
-def server_(start, world):
+def server_(start, world, kb, docs, tmp_path):
+    """Сервер команды. Файлы папки документов сервера приняты службой заранее (как загрузка через интерфейс): на
+    сервере команды источник по пути — только принятый файл (objects._resolve_path)."""
+    from amemo import objects
+    from amemo.ocfl_store import ObjectStore
+
+    store = ObjectStore(tmp_path / "objects")
+    for path in sorted(p for p in docs.rglob("*") if p.is_file()):
+        objects.ingest(kb, store, docs, path.relative_to(docs).as_posix(), agent="person:operator")
+
     def run(env=None, **kw):
         return start({"AMEMO_PUBLIC_URL": PUBLIC_URL, **(env or {})}, **kw)
     return run
@@ -682,3 +691,36 @@ def test_two_members_cannot_share_an_explicit_model_name(server_, world, kb):
     owners = dict(kb.execute("SELECT agent, person FROM member_model").fetchall())
     assert owners == {"model:claude": uuid.UUID(world["member"]["uid"]),
                       "model:claude-admin": uuid.UUID(world["admin"]["uid"])}
+
+
+# --- путь от участника: сервер команды не открывает файл, которого не принимал ---
+
+def _secret(docs):
+    (docs / "Заметки").mkdir(exist_ok=True)
+    (docs / "Заметки" / "секрет.md").write_text("# Секрет\n\n## Пункт\n\nТайна оператора.\n", encoding="utf-8")
+    return "Заметки/секрет.md"
+
+
+def test_a_member_cannot_make_the_server_read_a_file_by_a_source_path(server_, world, kb, docs):
+    client = server_()
+    path = _secret(docs)
+    payload = fact(label="Ссылка на файл сервера",
+                   sources=[{"path": path, "selectors": [{"type": "heading", "value": "Пункт"}],
+                             "quote": "Тайна оператора."}])
+    response = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": payload}]},
+                           headers=auth(world, "member"))
+    assert response.status_code == 422
+    assert any(i["code"] == "source_unresolved" for i in response.json()["issues"])
+    assert kb.execute("SELECT 1 FROM object_path WHERE path = %s", (path,)).fetchone() is None
+    accepted = client.post(f"{V1}/submit", json=batch(fact(label="Принятый файл")), headers=auth(world, "member"))
+    assert accepted.status_code == 200, accepted.text             # файл, принятый службой, — по-прежнему можно
+
+
+def test_a_member_cannot_make_the_server_read_a_file_by_marking_a_document(server_, world, kb, docs, tmp_path):
+    from amemo import api, objects
+    from amemo.ocfl_store import ObjectStore
+    server_()
+    path = _secret(docs)
+    with pytest.raises(objects.ObjectError, match="uploaded to the server"):
+        api.object_mark(kb, ObjectStore(tmp_path / "objects"), docs, path, "parsed", agent=world["member"]["agent"])
+    assert kb.execute("SELECT 1 FROM object_path WHERE path = %s", (path,)).fetchone() is None
