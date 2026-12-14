@@ -182,6 +182,27 @@ const paths = {
     </>
   ),
   zip: <path d="M4 2h5l3 3v9H4ZM7 4.5h1.6M7 7h1.6M7 9.5h1.6" />,
+  /* team crystals: the team mark, no connection, access revoked, another server, synchronisation off, not sent */
+  team: (
+    <>
+      <circle cx="6" cy="5.4" r="2.1" />
+      <path d="M2.4 13c.4-2.2 1.8-3.4 3.6-3.4s3.2 1.2 3.6 3.4M10.6 3.6a2 2 0 0 1 0 3.8M11.6 9.8c1.1.4 1.8 1.5 2 3.2" />
+    </>
+  ),
+  cloudOff: (
+    <path d="M4.6 12.4h6.8a2.6 2.6 0 0 0 .6-5.1A3.8 3.8 0 0 0 5 6.1a3.2 3.2 0 0 0-.4 6.3ZM2.6 2.6l10.8 10.8" />
+  ),
+  lock: (
+    <>
+      <path d="M3.6 7.2h8.8v6.2H3.6Z" />
+      <path d="M5.4 7.2V5.1a2.6 2.6 0 0 1 5.2 0v2.1" />
+    </>
+  ),
+  unlink: (
+    <path d="M6.6 9.4 9.4 6.6M5.2 7.6 3.9 8.9a2.3 2.3 0 0 0 3.2 3.2l1.3-1.3M10.8 8.4l1.3-1.3a2.3 2.3 0 0 0-3.2-3.2L7.6 5.2M2.6 2.6l1.6 1.6M11.8 11.8l1.6 1.6" />
+  ),
+  pause: <path d="M6 3.6v8.8M10 3.6v8.8" />,
+  upload: <path d="M8 10.4V2.8M4.6 6 8 2.6 11.4 6M3 10.6v2.6h10v-2.6" />,
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -2595,6 +2595,11 @@ export interface components {
              * @description The uid of this person on the team server
              */
             member: string | null;
+            /**
+             * Format: uuid
+             * @description The id of the token of this device on the team server (not the token)
+             */
+            device: string | null;
             url: string;
             /** @enum {string|null} */
             role: "reader" | "member" | "admin" | null;
@@ -2661,7 +2666,7 @@ export interface components {
             name: string;
             /** @description This crystal is connected here already */
             connected: boolean;
-            /** @description This crystal was disconnected and its copy is kept: connecting resumes it */
+            /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
             detached: boolean;
         };
         CrystalSyncPlan: {

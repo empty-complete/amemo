@@ -72,6 +72,8 @@ function fresh() {
       main: boolean;
       created_at: string;
       retired?: boolean;
+      /** A connected team crystal (CrystalRemote); absent — a personal one. */
+      remote?: Record<string, unknown> | null;
     }[],
     placement: {} as Record<string, string>,
   };

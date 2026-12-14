@@ -2825,11 +2825,12 @@ components:
 
     CrystalRemote:
       type: object
-      required: [name, url, role, sync, busy, member, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
+      required: [name, url, role, sync, busy, member, device, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
       properties:
         name: { type: string }
         busy: { type: boolean, description: "An exchange with the server runs now (the first one after connecting, exchange now, the background one)" }
         member: { type: [string, "null"], format: uuid, description: "The uid of this person on the team server" }
+        device: { type: [string, "null"], format: uuid, description: "The id of the token of this device on the team server (not the token)" }
         url: { type: string }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
         sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
@@ -2877,7 +2878,7 @@ components:
         expires_at: { type: [string, "null"], format: date-time }
         name: { type: string, description: "The connection name it would get (amemo remote list)" }
         connected: { type: boolean, description: "This crystal is connected here already" }
-        detached: { type: boolean, description: "This crystal was disconnected and its copy is kept: connecting resumes it" }
+        detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
 
     CrystalSyncPlan:
       type: object

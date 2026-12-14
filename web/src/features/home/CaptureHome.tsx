@@ -97,13 +97,15 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
                 </>
               ),
               onSaved: (ref) => setReceipt({ scope, ref }),
-              dictation: (onTranscript, disabled, onBusyChange) => (
-                <DictationButton
-                  onTranscript={onTranscript}
-                  disabled={disabled}
-                  onBusyChange={onBusyChange}
-                />
-              ),
+              // dictation belongs to the device of a local service: off on a team server (Session.off)
+              dictation: (onTranscript, disabled, onBusyChange) =>
+                session.data?.off?.includes("speech") ? null : (
+                  <DictationButton
+                    onTranscript={onTranscript}
+                    disabled={disabled}
+                    onBusyChange={onBusyChange}
+                  />
+                ),
             }}
           />
         ) : session.isPending ? (

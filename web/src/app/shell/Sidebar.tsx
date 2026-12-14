@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import { showsMap } from "../../features/home/entry";
 import { useProfileName } from "../../features/settings/profile";
 import { settingsWindow, useCorePlugin } from "../../features/settings/store";
+import { useOff } from "../../features/team/off";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { Icon } from "../../ui/icons";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
@@ -36,6 +37,8 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   const initial = Array.from(name)[0]?.toLocaleUpperCase();
   const profile = name ? `${name}, ${t("settings.profile")}` : t("settings.profile");
   const label = (text: string) => ({ "aria-label": text, "data-tip": text });
+  // a team server: Catalyst is off for everyone, writing for a reader (Session.off)
+  const off = useOff();
   return (
     <nav
       id="sidebar"
@@ -58,18 +61,20 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
       </div>
       <div className="sidebar__content">
         <ul className="sidebar__main">
-          <li>
-            <Link
-              to="/"
-              search={{}}
-              activeOptions={{ exact: true }}
-              aria-current={capturing ? "page" : undefined}
-              {...label(t("nav.capture"))}
-            >
-              <Icon name="pencil" />
-              <span className="sidebar__label">{t("nav.capture")}</span>
-            </Link>
-          </li>
+          {!off.has("write") && (
+            <li>
+              <Link
+                to="/"
+                search={{}}
+                activeOptions={{ exact: true }}
+                aria-current={capturing ? "page" : undefined}
+                {...label(t("nav.capture"))}
+              >
+                <Icon name="pencil" />
+                <span className="sidebar__label">{t("nav.capture")}</span>
+              </Link>
+            </li>
+          )}
           {mapEnabled && (
             <li>
               <Link
@@ -84,19 +89,21 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               </Link>
             </li>
           )}
-          <li>
-            <button
-              type="button"
-              className="frow-btn sidebar__keeper"
-              aria-expanded={chatOpen}
-              aria-controls={chatOpen ? "agent-chat-panel" : undefined}
-              {...label(t("chat.title"))}
-              onClick={onChat}
-            >
-              <Icon name="chat" />
-              <span className="sidebar__label">{t("chat.title")}</span>
-            </button>
-          </li>
+          {!off.has("catalyst") && (
+            <li>
+              <button
+                type="button"
+                className="frow-btn sidebar__keeper"
+                aria-expanded={chatOpen}
+                aria-controls={chatOpen ? "agent-chat-panel" : undefined}
+                {...label(t("chat.title"))}
+                onClick={onChat}
+              >
+                <Icon name="chat" />
+                <span className="sidebar__label">{t("chat.title")}</span>
+              </button>
+            </li>
+          )}
           <li className="sidebar__library-rail">
             <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
               <Icon name="folder" />

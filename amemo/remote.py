@@ -135,8 +135,10 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -
             "label": label,
             "device": bool(seen.get("device")), "expires_at": seen.get("expires_at"),
             "name": held[0] if held else final,
-            "connected": held is not None and held[1] != "detached", "detached": held is not None and
-            held[1] == "detached"}
+            # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
+            # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
+            "connected": held is not None and held[1] not in sync.STOPPED,
+            "detached": held is not None and held[1] in sync.STOPPED}
 
 
 def free_label(conn: psycopg.Connection, wanted: str) -> str:

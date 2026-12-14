@@ -9,7 +9,7 @@ import { auth, useAuthToken } from "../../api/auth";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { changeLocale, type Locale } from "../../app/i18n";
+import { changeLocale, i18n, type Locale } from "../../app/i18n";
 import { registry } from "../../app/registry-instance";
 import { useNewNoteFolder } from "../../app/shell/folderTree";
 import { applyTheme, readTheme, type Theme } from "../../app/theme";
@@ -23,6 +23,7 @@ import { useMigrationOpen } from "../crystals/MigrationFlow";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
+import { TeamSection } from "../team/TeamSection";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
@@ -341,9 +342,24 @@ function BundlesBeside() {
   );
 }
 
+/** «Команда» on the team server itself: the signed-in member's role and uid come from the session. */
+function ServerTeam() {
+  const session = useQuery(q.session());
+  return (
+    <TeamSection
+      place={SERVER}
+      teamRole={session.data?.role ?? null}
+      me={session.data?.person?.uid ?? null}
+    />
+  );
+}
+const SERVER = { kind: "server" } as const;
+
 function useSections(onMine: () => void): Section[] {
   const { t } = useTranslation();
-  return [
+  const session = useQuery(q.session());
+  const off = new Set(session.data?.off ?? []);
+  return withoutOff(off, !!session.data?.role, [
     {
       id: "profile",
       icon: "user",
@@ -439,7 +455,28 @@ function useSections(onMine: () => void): Section[] {
         render: () => <CoreToggle id={id} />,
       })),
     },
-  ];
+  ]);
+}
+
+/** A team server: sections and rows the role table refuses this member are left out (Session.off); «Команда» is added. */
+function withoutOff(off: Set<string>, teamServer: boolean, sections: Section[]): Section[] {
+  const { t } = i18n;
+  const gone = (id: string) =>
+    (id === "speech" && off.has("speech")) ||
+    (id === "keeper" && off.has("catalyst")) ||
+    (id === "updates" && off.has("updates"));
+  const out = sections
+    .filter((x) => !gone(x.id))
+    .map((x) => ({ ...x, items: x.items.filter((i) => !gone(i.id)) }));
+  if (!teamServer) return out;
+  const at = out.findIndex((x) => x.id === "storage");
+  out.splice(at < 0 ? out.length : at + 1, 0, {
+    id: "team",
+    icon: "team",
+    title: t("team.section.title"),
+    items: [{ id: "team", label: t("team.section.title"), wide: true, render: () => <ServerTeam /> }],
+  });
+  return out;
 }
 
 /** The phone section strip: the active section centred in view, fades on the sides that scroll further. */

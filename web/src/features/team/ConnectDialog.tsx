@@ -1,0 +1,261 @@
+// «Подключить кристалл»: the server address and the invitation code (a pasted invitation link fills both), then what
+// the server says — the crystal and the role — and the name the crystal gets here, then the first exchange with its
+// progress. The code lives only in this dialog's state: it is never put in the address, in storage or in a log.
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { useTranslation } from "react-i18next";
+import { ApiError, errorText } from "../../api/errors";
+import { q } from "../../api/queries";
+import { type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/team";
+import { formatDate } from "../../ui/format";
+import { Icon } from "../../ui/icons";
+import { roleName } from "./words";
+import "./team.css";
+
+/** Where to read how to set up a team server: the app cannot create one. */
+export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
+
+const LINK = /^\s*(https?:\/\/[^/\s#?]+)\/join\/?#(\S+)\s*$/i;
+
+/** An invitation link https://host/join#code → the address and the code; anything else — null. */
+export function splitLink(text: string): { url: string; code: string } | null {
+  const m = text.match(LINK);
+  return m?.[1] && m[2] ? { url: m[1], code: m[2] } : null;
+}
+
+const CODES = [
+  "bad_address",
+  "not_https",
+  "unreachable",
+  "invitation_invalid",
+  "too_many_requests",
+  "already_connected",
+  "update_required",
+  "server_old",
+  "crystal_exists",
+  "identity_taken",
+];
+
+/** The error in the words of this dialog when the service named its case; otherwise its own text. */
+export function connectError(e: unknown, t: (k: string) => string): string {
+  if (e instanceof ApiError && e.code && CODES.includes(e.code)) return t(`team.error.${e.code}`);
+  return errorText(e, t("region.offline"));
+}
+
+type Step =
+  | { kind: "ask" }
+  | { kind: "seen"; seen: RemotePreview }
+  | { kind: "done"; id: string; name: string };
+
+export function ConnectDialog({ onClose }: { onClose: (status?: string) => void }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const ids = useId();
+  const [url, setUrl] = useState("");
+  const [code, setCode] = useState("");
+  const [label, setLabel] = useState("");
+  const [step, setStep] = useState<Step>({ kind: "ask" });
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  // the first exchange: the crystal's record count grows while the service receives records
+  const list = useQuery({ ...q.crystals(), refetchInterval: step.kind === "done" ? 1500 : false });
+  const made = step.kind === "done" ? list.data?.crystals.find((c) => c.id === step.id) : undefined;
+  const running = step.kind === "done" && (made?.remote?.busy ?? true);
+
+  const paste = (text: string, field: "url" | "code") => {
+    const link = splitLink(text);
+    if (link) {
+      setUrl(link.url);
+      setCode(link.code);
+      return true;
+    }
+    if (field === "url") setUrl(text);
+    else setCode(text.trim());
+    return false;
+  };
+  const edited = () => {
+    setFailure("");
+    if (step.kind === "seen") setStep({ kind: "ask" });
+  };
+
+  const check = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      const seen = await remoteApi.preview(url.trim(), code.trim());
+      setLabel(seen.label);
+      setStep({ kind: "seen", seen });
+      if (seen.connected) setFailure(t("team.error.already_connected"));
+    } catch (e) {
+      setFailure(connectError(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const connect = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      const done = await remoteApi.connect(url.trim(), code.trim(), label.trim());
+      setCode("");
+      refreshTeam(qc);
+      setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
+    } catch (e) {
+      setFailure(connectError(e, t));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = () => {
+    if (busy) return;
+    onClose(
+      step.kind === "done" ? t("team.received", { name: step.name, count: made?.atoms ?? 0 }) : undefined,
+    );
+  };
+
+  const seen = step.kind === "seen" ? step.seen : null;
+  const canCheck = !!url.trim() && !!code.trim() && !busy;
+  const canConnect = !!seen && !seen.connected && !!label.trim() && label.length <= 80 && !busy;
+
+  return (
+    <ModalOverlay isOpen onOpenChange={(open) => !open && close()} isDismissable className="modal-overlay">
+      <Modal className="modal teamdlg">
+        <Dialog className="modal__in" aria-describedby={`${ids}-intro`}>
+          <Heading slot="title">{t("team.connect_title")}</Heading>
+          {step.kind === "done" ? (
+            <>
+              <p id={`${ids}-intro`} className="teamdlg__progress" role="status">
+                <Icon
+                  name={running ? "refresh" : "check"}
+                  className={running ? "teamdlg__spin" : undefined}
+                />
+                <span>
+                  {t(running ? "team.receiving" : "team.received", {
+                    name: step.name,
+                    count: made?.atoms ?? 0,
+                  })}
+                </span>
+              </p>
+              <div className="crymerge__actions">
+                <Button size="sm" onPress={close}>
+                  {t("team.close")}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p id={`${ids}-intro`} className="teamdlg__muted">
+                {t("team.connect_intro")}
+              </p>
+              <form
+                className="teamdlg__form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (seen) void connect();
+                  else if (canCheck) void check();
+                }}
+              >
+                <label className="teamdlg__field">
+                  <span>{t("team.address")}</span>
+                  <input
+                    className="fld"
+                    type="url"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="https://team.example.org"
+                    autoFocus
+                    value={url}
+                    onPaste={(e) => {
+                      if (paste(e.clipboardData.getData("text"), "url")) e.preventDefault();
+                    }}
+                    onChange={(e) => {
+                      edited();
+                      paste(e.target.value, "url");
+                    }}
+                  />
+                </label>
+                <label className="teamdlg__field">
+                  <span>{t("team.code")}</span>
+                  <input
+                    className="fld"
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={code}
+                    onPaste={(e) => {
+                      if (paste(e.clipboardData.getData("text"), "code")) e.preventDefault();
+                    }}
+                    onChange={(e) => {
+                      edited();
+                      paste(e.target.value, "code");
+                    }}
+                  />
+                </label>
+                <p className="teamdlg__note">{t("team.link_hint")}</p>
+                {seen && (
+                  <dl className="teamdlg__seen">
+                    <dt>{t("team.crystal")}</dt>
+                    <dd>{seen.crystal.name}</dd>
+                    <dt>{t("team.role")}</dt>
+                    <dd>{roleName(t, seen.role)}</dd>
+                  </dl>
+                )}
+                {seen?.device && <p className="teamdlg__note">{t("team.device")}</p>}
+                {seen?.detached && <p className="teamdlg__note">{t("team.detached")}</p>}
+                {seen?.expires_at && (
+                  <p className="teamdlg__note">
+                    {t("team.expires", { date: formatDate(seen.expires_at, i18n.language) })}
+                  </p>
+                )}
+                {seen && !seen.connected && (
+                  <label className="teamdlg__field">
+                    <span>{t("team.label")}</span>
+                    <input
+                      className="fld"
+                      maxLength={80}
+                      value={label}
+                      disabled={seen.detached}
+                      onChange={(e) => {
+                        setFailure("");
+                        setLabel(e.target.value);
+                      }}
+                    />
+                    <small className="teamdlg__note">{t("team.label_hint")}</small>
+                  </label>
+                )}
+                {failure && (
+                  <p className="crymerge__error" role="alert">
+                    {failure}
+                  </p>
+                )}
+                <p className="teamdlg__help">
+                  <a href={SERVER_HELP} target="_blank" rel="noreferrer">
+                    {t("team.server_help")}
+                    <Icon name="external" size={12} />
+                  </a>
+                  <span>{t("team.server_help_note")}</span>
+                </p>
+                <div className="crymerge__actions">
+                  <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                    {t("team.cancel")}
+                  </Button>
+                  {seen ? (
+                    <Button size="sm" type="submit" isPending={busy} isDisabled={!canConnect}>
+                      {t("team.connect_do")}
+                    </Button>
+                  ) : (
+                    <Button size="sm" type="submit" isPending={busy} isDisabled={!canCheck}>
+                      {t("team.check")}
+                    </Button>
+                  )}
+                </div>
+              </form>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

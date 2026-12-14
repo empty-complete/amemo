@@ -1535,7 +1535,15 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
     query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before") and v not in (None, "")}
     if query:
         target += "?" + urlencode(query)
-    return sync.forward(conn, remote, method, target, body, agent=agent)
+    try:
+        return sync.forward(conn, remote, method, target, body, agent=agent)
+    except sync.SyncError as e:
+        if e.status == 401:
+            # отказ во входе на сервере — отозванный токен этого устройства, а не вход в свою службу: 401 здесь
+            # просил бы войти в свой amemo
+            raise sync.SyncError(f"the team server refused the token of this device: {e}", state="revoked",
+                                 code="access_revoked", status=409) from None
+        raise
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False) -> dict:

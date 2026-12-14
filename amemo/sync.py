@@ -1422,9 +1422,11 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
         "SELECT DISTINCT coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' THEN ref END) AS rec "
         "FROM sync_parked WHERE remote = %s AND coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' "
         "THEN ref END) IS NOT NULL ORDER BY rec LIMIT 50", (remote.id,)).fetchall()]
-    row = conn.execute("SELECT synced_at, sync_error, member FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    row = conn.execute("SELECT synced_at, sync_error, member, token_id FROM remote WHERE id = %s",
+                       (remote.id,)).fetchone()
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
+            "device": str(row[3]) if row[3] else None,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
             "lost": len(lost_revisions(conn, remote)),

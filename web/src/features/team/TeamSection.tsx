@@ -1,0 +1,493 @@
+// «Команда» of a team crystal (spec 2026-12-13-amemo-team-crystal-service-design, «Интерфейс»): members with role and
+// date, role change and removal; invitations — made with a role and a lifetime, the link shown once; devices of each
+// member with last use and revoke; a device invitation for oneself; the access log, newest first. The same section
+// works on the team server itself and through the member's own amemo (TeamPlace). What a role may see follows the
+// server's role table: a member who is not an administrator sees only their own devices.
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import {
+  type TeamApi,
+  type TeamInvitationMade,
+  type TeamMember,
+  type TeamPlace,
+  type TeamRole,
+  type TeamToken,
+  teamApi,
+} from "../../api/queries/team";
+import { formatDate } from "../../ui/format";
+import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import { PillSelect } from "../../ui/PillSelect";
+import { RegionState } from "../../ui/RegionState";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { useCopy } from "../../ui/useCopy";
+import { Confirm } from "./Confirm";
+import { roleName, teamError } from "./words";
+import "./team.css";
+
+const ROLES: TeamRole[] = ["reader", "member", "admin"];
+const DAYS = [1, 7, 30];
+
+const key = (place: TeamPlace, what: string) => [
+  "team",
+  place.kind === "server" ? "server" : place.crystal,
+  what,
+];
+
+export function TeamSection({
+  place,
+  teamRole: role,
+  me,
+  device,
+}: {
+  place: TeamPlace;
+  /** The role of this person in the crystal. */
+  teamRole: TeamRole | null;
+  /** The uid of this person on the server. */
+  me: string | null;
+  /** The token id of this device, when known: revoking it stops this device's exchange. */
+  device?: string | null;
+}) {
+  const { t } = useTranslation();
+  const api = useMemo(() => teamApi(place), [place]);
+  const admin = role === "admin";
+  return (
+    <div className="teamsec">
+      {admin ? (
+        <Members api={api} place={place} me={me} device={device} />
+      ) : (
+        <>
+          <p className="teamsec__note">{t("team.section.members_admin_only")}</p>
+          <OwnDevices api={api} place={place} me={me} device={device} />
+        </>
+      )}
+      {admin && <Invitations api={api} place={place} />}
+      {admin && <Log api={api} place={place} />}
+    </div>
+  );
+}
+
+function Failure({ error, retry }: { error: unknown; retry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <RegionState
+      state="error"
+      message={teamError(error, t) || errorText(error, t("region.offline"))}
+      retry={retry}
+    />
+  );
+}
+
+function Members({
+  api,
+  place,
+  me,
+  device,
+}: {
+  api: TeamApi;
+  place: TeamPlace;
+  me: string | null;
+  device?: string | null;
+}) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members });
+  const tokens = useQuery({ queryKey: key(place, "tokens-all"), queryFn: () => api.tokens(true) });
+  const [removing, setRemoving] = useState<TeamMember | null>(null);
+  const [failure, setFailure] = useState("");
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
+  if (members.isPending) return <RegionState state="loading" />;
+  if (members.isError) return <Failure error={members.error} retry={() => members.refetch()} />;
+  const active = members.data.members.filter((m) => !m.removed_at);
+  const admins = active.filter((m) => m.role === "admin").length;
+  const byPerson = new Map<string, TeamToken[]>();
+  for (const tk of tokens.data?.tokens ?? [])
+    if (!tk.revoked_at) byPerson.set(tk.person, [...(byPerson.get(tk.person) ?? []), tk]);
+
+  const setRole = async (m: TeamMember, next: string) => {
+    setFailure("");
+    try {
+      await api.setRole(m.uid, next as TeamRole);
+      refresh();
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    }
+  };
+
+  return (
+    <section className="teamsec__part" aria-label={t("team.section.members")}>
+      <h4 className="teamsec__head">{t("team.section.members")}</h4>
+      <ul className="teamsec__list">
+        {active.map((m) => {
+          const last = m.role === "admin" && admins === 1;
+          return (
+            <li key={m.uid} className="teamsec__item">
+              <div className="teamrow">
+                <span className="teamrow__main">
+                  <Icon name="user" />
+                  <span className="teamrow__name">{m.name ?? m.agent}</span>
+                  {m.uid === me && <span className="cryrow__badge">{t("team.section.you")}</span>}
+                  <span className="teamrow__meta">
+                    {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
+                  </span>
+                </span>
+                <span className="cryrow__acts">
+                  <PillSelect
+                    label={t("team.section.role_of", { name: m.name ?? m.agent })}
+                    value={m.role}
+                    onChange={(v) => void setRole(m, v)}
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r} disabled={last && r !== "admin"}>
+                        {roleName(t, r)}
+                      </option>
+                    ))}
+                  </PillSelect>
+                  <IconButton
+                    icon="cross"
+                    label={last ? t("team.section.last_admin") : t("team.section.remove")}
+                    isDisabled={last}
+                    onPress={() => setRemoving(m)}
+                  />
+                </span>
+              </div>
+              <Devices
+                api={api}
+                tokens={byPerson.get(m.uid) ?? []}
+                own={m.uid === me}
+                me={me}
+                device={device}
+                onChange={refresh}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      {removing && (
+        <Confirm
+          title={t("team.section.remove_title", { name: removing.name ?? removing.agent })}
+          text={t("team.section.remove_text", { name: removing.name ?? removing.agent })}
+          action={t("team.section.remove")}
+          onClose={() => setRemoving(null)}
+          run={async () => {
+            await api.remove(removing.uid);
+            refresh();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** The devices of one member under their row; under one's own row — «add a device». */
+function Devices({
+  api,
+  tokens,
+  own,
+  me,
+  device,
+  onChange,
+}: {
+  api: TeamApi;
+  tokens: TeamToken[];
+  own: boolean;
+  me: string | null;
+  device?: string | null;
+  onChange: () => void;
+}) {
+  const { t } = useTranslation();
+  const [revoking, setRevoking] = useState<TeamToken | null>(null);
+  return (
+    <>
+      {tokens.length > 0 && (
+        <ul className="teamsec__devices" aria-label={t("team.section.devices")}>
+          {tokens.map((tk) => (
+            <li key={tk.id} className="teamrow teamrow--sub">
+              <span className="teamrow__main">
+                <Icon name="code" />
+                <span className="teamrow__name">{tk.device}</span>
+                <span className="teamrow__meta">
+                  {tk.last_used_at ? (
+                    <>
+                      {t("team.section.last_used")} <RelativeTime at={tk.last_used_at} />
+                    </>
+                  ) : (
+                    t("team.section.never_used")
+                  )}
+                </span>
+              </span>
+              <span className="cryrow__acts">
+                <IconButton
+                  icon="cross"
+                  label={`${t("team.section.revoke")}: ${tk.device}`}
+                  onPress={() => setRevoking(tk)}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {own && me && <AddDevice api={api} me={me} onMade={onChange} />}
+      {revoking && (
+        <Confirm
+          title={t("team.section.revoke_title", { device: revoking.device })}
+          text={t("team.section.revoke_text")}
+          extra={revoking.id === device ? t("team.section.revoke_this") : undefined}
+          action={t("team.section.revoke")}
+          onClose={() => setRevoking(null)}
+          run={async () => {
+            await api.revoke(revoking.id);
+            onChange();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function OwnDevices({
+  api,
+  place,
+  me,
+  device,
+}: {
+  api: TeamApi;
+  place: TeamPlace;
+  me: string | null;
+  device?: string | null;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const tokens = useQuery({ queryKey: key(place, "tokens"), queryFn: () => api.tokens(false) });
+  if (tokens.isPending) return <RegionState state="loading" />;
+  if (tokens.isError) return <Failure error={tokens.error} retry={() => tokens.refetch()} />;
+  return (
+    <section className="teamsec__part" aria-label={t("team.section.my_devices")}>
+      <h4 className="teamsec__head">{t("team.section.my_devices")}</h4>
+      <Devices
+        api={api}
+        tokens={tokens.data.tokens.filter((tk) => !tk.revoked_at)}
+        own
+        me={me}
+        device={device}
+        onChange={() => void qc.invalidateQueries({ queryKey: ["team"] })}
+      />
+    </section>
+  );
+}
+
+/** The link (or the code) of a new invitation, shown once, with a copy button. */
+function Made({ made, note }: { made: TeamInvitationMade; note?: string }) {
+  const { t } = useTranslation();
+  const { copy, message } = useCopy(t("record.copy_failed"));
+  const text = made.link ?? made.code;
+  return (
+    <div className="teammade" role="status">
+      <span className="teammade__label">
+        {made.link ? t("team.section.made") : t("team.section.made_code")}
+      </span>
+      <span className="teammade__row">
+        <code className="teammade__value">{text}</code>
+        <IconButton
+          icon="copy"
+          label={t("team.section.copy")}
+          onPress={() => void copy(text, t("team.section.copied"))}
+        />
+      </span>
+      <p className="crymerge__warn">
+        <Icon name="warn" />
+        <span>{made.link ? t("team.section.once") : t("team.section.made_code_note")}</span>
+      </p>
+      {note && <p className="teamdlg__note">{note}</p>}
+      <span className="sr-only" aria-live="polite">
+        {message}
+      </span>
+    </div>
+  );
+}
+
+function AddDevice({ api, me, onMade }: { api: TeamApi; me: string; onMade: () => void }) {
+  const { t } = useTranslation();
+  const [made, setMade] = useState<TeamInvitationMade | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const add = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      setMade(await api.invite({ member: me, hours: 24 }));
+      onMade();
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="teamsec__add">
+      {made ? (
+        <Made made={made} note={t("team.section.add_device_note")} />
+      ) : (
+        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void add()}>
+          <Icon name="plus" />
+          {t("team.section.add_device")}
+        </Button>
+      )}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const list = useQuery({ queryKey: key(place, "invitations"), queryFn: api.invitations });
+  const [role, setRole] = useState<TeamRole>("member");
+  const [days, setDays] = useState("7");
+  const [made, setMade] = useState<TeamInvitationMade | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const invite = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      setMade(await api.invite({ role, days: Number(days) }));
+      void qc.invalidateQueries({ queryKey: ["team"] });
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const now = Date.now();
+  const unused = (list.data?.invitations ?? []).filter((i) => !i.used_at && Date.parse(i.expires_at) > now);
+  return (
+    <section className="teamsec__part" aria-label={t("team.section.invitations")}>
+      <h4 className="teamsec__head">{t("team.section.invitations")}</h4>
+      <div className="teamsec__invite">
+        <PillSelect
+          label={t("team.section.invite_role")}
+          value={role}
+          onChange={(v) => setRole(v as TeamRole)}
+        >
+          {ROLES.map((r) => (
+            <option key={r} value={r}>
+              {roleName(t, r)}
+            </option>
+          ))}
+        </PillSelect>
+        <PillSelect label={t("team.section.invite_days")} value={days} onChange={setDays}>
+          {DAYS.map((d) => (
+            <option key={d} value={String(d)}>
+              {t("team.section.days", { count: d })}
+            </option>
+          ))}
+        </PillSelect>
+        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void invite()}>
+          <Icon name="plus" />
+          {t("team.section.invite")}
+        </Button>
+      </div>
+      {made && <Made made={made} />}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <h5 className="teamsec__sub">{t("team.section.unused")}</h5>
+      {list.isPending ? (
+        <RegionState state="loading" />
+      ) : list.isError ? (
+        <Failure error={list.error} retry={() => list.refetch()} />
+      ) : unused.length === 0 ? (
+        <p className="teamsec__note">{t("team.section.none_unused")}</p>
+      ) : (
+        <ul className="teamsec__list">
+          {unused.map((i) => (
+            <li key={i.id} className="teamrow">
+              <span className="teamrow__main">
+                <Icon name="link" />
+                <span className="teamrow__name">
+                  {i.member
+                    ? t("team.section.for_device", { name: i.member.slice(0, 8) })
+                    : roleName(t, i.role)}
+                </span>
+                <span className="teamrow__meta">
+                  {t("team.section.until", { date: formatDate(i.expires_at, i18n.language, true) })}
+                </span>
+              </span>
+              <span className="cryrow__acts">
+                <IconButton
+                  icon="cross"
+                  label={t("team.section.cancel_invite")}
+                  onPress={() => setCancelling(i.id)}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {cancelling && (
+        <Confirm
+          title={t("team.section.cancel_title")}
+          text={t("team.section.cancel_text")}
+          action={t("team.section.cancel_invite")}
+          onClose={() => setCancelling(null)}
+          run={async () => {
+            await api.cancel(cancelling);
+            void qc.invalidateQueries({ queryKey: ["team"] });
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
+  const { t, i18n } = useTranslation();
+  const log = useQuery({ queryKey: key(place, "log"), queryFn: api.log });
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members });
+  const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
+  const who = (uid: string | null): ReactNode => (uid ? (names.get(uid) ?? uid.slice(0, 8)) : null);
+  return (
+    <section className="teamsec__part" aria-label={t("team.section.log")}>
+      <h4 className="teamsec__head">{t("team.section.log")}</h4>
+      {log.isPending ? (
+        <RegionState state="loading" />
+      ) : log.isError ? (
+        <Failure error={log.error} retry={() => log.refetch()} />
+      ) : log.data.entries.length === 0 ? (
+        <p className="teamsec__note">{t("team.section.log_empty")}</p>
+      ) : (
+        <ol className="teamlog">
+          {log.data.entries.map((e) => (
+            <li key={e.id} className="teamlog__row">
+              <time dateTime={e.at} className="teamlog__at">
+                {formatDate(e.at, i18n.language, true)}
+              </time>
+              <span className="teamlog__what">
+                {t(`team.section.action.${e.action}`, { defaultValue: e.action })}
+                {e.person && <> · {who(e.person)}</>}
+                {e.actor && e.actor !== e.person && <> · {who(e.actor)}</>}
+              </span>
+              {e.address && <span className="teamlog__addr">{e.address}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
