@@ -57,9 +57,6 @@
   outline: 2px solid var(--focus);
   outline-offset: -1px;
 }
-.sbar__item[data-disabled] {
-  cursor: default;
-}
 .sbar__item svg {
   width: 14px;
   height: 14px;
@@ -95,7 +92,7 @@
   background: var(--muted);
   flex-shrink: 0;
 }
-.sbar__light:is([data-state="idle"]) {
+.sbar__light[data-state="idle"] {
   background: var(--success, var(--muted));
 }
 .sbar__light:is(
@@ -117,10 +114,6 @@
   background: transparent;
 }
 .sbar__mark.provmark .provmark__art {
-  width: 14px;
-  height: 14px;
-}
-.sbar__mark.provmark svg {
   width: 14px;
   height: 14px;
 }
