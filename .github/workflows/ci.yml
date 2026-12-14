@@ -83,6 +83,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config -q
+      - name: team server compose (docker-compose.team.yml) is valid
+        run: docker compose -f docker-compose.team.yml --env-file .env.team.example config -q
       - run: docker build --target web -t amemo-web:ci .
       - name: amemo-web in the web image
         run: |

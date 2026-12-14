@@ -1,0 +1,87 @@
+# Сервер команды amemo (спецификация 2026-12-13-amemo-team-crystal-service-design, «Развёртывание»; docs/team-server.md):
+# служба с веб-интерфейсом, PostgreSQL и обратный прокси Caddy с автоматическим сертификатом. Наружу открыт только
+# Caddy (80 и 443); служба и база — во внутренней сети team без портов на машине.
+#
+#   cp .env.team.example .env.team && $EDITOR .env.team        # AMEMO_DOMAIN, AMEMO_PG_PASSWORD
+#   docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh -c "amemo init && amemo team init"
+#   docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
+#
+# Локальная служба одного человека — docker-compose.yml (порт только на 127.0.0.1), этот файл её не меняет.
+
+name: amemo-team
+
+x-net: &net 172.30.0.0/24          # адреса ниже — из этой сети; поменяйте все три, если она занята
+
+services:
+  amemo:
+    build: {context: ., target: web}
+    image: amemo-web:local
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      AMEMO_DSN: postgresql://amemo:${AMEMO_PG_PASSWORD:?set AMEMO_PG_PASSWORD in .env.team}@db:5432/amemo
+      AMEMO_AGENT: person:amemo-server        # человек службы — не участник: права владельца локальной службы
+      AMEMO_PUBLIC_URL: https://${AMEMO_DOMAIN:?set AMEMO_DOMAIN in .env.team}
+      AMEMO_TRUSTED_PROXIES: 172.30.0.2       # Caddy: только от него берётся X-Forwarded-For
+      AMEMO_ALLOWED_HOSTS: amemo
+      AMEMO_DOCS: /var/lib/amemo/docs
+      AMEMO_AUTO_UPDATE: "false"              # образ обновляет оператор (docs/team-server.md, «Updating»)
+    # без --no-auth: до amemo team init служба на 0.0.0.0 не запускается вовсе (вход только по токенам участников)
+    command: ["sh", "-c", "amemo init && exec amemo serve"]
+    volumes:
+      - team-objects:/var/lib/amemo/objects
+      - team-state:/var/lib/amemo/state
+      - team-backups:/var/lib/amemo/backups
+      - team-docs:/var/lib/amemo/docs
+    networks:
+      team: {ipv4_address: 172.30.0.3}
+
+  db:
+    image: pgvector/pgvector:0.8.1-pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: amemo
+      POSTGRES_USER: amemo
+      POSTGRES_PASSWORD: ${AMEMO_PG_PASSWORD:?set AMEMO_PG_PASSWORD in .env.team}
+    volumes:
+      - team-pg:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U amemo -d amemo"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      team: {ipv4_address: 172.30.0.4}
+
+  caddy:
+    image: caddy:2.10.2
+    restart: unless-stopped
+    depends_on: [amemo]
+    environment:
+      AMEMO_DOMAIN: ${AMEMO_DOMAIN:?set AMEMO_DOMAIN in .env.team}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/team/Caddyfile:/etc/caddy/Caddyfile:ro
+      - team-caddy-data:/data
+      - team-caddy-config:/config
+    networks:
+      team: {ipv4_address: 172.30.0.2}
+
+networks:
+  team:
+    ipam:
+      config:
+        - subnet: *net
+
+volumes:
+  team-pg: {name: amemo-team-pg}
+  team-objects: {name: amemo-team-objects}
+  team-state: {name: amemo-team-state}
+  team-backups: {name: amemo-team-backups}
+  team-docs: {name: amemo-team-docs}
+  team-caddy-data: {name: amemo-team-caddy-data}
+  team-caddy-config: {name: amemo-team-caddy-config}
