@@ -212,3 +212,73 @@ def test_team_tables_are_guarded(kb):
 def test_owner_clash_is_found(kb):
     initialised(kb)
     assert team.owner_clash(kb, "person:anna") and not team.owner_clash(kb, "person:ann")
+
+
+@pytest.mark.parametrize("how", ["remove", "demote"])
+def test_invitations_of_a_removed_or_demoted_admin_stop_working(kb, how):
+    """Исключение или понижение администратора делает его неиспользованные приглашения истёкшими (обычные и
+    приглашения устройств других людей); пониженный сохраняет приглашение своего устройства."""
+    world = initialised(kb)
+    boris = joined(kb, "admin", "Boris")
+    bid = uuid.UUID(boris["member"]["uid"])
+    spare = team.invite(kb, role="admin", days=30, actor=bid)
+    other = team.invite(kb, member=world["admin"], actor=bid)
+    own = team.invite(kb, member=bid, actor=bid)
+    if how == "remove":
+        gone = team.remove(kb, bid, actor=world["admin"])
+        assert gone["removed_at"]
+    else:
+        team.set_role(kb, bid, "reader", actor=world["admin"])
+    for code in (spare["code"], other["code"]):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, code, name="Boris again")
+        assert e.value.code == "invitation_invalid"
+    if how == "demote":
+        assert team.join(kb, own["code"], uid=str(bid))["member"]["role"] == "reader"
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] in ("member_remove", "role_change"))
+    assert entry["detail"]["invitations_expired"] == 2       # своё устройство исключённого удалено, а не истекло
+
+
+def test_join_rechecks_the_issuer_even_when_the_invitation_was_not_expired(kb):
+    """Защита при использовании: если строка приглашения пережила исключение создателя (например, восстановление
+    копии), join всё равно отказывает — создатель больше не вправе его выдать."""
+    world = initialised(kb)
+    boris = uuid.UUID(joined(kb, "admin", "Boris")["member"]["uid"])
+    spare = team.invite(kb, role="member", actor=boris)
+    kb.execute("UPDATE member SET role = 'reader' WHERE person = %s", (boris,))    # мимо set_role
+    with pytest.raises(team.TeamError, match=team.INVALID):
+        team.join(kb, spare["code"], name="Eve")
+    kb.execute("UPDATE member SET role = 'admin' WHERE person = %s", (boris,))
+    assert team.join(kb, spare["code"], name="Eve")["member"]["role"] == "member"
+    assert world["admin"] != boris
+
+
+def test_two_connections_cannot_use_one_code_twice(kb, dsn):
+    """Два соединения одновременно принимают одно приглашение: вход получает ровно одно."""
+    initialised(kb)
+    code = team.invite(kb, role="reader")["code"]
+    other = db.connect(dsn)
+    holder = db.connect(dsn)
+    results = []
+    try:
+        with holder.transaction():
+            team._lock(holder)
+
+            def take(conn, name):
+                try:
+                    results.append(team.join(conn, code, name=name)["member"]["name"])
+                except team.TeamError as e:
+                    results.append(e.code)
+            threads = [threading.Thread(target=take, args=(kb, "Vera")),
+                       threading.Thread(target=take, args=(other, "Gleb"))]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(0.5)
+            assert results == []
+        for t in threads:
+            t.join(10)
+    finally:
+        holder.close()
+        other.close()
+    assert sorted(r == "invitation_invalid" for r in results) == [False, True]

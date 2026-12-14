@@ -18,6 +18,9 @@ uid, выданный здесь (из браузера). Присланный u
 участник тот же, роль его, новый токен; срок по умолчанию — сутки. Неверный, неизвестный, истёкший и использованный
 код неотличимы: один код ошибки и одно сообщение (TeamError invitation_invalid), время выравнивает служба.
 
+Приглашение действует, только пока его создатель вправе его выдать: исключение или понижение администратора делает
+его неиспользованные приглашения истёкшими, а join при использовании ещё раз сверяет создателя (_issuer_may).
+
 Последний администратор не исключается и не понижается: все изменения состава идут под одной транзакционной
 рекомендательной блокировкой (_lock), поэтому две одновременные попытки не обходят проверку.
 """
@@ -307,6 +310,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             if row is None or not hmac.compare_digest(row[1], wanted) or not row[5]:
                 raise TeamError(INVALID, code="invitation_invalid")
             iid, _, role, member, created_by, _ = row
+            if not _issuer_may(conn, created_by, role, member):
+                raise TeamError(INVALID, code="invitation_invalid")
             if member is not None:
                 result = _join_device(conn, member, uid, device)
             else:
@@ -320,6 +325,28 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             log_refusal(conn, "join_refused", address=address)
         raise
     return {**result, "crystal": crystal(conn)}
+
+
+def _issuer_may(conn, created_by, role, member) -> bool:
+    """Может ли создатель приглашения выдать его сейчас: приглашение CLI (created_by NULL) — да; иначе создатель —
+    действующий участник, и обычное приглашение или приглашение устройства другого человека — только если он
+    по-прежнему администратор; своё устройство приглашает любой участник. Так приглашение исключённого или
+    пониженного администратора не действует, даже если строка пережила исключение (восстановление копии)."""
+    if created_by is None:
+        return True
+    row = conn.execute("SELECT role FROM member WHERE person = %s AND removed_at IS NULL", (created_by,)).fetchone()
+    if row is None:
+        return False
+    return row[0] == "admin" or (role is None and member == created_by)
+
+
+def _expire_issued(conn, person: uuid.UUID, *, keep_own_devices: bool) -> int:
+    """Неиспользованные приглашения, созданные человеком person, — истёкшие; keep_own_devices — кроме приглашений его
+    собственных устройств (пониженный администратор остаётся участником и может звать свои устройства)."""
+    own = "AND NOT (role IS NULL AND member = %(p)s)" if keep_own_devices else ""
+    return conn.execute(
+        "UPDATE invitation SET expires_at = greatest(now(), created_at + interval '1 microsecond') "
+        f"WHERE created_by = %(p)s AND used_at IS NULL AND expires_at > now() {own}", {"p": person}).rowcount
 
 
 def _join_device(conn, member: uuid.UUID, uid, device: str) -> dict:
@@ -418,7 +445,9 @@ def set_role(conn: psycopg.Connection, uid, role, *, actor: uuid.UUID | None, ad
             raise TeamError("the last administrator cannot be demoted: make another member an administrator first",
                             code="last_admin")
         conn.execute("UPDATE member SET role = %s WHERE person = %s", (role, person))
-        _log(conn, "role_change", actor=actor, person=person, address=address, detail={"from": before, "to": role})
+        expired = _expire_issued(conn, person, keep_own_devices=True) if before == "admin" and role != "admin" else 0
+        _log(conn, "role_change", actor=actor, person=person, address=address,
+             detail={"from": before, "to": role, "invitations_expired": expired})
     return member(conn, person)
 
 
@@ -438,8 +467,9 @@ def remove(conn: psycopg.Connection, uid, *, actor: uuid.UUID | None, address: s
         revoked = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s "
                                "WHERE person = %s AND revoked_at IS NULL", (actor, person)).rowcount
         conn.execute("DELETE FROM invitation WHERE member = %s AND used_at IS NULL", (person,))
+        expired = _expire_issued(conn, person, keep_own_devices=False)
         _log(conn, "member_remove", actor=actor, person=person, address=address,
-             detail={"role": role, "tokens_revoked": revoked})
+             detail={"role": role, "tokens_revoked": revoked, "invitations_expired": expired})
     return member(conn, person)
 
 
