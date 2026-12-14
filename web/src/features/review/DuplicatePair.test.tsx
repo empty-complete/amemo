@@ -9,7 +9,11 @@ const view = (ref: string, text: string): View => ({
   ref,
   target: "atom",
   revision: 1,
-  payload: { kind: "person", label: { ru: "Пальчиковский В.В." }, summary_plain: { ru: text } },
+  payload: {
+    kind: "person",
+    label: { ru: "Пальчиковский В.В." },
+    summary_plain: { ru: text },
+  } as unknown as View["payload"],
   status: "auto_verified",
   review_state: "none",
   recorded_at: "2026-11-15T10:00:00Z",

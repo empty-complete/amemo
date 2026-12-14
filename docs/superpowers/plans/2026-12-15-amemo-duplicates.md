@@ -66,7 +66,7 @@
 Not written: this person has the same name as atm:<UUID> "Пальчиковский В.В." (same name). Do not create a second record of one thing: add what is new to atm:<UUID> (an edit with "record_id": "atm:<UUID>" and "base_revision": 1) or refer to it in about or a link. If it is a different person, submit this proposal again with "distinct_from": [{"ref": "atm:<UUID>", "reason": "<how they differ>"}].
 ```
 
-Признак в скобках: `same name`, `its name is another name of that record`, `same surname with compatible initials`. Кандидатов несколько — перечислены через «; », в `details.candidates` — `[{ref, label, rule, revision}]`.
+Признак в скобках: `same name`, `one name is another name of the other`, `same surname with compatible initials`. Кандидатов несколько — перечислены через «; », в `details.candidates` — `[{ref, label, rule, revision}]`.
 
 ### 4. «Это другая вещь» и где хранится причина
 
