@@ -26,7 +26,7 @@ def joined(kb, role: str, name: str, **kw) -> dict:
 
 def test_secrets_are_256_bits_and_only_hashes_are_stored(kb):
     world = initialised(kb)
-    assert len(world["code"]) == 43 and world["admin_token"].startswith("amt_") and len(world["admin_token"]) == 47
+    assert len(world["code"]) == 64 and not world["code"].startswith("-") and world["admin_token"].startswith("amt_") and len(world["admin_token"]) == 47
     stored = kb.execute("SELECT hash FROM access_token UNION ALL SELECT hash FROM invitation").fetchall()
     assert stored and all(h.startswith("sha256:") for (h,) in stored)
     for table in ("access_token", "invitation", "access_log", "meta", "member", "person"):

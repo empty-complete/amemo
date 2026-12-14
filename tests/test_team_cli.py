@@ -22,7 +22,7 @@ def test_amemo_team_init_invite_members_role_remove_log(run, kb):
     code, out, err = run("team", "init", "--json")
     assert code == 0, err
     made = js(out)
-    assert made["created"] and made["invitation"]["link"] is None and len(made["invitation"]["code"]) == 43
+    assert made["created"] and made["invitation"]["link"] is None and len(made["invitation"]["code"]) == 64
     code, out, _ = run("team", "init")
     assert code == 0 and "No new invitation" in out and made["invitation"]["code"] not in out
     anna = team.join(kb, made["invitation"]["code"], name="Anna")

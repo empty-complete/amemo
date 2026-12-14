@@ -4,7 +4,8 @@
 Один сервер — один командный кристалл: участник сервера — участник этого кристалла, права проверяются один раз, на
 входе (amemo/service/access.py решает, кто что может; здесь — данные и их правила целостности).
 
-Секреты. Токен — «amt_» и 256 случайных бит (secrets.token_urlsafe(32)), код приглашения — 256 случайных бит. Оба
+Секреты. Токен — «amt_» и 256 случайных бит (secrets.token_urlsafe(32)), код приглашения — 256 случайных бит
+шестнадцатеричными знаками (64 знака: не начинается с «-», и его можно передать аргументом командной строки). Оба
 показываются один раз; в базе — только sha256 (settings.token_hash). Найденная по хэшу строка сверяется ещё раз
 hmac.compare_digest. Ни токен, ни код, ни заголовок Authorization не пишутся в журнал службы и в access_log.
 
@@ -80,6 +81,12 @@ def rank(role: str | None) -> int:
 def new_secret(prefix: str = "") -> str:
     """256 случайных бит в base64url (43 знака), с приставкой."""
     return prefix + secrets.token_urlsafe(32)
+
+
+def new_code() -> str:
+    """Код приглашения: 256 случайных бит, 64 шестнадцатеричных знака. Не base64url: код из «-…» аргумент командной
+    строки принял бы за ключ."""
+    return secrets.token_hex(32)
 
 
 def digest(secret) -> str:
@@ -191,7 +198,7 @@ def _expires(days, hours) -> timedelta:
 
 
 def _invite(conn, *, role, member, expires: timedelta | None, actor) -> dict:
-    code = new_secret()
+    code = new_code()
     span = expires or (timedelta(hours=DEVICE_HOURS) if member is not None else timedelta(days=INVITE_DAYS))
     iid = uuid7()
     row = conn.execute(
