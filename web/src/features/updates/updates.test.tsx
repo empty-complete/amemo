@@ -78,18 +78,29 @@ test.each([
 );
 
 test.each([
-  ["ru", "Обновление сейчас не выполняется", "обновлений нет"],
-  ["en", "No update in progress", "no updates"],
+  [
+    "ru",
+    "Обновление сейчас не выполняется",
+    "обновлений нет",
+    "Не удалось проверить обновления (GitHub: HTTP 403 (rate limit)). Служба повторит при следующей плановой проверке",
+  ],
+  [
+    "en",
+    "No update in progress",
+    "no updates",
+    "Update check failed (GitHub: HTTP 403 (rate limit)). The service will retry at the next scheduled check",
+  ],
 ] as const)(
-  "idle in %s with a past check can include a service failure",
-  async (locale, summary, incorrect) => {
+  "idle in %s with a past check shows the failed check in the interface language",
+  async (locale, summary, incorrect, failed) => {
     await changeLocale(locale);
-    const raw = "Update check failed: HTTP 429. Will retry at the next scheduled check.";
+    const raw = "Update check failed: GitHub: HTTP 403 (rate limit). Will retry at the next scheduled check.";
     resetUpdates({ state: "idle", latest: null, message: raw });
     await renderWithApp(<UpdatesSection />);
     expect(await screen.findByRole("status")).toHaveTextContent(summary);
     expect(screen.queryByText(new RegExp(incorrect, "i"))).toBeNull();
-    expect(screen.getByText(raw)).toBeVisible();
+    expect(screen.getByText(failed)).toBeVisible();
+    expect(screen.queryByText(raw)).toBeNull();
   },
 );
 

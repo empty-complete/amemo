@@ -43,9 +43,11 @@ def register(sub, shared) -> None:
 
     add(sub, shared, "mcp", "Run the MCP server over stdio as a model agent (--agent model:<name>).", run_mcp)
 
-    p = add(sub, shared, "base", "Show the crystal summary. Use base name [NAME] to view or set its name.", run_base)
-    p.add_argument("what", nargs="?", choices=("name",), help="show or set the crystal name")
-    p.add_argument("name", nargs="?", metavar="NAME", help="new crystal name (person agents only)")
+    p = add(sub, shared, "base",
+            "Show the database summary: the database holds the crystals (amemo crystal). "
+            "Use base name [NAME] to view or set its name.", run_base)
+    p.add_argument("what", nargs="?", choices=("name",), help="show or set the database name")
+    p.add_argument("name", nargs="?", metavar="NAME", help="new database name (person agents only)")
 
     doctor_options = common(json_help="print JSON with a stable id and a legacy name for each check")
     p = add(sub, doctor_options, "doctor",
@@ -259,16 +261,16 @@ def run_base(ctx, args) -> int:
         if args.name is not None:
             raise CliError("amemo base: the name is set like this — amemo base name NAME", exit=2, code="usage")
         info = api.base(conn)
-        ctx.emit(info, lambda b: f"Crystal {b['base_id']}" + (f" «{b['name']}»" if b["name"] else "")
+        ctx.emit(info, lambda b: f"Database {b['base_id']}" + (f" «{b['name']}»" if b["name"] else "")
                  + f", amemo {b['amem_version']}\n"
                  + ", ".join(f"{k} {v}" for k, v in b["counts"].items()) + f"; open for review: {b['review_open']}")
         return 0
     if args.name is None:
         info = api.base(conn)
-        ctx.emit({"name": info["name"]}, info["name"] or "No crystal name set.")
+        ctx.emit({"name": info["name"]}, info["name"] or "No database name set.")
         return 0
     info = api.base_rename(conn, args.name, agent=ctx.agent)
-    ctx.emit(info, f"Crystal name: {info['name']}")
+    ctx.emit(info, f"Database name: {info['name']}")
     return 0
 
 

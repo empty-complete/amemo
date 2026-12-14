@@ -94,6 +94,10 @@
   border-collapse: collapse;
   font-size: var(--t-label);
 }
+/* the page breaks long values anywhere (ids, digests, file names); a column header wraps only between words */
+.vault-details th[scope="col"] {
+  overflow-wrap: normal;
+}
 .vault-details caption {
   margin-bottom: var(--s-xs);
   font-weight: 500;
