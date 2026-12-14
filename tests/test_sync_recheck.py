@@ -230,10 +230,15 @@ def test_a_parked_document_is_kept_once_and_its_row_is_not_rewritten(two):
     a.write(doc("Вторая"))                                   # следующая порция что-то приносит
     a.exchange()
     batch = _page(b)
-    batch["documents"].append(bad)                           # тот же документ снова
+    batch["documents"].append(bad)                           # тот же документ снова: одна строка, не две
     sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)
+    again = b.conn.execute("SELECT id, attempts FROM sync_parked").fetchall()
+    assert len(again) == 1
+    a.write(doc("Третья"))                                   # порция без этого документа: строка — та же, на месте
+    a.exchange()
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), _page(b))
     rows = b.conn.execute("SELECT id, attempts FROM sync_parked").fetchall()
-    assert len(rows) == 1 and rows[0][0] == first[0][0] and rows[0][1] >= 2     # та же строка, без повтора
+    assert len(rows) == 1 and rows[0][0] == again[0][0] and rows[0][1] == again[0][1] + 1
     remote = sync.get(b.conn, "team")
     empty = {**batch, "after": remote.cursor, "next": remote.cursor, "documents": [], "more": False}
     sync.apply_batch(b.conn, remote, empty)                  # пустая порция отложенные не трогает
