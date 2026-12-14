@@ -22,7 +22,7 @@
 4. **Исключённый участник** обратно по тому же `uid` не входит: обычное приглашение отвергнет его `uid`, а приглашение устройства для исключённого не создаётся. Вернуть его можно только новым человеком (без `uid`). Восстановление исключённого — отдельная работа.
 5. **Секреты.** Токен — `amt_` и 256 бит (`secrets.token_urlsafe(32)`), код — 256 бит; в базе — `sha256:…`. Строка ищется по хэшу через индекс и сверяется ещё раз `hmac.compare_digest`. Неверный, неизвестный, истёкший и использованный код — один ответ `403 invitation_invalid` с одним текстом; ответ-отказ не раньше `JOIN_FLOOR` = 0,5 с от начала запроса.
 6. **Токен проверяется по базе при каждом запросе, без кэша.** Требование «кэш — секунды» выполнено нулевым кэшем: отзыв, исключение и смена роли действуют на следующий запрос. `last_used_at` отмечается не чаще раза в минуту.
-7. **Частота.** Отказы во входе — 10 за 5 минут с адреса, попытки принять приглашение (любые) — 10 за 10 минут; дальше — `429` с `Retry-After` до конца окна. В памяти процесса, не больше 65 536 адресов. Отказ во входе пишется в `access_log` (адрес и маршрут), пока адрес не заблокирован.
+7. **Частота.** Отказы во входе — 10 за 5 минут с адреса, попытки принять приглашение (любые) — 10 за 10 минут; дальше — `429` с `Retry-After` до конца окна. В памяти процесса, не больше 65 536 адресов. Отказом во входе считается только предъявленный неверный токен (запрос без токена — нет: иначе страница, открытая до входа, сама исчерпала бы порог); он пишется в `access_log` (адрес и маршрут), пока адрес не заблокирован.
 8. **Адрес клиента** — прямой собеседник; правый адрес `X-Forwarded-For` — только если собеседник входит в `AMEMO_TRUSTED_PROXIES` (новая настройка `trusted_proxies`: адреса и сети).
 9. **Открытость.** Новая настройка `public_url` (`AMEMO_PUBLIC_URL`). В режиме команды служба на адресе не loopback без `https://` в `public_url` не запускается (`server.team_exposure`, и в `serve`, и в lifespan). `Host` — плюс имя из `public_url`; свой `Origin` в режиме команды — только `public_url` (и `AMEMO_UI_ORIGINS`), а не `scheme://host` запроса: за прокси схема у службы — http.
 10. **Файл токенов** читается теперь в lifespan после подготовки базы, а не в `create_app`: сначала нужно узнать, не включён ли режим команды. В режиме команды файл не читается, служба пишет об этом при запуске. Служба без режима команды раз в 5 с сверяет `meta.team`; если `amemo team init` выполнили при работающей службе, она отвечает `503 team_restart` до перезапуска.
@@ -41,7 +41,8 @@
 14. **Катализ и обслуживание выключены для всех** (`403 off_in_team` с причиной): чат и учётные записи хранителя — ключи провайдеров и общий счёт (спорное решение 3); обслуживание — проходы агентов Катализа с теми же ключами; диктовка и черновики — устройство локальной службы.
 15. **Резервная копия.** Таблицы `member`, `access_token`, `invitation`, `access_log` входят в копию и в числа манифеста (`COUNTED_SINCE`); токены — только хэшами. **Восстановление копии токены не возвращает:** `_quiesce` отзывает все токены и делает все неиспользованные приглашения истёкшими (только `UPDATE` — числа манифеста сходятся). Иначе токен, отозванный после копии (потерянный ноутбук, исключённый участник), снова действовал бы. Это приемлемо: участники и роли остаются, администратор сервера выдаёт приглашения устройств (`amemo team invite --member UID`). Таблица `remote` (токены подключённых кристаллов в своём amemo, открытым текстом по спорному решению 5) в копию не попадает (`NO_DATA`).
 16. **`amemo remote`** ходит к серверу только по https (http — только к адресу loopback); токен — в таблице `remote` локальной базы; `remove` пробует отозвать токен устройства на сервере и всё равно забывает запись.
-17. **Страница приглашения** (`/ui/join`) — без оболочки приложения (оболочка шлёт запросы, которым нужен вход). Код берётся из фрагмента и сразу убирается из адресной строки и истории; токен сохраняется как «запомнить на этом устройстве» (можно снять) и показывается один раз; показывается `uid` для `amemo identity adopt`.
+17. **Фоновая работа Катализа** (`CaptureWork` — будит связыватель после записи человека) в режиме команды не запускается. Фильтр «мои» (`author=mine`) на HTTP считает «моим» участника запроса, а не человека службы.
+18. **Страница приглашения** (`/ui/join`) — без оболочки приложения (оболочка шлёт запросы, которым нужен вход). Код берётся из фрагмента и сразу убирается из адресной строки и истории; токен сохраняется как «запомнить на этом устройстве» (можно снять) и показывается один раз; показывается `uid` для `amemo identity adopt`.
 
 ## Отступления от спецификации
 
@@ -58,6 +59,7 @@
 - Модель участника может выдать запись за человека, не прислав `X-Amemo-Agent` (спорное решение 4).
 - Ограничение частоты — в памяти одного процесса; перезапуск его сбрасывает, распределённый перебор с многих адресов оно не останавливает (перебор 256-битного секрета и так бесполезен, но строки `access_log` от отказов растут).
 - Отказ во входе пишет строку в `access_log`; при атаке с многих адресов журнал растёт без предела (строки не удаляются по построению).
+- Оператор сервера с доступом к его терминалу может запустить обслуживание из CLI (`amemo maintain`): по сети оно выключено, на машине — дело оператора.
 - Сравнение по хэшу в индексе базы — не постоянное время; это время поиска хэша, а не токена.
 - Время ответа приглашения выровнено только для отказов (`JOIN_FLOOR`); успех отличим по времени — и по ответу.
 
@@ -1949,9 +1951,18 @@ def test_openapi_has_the_team_paths(server_, world):
 
 ```diff
 diff --git a/tests/test_service_core.py b/tests/test_service_core.py
-index 9f81e32..abd7f3f 100644
+index 9f81e32..7275489 100644
 --- a/tests/test_service_core.py
 +++ b/tests/test_service_core.py
+@@ -399,7 +399,7 @@ def test_session_without_cookie_is_the_model(serve, pg):
+     assert "set-cookie" not in response.headers
+     assert response.json() == {"agent": "model:local", "base": base_id(pg), "base_name": None,
+                                "amem_version": __version__, "semantic": "unavailable", "can_write": True, "owner": False,
+-                               "person": None}
++                               "person": None, "role": None}
+ 
+ 
+ def test_session_cookie_from_own_page_makes_the_person(serve):
 @@ -504,11 +504,14 @@ def test_shared_service_requires_token(serve, tmp_path):
      is_problem(client.post("/api/v1/submit", json={}, headers=write), 400, "bad_request")  # защиту прошёл
  
@@ -2300,7 +2311,7 @@ class Limits:
 
 ```diff
 diff --git a/amemo/service/session.py b/amemo/service/session.py
-index 2118b72..7616ccc 100644
+index 2118b72..b61e96d 100644
 --- a/amemo/service/session.py
 +++ b/amemo/service/session.py
 @@ -20,6 +20,19 @@
@@ -2417,7 +2428,7 @@ index 2118b72..7616ccc 100644
              return problems.response(403, "bad_origin", f"a request from the page {origin!r}: the service accepts "
                                       f"only its own origin and AMEMO_UI_ORIGINS")
          site = headers.get("sec-fetch-site", "").strip().lower()
-@@ -181,35 +210,89 @@ class Guard:
+@@ -181,35 +210,92 @@ class Guard:
                                           "writing accepts only application/json, not "
                                           f"{media or 'a body without a type'}")
          state = scope.setdefault("state", {})
@@ -2491,8 +2502,11 @@ index 2118b72..7616ccc 100644
 +        if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:
 +            principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
 +        if principal is None:
-+            limits.auth.hit(address)
-+            await anyio.to_thread.run_sync(_refused, app, address, key)
++            # отказом во входе считается предъявленный неверный токен; запрос без токена (интерфейс до входа) —
++            # нет: иначе страница, открытая до входа, сама исчерпала бы порог своего адреса
++            if secret:
++                limits.auth.hit(address)
++                await anyio.to_thread.run_sync(_refused, app, address, key)
 +            detail = ("sign-in is required: the header Authorization: Bearer <token>" if not secret
 +                      else "the token is not valid")
 +            return problems.response(401, "auth_required", detail, headers={"WWW-Authenticate": "Bearer"})
@@ -2514,7 +2528,7 @@ index 2118b72..7616ccc 100644
          return None
  
      async def _run_principal(self, scope: Scope):
-@@ -224,9 +307,47 @@ class Guard:
+@@ -224,9 +310,47 @@ class Guard:
                                token=f"run:{principal.run_id}")
          return None
  
@@ -2568,7 +2582,7 @@ index 2118b72..7616ccc 100644
 
 ```diff
 diff --git a/amemo/service/app.py b/amemo/service/app.py
-index d1ffd23..85ba1bb 100644
+index d1ffd23..c6d4653 100644
 --- a/amemo/service/app.py
 +++ b/amemo/service/app.py
 @@ -15,6 +15,12 @@ lifespan запускает и останавливает вместе с пул
@@ -2626,16 +2640,20 @@ index d1ffd23..85ba1bb 100644
          app.state.pool = pool
          # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
          app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
-@@ -85,7 +96,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
+@@ -85,9 +96,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
              await anyio.to_thread.run_sync(_sweep, settings)
              await anyio.to_thread.run_sync(_updates_startup, updater)
              await anyio.to_thread.run_sync(_preload, app)
 -            if tokens is None:          # drafts on the device belong to the person of the local service
 +            if app.state.tokens is None and not app.state.team:   # drafts belong to the person of the local service
                  await anyio.to_thread.run_sync(_deliver_drafts, app)
-             capture_work.start()
+-            capture_work.start()
++            if not app.state.team:      # Катализ на сервере команды выключен: связыватель после записи не будится
++                capture_work.start()
              async with endpoint.run(app), anyio.create_task_group() as tasks:
-@@ -104,14 +115,14 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
+                 tasks.start_soon(_sweeper, settings)
+                 if update_loop:
+@@ -104,14 +116,14 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
              await anyio.to_thread.run_sync(app.state.migrations.close)
              await anyio.to_thread.run_sync(pool.close)
  
@@ -2653,7 +2671,7 @@ index d1ffd23..85ba1bb 100644
          exception_handlers=problems.HANDLERS,
          lifespan=lifespan,
      )
-@@ -126,9 +137,59 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
+@@ -126,9 +138,59 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
      app.state.mcp = endpoint                          # /mcp: его runtime (задачи клиентов без сессии)
      app.state.updates = updater
      app.state.activity = activity
@@ -2713,7 +2731,7 @@ index d1ffd23..85ba1bb 100644
  def _open(pool: ConnectionPool) -> str | None:
      """Открыть пул и подготовить базу; base_id — для журнала запросов (база не меняет его, пока служба жива)."""
      pool.open(wait=True, timeout=OPEN_TIMEOUT)
-@@ -273,11 +334,9 @@ def connection(request: Request):
+@@ -273,11 +335,9 @@ def connection(request: Request):
  
  
  def owner(request: Request) -> str | None:
@@ -2732,10 +2750,20 @@ index d1ffd23..85ba1bb 100644
 
 ```diff
 diff --git a/amemo/service/http_v1.py b/amemo/service/http_v1.py
-index 91f2792..1d819a6 100644
+index 91f2792..d485e72 100644
 --- a/amemo/service/http_v1.py
 +++ b/amemo/service/http_v1.py
-@@ -118,12 +118,15 @@ def _owner(request: Request) -> str:
+@@ -112,18 +112,23 @@ def _many(request: Request, name: str) -> list[str]:
+ 
+ 
+ def _owner(request: Request) -> str:
+-    """The person of this base (settings.agent): «Mine» is relative to them, whoever asks (amemo.authorship)."""
+-    return request.app.state.settings.agent
++    """The person of this base (settings.agent): «Mine» is relative to them, whoever asks (amemo.authorship). On a
++    team server — the signed-in member: «mine» are their records."""
++    member = getattr(request.state, "team", None)
++    return member.agent if member is not None else request.app.state.settings.agent
+ 
  
  def get_session(request: Request) -> JSONResponse:
      session.grant(request)
