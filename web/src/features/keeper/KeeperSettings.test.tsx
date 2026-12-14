@@ -86,8 +86,9 @@ test("усилие: только уровни модели, по умолчан�
   await renderWithApp(<KeeperSettings />);
   await chooseProvider(user, "OpenAI");
   await chooseModel(user, "GPT-6\\.2-Sol");
-  const effort = await screen.findByRole("combobox", { name: "Усилие" });
-  await waitFor(() => expect(effort).toBeEnabled());
+  // строка пересобирается, когда служба сохранила модель: поле берётся заново
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Усилие" })).toBeEnabled());
+  const effort = screen.getByRole("combobox", { name: "Усилие" });
   expect(within(effort).getByRole("option", { name: "По умолчанию: Низкое" })).toBeInTheDocument();
   expect(
     within(effort)
@@ -213,11 +214,11 @@ test("без входа строка так и говорит и даёт «Во
   expect(await within(claude).findByText("claude /login")).toBeInTheDocument();
 });
 
-test("«Катализ записывает свои заметки» включено по умолчанию и выключается переключателем", async () => {
+test("«Каталист записывает свои заметки» включено по умолчанию и выключается переключателем", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   await renderWithApp(<KeeperSettings />);
-  const writes = await screen.findByRole("switch", { name: "Катализ записывает свои заметки" });
+  const writes = await screen.findByRole("switch", { name: "Каталист записывает свои заметки" });
   expect(writes).toBeChecked();
   await user.click(writes);
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
