@@ -160,7 +160,6 @@
   "folders": {
     "expand_folder": "Expand {{name}}",
     "collapse_folder": "Collapse {{name}}",
-    "empty": "Empty",
     "moved_many_one": "{{count}} record moved to “{{to}}”",
     "moved_many_few": "{{count}} records moved to “{{to}}”",
     "moved_many_many": "{{count}} records moved to “{{to}}”",

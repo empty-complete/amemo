@@ -216,10 +216,10 @@ test("папка раскрывается в панели: внутри её з�
     expect(await within(nav()).findByRole("link", { name: r.label })).toBeInTheDocument();
   expect(within(nav()).queryByRole("button", { name: /^Без папки/ })).not.toBeInTheDocument();
   expect(within(nav()).queryByRole("button", { name: "Показать ещё" })).not.toBeInTheDocument();
-  // в самой «Архив» записей нет — они во вложенной папке
+  // в самой «Архив» записей нет — они во вложенной папке: видна папка, без слова «Пусто»
   await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Архив»" }));
-  expect(await within(nav()).findByText("Пусто")).toBeInTheDocument();
-  const station = within(nav()).getByRole("button", { name: "Раскрыть «Станция 2024»" });
+  const station = await within(nav()).findByRole("button", { name: "Раскрыть «Станция 2024»" });
+  expect(within(nav()).queryByText("Пусто")).not.toBeInTheDocument();
   expect(station).toHaveAttribute("aria-expanded", "false");
   await user.click(station);
   expect(station).toHaveAttribute("aria-expanded", "true");
@@ -297,4 +297,15 @@ test("«Все записи» и папка ведут в список; папк
   expect(document.getElementById("folders")).toBeNull();
   expect(screen.queryByRole("navigation", { name: "Папки" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Папки" })).toBeNull();
+});
+
+test("a folder with nothing inside cannot be expanded; its name still opens its list", async () => {
+  db.folders.push("Пустая");
+  await renderWithApp(<Library />);
+  const link = await within(nav()).findByRole("link", { name: "Пустая 0" });
+  expect(link).toHaveAttribute("href", expect.stringContaining("/records?folder="));
+  expect(within(nav()).queryByRole("button", { name: "Раскрыть «Пустая»" })).not.toBeInTheDocument();
+  // the chevron's place stays, so the names keep one alignment
+  expect(link.parentElement?.querySelector(".ftoggle")).not.toBeNull();
+  expect(within(nav()).queryByText("Пусто")).not.toBeInTheDocument();
 });

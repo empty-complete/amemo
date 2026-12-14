@@ -273,7 +273,7 @@ function TreeRecords({ folder, onMenu }: { folder: string; onMenu: (m: MenuAt) =
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const root = folder === "-";
   if (list.isPending) return root ? null : <p className="frecs__note">{t("region.loading")}</p>;
-  if (!items.length) return root ? null : <p className="frecs__note">{t("folders.empty")}</p>;
+  if (!items.length) return null;
   return (
     <ul className={root ? "frecs frecs--root" : "frecs"}>
       {items.map((r) => (
@@ -359,6 +359,14 @@ function FolderItem({
     getAllowedDropOperations: () => ["move"],
   });
   const mode = edit?.path === f.path ? edit.mode : "idle";
+  // counts are nested: the folder's own records are what its subfolders do not hold
+  const own = f.count - f.children.reduce((n, c) => n + c.count, 0);
+  // a folder with nothing inside cannot be expanded; one that became empty collapses
+  const expandable = f.children.length > 0 || own > 0;
+  const shown = open && expandable;
+  useEffect(() => {
+    if (open && !expandable && mode !== "child") setFolderOpen(f.path, false);
+  }, [open, expandable, mode, f.path]);
   const menuProps = {
     "aria-keyshortcuts": "Shift+F10",
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
@@ -394,16 +402,21 @@ function FolderItem({
         />
       ) : (
         <div className="folder-row">
-          <button
-            {...menuProps}
-            type="button"
-            className="frow-btn ftoggle"
-            aria-label={t(open ? "folders.collapse_folder" : "folders.expand_folder", { name: f.name })}
-            aria-expanded={open}
-            onClick={toggle}
-          >
-            <Icon name="chev" size={12} className="ftoggle__chev" />
-          </button>
+          {expandable ? (
+            <button
+              {...menuProps}
+              type="button"
+              className="frow-btn ftoggle"
+              aria-label={t(shown ? "folders.collapse_folder" : "folders.expand_folder", { name: f.name })}
+              aria-expanded={shown}
+              onClick={toggle}
+            >
+              <Icon name="chev" size={12} className="ftoggle__chev" />
+            </button>
+          ) : (
+            // the chevron's place stays: names keep one alignment
+            <span className="ftoggle" aria-hidden="true" />
+          )}
           <Link
             {...dragProps}
             {...menuProps}
@@ -422,9 +435,9 @@ function FolderItem({
           {error.text}
         </span>
       )}
-      {open && (f.children.length > 0 || mode === "child") && (
+      {((shown && f.children.length > 0) || mode === "child") && (
         <ul>
-          {f.children.map((c) => (
+          {(shown ? f.children : []).map((c) => (
             <FolderItem
               key={c.path}
               f={c}
@@ -443,7 +456,7 @@ function FolderItem({
           )}
         </ul>
       )}
-      {open && <TreeRecords folder={f.path} onMenu={onMenu} />}
+      {shown && own > 0 && <TreeRecords folder={f.path} onMenu={onMenu} />}
     </li>
   );
 }

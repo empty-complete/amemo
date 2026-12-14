@@ -160,7 +160,6 @@
   "folders": {
     "expand_folder": "Раскрыть «{{name}}»",
     "collapse_folder": "Свернуть «{{name}}»",
-    "empty": "Пусто",
     "moved_many_one": "{{count}} запись перенесена в «{{to}}»",
     "moved_many_few": "{{count}} записи перенесены в «{{to}}»",
     "moved_many_many": "{{count}} записей перенесено в «{{to}}»",

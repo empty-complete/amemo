@@ -522,7 +522,12 @@ const scenes = {
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
+      // a folder with nothing inside has no chevron; the tree never says «Пусто»
+      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
+    if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
+      throw new Error("the folder tree says «Пусто»");
   },
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
