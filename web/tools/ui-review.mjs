@@ -312,6 +312,431 @@ async function ensureCrystals(page) {
 }
 
 /** Открыть переключатель кристалла (первый на странице). */
+// --- командный кристалл в снимках: ответы подключённого кристалла по контракту ---
+const TEAM_URL = "https://team.example.org";
+const DIVERGE_ITEM = "0193b7c2-0000-7000-8000-00000000f001";
+const ME_UID = "0193b7c2-0000-7000-8000-00000000a001";
+const STATES = [
+  { state: "in_sync" },
+  { state: "pending", unsent: 3 },
+  { state: "partial", parked: 2, lost: 1, reasons: "a reference outside the crystal" },
+  { state: "offline", unsent: 1 },
+  { state: "revoked" },
+  { state: "history_changed" },
+  { state: "format_newer" },
+  { state: "conflict", error: "the server names another crystal" },
+  { state: "exchanging" },
+  { state: "off" },
+  { state: "detached" },
+];
+const NAMES = [
+  "Метеостанция",
+  "Ветер",
+  "Склад",
+  "Площадка",
+  "Архив",
+  "Отчёты",
+  "Мачта",
+  "Датчики",
+  "Поле",
+  "Экспедиция",
+  "Старый сервер",
+];
+const teamId = (i) => `0193b7c2-0000-7000-8000-0000000000${(0xd1 + i).toString(16)}`;
+
+function remoteOf(s) {
+  const state = s.state;
+  return {
+    name: `team-${state}`,
+    url: TEAM_URL,
+    role: s.role ?? "member",
+    sync: !(state === "off" || state === "detached"),
+    busy: state === "exchanging",
+    member: ME_UID,
+    device: "0193b7c2-0000-7000-8000-00000000d001",
+    state: ["pending", "exchanging"].includes(state) ? "in_sync" : state === "off" ? null : state,
+    error:
+      s.error ?? (s.reasons ? `2 documents of the server are set aside (for example: ${s.reasons})` : null),
+    unsent: s.unsent ?? 0,
+    rejected: 0,
+    diverged: 0,
+    parked: s.parked ?? 0,
+    parked_reasons: s.reasons ? [{ reason: s.reasons, count: s.parked ?? 1 }] : [],
+    incomplete: [],
+    lost: s.lost ?? 0,
+    synced_at: "2026-12-14T09:00:00Z",
+  };
+}
+
+const json = (route, body, status = 200) =>
+  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+async function fakeTeam(page, { states, records = [], teamRefs = [], publish = false, diverge = null }) {
+  const teams = states.map((s, i) => ({
+    id: teamId(i),
+    name: NAMES[i] ?? `Команда ${i}`,
+    main: false,
+    atoms: 12 + i,
+    created_at: "2026-12-14T09:00:00Z",
+    remote: remoteOf(s),
+  }));
+  let connected = false;
+  let polls = 0;
+  await page.route(
+    (u) => u.pathname === "/api/v1/crystals",
+    async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const real = await (await route.fetch()).json();
+      const extra = [...teams];
+      if (connected) {
+        polls++;
+        extra.push({
+          id: teamId(20),
+          name: "Метеостанция",
+          main: false,
+          atoms: Math.min(polls * 9, 27),
+          created_at: "2026-12-14T09:00:00Z",
+          remote: { ...remoteOf({ state: polls < 3 ? "exchanging" : "in_sync" }) },
+        });
+      }
+      return json(route, { crystals: [...real.crystals.map((c) => ({ ...c, remote: null })), ...extra] });
+    },
+  );
+  await page.route("**/api/v1/remotes/preview", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.url.startsWith("http://"))
+      return json(
+        route,
+        {
+          type: "about:blank",
+          title: "not https",
+          status: 400,
+          code: "not_https",
+          detail: "https is required",
+        },
+        400,
+      );
+    return json(route, {
+      url: TEAM_URL,
+      crystal: { id: teamId(20), name: "Метеостанция" },
+      role: "member",
+      label: "Метеостанция",
+      device: false,
+      expires_at: "2026-12-21T10:00:00Z",
+      name: "meteo",
+      connected: false,
+      detached: false,
+    });
+  });
+  await page.route("**/api/v1/remotes", (route) => {
+    connected = true;
+    return json(
+      route,
+      { name: "meteo", crystal: { id: teamId(20), name: "Метеостанция" }, role: "member" },
+      201,
+    );
+  });
+  await page.route(
+    (u) => /\/api\/v1\/crystals\/[^/]+\/sync\/records$/.test(u.pathname),
+    (route) =>
+      json(route, {
+        records: records.map((r) => ({
+          ref: r.ref,
+          label: "",
+          state: r.state,
+          reason: r.state === "rejected" ? "the kind field: «Обход» is not a kind of the team crystal" : null,
+          item: r.item ?? (r.state === "diverged" ? DIVERGE_ITEM : null),
+        })),
+      }),
+  );
+  await page.route(
+    (u) => /\/api\/v1\/crystals\/[^/]+\/sync\/plan$/.test(u.pathname),
+    (route) => {
+      const action = new URL(route.request().url()).searchParams.get("action");
+      return json(route, {
+        name: "team",
+        action,
+        records: 12,
+        unsent_count: 3,
+        unsent: [
+          { ref: "atm:0193b7c2-0000-7000-8000-0000000000a1", label: "Замер ветра 14 декабря" },
+          { ref: "atm:0193b7c2-0000-7000-8000-0000000000a2", label: "Иней на мачте" },
+          { ref: "atm:0193b7c2-0000-7000-8000-0000000000a3", label: "Отчёт за ноябрь" },
+        ],
+        unsent_links: 0,
+        move_required: action === "disable",
+        copy_kept: action === "disconnect",
+        blocked: null,
+      });
+    },
+  );
+  await page.route(
+    (u) => /\/api\/v1\/crystals\/[^/]+\/publish\/preview$/.test(u.pathname),
+    (route) => {
+      const refs = route.request().postDataJSON().refs;
+      const chain = [
+        {
+          ref: "atm:0193b7c2-0000-7000-8000-0000000000b1",
+          label: "Датчик влажности В-2",
+          kind: "sensor",
+          person: false,
+          refers: ["atm:0193b7c2-0000-7000-8000-0000000000b2"],
+        },
+        {
+          ref: "atm:0193b7c2-0000-7000-8000-0000000000b2",
+          label: "Метеостанция МС-1",
+          kind: "station",
+          person: false,
+          refers: [],
+        },
+      ];
+      const chosen = new Set(refs);
+      const missing = refs.length === 1 ? [chain[0]] : chain.filter((c) => !chosen.has(c.ref));
+      return json(route, {
+        name: "team",
+        records: refs.map((r) => ({ ref: r, label: r, kind: "parameter", person: false })),
+        missing: publish ? missing : [],
+        chain: publish ? chain : [],
+      });
+    },
+  );
+  if (teamRefs.length)
+    await page.route(
+      (u) =>
+        teamRefs.some(
+          (r) =>
+            u.pathname === `/api/v1/records/${encodeURIComponent(r)}` ||
+            u.pathname === `/api/v1/records/${r}`,
+        ),
+      async (route) => {
+        if (route.request().method() !== "GET" || new URL(route.request().url()).searchParams.has("revision"))
+          return route.fallback();
+        const response = await route.fetch();
+        const body = await response.json();
+        return route.fulfill({
+          response,
+          json: { ...body, crystal: { id: teams[0].id, name: teams[0].name } },
+        });
+      },
+    );
+  if (teamRefs.length)
+    await page.route(
+      (u) => u.pathname === "/api/v1/records",
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const items = (body.items ?? []).map((r) =>
+          teamRefs.includes(r.ref) ? { ...r, crystal: { id: teams[0].id, name: teams[0].name } } : r,
+        );
+        return route.fulfill({ response, json: { ...body, items } });
+      },
+    );
+  if (diverge)
+    await page.route(
+      (u) => u.pathname === `/api/v1/review/items/${DIVERGE_ITEM}`,
+      async (route) => {
+        const rec = await (
+          await page.request.get(`${base}/api/v1/records/${encodeURIComponent(diverge)}`)
+        ).json();
+        const body = (text) => ({ ...rec.payload, body: { ru: text } });
+        return json(route, {
+          item: {
+            id: DIVERGE_ITEM,
+            ref: diverge,
+            reason: "divergence",
+            state: "queued",
+            created_at: "2026-12-14T08:06:00Z",
+            details: { base_revision: 1, current_revision: 2 },
+          },
+          record: rec,
+          current: {
+            revision: 2,
+            payload: body("Мачту проверили после ветра 18 м/с. Крепление в норме, один хомут подтянут."),
+            recorded_at: "2026-12-14T08:00:00Z",
+            review_state: "none",
+            agent: "person:boris",
+          },
+          proposed: {
+            revision: 3,
+            payload: body("Мачту проверили после ветра 20 м/с. Крепление в норме, два хомута заменены."),
+            recorded_at: "2026-12-14T08:05:00Z",
+            review_state: "pending",
+            agent: "person:sample",
+          },
+          versions: null,
+        });
+      },
+    );
+  // «Команда» подключённого кристалла
+  const members = [
+    {
+      uid: ME_UID,
+      name: "Анна Смирнова",
+      agent: "person:anna",
+      role: "admin",
+      joined_at: "2026-12-01T10:00:00Z",
+      invited_by: null,
+      removed_at: null,
+      removed_by: null,
+      tokens: 2,
+    },
+    {
+      uid: "0193b7c2-0000-7000-8000-00000000a002",
+      name: "Борис Ким",
+      agent: "person:boris",
+      role: "member",
+      joined_at: "2026-12-05T10:00:00Z",
+      invited_by: ME_UID,
+      removed_at: null,
+      removed_by: null,
+      tokens: 1,
+    },
+    {
+      uid: "0193b7c2-0000-7000-8000-00000000a003",
+      name: "Вера Петрова",
+      agent: "person:vera",
+      role: "reader",
+      joined_at: "2026-12-09T10:00:00Z",
+      invited_by: ME_UID,
+      removed_at: null,
+      removed_by: null,
+      tokens: 1,
+    },
+  ];
+  const tokens = [
+    {
+      id: "0193b7c2-0000-7000-8000-00000000d001",
+      person: ME_UID,
+      device: "ноутбук",
+      created_at: "2026-12-01T10:00:00Z",
+      last_used_at: "2026-12-14T08:00:00Z",
+      revoked_at: null,
+    },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000d002",
+      person: ME_UID,
+      device: "телефон",
+      created_at: "2026-12-02T10:00:00Z",
+      last_used_at: null,
+      revoked_at: null,
+    },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000d003",
+      person: "0193b7c2-0000-7000-8000-00000000a002",
+      device: "рабочий компьютер",
+      created_at: "2026-12-05T10:00:00Z",
+      last_used_at: "2026-12-13T18:00:00Z",
+      revoked_at: null,
+    },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000d004",
+      person: "0193b7c2-0000-7000-8000-00000000a003",
+      device: "браузер",
+      created_at: "2026-12-09T10:00:00Z",
+      last_used_at: "2026-12-12T11:00:00Z",
+      revoked_at: null,
+    },
+  ];
+  await page.route(
+    (u) => /\/api\/v1\/(crystals\/[^/]+\/)?team\//.test(u.pathname),
+    (route) => {
+      const u = new URL(route.request().url());
+      const what = u.pathname.split("/team/")[1];
+      const method = route.request().method();
+      if (what === "members") return json(route, { members });
+      if (what === "tokens")
+        return json(route, {
+          tokens: u.searchParams.get("all") === "true" ? tokens : tokens.filter((x) => x.person === ME_UID),
+          device_invitations: [],
+        });
+      if (what === "invitations" && method === "POST") {
+        const code = "3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e2f4a6b8c0d";
+        return json(
+          route,
+          {
+            id: "0193b7c2-0000-7000-8000-00000000e009",
+            code,
+            role: "member",
+            member: null,
+            created_at: "2026-12-14T10:00:00Z",
+            expires_at: "2026-12-21T10:00:00Z",
+            link: `${TEAM_URL}/join#${code}`,
+          },
+          201,
+        );
+      }
+      if (what === "invitations")
+        return json(route, {
+          invitations: [
+            {
+              id: "0193b7c2-0000-7000-8000-00000000e001",
+              role: "reader",
+              member: null,
+              created_by: ME_UID,
+              created_at: "2026-12-13T10:00:00Z",
+              expires_at: "2026-12-20T10:00:00Z",
+              used_at: null,
+              used_by: null,
+            },
+          ],
+        });
+      if (what === "log")
+        return json(route, {
+          entries: [
+            {
+              id: 4,
+              at: "2026-12-13T10:00:00Z",
+              action: "invite",
+              actor: ME_UID,
+              person: null,
+              address: "203.0.113.7",
+              detail: null,
+            },
+            {
+              id: 3,
+              at: "2026-12-09T10:00:00Z",
+              action: "join",
+              actor: members[2].uid,
+              person: members[2].uid,
+              address: "198.51.100.4",
+              detail: null,
+            },
+            {
+              id: 2,
+              at: "2026-12-05T10:00:00Z",
+              action: "join",
+              actor: members[1].uid,
+              person: members[1].uid,
+              address: "198.51.100.9",
+              detail: null,
+            },
+            {
+              id: 1,
+              at: "2026-12-03T22:10:00Z",
+              action: "sign_in_refused",
+              actor: null,
+              person: null,
+              address: "192.0.2.44",
+              detail: null,
+            },
+          ],
+        });
+      return route.fallback();
+    },
+  );
+}
+
+async function openStorage(page) {
+  await openSettings(page);
+  await page
+    .locator(".setview__sec")
+    .filter({ hasText: t("settings.s_storage") })
+    .first()
+    .click();
+  await page.locator(".crylist").waitFor();
+  await page.waitForTimeout(400);
+}
+
 async function openCrystalMenu(page) {
   const trigger = page.locator(".crysel__btn").first();
   await trigger.click();
@@ -1162,6 +1587,224 @@ const scenes = {
     await shot(page, "38-author-mark", {
       mark: await box(mark),
       foot: await box(page.locator(".foot .provmark--inline").first()),
+    });
+  },
+  // 40–46. командный кристалл. Служба образца — не участник команды: ответы маршрутов подключённого кристалла
+  // подменяются (форма — по контракту: CrystalRemote, RemotePreview, CrystalSyncPlan, SyncRecordState,
+  // PublishPreview, ReviewItemView, Team*)
+  async "40-team-connect"(page) {
+    await fakeTeam(page, { states: [] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    await shot(page, "40-team-entry");
+    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    await shot(page, "40-team-connect-empty");
+    await dialog.getByLabel(t("team.address")).fill("http://team.example.org");
+    await dialog.getByLabel(t("team.code")).fill("m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
+    await dialog.getByRole("button", { name: t("team.check") }).click();
+    await dialog.getByRole("alert").waitFor();
+    await shot(page, "40-team-connect-not-https", { alert: await dialog.getByRole("alert").textContent() });
+    await dialog.getByLabel(t("team.address")).fill("https://team.example.org");
+    await dialog.getByRole("button", { name: t("team.check") }).click();
+    await dialog.getByLabel(t("team.label")).waitFor();
+    await shot(page, "40-team-connect-seen");
+    await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
+    await dialog.locator(".teamdlg__progress").waitFor();
+    await shot(page, "40-team-connect-receiving");
+    await page.waitForTimeout(5000);
+    await shot(page, "40-team-connect-received");
+  },
+  async "41-team-states"(page) {
+    await fakeTeam(page, { states: STATES });
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.locator("[data-team-crystal]").first().waitFor();
+    await shot(page, "41-team-list", {
+      rows: await page.locator("[data-team-crystal]").count(),
+      states: await page
+        .locator(".teamstate")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
+    });
+    await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
+    await page.locator(".icontip").waitFor();
+    await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
+    await page
+      .locator("[data-team-crystal]")
+      .first()
+      .getByRole("button", { name: /Действия с кристаллом/ })
+      .click();
+    await page.getByRole("menuitem").first().waitFor();
+    await shot(page, "41-team-menu");
+  },
+  async "42-team-leave"(page) {
+    await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
+    await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
+    await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
+    await shot(page, "42-team-off-confirm");
+    await page.getByRole("button", { name: t("team.cancel") }).click();
+    await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
+    await page.getByRole("menuitem", { name: t("team.disconnect") }).click();
+    await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
+    await shot(page, "42-team-disconnect-confirm");
+  },
+  async "43-team-records"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const other = await find("Погрешность влажности В-2");
+    for (const [state, extra] of [
+      ["rejected", {}],
+      ["unsent", {}],
+      ["diverged", {}],
+      ["lost", {}],
+      ["offline", { link: "offline" }],
+    ]) {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      const rec = state === "offline" ? [] : [{ ref, state }];
+      await fakeTeam(page, {
+        states: [{ state: extra.link ?? "in_sync" }],
+        records: rec,
+        teamRefs: [ref, other],
+      });
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+      await page.locator(".recsync").waitFor();
+      await shot(page, `43-team-record-${state}`);
+    }
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await fakeTeam(page, {
+      states: [{ state: "in_sync" }],
+      records: [
+        { ref, state: "rejected" },
+        { ref: other, state: "unsent" },
+      ],
+      teamRefs: [ref, other],
+    });
+    await open(page, "/ui/records");
+    await page.locator(".recmark").first().waitFor();
+    await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
+  },
+  async "44-team-publish"(page) {
+    const ref = await find("Погрешность влажности В-2");
+    await fakeTeam(page, { states: [{ state: "in_sync" }], publish: true });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.locator(".teampub__chain").waitFor();
+    await shot(page, "44-team-publish-chain");
+    await dialog.getByRole("radio", { name: t("team.publish.hand") }).click({ force: true });
+    await dialog.locator(".teampub__pick").first().click();
+    await page.waitForTimeout(600);
+    await shot(page, "44-team-publish-hand");
+    await dialog.getByRole("radio", { name: new RegExp(t("team.publish.chain")) }).click({ force: true });
+    await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
+    await dialog.locator(".teamdlg__confirm").waitFor();
+    await shot(page, "44-team-publish-confirm");
+  },
+  async "45-team-divergence"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, {
+      states: [{ state: "in_sync" }],
+      records: [{ ref, state: "diverged", item: DIVERGE_ITEM }],
+      teamRefs: [ref],
+      diverge: ref,
+    });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("team.record.compare") }).click();
+    await page.locator(".diverge__sides").waitFor();
+    await shot(page, "45-team-divergence");
+    await page.getByRole("button", { name: t("team.divergence.merge") }).click();
+    await page.locator(".diverge__merged").waitFor();
+    await shot(page, "45-team-divergence-merge");
+  },
+  async "46-team-section"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    await page.locator(".teamsec").getByText(t("team.section.log")).waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "46-team-section");
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: t("team.section.invite"), exact: true })
+      .click();
+    await page.locator(".teammade").first().waitFor();
+    await shot(page, "46-team-invite-made");
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: t("team.section.remove") })
+      .first()
+      .click();
+    await page.getByRole("alertdialog").waitFor();
+    await shot(page, "46-team-remove-confirm");
+  },
+  async "47-team-member"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    await page.locator(".teamsec").getByText(t("team.section.my_devices")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "47-team-member-devices");
+  },
+  // 48. страница самого сервера команды: вход по токену, Катализа и диктовки нет, в настройках — «Команда»
+  async "48-team-server"(page) {
+    await fakeTeam(page, { states: [] });
+    await page.route(
+      (u) => u.pathname === "/api/v1/session",
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const off = [
+          "catalyst",
+          "maintenance",
+          "drafts",
+          "speech",
+          "link_review",
+          "link_withdraw",
+          "split",
+          "molecules",
+          "kind_override",
+          "enrichment",
+          "remotes",
+          "sync",
+          "publish",
+        ];
+        return route.fulfill({
+          response,
+          json: {
+            ...body,
+            owner: false,
+            local: false,
+            role: "admin",
+            off,
+            person: { uid: ME_UID, name: "Анна Смирнова" },
+          },
+        });
+      },
+    );
+    await open(page, "/ui/");
+    await shot(page, "48-team-server-home");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("team.section.title") })
+      .first()
+      .click();
+    await page.locator(".teamsec").getByText(t("team.section.log")).waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "48-team-server-settings", {
+      sections: await page.locator(".setview__sec").allTextContents(),
     });
   },
 };
