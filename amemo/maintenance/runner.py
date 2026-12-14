@@ -239,7 +239,7 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             state, reason = "skipped", role.problem
         else:
             skill = "amemo-link" if role.role == "linker" else "amemo-link-review"
-            if runs.state(conn).get("allow_clarity"):
+            if role.role != "verifier" and runs.state(conn).get("allow_clarity"):
                 if role.role == "linker":
                     prompt += (" Wording edits are enabled by the owner. When a typo, duplicated word or unclear "
                                "phrase warrants it, use amemo_enrich_propose op clarify with atom, revision, lang, "
@@ -249,7 +249,9 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                     prompt += (" For a clarify proposal, compare the pinned original with the replacement. Accept only "
                                "a minimal wording correction preserving the author's voice, facts and uncertainty.")
             from ..agents import lessons
-            prompt = skill_prompt(skill, prompt + lessons.prompt(conn))
+            # стадия проверки — без навыка: её инструкция целиком в задаче (maintenance.verify.STAGE)
+            prompt = (prompt + lessons.prompt(conn) if role.role == "verifier"
+                      else skill_prompt(skill, prompt + lessons.prompt(conn)))
             secret = runs.issue_credential(conn, run)
             with tempfile.TemporaryDirectory(prefix="amemo-run-") as d:
                 cwd = Path(d)
@@ -280,7 +282,11 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
         if evidence is not None:
             runs.record_evidence(conn, run, evidence)
         state, reason = runs.finish(conn, run, state=state, reason=reason)
-        _seal(conn, store, run)
+        if role.role == "verifier":
+            from . import verify
+            verify.seal(conn, run)                  # вердикты — только после конца запуска; не done — всё void
+        else:
+            _seal(conn, store, run)
     row = runs.get(conn, run)
     return {"run": str(run), "state": state, "reason": reason, "model_source": row["model_source"],
             "observed_model": row["observed_model"]}
@@ -318,6 +324,38 @@ def keeper_memory(conn, st) -> str:
         return out + (" You may save a short note of your own with amemo_keeper_note. It never changes the owner's "
                       "notes. " + note_rules.RULES)
     return out + " The owner turned off your own notes: do not call amemo_keeper_note."
+
+
+def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder) -> dict:
+    """Стадия проверки (maintenance.verify): Каталист на модели связывателя разбирает очередь порциями по
+    verify.CHUNK, самые старые пункты первыми, пока не исчерпан бюджет владельца (verify_budget), не кончилась работа,
+    порция не закончилась неудачей или не разобрала ни одного пункта. Выключено владельцем — ничего не запускается."""
+    from . import verify
+
+    if not st.get("catalyst_verifies", True):
+        return {"state": "skipped", "reason": "verification_off", "runs": [], "handled": 0}
+    if linker.problem:
+        return {"state": "skipped", "reason": linker.problem, "runs": [], "handled": 0}
+    role = Role("verifier", linker.client, linker.model, "keeper", None, linker.effort)
+    remaining, handled, done = int(st.get("verify_budget") or 0), 0, []
+    while remaining > 0:
+        semantic, other = verify.split(min(remaining, verify.CHUNK), *verify.open_counts(conn))
+        if semantic + other == 0:
+            break
+        runs.renew(conn, holder=holder)
+        res = _one(conn, role=role, prompt=verify.prompt(semantic, other), interval_end=None,
+                   flags=[*flags, f"semantic:{semantic}", f"other:{other}"], spawn=spawn, executors=executors,
+                   store=None, env=env, amemo=amemo)
+        seen = runs.get(conn, res["run"])["scan_seen"] or 0
+        done.append(res)
+        handled += seen
+        remaining -= semantic + other
+        if res["state"] != "done" or seen == 0:
+            break
+    if not done:
+        return {"state": "skipped", "reason": "nothing_to_verify", "runs": [], "handled": 0}
+    last = done[-1]
+    return {"state": last["state"], "reason": last["reason"], "runs": done, "handled": handled}
 
 
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
@@ -358,7 +396,7 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.
         unsealed = conn.execute(
-            "SELECT r.id FROM maintenance_run r WHERE r.state <> 'running' "
+            "SELECT r.id FROM maintenance_run r WHERE r.state <> 'running' AND r.role IN ('linker', 'reviewer') "
             "AND NOT EXISTS (SELECT 1 FROM link_run s WHERE s.run_id = r.id) ORDER BY r.finished_at, r.id"
         ).fetchall()
         for (run_id,) in unsealed:
@@ -374,6 +412,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])
             out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
+            out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn,
+                                            executors=executors, env=env, amemo=list(amemo), holder=holder)
             return _finish(conn, out, started_at=end)
         if strict and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")
@@ -392,4 +432,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
                 out["reasons"].append("model_unattested")
         if out["reviewer"]["state"] != "done":
             store.mark_waiting(conn, reason="reviewer_unavailable")
+        out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
+                                        env=env, amemo=list(amemo), holder=holder)
+        if out["verifier"].get("reason") and out["verifier"]["state"] not in ("done", "skipped"):
+            out["reasons"].append(out["verifier"]["reason"])
         return _finish(conn, out, started_at=end)

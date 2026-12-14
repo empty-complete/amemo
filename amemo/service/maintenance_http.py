@@ -18,7 +18,8 @@ from .. import api
 from . import problems
 
 API = "/api/v1"
-KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer"}
+KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer",
+        "catalyst_verifies", "verify_budget"}
 SYNTHETIC_ENV = "AMEMO_MAINTENANCE_SYNTHETIC"     # UI tests: a fake status in memory; no database writes, no agents
 
 
@@ -37,9 +38,13 @@ def _synthetic(app) -> dict | None:
 def _synthetic_apply(fake: dict, body: dict) -> dict:
     from ..maintenance import runner
 
-    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"):
+    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "catalyst_verifies"):
         if key in body:
             fake[key] = body[key]
+    if "verify_budget" in body:
+        fake["verification"]["budget"] = body["verify_budget"]
+    if "catalyst_verifies" in body:
+        fake["verification"]["enabled"] = body["catalyst_verifies"]
     if "independent_review" in body:              # the keeper reviews its own proposals unless the option is on
         keeper = fake["executors"]["linker"]
         fake["executors"]["reviewer"] = (
@@ -117,6 +122,10 @@ def _apply(app, body: dict) -> dict:
             runs.set_flags(conn, independent_review=body["independent_review"])
         if "keeper_writes" in body:
             runs.set_flags(conn, keeper_writes=body["keeper_writes"])
+        if "catalyst_verifies" in body:
+            runs.set_flags(conn, catalyst_verifies=body["catalyst_verifies"])
+        if "verify_budget" in body:
+            runs.set_verify_budget(conn, body["verify_budget"])
         if "paused" in body:
             runs.set_flags(conn, paused=body["paused"])
         for role in ("linker", "reviewer"):
@@ -140,13 +149,16 @@ async def put_maintenance(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the body is not JSON") from None
     if not isinstance(body, dict) or not body or set(body) - KEYS:
         raise problems.Problem(400, "bad_request", f"body: one or more of {', '.join(sorted(KEYS))}")
-    if ({"allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer"} & body.keys()
-            and request.state.agent != request.app.state.settings.agent):
+    if ({"allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer", "catalyst_verifies",
+         "verify_budget"} & body.keys() and request.state.agent != request.app.state.settings.agent):
         raise api.Forbidden("only the crystal owner changes agent connections, checking by another model, the "
-                            "wording-edit permission or Catalyst's own notes")
-    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"):
+                            "wording-edit permission, Catalyst's own notes or Catalyst's verification")
+    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "catalyst_verifies"):
         if key in body and not isinstance(body[key], bool):
             raise problems.Problem(400, "bad_request", f"{key}: true or false")
+    if "verify_budget" in body and (isinstance(body["verify_budget"], bool) or not isinstance(body["verify_budget"], int)
+                                    or not 1 <= body["verify_budget"] <= 500):
+        raise problems.Problem(400, "bad_request", "verify_budget: an integer from 1 to 500")
     for role in ("linker", "reviewer"):
         if role in body:
             body[role] = _spec(body[role])

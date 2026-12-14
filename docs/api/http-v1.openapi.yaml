@@ -1499,6 +1499,8 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
+                verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -3513,7 +3515,7 @@ components:
       required: [id, role, client, requested_model, observed_model, model_source, evidence_sha256, state, reason, label, started_at, finished_at]
       properties:
         id: { type: string, format: uuid }
-        role: { type: string, enum: [linker, reviewer] }
+        role: { type: string, enum: [linker, reviewer, verifier], description: "verifier — Catalyst working through the review queue" }
         client: { type: string }
         requested_model: { type: [string, "null"] }
         observed_model: { type: [string, "null"], description: "The exact model the client reported at completion" }
@@ -3525,6 +3527,7 @@ components:
         label: { type: string, description: "English operation label" }
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
+        seen: { type: integer, description: "Linker: changed records read; verifier: review items answered" }
     ChatSlot: { type: string, enum: [linker, reviewer] }
     AgentProvider:
       type: object
@@ -3706,6 +3709,18 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
+        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default" }
+        verification:
+          type: object
+          description: "The review stage of the pass: open work and how many items the last pass answered"
+          required: [enabled, budget, open_semantic, open_other, last_handled, last_runs]
+          properties:
+            enabled: { type: boolean }
+            budget: { type: integer, description: "Items per pass, 1-500; 100 by default" }
+            open_semantic: { type: integer, description: "Open semantic items Catalyst may check (not its own records)" }
+            open_other: { type: integer, description: "Open items for a person without Catalyst's recommendation yet" }
+            last_handled: { type: integer }
+            last_runs: { type: integer }
     UpdateStatus:
       type: object
       required: [current, latest, channel, install, auto, state, checked_at, message]

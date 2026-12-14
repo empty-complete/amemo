@@ -3334,8 +3334,11 @@ export interface components {
         MaintenanceRun: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            role: "linker" | "reviewer";
+            /**
+             * @description verifier — Catalyst working through the review queue
+             * @enum {string}
+             */
+            role: "linker" | "reviewer" | "verifier";
             client: string;
             requested_model: string | null;
             /** @description The exact model the client reported at completion */
@@ -3354,6 +3357,8 @@ export interface components {
             started_at: string;
             /** Format: date-time */
             finished_at: string | null;
+            /** @description Linker: changed records read; verifier: review items answered */
+            seen?: number;
         };
         /** @enum {string} */
         ChatSlot: "linker" | "reviewer";
@@ -3540,6 +3545,23 @@ export interface components {
                 error: string | null;
             };
             runs: components["schemas"]["MaintenanceRun"][];
+            /**
+             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default
+             * @default true
+             */
+            catalyst_verifies: boolean;
+            /** @description The review stage of the pass: open work and how many items the last pass answered */
+            verification?: {
+                enabled: boolean;
+                /** @description Items per pass, 1-500; 100 by default */
+                budget: number;
+                /** @description Open semantic items Catalyst may check (not its own records) */
+                open_semantic: number;
+                /** @description Open items for a person without Catalyst's recommendation yet */
+                open_other: number;
+                last_handled: number;
+                last_runs: number;
+            };
         };
         UpdateStatus: {
             /** @description Текущая версия amemo */
@@ -6572,6 +6594,10 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
+                    /** @description «Каталист проверяет записи». On initially. Owner only. */
+                    catalyst_verifies?: boolean;
+                    /** @description Review items per pass. Owner only. */
+                    verify_budget?: number;
                 };
             };
         };
