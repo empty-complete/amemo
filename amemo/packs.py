@@ -58,6 +58,9 @@ from .model_v1 import Concept, Template
 
 SCHEMA_FILE = Path(__file__).with_name("schema") / "amemo_v1.yaml"
 CORE_PACK = Path(__file__).with_name("packs") / "core"
+# виды командного кристалла (отклонение) — поставляются рядом с ядром (спецификация 2026-12-14-amemo-team-work-design)
+TEAM_PACK = Path(__file__).with_name("packs") / "team"
+SHIPPED = ("core", "team")
 
 # закрытые служебные перечисления схемы → схемы понятий в базе
 SERVICE = {
@@ -529,10 +532,11 @@ def manifest_name(path: Path) -> str | None:
 
 
 def discover() -> list[Path]:
-    """Ядро, каталоги из AMEMO_PACKS и поставленные импортом пакеты (installed_root), кроме тех, чьё имя уже
-    задали AMEMO_PACKS: явная настройка главнее."""
+    """Ядро, пакет team, каталоги из AMEMO_PACKS и поставленные импортом пакеты (installed_root), кроме тех, чьё имя
+    уже задали AMEMO_PACKS: явная настройка главнее (и пакета team тоже)."""
     extra = [Path(p) for p in os.environ.get("AMEMO_PACKS", "").split(os.pathsep) if p]
-    taken = {"core", *(n for n in (manifest_name(p) for p in extra) if n)}
+    named = {n for n in (manifest_name(p) for p in extra) if n}
+    taken = {*SHIPPED, *named}
     root = installed_root()
     installed = []
     if root.is_dir():
@@ -540,7 +544,7 @@ def discover() -> list[Path]:
             name = manifest_name(d) if d.is_dir() and not d.name.startswith(".") else None
             if name and name == d.name and name not in taken:
                 installed.append(d)
-    return [CORE_PACK, *extra, *installed]
+    return [CORE_PACK, *([] if "team" in named else [TEAM_PACK]), *extra, *installed]
 
 
 def load_packs(paths: list[Path] | None = None) -> list[Pack]:

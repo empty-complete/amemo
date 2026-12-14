@@ -1,0 +1,27 @@
+code: deviation
+version: 1.0.0
+target: atom
+applies_to: deviation
+description:
+  ru: >-
+    Отклонение от проекта: все три части обязательны — «было» (связь supersedes к записи или документу), «не прошло»
+    (body: что случилось и почему), «решили» (description: что сделано) — и «к чему относится» (about). Отклонение
+    всегда решает человек: принятое выводит исходную запись из оборота (superseded).
+extends: [has_label]
+high_risk: [always]
+fields:
+  - path: body
+    required: true
+    severity: violation
+    message: {ru: "«Не прошло»: в body нет того, что случилось и почему.", en: "What did not work and why: body is empty."}
+  - path: description
+    required: true
+    severity: violation
+    message: {ru: "«Решили»: в description нет того, что сделано.", en: "What was decided and done: description is empty."}
+  - path: about
+    required: true
+    severity: violation
+    message: {ru: "Не указано, к чему относится отклонение (about).", en: "What the deviation concerns: about is empty."}
+links:
+  required:
+    - {rel: supersedes, severity: violation}
