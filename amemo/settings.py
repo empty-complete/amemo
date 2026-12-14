@@ -2,7 +2,8 @@
 
 Порядок источников: явный аргумент → окружение (AMEMO_…) → amemo.toml ($AMEMO_CONFIG, затем ~/.config/amemo/amemo.toml).
 Ключи amemo.toml — имена полей Settings (dsn, data, docs, state, backups, host, port, agent, model_agent, ui_origins,
-allowed_hosts, tokens, query_log, state_quota, ocr, ocr_data, ocr_languages, lang, auto_update, pg_bin, pg_data);
+allowed_hosts, tokens, query_log, state_quota, ocr, ocr_data, ocr_languages, lang, auto_update, pg_bin, pg_data,
+public_url, trusted_proxies);
 неизвестный ключ — ошибка, а не тихий пропуск опечатки. Относительный путь в amemo.toml считается
 от папки файла, в окружении и аргументе — от текущей папки; «~» раскрывается везде.
 
@@ -23,6 +24,11 @@ TESSDATA_PREFIX и системный tesseract; языки — ocr_languages (�
 в файле не хранится: служба сравнивает sha256 предъявленного токена с записанными. Файл принадлежит пользователю
 службы (или root); права и владелец проверяются по уже открытому файлу (fstat), а не по имени: между проверкой
 и чтением файл не подменить.
+
+Сервер команды (amemo/team.py, спецификация 2026-12-13-amemo-team-crystal-service-design): public_url — внешний адрес
+службы (https://team.example.org, без пути); по нему служба проверяет Host и Origin, а в режиме команды на адресе
+не loopback без https в public_url не запускается. trusted_proxies — адреса или сети обратного прокси: только от
+них служба берёт адрес клиента из X-Forwarded-For.
 """
 from __future__ import annotations
 
@@ -73,6 +79,7 @@ ENV = {
     "ocr": "AMEMO_OCR", "ocr_data": "AMEMO_OCR_DATA", "ocr_languages": "AMEMO_OCR_LANGUAGES",
     "lang": "AMEMO_LANG", "auto_update": "AMEMO_AUTO_UPDATE",
     "pg_bin": "AMEMO_PG_BIN", "pg_data": "AMEMO_PG_DATA",
+    "public_url": "AMEMO_PUBLIC_URL", "trusted_proxies": "AMEMO_TRUSTED_PROXIES",
 }
 BOOLEAN = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
 
@@ -105,6 +112,8 @@ class Settings:
     auto_update: bool = True        # ставить новые версии самой (amemo/updates.py); false — только сообщать
     pg_bin: Path | None = None      # программы PostgreSQL: свой кластер (amemo setup, amemo pg) и клиент бэкапа
     pg_data: Path | None = None     # каталог своего кластера PostgreSQL (amemo setup); None — база чужая
+    public_url: str | None = None   # внешний адрес службы (сервер команды): https://host[:port], без «/» в конце
+    trusted_proxies: tuple[str, ...] = ()   # адреса и сети обратного прокси (X-Forwarded-For — только от них)
 
 
 @dataclass(frozen=True)
@@ -173,6 +182,8 @@ def load(env: Mapping[str, str] | None = None, **explicit) -> Settings:
         auto_update=_bool(raw.get("auto_update"), default=True),
         pg_bin=path("pg_bin"),
         pg_data=path("pg_data"),
+        public_url=_public_url(raw.get("public_url")),
+        trusted_proxies=_proxies(raw.get("trusted_proxies")),
     )
 
 
@@ -392,6 +403,35 @@ def _allowed_hosts(entry) -> tuple[str, ...]:
                                 f"by name, any port (for example amemo)")
         hosts.append(host)
     return tuple(dict.fromkeys(hosts))
+
+
+def _public_url(entry) -> str | None:
+    if entry is None:
+        return None
+    value, where, _ = entry
+    url = value.strip().rstrip("/") if isinstance(value, str) else ""
+    parts = urlsplit(url.lower())
+    if parts.scheme not in ("http", "https") or not parts.hostname or parts.path or parts.query or parts.fragment \
+            or parts.username or parts.password or host_value(parts.hostname) is None:
+        raise SettingsError(f"{where}: the external address {value!r} — https://host or https://host:port is "
+                            f"required, without a path")
+    return url.lower()
+
+
+def _proxies(entry) -> tuple[str, ...]:
+    if entry is None:
+        return ()
+    value, where, _ = entry
+    out = []
+    for item in (item.strip() for item in _list(value, where, "proxy addresses")):
+        if not item:
+            continue
+        try:
+            out.append(str(ipaddress.ip_network(item, strict=False)))
+        except ValueError:
+            raise SettingsError(f"{where}: {item!r} — an IP address or a network (172.30.0.2, 10.0.0.0/24) is "
+                                f"required") from None
+    return tuple(dict.fromkeys(out))
 
 
 def _lang(entry) -> str | None:
