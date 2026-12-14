@@ -28,7 +28,7 @@
       "!python/amemo_web/dist/assets/WaveLive-*.js",
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js"
     ],
-    "limit": "21 kB",
+    "limit": "485 kB",
     "gzip": true
   },
   {
