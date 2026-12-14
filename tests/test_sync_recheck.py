@@ -639,3 +639,39 @@ def test_a_based_unit_takes_only_the_next_number_and_only_from_the_current_revis
                                            "ORDER BY n", (record_id,))]
     assert labels == ["n1", "другая правка"]                            # ничего не переписано
     assert based(3, 2)["units"][0]["state"] == "accepted"               # следующий номер от текущей
+
+
+# --- M2 (остаток): сервер ушёл вперёд — столкновение заканчивается расхождением, которое решает человек ---
+
+def _lost_revision(member, record_id, label, agent=None):
+    """Ревизия, которую сервер знал до восстановления и потерял: в копии она есть, у сервера — нет."""
+    from amemo import records
+    with sync.applying(member.conn):
+        lost = records.commit(member.conn, [records.Item("atom", doc(label), record_id, checkpoint=True)],
+                              agent=agent or member.agent).revisions[0].revision_id
+        member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                            "FROM remote", (lost,))
+    return lost
+
+
+def test_a_lost_revision_after_the_server_moved_on_ends_as_a_divergence(two):
+    a, b, server = two["a"], two["b"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    lost = _lost_revision(a, record_id, "Текст, потерянный сервером")
+    b.write(records=[(record_id, 1, doc("Правка после восстановления"))])   # сервер ушёл вперёд: его n=2
+    a.exchange()
+    assert sync.get(a.conn, "team").state == "partial"                     # столкновение номера 2 видно
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    texts = {label: state for label, state in server.execute(
+        "SELECT payload->'label'->>'ru', review_state FROM atom_revision WHERE atom_id = %s", (record_id,))}
+    assert texts["Текст, потерянный сервером"] == "pending"                # расхождение — решает человек
+    assert texts["Правка после восстановления"] == "none"
+    assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone() is None
+    held = a.conn.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s AND payload->'label'->>'ru' = %s",
+                          (record_id, "Текст, потерянный сервером")).fetchone()[0]
+    assert held == 1                                                      # текст в копии — ревизией сервера
+    summary = sync.summary(a.conn, a.crystal)
+    assert summary["parked"] == 0 and summary["lost"] == 0 and summary["diverged"] == 1
+    assert sync.get(a.conn, "team").state == "in_sync"

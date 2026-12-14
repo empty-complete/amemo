@@ -723,7 +723,7 @@ def _park(conn, remote: Remote, d: dict, reason: str, seq: int) -> None:
         (remote.id, kind, ref, seq, Jsonb(d), reason[:2000]))
 
 
-def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
+def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_parked: bool = False) -> int:
     """Применить порцию в одной транзакции вместе со сдвигом отметки. Порция целиком не та (формат, база, кристалл,
     отметка) — SyncError, ничего не применено. Документ, который нельзя применить (ссылка вне кристалла, чужой id,
     нарушение ограничений), откладывается в sync_parked — это его надёжное хранение — и обмен идёт дальше.
@@ -746,7 +746,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict) -> int:
                          "WHERE p.remote = %s AND p.kind = f.kind AND p.ref = f.ref",
                          (Jsonb([{"kind": k, "ref": r} for k, r in fresh]), remote.id))
         parked = conn.execute("SELECT id, doc, seq FROM sync_parked WHERE remote = %s ORDER BY seq, id",
-                              (remote.id,)).fetchall() if docs else []
+                              (remote.id,)).fetchall() if docs or retry_parked else []
         rank = {t: i for i, t in enumerate(ORDER)}
         seq_of = {pid: pseq for pid, _, pseq in parked}
         everything = [(doc, pid) for pid, doc, _ in parked if isinstance(doc, dict) and doc.get("type") in ORDER] + \
@@ -1309,11 +1309,50 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
                                    "payload": payload}],
                     "reason": f"sent again after the server lost revision {rev_id}"}
             forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, transport=transport)
-            conn.execute("DELETE FROM sync_known WHERE remote = %s AND kind = 'revision' AND NOT confirmed AND ref IN "
-                         "(SELECT id FROM atom_revision WHERE atom_id = %s)", (remote.id, atom_id))
+            # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
+            # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная
+            # ревизия сервера с этим номером применяется: столкновение заканчивается, текст — на сервере
+            pull(conn, name, transport)
+            _drop_if_held(conn, remote, atom_id, rev_id)
         sent.append(f"atm:{atom_id}")
     pull(conn, name, transport)
     return {"name": name, "resent": sent}
+
+
+def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:
+    """Снять местную ревизию rev_id, если сервер держит её текст (ревизия записи с тем же content_hash, другим id,
+    подтверждённая сервером), и применить отложенное заново. Текст не теряется: он на сервере и в копии — ревизией
+    сервера. Триггеры неизменяемости выключаются только на эту транзакцию, как у purge."""
+    row = conn.execute("SELECT content_hash FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()
+    if row is None or conn.execute(
+            "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s "
+            "AND r.content_hash = %s AND r.id <> %s", (atom_id, row[0], rev_id)).fetchone() is None:
+        return False
+    tables = ("atom_revision", "source", "revision_verbatim", "atom_about", "atom_derived", "review_item",
+              "verification")
+    from . import search
+    with conn.transaction():
+        for table in tables:
+            conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        conn.execute("DELETE FROM verification WHERE review_item_id IN (SELECT id FROM review_item "
+                     "WHERE atom_revision_id = %s)", (rev_id,))
+        conn.execute("DELETE FROM review_item WHERE atom_revision_id = %s", (rev_id,))
+        for table, column in (("source", "atom_revision_id"), ("revision_verbatim", "revision_id"),
+                              ("atom_about", "revision_id"), ("atom_derived", "revision_id"),
+                              ("atom_property", "revision_id"), ("embedding", "revision_id")):
+            conn.execute(f"DELETE FROM {table} WHERE {column} = %s", (rev_id,))
+        conn.execute("DELETE FROM sync_known WHERE ref = %s", (rev_id,))
+        conn.execute("DELETE FROM atom_revision WHERE id = %s", (rev_id,))
+        for table in tables:
+            conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+        with applying(conn):
+            records._refresh(conn, "atom", atom_id)
+            search.refresh_record(conn, "atom", atom_id)
+    remote = get(conn, remote.name)
+    apply_batch(conn, remote, {"format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal),
+                               "after": remote.cursor, "next": remote.cursor, "mark": None, "more": False,
+                               "documents": []}, retry_parked=True)
+    return True
 
 
 def settle(conn: psycopg.Connection, remote: Remote) -> str:
