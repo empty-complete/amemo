@@ -1,7 +1,7 @@
 """Обновление базы, которую создал выпущенный amemo, нынешним кодом (задание upgrade в .github/workflows/ci.yml).
 
-  python tools/upgrade_check.py releases           — выпуски, базы которых могут быть у пользователей: метки v*, начиная
-                                                     с FIRST, старше версии этого кода (новую метку ещё нет на PyPI)
+  python tools/upgrade_check.py releases VERSION   — выпуски, базы которых могут быть у пользователей: метки v* от FIRST
+                                                     до VERSION, кроме метки на HEAD (её колеса ещё нет на PyPI)
   python -I upgrade_check.py create DSN            — интерпретатором выпуска: db.prepare и одна запись (atom вида note)
   python -I upgrade_check.py upgrade DSN           — интерпретатором этого кода: db.prepare и проверка состояния
 
@@ -19,16 +19,21 @@ LABEL = "Запись выпуска, переживающая обновлен�
 
 
 def releases(current: str) -> list[str]:
+    """Метки v* от FIRST до версии этого кода включительно, кроме метки на самом HEAD: её прогон — выпуск этой версии,
+    колеса на PyPI ещё нет, а база той же версии — это тот же код."""
     from packaging.version import InvalidVersion, Version
 
+    def git(*args) -> str:
+        return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+
+    head = git("rev-parse", "HEAD").strip()
     out = []
-    for tag in subprocess.run(["git", "tag", "--list", "v*"], check=True, capture_output=True,
-                              text=True).stdout.split():
+    for tag in git("tag", "--list", "v*").split():
         try:
             version = Version(tag[1:])
         except InvalidVersion:
             continue
-        if Version(FIRST) <= version < Version(current):
+        if Version(FIRST) <= version <= Version(current) and git("rev-list", "-n", "1", tag).strip() != head:
             out.append(str(version))
     return sorted(out, key=Version)
 
