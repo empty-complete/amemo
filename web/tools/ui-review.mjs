@@ -899,7 +899,10 @@ const scenes = {
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
-    await page.locator(".migr__source").getByRole("button", { name: t("migrate.change") }).click();
+    await page
+      .locator(".migr__source")
+      .getByRole("button", { name: t("migrate.change") })
+      .click();
     await page.locator(".migr__app", { hasText: "Evernote" }).click();
     await page.locator("#migr-path").fill(join(fixtures, "evernote"));
     await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
