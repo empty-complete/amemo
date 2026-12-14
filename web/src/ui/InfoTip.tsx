@@ -30,17 +30,34 @@ export function InfoTip({
   const root = useRef<HTMLSpanElement>(null);
   const open = hover || pinned || focus;
   const bubble = useRef<HTMLSpanElement>(null);
-  const [shift, setShift] = useState(0);
-  // keep the bubble inside the window with the usual side margin
+  // keep the bubble inside the window and inside the nearest clipping box (a scrolling dialog), with a margin:
+  // narrower when the room is narrower, then moved sideways. It moves by left, not by a transform: the scrolling box
+  // counts the untransformed place, which would add a horizontal scrollbar. Set on the element, before paint.
   useLayoutEffect(() => {
-    if (!open) return setShift(0);
     const el = bubble.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
+    el.style.maxWidth = "";
+    el.style.left = "";
+    el.style.right = "";
+    if (!open) return;
     const margin = 16;
-    const right = r.right - (document.documentElement.clientWidth - margin);
-    const left = margin - r.left;
-    setShift(right > 0 ? -Math.min(right, Math.max(0, r.left - margin)) : left > 0 ? left : 0);
+    let lo = margin;
+    let hi = document.documentElement.clientWidth - margin;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (getComputedStyle(p).overflowX === "visible") continue;
+      const left = p.getBoundingClientRect().left + p.clientLeft;
+      lo = Math.max(lo, left + margin / 2);
+      hi = Math.min(hi, left + p.clientWidth - margin / 2);
+      break;
+    }
+    if (el.getBoundingClientRect().width > hi - lo) el.style.maxWidth = `${Math.max(0, hi - lo)}px`;
+    const r = el.getBoundingClientRect();
+    const shift = r.right > hi ? Math.max(lo - r.left, hi - r.right) : r.left < lo ? lo - r.left : 0;
+    const origin = root.current?.getBoundingClientRect().left;
+    if (shift && origin != null) {
+      el.style.left = `${r.left + shift - origin}px`;
+      el.style.right = "auto";
+    }
   }, [open]);
   useEffect(() => {
     if (!pinned) return;
@@ -84,13 +101,7 @@ export function InfoTip({
       >
         <Icon name="info" size={15} />
       </button>
-      <span
-        ref={bubble}
-        id={id}
-        role="tooltip"
-        className="infotip__text"
-        style={shift ? { transform: `translateX(${shift}px)` } : undefined}
-      >
+      <span ref={bubble} id={id} role="tooltip" className="infotip__text">
         {children}
       </span>
     </span>

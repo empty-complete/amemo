@@ -258,6 +258,14 @@ kbd {
   body {
     overflow: auto;
   }
+  /* here the page scrolls in body (html and body are 100% high): reserve the bar's place, as .main does on a
+     wide window, so a page that grows long keeps its width and its text does not re-wrap */
+  body {
+    scrollbar-gutter: stable;
+  }
+  body:has(.main .home) {
+    scrollbar-gutter: auto;
+  }
   .shell:has(> .keeper-status) {
     --status-height: calc(1.875rem + env(safe-area-inset-bottom, 0px));
     padding-bottom: var(--status-height);

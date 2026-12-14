@@ -1180,7 +1180,8 @@
       "installed": "Version {{v}} is installed, the service will restart when idle",
       "installed_restart": "Version {{v}} is installed, restart the service",
       "updated": "amemo was updated to {{v}}",
-      "restarting": "Restarting into {{v}}"
+      "restarting": "Restarting into {{v}}",
+      "check_failed": "Update check failed ({{v}}). The service will retry at the next scheduled check"
     }
   },
   "window": {

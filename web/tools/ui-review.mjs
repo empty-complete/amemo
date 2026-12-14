@@ -3,8 +3,9 @@
 // записи, подсказки @ # [[, панели карты, выпадающий поиск, настройки по разделам, колонка, меню в узком окне.
 // Рядом с PNG — замеры в JSON: высота поля по нажатиям, якоря панелей, сдвиги разметки, полосы прокрутки, фоны.
 // Запуск из web/: node tools/ui-review.mjs <адрес службы> <light|dark> <desktop|phone> [папка]
-// Визуальные различия не роняют прогон; падает он, только если сцена не нашла свой элемент (тогда рядом
-// failed-<сцена>.png, а остальные сцены всё равно снимаются).
+// Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
+// failed-<сцена>.png, а остальные сцены всё равно снимаются) или если ширина содержимого изменилась, когда страница
+// стала прокручиваться (layout-shift.json, failures): место под полосу прокрутки должно быть зарезервировано.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -48,6 +49,13 @@ const report = { theme, viewport: viewportName, size: device.viewport, scenes: [
 const backgrounds = [];
 const anchors = {};
 const layoutShift = [];
+// ширина, которая не должна меняться между шагами: страница стала длиннее — содержимое не сужается
+const layoutFailures = [];
+const sameWidth = (step, what, before, after) => {
+  if (before == null || after == null || Math.abs(after - before) <= 0.5) return;
+  layoutFailures.push({ step, what, before, after });
+  console.error(`сдвиг разметки: ${step}: ${what} ${before} → ${after}`);
+};
 let textareaHeights = null;
 let counter = 0;
 
@@ -251,6 +259,8 @@ async function storageShift(page) {
     sectionWidthChange: (after.sectionWidth ?? 0) - (before.sectionWidth ?? 0),
     horizontalOverflow: after.horizontalOverflow,
   });
+  sameWidth("settings-storage-details", "bodyClientWidth", before.bodyClientWidth, after.bodyClientWidth);
+  sameWidth("settings-storage-details", "sectionWidth", before.sectionWidth, after.sectionWidth);
   await shot(page, "12-settings-storage-details");
   await summary.click();
   await page.waitForTimeout(300);
@@ -327,14 +337,14 @@ const scenes = {
     samples.push({ step: 0, key: null, line: 0, ...start });
     await typeMeasured(page, field, samples, lines[0], 1);
     await page.waitForTimeout(600);
-    await shot(page, "02-capture-one-line");
+    const oneLine = await shot(page, "02-capture-one-line");
     for (let i = 1; i < lines.length; i++) await typeMeasured(page, field, samples, `\n${lines[i]}`, i + 1);
     await page.waitForTimeout(600);
     await shot(page, "02-capture-six-lines");
     // up to twelve lines the field grows; past them it scrolls inside
     for (let i = 0; i < 8; i++) await typeMeasured(page, field, samples, `\nСтрока ${i + 7}`, i + 7);
     await page.waitForTimeout(600);
-    await shot(page, "02-capture-fourteen-lines", {
+    const fourteen = await shot(page, "02-capture-fourteen-lines", {
       field: await field.evaluate((el) => ({
         height: el.getBoundingClientRect().height,
         scrollHeight: el.scrollHeight,
@@ -343,6 +353,7 @@ const scenes = {
         lineHeight: getComputedStyle(el).lineHeight,
       })),
     });
+    sameWidth("02-capture-fourteen-lines", "mainWidth", oneLine.mainWidth, fourteen.mainWidth);
     const found = jumps(samples);
     textareaHeights = {
       viewport: device.viewport,
@@ -605,6 +616,8 @@ const scenes = {
         clientWidthChange: after.clientWidth - before.clientWidth,
         horizontalOverflow: after.scrollWidth > after.clientWidth,
       });
+      sameWidth(`13-base ${label}`, "mainClientWidth", before.mainClientWidth, after.mainClientWidth);
+      sameWidth(`13-base ${label}`, "contentWidth", before.contentWidth, after.contentWidth);
       await shot(page, `13-base-${String(i + 1).padStart(2, "0")}-${useTabs ? "tab" : "details"}`, { label });
     }
   },
@@ -691,9 +704,13 @@ const scenes = {
     await tip.hover();
     await claude.locator(".infotip[data-open] .infotip__text").waitFor();
     await page.waitForTimeout(300);
+    const opened = await overflow();
     await shot(page, "17-keeper-system-info", {
       tip: await box(claude.locator(".infotip[data-open] .infotip__text")),
+      overflow: opened,
     });
+    // an open tooltip stays inside the settings body: no horizontal scrolling
+    sameWidth("17-keeper-system-info", "scrollWidth", opened.clientWidth, opened.scrollWidth);
     await page.mouse.move(0, 0);
     if (phone) {
       await claude.getByRole("button", { name: t("keeper.more") }).click();
@@ -942,9 +959,21 @@ report.shots = counter;
 write("scenes.json", report);
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
-write("layout-shift.json", { theme, viewport: viewportName, size: device.viewport, steps: layoutShift });
+write("layout-shift.json", {
+  theme,
+  viewport: viewportName,
+  size: device.viewport,
+  steps: layoutShift,
+  failures: layoutFailures,
+});
 if (textareaHeights) write("textarea-heights.json", { theme, viewport: viewportName, ...textareaHeights });
 if (report.failed.length) {
   console.error(`не вышли сцены: ${report.failed.map((f) => f.scene).join(", ")}`);
+  process.exitCode = 1;
+}
+if (layoutFailures.length) {
+  console.error(
+    `ширина содержимого изменилась: ${layoutFailures.map((f) => `${f.step} ${f.what}`).join(", ")}`,
+  );
   process.exitCode = 1;
 }
