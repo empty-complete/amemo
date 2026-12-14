@@ -651,6 +651,76 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/kinds:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [read]
+      operationId: getCrystalKinds
+      summary: "The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalKinds" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [write]
+      operationId: setCrystalKinds
+      summary: "Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed); an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [allowed]
+              properties:
+                allowed: { type: array, items: { type: string }, minItems: 1, maxItems: 200 }
+                personal: { type: array, items: { type: string }, maxItems: 200 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalKinds" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/news:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [read]
+      operationId: getCrystalNews
+      summary: "What is new in a crystal after the read mark of the person: new decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision, closed questions — made by other people and their models, never by the person or the person's models; all also lists notes and every other new record. Newest first. Reading never moves the mark. A connected team crystal — the answer of the server (the mark lives there, one for every device). Reader"
+      parameters:
+        - { name: all, in: query, required: false, schema: { type: boolean, default: false } }
+        - { name: topic, in: query, required: false, schema: { type: string, maxLength: 400 }, description: "Only events whose record matches the text (full-text search)" }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalNews" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/read:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [write]
+      operationId: markCrystalRead
+      summary: "Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected team crystal — on the server"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                up_to: { type: string, description: "cursor from GET /crystals/{id}/news" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [crystal, mark], properties: { crystal: { type: string, format: uuid }, mark: { type: [string, "null"] } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/move:
     post:
       tags: [write]
@@ -2262,6 +2332,14 @@ components:
         last: { type: integer }
         mark: { type: [string, "null"], format: uuid }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        kinds:
+          type: object
+          description: "The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it)"
+          required: [allowed, personal, changed_at]
+          properties:
+            allowed: { type: array, items: { type: string } }
+            personal: { type: array, items: { type: string } }
+            changed_at: { type: [string, "null"], format: date-time }
     SyncDocument:
       type: object
       required: [type]
@@ -2551,6 +2629,7 @@ components:
         main: { type: boolean }
         atoms: { type: integer, description: "Records in the crystal" }
         created_at: { type: string, format: date-time }
+        unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }
         remote:
           description: "A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server"
           oneOf:
@@ -2575,6 +2654,42 @@ components:
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
+
+    CrystalKinds:
+      type: object
+      required: [crystal, restricted, stored, allowed, personal, team, changed_at, defaults]
+      properties:
+        crystal: { type: string, format: uuid }
+        restricted: { type: boolean, description: "false — every kind is accepted (a personal crystal without a list)" }
+        stored: { type: boolean, description: "The list was chosen; false — the default" }
+        allowed: { type: [array, "null"], items: { type: string } }
+        personal: { type: array, items: { type: string } }
+        team: { type: boolean, description: "A team crystal: models never write personal kinds into it" }
+        changed_at: { type: [string, "null"], format: date-time }
+        defaults: { type: object, required: [allowed, personal], properties: { allowed: { type: array, items: { type: string } }, personal: { type: array, items: { type: string } } } }
+
+    CrystalNews:
+      type: object
+      required: [crystal, all, topic, unread, events, cursor, mark]
+      properties:
+        crystal: { type: string, format: uuid }
+        all: { type: boolean }
+        topic: { type: [string, "null"] }
+        unread: { type: integer, description: "Events after the mark (all of them, not only those listed)" }
+        events: { type: array, items: { $ref: "#/components/schemas/NewsEvent" } }
+        cursor: { type: string, description: "Pass it to POST /crystals/{id}/read to mark exactly this answer as read" }
+        mark: { type: [string, "null"] }
+
+    NewsEvent:
+      type: object
+      required: [event, kind, ref, label, by, at]
+      properties:
+        event: { type: string, enum: [created, superseded, divergence, question_closed] }
+        kind: { type: string }
+        ref: { type: string }
+        label: { type: [string, "null"] }
+        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] } } }
+        at: { type: string, format: date-time }
 
     CrystalList:
       type: object

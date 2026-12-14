@@ -216,6 +216,53 @@ After the server is restored from a backup or rebuilt, a member's amemo stops ex
 `other_server`) and keeps its copy untouched; connect the crystal again (`amemo remote add` with a device
 invitation).
 
+## Working as a team
+
+### Binding a repository to the crystal
+
+`amemo project bind CRYSTAL` writes `.amemo.toml` at the git root (`crystal = "<id>"`, `name = "…"`); commit it, so
+everyone who works in the repository shares the binding. The id of the team crystal is the same for every member;
+without a token it gives nothing. `amemo project show` prints the binding and the rules an agent gets.
+
+At the start of a session (with the plugin: with the first prompt) each member's own amemo reads the file — never the
+server — and tells the agent the project's rules: decisions, deviations, open questions and notes about the project go
+to the project crystal; facts about the user and anything "only for me" go to the personal crystal; a deviation is
+written when the work departs from the project records; a project record never links to a personal one; personal
+records are never published by the agent. With the plugin, `amemo_submit` without `crystal` then writes to the
+project crystal for the rest of the session; with a direct install the agent passes `crystal` itself. An explicit
+`crystal` always wins. The file is read as untrusted input: only those two keys, at most 4 KB, never through a
+symbolic link. If the crystal is not connected on this device, or the member is a reader there, the agent is told so
+in one line and records go to the personal crystal.
+
+### Kinds of records
+
+A team crystal accepts **decision**, **deviation**, **question** and **note** by default (the pack `team` ships the
+deviation; the others are core kinds). An administrator chooses other kinds among the installed ones:
+`amemo crystal kinds CRYSTAL --allow decision,deviation,question,note,project` or `PUT
+/api/v1/crystals/{id}/kinds`. The list applies to every kind, objects such as `project` or `document` too: add them
+when the team needs nodes to point at. A new record of another kind (or an edit that changes the kind) is refused by
+the check with `kind_not_allowed`; the list reaches members with synchronisation, so a member's device refuses the
+same record without a network. A model never writes a **personal kind** (`person` by default; an administrator may add
+more) into a team crystal: `personal_kind`.
+
+A **deviation** has all three parts and says what it concerns: a `supersedes` link to the record or document it
+departs from ("what it was"), `body` (what did not work and why), `description` (what was decided and done) and
+`about`. It is always reviewed by a person: when a person writes it, or confirms a deviation a model wrote, the record
+it departs from becomes `superseded` in the same step, in that person's name; the record stays, with the chain in its
+links. A model's deviation stays in review until then. A document is never superseded; the link stays.
+
+### What is new
+
+Every member has a read mark per crystal; for the team crystal it lives on the server and is the same on every
+device. `amemo news [CRYSTAL] [--topic TOPIC] [--all]`, `GET /api/v1/crystals/{id}/news`, the MCP tool `amemo_news`
+and the plugin command `/amemo:news [topic]` list what other people and their models did after the mark: new
+decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision and
+closed questions (`--all` adds notes and every other new record). Your own actions and your models' are never listed.
+Reading never moves the mark; only the person does, with `amemo news --read` or `POST /api/v1/crystals/{id}/read`
+(a model gets 403). In a bound repository the agent gets a short summary at the start of a session (at most five
+lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
+crystal; on a member's device it comes from the last exchange.
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.
@@ -282,8 +329,14 @@ These are known and accepted for now. Plan around them.
   `amemo team init` before starting the service, as in "Start", and this does not arise.
 - **Synchronisation covers the main crystal of the server only.** A crystal an administrator creates on the server
   besides it is not sent to members, and a link from a team record into such a crystal does not reach their copies.
-- **Kinds, templates and packs are not synchronised.** A record of a kind a member's amemo does not have is kept and
-  shown by its code.
+- **Kinds, templates and packs are not synchronised; only the list of allowed and personal kinds is.** A record of a
+  kind a member's amemo does not have is kept and shown by its code.
+- **The kinds are checked when a record is written through the check.** A bundle import or a migration by an
+  administrator brings records of any kind, and an edit that keeps an old kind passes after the list is narrowed.
+- **A `supersedes` link added later to an accepted deviation supersedes nothing**: only the moment a person accepts
+  the deviation does. Supersede the record by hand (its status) or write a new deviation.
+- **News of a status change at the very moment of the read mark may be listed twice**, never missed. A member who
+  never marked anything sees the whole history of the crystal as new.
 - **Records written without a network go to the server with their current revision only.** Earlier local revisions
   of such a record stay in the history on the author's device. The author's device keeps its own time and batch of
   the revisions it sent; other members see the server's.

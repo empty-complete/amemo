@@ -498,6 +498,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state) */
+        get: operations["getCrystalKinds"];
+        /** Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed); an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server */
+        put: operations["setCrystalKinds"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/news": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** What is new in a crystal after the read mark of the person: new decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision, closed questions — made by other people and their models, never by the person or the person's models; all also lists notes and every other new record. Newest first. Reading never moves the mark. A connected team crystal — the answer of the server (the mark lives there, one for every device). Reader */
+        get: operations["getCrystalNews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected team crystal — on the server */
+        post: operations["markCrystalRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/move": {
         parameters: {
             query?: never;
@@ -2014,6 +2072,13 @@ export interface components {
             mark: string | null;
             /** @enum {string|null} */
             role: "reader" | "member" | "admin" | null;
+            /** @description The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it) */
+            kinds?: {
+                allowed: string[];
+                personal: string[];
+                /** Format: date-time */
+                changed_at: string | null;
+            };
         };
         /** @description A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
         SyncDocument: {
@@ -2316,6 +2381,8 @@ export interface components {
             atoms: number;
             /** Format: date-time */
             created_at: string;
+            /** @description News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown */
+            unread?: number | null;
             /** @description A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server */
             remote?: null | components["schemas"]["CrystalRemote"];
         };
@@ -2351,6 +2418,51 @@ export interface components {
             lost: number;
             /** Format: date-time */
             synced_at: string | null;
+        };
+        CrystalKinds: {
+            /** Format: uuid */
+            crystal: string;
+            /** @description false — every kind is accepted (a personal crystal without a list) */
+            restricted: boolean;
+            /** @description The list was chosen; false — the default */
+            stored: boolean;
+            allowed: string[] | null;
+            personal: string[];
+            /** @description A team crystal: models never write personal kinds into it */
+            team: boolean;
+            /** Format: date-time */
+            changed_at: string | null;
+            defaults: {
+                allowed: string[];
+                personal: string[];
+            };
+        };
+        CrystalNews: {
+            /** Format: uuid */
+            crystal: string;
+            all: boolean;
+            topic: string | null;
+            /** @description Events after the mark (all of them, not only those listed) */
+            unread: number;
+            events: components["schemas"]["NewsEvent"][];
+            /** @description Pass it to POST /crystals/{id}/read to mark exactly this answer as read */
+            cursor: string;
+            mark: string | null;
+        };
+        NewsEvent: {
+            /** @enum {string} */
+            event: "created" | "superseded" | "divergence" | "question_closed";
+            kind: string;
+            ref: string;
+            label: string | null;
+            by: {
+                /** Format: uuid */
+                uid: string | null;
+                name: string | null;
+                agent: string | null;
+            };
+            /** Format: date-time */
+            at: string;
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
@@ -4935,6 +5047,129 @@ export interface operations {
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalKinds"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCrystalKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    allowed: string[];
+                    personal?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalKinds"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalNews: {
+        parameters: {
+            query?: {
+                all?: boolean;
+                /** @description Only events whose record matches the text (full-text search) */
+                topic?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalNews"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    markCrystalRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description cursor from GET /crystals/{id}/news */
+                    up_to?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        crystal: string;
+                        mark: string | null;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
