@@ -465,7 +465,7 @@ VALID = [
     _insert_source(verdict="ok", checked=True, page=3, anchor="Таблица 1"),
     _insert_source(position=1, revisions=("second",)),
     # 0036: одно содержимое и один адрес могут быть у двух объектов (личного и объекта сервера команды)
-    _insert_version("bare", "file", 1, DIGEST, 3),
+    _insert_version("bare", "file", 2, DIGEST, 3),
     _insert_object("web", url="https://example.org/a", retrieved="2026-10-25"),
     _insert_object("message", name="Письмо"),
 ]
