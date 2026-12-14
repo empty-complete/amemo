@@ -39,7 +39,7 @@ interface ParsedLoop {
 }
 
 /** Контуры окна содержимого из пути (первый подпуть — прямоугольник окна — пропускается). */
-function parse(d: string): ParsedLoop[] {
+function parse(d: string, steps = 16): ParsedLoop[] {
   const subpaths = d.split("Z").filter((s) => s.trim());
   expect(subpaths[0]).toMatch(/^M-1 -1H[\d.]+V[\d.]+H-1$/);
   return subpaths.slice(1).map((sp) => {
@@ -59,7 +59,7 @@ function parse(d: string): ParsedLoop[] {
         const to: [number, number] = [x as number, y as number];
         const arc: Arc = { r: r as number, sweep: sweep === 1 ? 1 : 0, from: cur, to };
         loop.arcs.push(arc);
-        loop.points.push(...sampleArc(arc).slice(1));
+        loop.points.push(...sampleArc(arc, steps).slice(1));
         cur = to;
       }
     }
@@ -67,7 +67,7 @@ function parse(d: string): ParsedLoop[] {
   });
 }
 
-function sampleArc({ r, sweep, from, to }: Arc, steps = 32): [number, number][] {
+function sampleArc({ r, sweep, from, to }: Arc, steps: number): [number, number][] {
   const [x0, y0] = from;
   const [x1, y1] = to;
   const mx = (x0 + x1) / 2;

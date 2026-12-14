@@ -57,6 +57,13 @@ export function ShellPanel({
   // содержимое живёт, пока панель открыта или ещё закрывается
   const [mounted, setMounted] = useState(shown);
   if (shown && !mounted) setMounted(true);
+  // откуда открыли: запоминается при переходе в «открыта» ещё до отрисовки, пока фокус на открывателе
+  const wasOpen = useRef(false);
+  if (open && !wasOpen.current && progress == null) {
+    const active = typeof document === "undefined" ? null : document.activeElement;
+    opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }
+  wasOpen.current = open;
 
   const spec: PanelSpec = {
     edge,
@@ -106,15 +113,14 @@ export function ShellPanel({
   // фокус: запомнить, откуда открыли, и уйти в панель; при закрытии вернуть
   useLayoutEffect(() => {
     if (!open || progress != null) return;
-    const active = document.activeElement;
-    opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
     const node = el.current;
     if (!node) return;
     const target = node.querySelector<HTMLElement>(FOCUSABLE) ?? node;
     target.focus({ preventScroll: true });
     return () => {
       const back = opener.current;
-      const inside = node.contains(document.activeElement) || document.activeElement === document.body;
+      const active = document.activeElement;
+      const inside = !active || active === document.body || node.contains(active);
       if (back?.isConnected && inside) back.focus({ preventScroll: true });
     };
   }, [open, progress]);

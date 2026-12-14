@@ -81,9 +81,9 @@ test("a panel is a named region: opening moves focus in, Esc closes it and focus
   expect(bodyOf(region).style.opacity).toBe("1");
 
   await user.keyboard("{Escape}");
-  expect(screen.getByRole("button", { name: "Открыть" })).toHaveFocus();
   // пока закрывается — на месте, но недоступна
   expect(region).toHaveAttribute("inert");
+  expect(screen.getByRole("button", { name: "Открыть" })).toHaveFocus();
   act(() => {
     while (pending()) advance(16);
   });
