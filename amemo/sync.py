@@ -1558,7 +1558,7 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                               ("atom_property", "revision_id")):
             conn.execute(f"DELETE FROM {table} WHERE {column} = ANY(%s)", (revs,))
         conn.execute("DELETE FROM edition WHERE atom_id = ANY(%s)", (team,))
-        for table in ("search_document", "search_code"):
+        for table in ("search_document", "search_code", "record_name"):
             conn.execute(f"DELETE FROM {table} WHERE record_id = ANY(%s)", (team,))
         conn.execute("DELETE FROM embedding WHERE revision_id = ANY(%s)", (revs,))
         for table in ("atom_use", "retrieval_item"):

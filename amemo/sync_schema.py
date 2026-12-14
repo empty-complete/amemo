@@ -21,6 +21,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
     "search_code": (DERIVED, None), "embedding": (DERIVED, None), "embedding_model": (LOCAL, None),
     "object_text": (DERIVED, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
+    "record_name": (DERIVED, None),
     # своё устройство
     "object_path": (LOCAL, None), "crystal": (LOCAL, None), "crystal_log": (LOCAL, None),
     "import_history": (LOCAL, None), "retrieval": (LOCAL, None), "retrieval_item": (LOCAL, None),
@@ -35,6 +36,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
     "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
+    # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
+    # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно
+    "distinct_pair": (LOCAL, None), "record_merge": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),

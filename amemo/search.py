@@ -8,6 +8,9 @@ russian, слоты en — english; запрос идёт на обеих (lang.
 en: у записи без en он тот же, что до появления слота en в индексе, и векторы не пересчитываются. Фрагмент находки
 строится из текста на языке выдачи (shown_text). PROJECTION — версия проекции: db.prepare перестраивает поиск
 базы, у которой meta.search_projection меньше (ensure_projection).
+
+Вместе с поиском строятся названия записи для поиска дубликатов (record_name, amemo/names.py: keys): кандидаты
+одного вида находятся одним запросом по индексу.
 """
 from __future__ import annotations
 
@@ -19,11 +22,12 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang as lang_, sources
+from . import authorship, lang as lang_, names, sources
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
-PROJECTION = UNICODE_CASE_PROJECTION
+RECORD_NAME_PROJECTION = 4           # с этой версии проекция пишет и названия записей (record_name, дубликаты)
+PROJECTION = RECORD_NAME_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
 Target = Literal["atom"]          # запись одна — атом; "entity" принимается как устаревшее имя (до 0.3.0)
 _UUID = re.compile(r"(?:atm:|ent:|obj:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -146,6 +150,7 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         row = conn.execute(
             "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
             (record_id,)).fetchone()
+        conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
         if row is None:
             conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
             conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = %s", (target, record_id))
@@ -177,6 +182,8 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)",
                             [(target, record_id, code) for code in text.codes])
+            cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                            [(record_id, key) for key in sorted(names.keys(payload))])
 
 
 def projection_version(conn: psycopg.Connection) -> int:
@@ -205,6 +212,7 @@ def rebuild_search(conn: psycopg.Connection) -> int:
             "SELECT atom_id FROM atom_current ORDER BY atom_id").fetchall()]
         conn.execute("DELETE FROM search_code")
         conn.execute("DELETE FROM search_document")
+        conn.execute("DELETE FROM record_name")
         for target, record_id in rows:
             refresh_record(conn, target, record_id)
         return len(rows)
