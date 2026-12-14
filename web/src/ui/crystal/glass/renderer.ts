@@ -17,7 +17,13 @@ export type GlassParams = {
   dark: boolean;
   /** Кадров в секунду, когда ничто не меняется: 60 в работе, 30 в покое, 0 — только по изменению. */
   fps: number;
+  /** Одна вспышка при входе в состояние («готово»). */
+  flash: boolean;
 };
+
+/** Вспышка: подъём и спад за FLASH_S, одна. */
+const FLASH_S = 0.7;
+const flashAt = (s: number) => (s < 0 || s > FLASH_S ? 0 : Math.sin((Math.PI * s) / FLASH_S) ** 2);
 
 export type Glass = {
   set(p: GlassParams): void;
@@ -119,7 +125,7 @@ export function acquire(
   gl.uniform1f(U.fill, FILL);
   gl.uniform1f(U.pitch, PITCH);
   gl.uniform3f(U.light, ...LIGHT);
-  gl.uniform1f(U.coreY, GIRDLE_Y + 0.08);
+  gl.uniform1f(U.coreY, GIRDLE_Y + 0.05);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0, 0, 0, 0);
   host.appendChild(canvas);
@@ -141,6 +147,7 @@ export function acquire(
   let raf = 0;
   let onScreen = true;
   let first = true;
+  let flashStart = -1;
 
   const timer = gl.getExtension("EXT_disjoint_timer_query_webgl2") as {
     TIME_ELAPSED_EXT: number;
@@ -160,7 +167,8 @@ export function acquire(
     }
     gl.uniform1f(U.yaw, yaw);
     gl.uniform2f(U.turn, cur.turnX, cur.turnY);
-    gl.uniform1f(U.glow, cur.glow);
+    const f = flashStart >= 0 ? flashAt(time - flashStart) : 0;
+    gl.uniform1f(U.glow, Math.min(1.6, cur.glow + 0.7 * f));
     gl.uniform1f(U.swirl, cur.swirl);
     gl.uniform1f(U.time, time);
     gl.uniform1f(U.dark, target.dark ? 1 : 0);
@@ -235,7 +243,8 @@ export function acquire(
     const dt = last ? Math.min((now - last) / 1000, 0.1) : 0;
     last = now;
     yaw += dt * cur.spin * Math.PI * 2;
-    const moving = approach(dt);
+    const flashing = flashStart >= 0 && now / 1000 - flashStart < FLASH_S + 0.05;
+    const moving = approach(dt) || flashing;
     const fps = moving || measure ? 60 : target.fps;
     const due = fps > 0 && now - lastDraw >= 1000 / fps - 2;
     if (moving || due || lastDraw === 0) {
@@ -270,6 +279,7 @@ export function acquire(
   let frozen = false;
   return {
     set(p) {
+      if (p.flash && !target?.flash) flashStart = performance.now() / 1000;
       target = p;
       if (!frozen) wake();
     },
@@ -285,6 +295,8 @@ export function acquire(
       first = true;
       approach(0);
       yaw = t * target.spin * Math.PI * 2;
+      // в неподвижном кадре вспышка «готово» — на подъёме, как у упрощённого вида
+      flashStart = target.flash ? t - 0.25 : -1;
       draw(t);
     },
     release() {

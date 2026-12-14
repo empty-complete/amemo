@@ -31,13 +31,14 @@ const HIGHLIGHT = pointsAttr([
 
 /** Тон грани → доля света в её цвете, %. Корона светлее павильона. */
 const facePercent = (kind: "crown" | "pavilion", tone: number) =>
-  Math.round(kind === "crown" ? 22 + tone * 50 : 8 + tone * 30);
+  Math.round(kind === "crown" ? 10 + tone * 48 : 4 + tone * 26);
 
 export function CrystalGlyph({ flat }: { flat: boolean }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const clip = `cr-clip-${id}`;
   const core = `cr-core-${id}`;
   const sweep = `cr-sweep-${id}`;
+  const hl = `cr-hl-${id}`;
   return (
     <svg className="cr__svg" viewBox="-0.5 -0.5 1 1" aria-hidden="true" focusable="false">
       <defs>
@@ -49,6 +50,10 @@ export function CrystalGlyph({ flat }: { flat: boolean }) {
           <stop offset="0.42" className="cr__core-mid" />
           <stop offset="1" className="cr__core-edge" />
         </radialGradient>
+        <linearGradient id={hl} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0.05" />
+        </linearGradient>
         <linearGradient id={sweep} x1="0" x2="1" y1="0" y2="0.18">
           <stop offset="0" stopColor="#fff" stopOpacity="0" />
           <stop offset="0.5" stopColor="#fff" stopOpacity="0.5" />
@@ -66,7 +71,7 @@ export function CrystalGlyph({ flat }: { flat: boolean }) {
         <g className="cr__core">
           {/* невидимый круг задаёт центр вращения и вспышки — ядро */}
           <circle cx={CORE[0]} cy={CORE[1]} r={0.4} fill="none" />
-          <ellipse cx={CORE[0]} cy={CORE[1]} rx={0.3} ry={0.36} fill={`url(#${core})`} />
+          <ellipse cx={CORE[0]} cy={CORE[1]} rx={0.34} ry={0.4} fill={`url(#${core})`} />
           <g className="cr__swirl">
             <circle cx={CORE[0]} cy={CORE[1]} r={0.32} fill="none" />
             <ellipse
@@ -86,7 +91,7 @@ export function CrystalGlyph({ flat }: { flat: boolean }) {
               className={`cr__face cr__face--${f.kind}`}
               points={pointsAttr(f.pts)}
               style={{
-                fill: `color-mix(in oklch, var(--cr-tone) ${facePercent(f.kind, f.tone)}%, var(--cr-glass))`,
+                fill: `color-mix(in oklab, var(--cr-face-hi) ${facePercent(f.kind, f.tone)}%, var(--cr-glass))`,
               }}
             />
           ))}
@@ -102,7 +107,7 @@ export function CrystalGlyph({ flat }: { flat: boolean }) {
         {!flat && FRONT.map((p) => <polyline key={`t${p[0]}`} points={pointsAttr([TOP, p, BOTTOM])} />)}
       </g>
       <polygon className="cr__rim" points={pointsAttr(SIL)} />
-      {!flat && <polygon className="cr__highlight" points={HIGHLIGHT} />}
+      {!flat && <polygon className="cr__highlight" points={HIGHLIGHT} fill={`url(#${hl})`} />}
     </svg>
   );
 }

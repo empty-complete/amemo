@@ -69,10 +69,19 @@ float leave(vec3 p, vec3 rd, out int i1) {
 vec3 env(vec3 d) {
   float up = d.y * 0.5 + 0.5;
   vec3 c = mix(uBg * 0.7, mix(uBg, vec3(1.0), 0.28 + 0.2 * uDark), up);
-  float box = smoothstep(0.84, 0.97, dot(d, uLight));
-  c += vec3(1.0) * box * 1.5;
+  float box = smoothstep(0.93, 0.995, dot(d, uLight));
+  c += vec3(1.0) * box * 0.9;
+  // второй софтбокс сверху-слева сзади: его ловят верхние грани короны при повороте — блик
+  float box2 = smoothstep(0.92, 0.99, dot(d, normalize(vec3(-0.6, 0.55, -0.58))));
+  c += vec3(1.0) * box2 * 0.75;
   c += uTone * smoothstep(0.62, 0.95, dot(d, normalize(vec3(0.75, 0.05, -0.65)))) * 0.55;
   return c;
+}
+
+// то же окружение без софтбоксов: сквозь стекло блики не заливают грань целиком
+vec3 envSoft(vec3 d) {
+  float up = d.y * 0.5 + 0.5;
+  return mix(uBg * 0.7, mix(uBg, vec3(1.0), 0.28 + 0.2 * uDark), up);
 }
 
 // то, что видно сквозь стекло: фон темы с лёгким градиентом (преломление настоящего фона — шаг 3)
@@ -105,9 +114,11 @@ vec4 shade(vec2 px) {
   vec3 rOut = refract(rIn, -nOut, 1.45);
   float tir = 0.0;
   if (dot(rOut, rOut) < 1e-4) { rOut = reflect(rIn, -nOut); tir = 1.0; }
-  vec3 trans = mix(backdrop(V * rOut), env(V * rOut), 0.35 + 0.4 * tir);
+  vec3 ro2 = normalize(V * rOut + vec3((V * pOut).xy * 0.8, 0.0));
+  vec3 trans = mix(backdrop(ro2), envSoft(ro2), 0.3 + 0.35 * tir);
   // поглощение стекла по длине пути
-  trans *= mix(vec3(1.0), uGlass, 1.0 - exp(-len * 2.4));
+  // стекло окрашено своим цветом; в светлой теме гуще, чтобы не растворяться в бумаге
+  trans *= mix(vec3(1.0), uGlass * mix(1.15, 1.6, uDark), 1.0 - exp(-len * mix(6.0, 2.2, uDark)));
 
   // внутренний свет: гауссиана от расстояния отрезка внутри до ядра
   vec3 c = vec3(0.0, uCoreY, 0.0);
@@ -115,25 +126,34 @@ vec4 shade(vec2 px) {
   float h = clamp(dot(c - p, seg) / max(dot(seg, seg), 1e-6), 0.0, 1.0);
   vec3 cp = p + seg * h;
   float d = length(cp - c);
-  float swirl = 1.0 + uSwirl * 0.55 * sin(3.0 * atan(cp.z, cp.x) - uTime * 2.4 + cp.y * 7.0);
-  float g = exp(-d * d / 0.022) * (0.55 + 0.6 * len) * swirl;
-  vec3 light = uTone * g * uGlow * 1.7 + mix(uTone, vec3(1.0), 0.6) * exp(-d * d / 0.004) * uGlow * 0.9;
+  float swirl = 1.0 + uSwirl * 0.35 * sin(2.0 * atan(cp.z, cp.x) - uTime * 2.4 + cp.y * 6.0);
+  float g = exp(-d * d / 0.04) * (0.5 + 0.6 * min(len, 0.7)) * swirl;
+  vec3 light = uTone * g * uGlow * 1.4 + mix(uTone, vec3(1.0), 0.3) * exp(-d * d / 0.006) * uGlow * 0.4;
+  // свет не выгорает в белое: мягкое насыщение вместо обрезки
+  light = vec3(1.0) - exp(-light * 1.2);
 
   vec3 col = trans + light;
   vec3 rv = reflect(-v, nv);
-  col = mix(col, env(rv), F);
-  // резкий блик от софтбокса
-  col += vec3(1.0) * pow(max(dot(rv, uLight), 0.0), 90.0) * 1.4;
+  // плоская грань при прямой камере отражает одно направление целиком; смещение по точке на грани
+  // даёт отражению градиент, как у близкого окружения, — блик идёт полосой, а не заливает грань
+  vec3 pv = V * p;
+  vec3 rvc = normalize(rv + vec3(pv.xy * 1.6, 0.0));
+  col = mix(col, env(rvc), F);
+  col += vec3(1.0) * pow(max(dot(rvc, uLight), 0.0), 160.0) * 0.7;
 
-  // рёбра: точка входа близка ко второй плоскости
-  float e = 1e9;
+  // рёбра: точка входа близка ко второй плоскости; ребро силуэта — если та плоскость смотрит от зрителя
+  float e = 1e9, sil = 1e9;
   for (int i = 0; i < 12; i++) {
     if (i == i0) continue;
-    e = min(e, abs(dot(uPlanes[i].xyz, p) - uPlanes[i].w));
+    float di = abs(dot(uPlanes[i].xyz, p) - uPlanes[i].w);
+    if (dot(V * uPlanes[i].xyz, v) < 0.0) sil = min(sil, di);
+    else e = min(e, di);
   }
   float pix = 1.0 / (uRes.y * uFill);
   float line = 1.0 - smoothstep(0.35 * pix, 1.6 * pix, e);
   col = mix(col, mix(uRim, vec3(1.0), 0.55 + 0.45 * uDark), line * 0.32);
+  float outline = 1.0 - smoothstep(1.0 * pix, 3.0 * pix, sil);
+  col = mix(col, uRim, outline * mix(0.85, 0.5, uDark));
   // кромка: в светлой теме темнее, чтобы кристалл не терялся на бумаге
   float rim = pow(1.0 - cosi, 2.0);
   col = mix(col, uRim, rim * (0.55 - 0.4 * uDark));

@@ -37,3 +37,15 @@
   gap: 0.45rem;
   font-size: var(--t-meta);
 }
+@media (max-width: 40rem) {
+  .crlab {
+    padding: var(--s-sm);
+  }
+  .crlab__grid td,
+  .crlab__grid th {
+    padding: 4px 6px;
+  }
+  .crlab__line {
+    display: none;
+  }
+}

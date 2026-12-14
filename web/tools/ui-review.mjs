@@ -1187,7 +1187,17 @@ const scenes = {
           .catch(() => {});
       await page.waitForTimeout(300);
       views[state] = await first.getAttribute("data-view");
-      if (state === "idle") await shot(page, "39-crystal-grid", { view: views[state] });
+      if (state === "idle") {
+        // сетка выше окна: на время снимка окно вытягивается, чтобы все восемь строк были в 100 %
+        const size = page.viewportSize();
+        await page.setViewportSize({ width: size.width, height: 2100 });
+        await page.waitForTimeout(300);
+        await page
+          .getByTestId("crystal-grid")
+          .screenshot({ path: join(out, `39-crystal-grid-${theme}-${viewportName}.png`) });
+        await page.setViewportSize(size);
+        console.log("39-crystal-grid");
+      }
       await spot.screenshot({ path: join(out, `39-crystal-spot-${state}-${theme}-${viewportName}.png`) });
       console.log(`39-crystal-spot-${state}`);
     }

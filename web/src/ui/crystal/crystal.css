@@ -12,11 +12,14 @@
      эта строка переводится на него */
   --cr-light: var(--focus);
   --cr-tone: var(--cr-light);
-  --cr-glass: oklch(40% 0.05 262);
-  --cr-rim: oklch(100% 0 0 / 0.5);
-  --cr-edge: oklch(100% 0 0 / 0.28);
-  --cr-face-a: 0.6;
-  --cr-hl: oklch(100% 0 0 / 0.7);
+  /* тело стекла несёт цвет света: синее в работе, тёплое «нужен человек», серое во сне */
+  --cr-glass: color-mix(in oklab, var(--cr-tone) 42%, oklch(36% 0.008 258));
+  --cr-face-hi: oklch(97% 0.004 250);
+  --cr-glass-a: 0.8;
+  --cr-rim: oklch(100% 0 0 / 0.55);
+  --cr-edge: oklch(100% 0 0 / 0.3);
+  --cr-face-a: 0.5;
+  --cr-hl: oklch(100% 0 0 / 0.75);
   position: relative;
   display: inline-block;
   flex: none;
@@ -29,21 +32,23 @@
 }
 [data-theme="light"] .cr {
   /* на бумажном фоне стекло темнее по краям, иначе кристалл теряется */
-  --cr-glass: oklch(36% 0.07 262);
-  --cr-rim: oklch(24% 0.05 262 / 0.8);
-  --cr-edge: oklch(100% 0 0 / 0.3);
-  --cr-face-a: 0.7;
-  --cr-hl: oklch(100% 0 0 / 0.8);
+  --cr-glass: color-mix(in oklab, var(--cr-tone) 55%, oklch(52% 0.01 258));
+  --cr-face-hi: oklch(95% 0.006 250);
+  --cr-glass-a: 0.88;
+  --cr-rim: color-mix(in oklab, var(--cr-tone) 35%, oklch(22% 0.02 260 / 0.85));
+  --cr-edge: oklch(100% 0 0 / 0.38);
+  --cr-face-a: 0.5;
+  --cr-hl: oklch(100% 0 0 / 0.85);
 }
 .cr[data-tone="warm"] {
-  --cr-tone: var(--warning);
+  /* тёплый свет: янтарь, светлее, чем текст предупреждения, — свет, а не надпись */
+  --cr-tone: color-mix(in oklab, var(--warning) 55%, oklch(82% 0.15 75));
 }
 .cr[data-tone="fault"] {
-  --cr-tone: color-mix(in oklch, var(--danger) 70%, var(--muted));
+  --cr-tone: color-mix(in oklab, var(--danger) 70%, var(--muted));
 }
 .cr[data-tone="dim"] {
   --cr-tone: var(--muted);
-  --cr-glass: color-mix(in oklch, oklch(40% 0.05 262) 35%, var(--muted));
 }
 
 .cr__halo {
@@ -52,8 +57,8 @@
   border-radius: 50%;
   background: radial-gradient(
     closest-side,
-    color-mix(in oklch, var(--cr-tone) 50%, transparent),
-    color-mix(in oklch, var(--cr-tone) 14%, transparent) 55%,
+    color-mix(in oklab, var(--cr-tone) 50%, transparent),
+    color-mix(in oklab, var(--cr-tone) 14%, transparent) 55%,
     transparent
   );
   opacity: calc(var(--cr-glow) * 0.75);
@@ -89,12 +94,13 @@
 
 .cr__glass {
   fill: var(--cr-glass);
+  fill-opacity: var(--cr-glass-a);
 }
 .cr__half--crown {
-  fill: color-mix(in oklch, var(--cr-tone) 55%, var(--cr-glass));
+  fill: color-mix(in oklab, var(--cr-tone) 55%, var(--cr-glass));
 }
 .cr__half--pavilion {
-  fill: color-mix(in oklch, var(--cr-tone) 20%, var(--cr-glass));
+  fill: color-mix(in oklab, var(--cr-tone) 20%, var(--cr-glass));
 }
 .cr__face {
   fill-opacity: var(--cr-face-a);
@@ -106,11 +112,11 @@
   transition: opacity 400ms var(--ease);
 }
 .cr__core-hot {
-  stop-color: color-mix(in oklch, var(--cr-tone) 40%, white);
+  stop-color: color-mix(in oklab, var(--cr-tone) 30%, white);
 }
 .cr__core-mid {
-  stop-color: var(--cr-tone);
-  stop-opacity: 0.7;
+  stop-color: color-mix(in oklab, var(--cr-tone) 80%, white);
+  stop-opacity: 0.75;
 }
 .cr__core-edge {
   stop-color: var(--cr-tone);
@@ -143,7 +149,7 @@
   stroke-width: 1.25;
 }
 .cr__highlight {
-  fill: var(--cr-hl);
+  opacity: 0.7;
 }
 .cr[data-tone="dim"] .cr__highlight {
   opacity: 0.4;

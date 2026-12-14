@@ -110,10 +110,10 @@ export function silhouette(yaw = 0, pitch = PITCH): [number, number][] {
 
 /** Пояс спереди: видимая ломаная по передним вершинам (слева направо). */
 export function girdleFront(yaw = 0, pitch = PITCH): [number, number][] {
+  // передние — по глубине в мире (z ≥ 0), а не в камере: наклон камеры не прячет крайние вершины пояса
   return vertices(yaw)
-    .girdle.map((p) => ({ p, z: toView(p, pitch)[2] }))
-    .filter(({ z }) => z >= -1e-6)
-    .map(({ p }) => screen(p, pitch))
+    .girdle.filter((p) => p[2] >= -1e-6)
+    .map((p) => screen(p, pitch))
     .sort((a, b) => a[0] - b[0]);
 }
 

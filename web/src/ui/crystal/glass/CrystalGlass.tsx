@@ -91,6 +91,7 @@ export default function CrystalGlass({
         rim: cssColor(root, "var(--cr-rim)", dark ? [255, 255, 255] : [40, 45, 70]),
         dark,
         fps: ACTIVE.has(state) ? 60 : state === "idle" ? 30 : 0,
+        flash: look.flash,
       });
       if (still != null) g.still(still);
     } catch (e) {
