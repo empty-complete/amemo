@@ -1,0 +1,167 @@
+"""Подключённые командные кристаллы в своём amemo (спецификация 2026-12-13-amemo-team-crystal-service-design,
+«Что получает участник»): адрес, имя, роль, токен этого устройства и состояние связи — таблица remote.
+
+add — принять приглашение сервера (POST /api/v1/join) с uid и именем человека этой базы (amemo.identity) и
+названием устройства; токен сервера сохраняется в локальной базе открытым текстом, как ключи Катализа (спорное
+решение 5), и в резервную копию не попадает (backup.NO_DATA). Код и токен уходят только по https (адрес loopback —
+исключение для проверки на своей машине); в ошибках и выводе их нет. list — записи без токенов; check — роль и
+состояние по GET /api/v1/session. remove — отозвать токен этого устройства на сервере (если сервер отвечает) и
+забыть запись.
+"""
+from __future__ import annotations
+
+import json
+import platform
+import re
+import urllib.error
+import urllib.request
+from urllib.parse import urlsplit
+
+import psycopg
+
+from . import identity, settings, team
+from .ids import uuid7
+
+TIMEOUT = 15.0
+NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
+
+
+class RemoteError(team.TeamError):
+    """Неверный адрес или имя, ответ сервера с отказом (его code и статус), нет связи; для CLI — как TeamError."""
+
+    def __init__(self, message: str, *, code: str = "bad_request", status: int = 400):
+        super().__init__(message, code=code)
+        self.status = status
+
+
+def base_url(value: str) -> str:
+    """https://host[:port] без пути; http — только для loopback."""
+    url = (value or "").strip().rstrip("/")
+    if "://" not in url:
+        url = "https://" + url
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not host or parts.path or parts.query or parts.fragment \
+            or parts.username or parts.password:
+        raise RemoteError(f"the address {value!r}: https://host or https://host:port is required")
+    from .service.server import loopback
+
+    if parts.scheme == "http" and not loopback(host):
+        raise RemoteError(f"the address {value!r}: a team server is reached only over https (an invitation code "
+                          f"and a token must not travel in plain text)")
+    return f"{parts.scheme}://{parts.netloc.lower()}"
+
+
+def _request(method: str, url: str, *, body: dict | None = None, token: str | None = None, opener=None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with (opener or urllib.request.urlopen)(request, timeout=TIMEOUT) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as e:
+        try:
+            problem = json.loads(e.read() or b"{}")
+        except ValueError:
+            problem = {}
+        raise RemoteError(f"the server answered {e.code}: {problem.get('detail') or problem.get('title') or e.reason}",
+                          code=problem.get("code") or f"http_{e.code}", status=e.code) from None
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        raise RemoteError(f"no connection to {urlsplit(url).netloc}: {reason}", code="unreachable", status=503) \
+            from None
+    return json.loads(raw) if raw else {}
+
+
+def _name(value: str | None, fallback: str) -> str:
+    name = settings.agent_name(value or fallback).strip(".-_")[:63] or "team"
+    if not NAME.fullmatch(name):
+        raise RemoteError(f"the name {value!r}: lowercase Latin letters, digits and «_.-» are required")
+    return name
+
+
+def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
+        device: str | None = None, opener=None) -> dict:
+    """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл."""
+    url = base_url(address)
+    if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
+        raise RemoteError(f"the name {name!r} is taken: amemo remote list", code="exists", status=409)
+    me = identity.show(conn, agent)
+    made = _request("POST", f"{url}/api/v1/join", opener=opener,
+                    body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
+                          "device": device or platform.node() or "amemo"})
+    crystal = made.get("crystal") or {}
+    wanted = _name(name, crystal.get("name") or urlsplit(url).hostname or "team")
+    final, n = wanted, 1
+    while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
+        n += 1
+        final = f"{wanted[:60]}-{n}"
+    member = made.get("member") or {}
+    rid = uuid7()
+    conn.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, "
+                 "checked_at, state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'connected')",
+                 (rid, final, url, made["token"], made.get("token_id"), crystal.get("id"), crystal.get("name"),
+                  member.get("role"), member.get("uid")))
+    return get(conn, final)
+
+
+COLUMNS = "name, url, crystal, crystal_name, role, member, token_id, added_at, checked_at, state"
+
+
+def _view(row) -> dict:
+    keys = COLUMNS.split(", ")
+    out = dict(zip(keys, row))
+    for key in ("crystal", "member", "token_id"):
+        out[key] = str(out[key]) if out[key] else None
+    for key in ("added_at", "checked_at"):
+        out[key] = out[key].isoformat() if out[key] else None
+    return out
+
+
+def listing(conn: psycopg.Connection) -> list[dict]:
+    return [_view(r) for r in conn.execute(f"SELECT {COLUMNS} FROM remote ORDER BY name").fetchall()]
+
+
+def get(conn: psycopg.Connection, name: str) -> dict:
+    row = conn.execute(f"SELECT {COLUMNS} FROM remote WHERE name = %s", (name,)).fetchone()
+    if row is None:
+        raise RemoteError(f"no connected crystal {name!r}: amemo remote list", code="not_found", status=404)
+    return _view(row)
+
+
+def _token(conn, name: str) -> tuple[str, str, str | None]:
+    row = conn.execute("SELECT url, token, token_id FROM remote WHERE name = %s", (name,)).fetchone()
+    if row is None:
+        raise RemoteError(f"no connected crystal {name!r}: amemo remote list", code="not_found", status=404)
+    return row[0], row[1], str(row[2]) if row[2] else None
+
+
+def check(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
+    """Роль и состояние связи по GET /api/v1/session сервера."""
+    url, token, _ = _token(conn, name)
+    try:
+        session = _request("GET", f"{url}/api/v1/session", token=token, opener=opener)
+        role, state = session.get("role"), "connected"
+    except RemoteError as e:
+        role, state = None, "unauthorized" if e.status in (401, 403) else "unreachable"
+    conn.execute("UPDATE remote SET checked_at = now(), state = %s, role = coalesce(%s, role) WHERE name = %s",
+                 (state, role, name))
+    return get(conn, name)
+
+
+def remove(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
+    """Отозвать токен этого устройства на сервере (сервер недоступен — запись всё равно забывается) и забыть."""
+    url, token, token_id = _token(conn, name)
+    revoked = False
+    if token_id:
+        try:
+            _request("DELETE", f"{url}/api/v1/team/tokens/{token_id}", token=token, opener=opener)
+            revoked = True
+        except RemoteError:
+            revoked = False
+    conn.execute("DELETE FROM remote WHERE name = %s", (name,))
+    return {"name": name, "removed": True, "token_revoked": revoked}
