@@ -350,7 +350,7 @@ FOLDER_NOT_ENOUGH = ("document", "edition")    # у документов и лю
 
 def _evidence(conn, a, b, pa: dict, pb: dict, *, folder_counts: bool = True) -> bool:
     """Общее независимое свидетельство: одна папка (не у документов и людей), общая цель «о чём», общий источник или
-    прямая связь."""
+    прямая связь same_as (E1: другие прямые связи свидетельством не считаются — см. _linked_otherwise)."""
     folders = conn.execute("SELECT folder FROM atom WHERE id = ANY(%s::uuid[])", ([str(a), str(b)],)).fetchall()
     if folder_counts and len(folders) == 2 and folders[0][0] and folders[0][0] == folders[1][0]:
         return True
@@ -359,8 +359,18 @@ def _evidence(conn, a, b, pa: dict, pb: dict, *, folder_counts: bool = True) -> 
     objs = lambda p: {s.get("object") for s in p.get("sources") or [] if isinstance(s, dict)}  # noqa: E731
     if (objs(pa) & objs(pb)) - {None}:
         return True
-    return conn.execute("SELECT 1 FROM link WHERE retired_at IS NULL AND rel <> 'merged_into' AND ((src_atom = %s AND "
+    return conn.execute("SELECT 1 FROM link WHERE retired_at IS NULL AND rel = 'same_as' AND ((src_atom = %s AND "
                         "dst_atom = %s) OR (src_atom = %s AND dst_atom = %s))", (a, b, b, a)).fetchone() is not None
+
+
+def _linked_otherwise(conn, a, b) -> str | None:
+    """Прямая связь между записями пары любого вида, кроме same_as и merged_into: кто-то связал их как две разные вещи
+    (версии документа — supersedes, однофамильцы — see_also), значит пара не явная и предлагается только по одной
+    (E1 второй перепроверки). Ответ — вид связи."""
+    row = conn.execute("SELECT rel FROM link WHERE retired_at IS NULL AND rel NOT IN ('same_as', 'merged_into') AND "
+                       "((src_atom = %s AND dst_atom = %s) OR (src_atom = %s AND dst_atom = %s)) ORDER BY rel LIMIT 1",
+                       (a, b, b, a)).fetchone()
+    return row[0] if row else None
 
 
 def _source_objects(payload: dict) -> set[str]:
@@ -423,6 +433,9 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     if conflicts:
         return f"conflict:{conflicts[0]['field']}"
     naming = vocab.naming(conn, ka)
+    linked = _linked_otherwise(conn, older, newer)
+    if linked:
+        return f"linked:{linked}"
     if not _evidence(conn, older, newer, pa, pb, folder_counts=naming != "person" and ka not in FOLDER_NOT_ENOUGH):
         return "evidence"
     if naming == "person" and _org_links(conn, older) and _org_links(conn, newer) \

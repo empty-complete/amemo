@@ -369,3 +369,24 @@ def test_d4_callers_cannot_take_a_program_name(tmp_path, capsys):
     from amemo import cli
     code = cli.main(["duplicates", "auto", "on"], env={"HOME": str(tmp_path), "AMEMO_AS_MODEL": "amemo-catalyst"})
     assert code == 2 and "belong to amemo itself" in capsys.readouterr().err
+
+
+# --- E1 второй перепроверки: прямая связь не same_as — разные вещи ---
+
+def test_e1_two_versions_linked_by_supersedes_are_not_clear(kb):
+    a = put(kb, {"kind": "document", "label": {"ru": "Регламент работ"}})
+    b = put(kb, {"kind": "document", "label": {"ru": "Регламент работ"}})
+    link(kb, "supersedes", b, a)
+    assert duplicates.clear_blocker(kb, a, b) == "linked:supersedes"
+
+
+def test_e1_people_linked_by_see_also_are_not_clear_and_same_as_is_evidence(kb):
+    a = put(kb, {"kind": "person", "label": {"ru": "Иван Петров"}})
+    b = put(kb, {"kind": "person", "label": {"ru": "Иван Петров"}})
+    link(kb, "see_also", a, b)
+    assert duplicates.clear_blocker(kb, a, b) == "linked:see_also"
+    c = put(kb, {"kind": "person", "label": {"ru": "Пётр Сидоров"}})
+    d = put(kb, {"kind": "person", "label": {"ru": "Пётр Сидоров"}})
+    assert duplicates.clear_blocker(kb, c, d) == "evidence"
+    link(kb, "same_as", c, d)
+    assert duplicates.clear_blocker(kb, c, d) is None
