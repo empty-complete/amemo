@@ -431,3 +431,18 @@ def test_not_available_on_a_shared_token_service(serve, kb, tmp_path):
     path.write_text(f'[[token]]\nhash = "{settings.token_hash("t")}"\nagent = "model:x"\nwrite = true\n')
     client = serve({"AMEMO_TOKENS": str(path)})
     assert client.get(API, headers={"Authorization": "Bearer t"}).status_code == 404
+
+
+def test_access_log_drops_the_oauth_query():
+    import logging
+
+    from amemo.service import http_cloud
+
+    record = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s - "%s %s HTTP/%s" %d',
+                               ("127.0.0.1:1", "GET", "/oauth/authorize/wait?request=amow_secret", "1.1", 200), None)
+    http_cloud.RedactOAuthQuery().filter(record)
+    assert "amow_secret" not in record.getMessage() and "/oauth/authorize/wait" in record.getMessage()
+    other = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1, '%s - "%s %s HTTP/%s" %d',
+                              ("127.0.0.1:1", "GET", "/api/v1/search?q=x", "1.1", 200), None)
+    http_cloud.RedactOAuthQuery().filter(other)
+    assert "q=x" in other.getMessage()

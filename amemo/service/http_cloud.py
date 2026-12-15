@@ -14,6 +14,7 @@ request.state.cloud_request; иначе 404): описание ресурса и
 from __future__ import annotations
 
 import html
+import logging
 import urllib.parse
 
 import anyio
@@ -378,6 +379,24 @@ async def revoke_grant(request: Request) -> Response:
     if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person")):
         raise problems.Problem(404, "not_found", "no such access")
     return Response(status_code=204)
+
+
+class RedactOAuthQuery(logging.Filter):
+    """Журнал обращений uvicorn пишет путь с запросом: у адресов OAuth запрос (ручка страницы ожидания, state)
+    в журнал не попадает — только путь."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/oauth/"):
+            record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+        return True
+
+
+def redact_access_log() -> None:
+    """Поставить RedactOAuthQuery на журнал обращений uvicorn (один раз на процесс)."""
+    logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactOAuthQuery) for f in logger.filters):
+        logger.addFilter(RedactOAuthQuery())
 
 
 def limits() -> dict[str, access.Limiter]:

@@ -150,6 +150,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.refusals = access.RefusalBook()
     app.state.cloud = None                            # lifespan: настройка доступа из облака у личной службы (_cloud)
     app.state.cloud_limits = http_cloud.limits()
+    http_cloud.redact_access_log()                    # ручка страницы ожидания входа — не в журнал обращений
     app.state.cloud_listening = None                  # server.listen: слушается ли облачный порт
     return app
 
