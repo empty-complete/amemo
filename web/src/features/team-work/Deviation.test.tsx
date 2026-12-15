@@ -338,3 +338,21 @@ test("доступность формы: поиск записи — combobox с
   // живая строка «чего не хватает» (output выбранной записи — тоже role=status, поэтому по тексту)
   expect(screen.getByText("Напишите, что не прошло.", { selector: "[aria-live]" })).toBeInTheDocument();
 });
+
+test("«было» не загрузилось — форма говорит об этом, а не молчит на «Запомнить»", async () => {
+  server.use(
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      params.ref === "atm:gone"
+        ? HttpResponse.json(
+            { type: "about:blank", title: "нет", status: 404 },
+            { status: 404, headers: { "content-type": "application/problem+json" } },
+          )
+        : undefined,
+    ),
+  );
+  await renderWithApp(<DeviationForm was="atm:gone" />, "/new");
+  expect(
+    await screen.findByText("Запись «Было» не загрузилась. Уберите её и выберите снова."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+});

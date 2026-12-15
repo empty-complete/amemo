@@ -295,7 +295,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const wasCrystal = wasRecord.data?.crystal?.id ?? null;
   const waiting = !!v.was && !wasRecord.data;
   const title = labelEdited ? v.label : firstSentence(v.decided);
-  const lack = missing({ ...v, label: title });
+  // «было» не загрузилось (запись удалена, нет связи): сказать и дать выбрать заново, а не молчать на «Запомнить»
+  const wasFailed = wasRecord.isError || (source.isError && !v.was && !v.wasText.trim());
+  const lack = wasFailed ? "was_failed" : missing({ ...v, label: title });
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
   const save = () => {
     setTried(true);
