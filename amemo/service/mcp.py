@@ -1043,8 +1043,8 @@ class ServiceRuntime(Runtime):
         sid = request.headers.get(SESSION_HEADER)
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
             scope = _cloud_scope(state)
-        return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner, bindable=scope is None,
-                      scope=scope)
+            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner,
+                          bindable=scope is None, scope=scope)
         principal = _principal(state, agent)
         # A mounted widget can poll for hours while the agent is idle.
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
