@@ -33,15 +33,55 @@ function textOf(rev: Revision | null | undefined, lang: string) {
   return { label: pickText(p.label, lang) ?? "", body: pickText(p.body, lang) ?? "" };
 }
 
-/** The body with a new text in the language of the interface; the other slots stay. */
-function withBody(payload: Record<string, unknown>, body: string, lang: string): Record<string, unknown> {
-  const old = payload.body;
-  if (old && typeof old === "object") {
-    const slots = old as Record<string, string>;
-    const slot = Object.hasOwn(slots, lang) ? lang : (Object.keys(slots)[0] ?? lang);
-    return { ...payload, body: { ...slots, [slot]: body } };
+type Slots = Record<string, string>;
+/** One text the two versions differ in: a field, and its language slot ("" — a plain string field). */
+export type TextDiff = { field: string; slot: string; current: string; other: string };
+
+const isSlots = (v: unknown): v is Slots =>
+  !!v && typeof v === "object" && !Array.isArray(v) && Object.values(v).every((x) => typeof x === "string");
+const isText = (v: unknown) => v === undefined || typeof v === "string" || isSlots(v);
+
+/** Every text field the two payloads differ in, in each language slot present in either; and the other fields that
+ * differ but are not text (they stay as in the current version, and the person is told so). */
+export function textDiffs(current: Record<string, unknown>, other: Record<string, unknown>) {
+  const texts: TextDiff[] = [];
+  const others: string[] = [];
+  for (const field of [...new Set([...Object.keys(current), ...Object.keys(other)])]) {
+    const a = current[field];
+    const b = other[field];
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    if (!isText(a) || !isText(b)) {
+      others.push(field);
+      continue;
+    }
+    if (typeof a === "string" || typeof b === "string" || (a === undefined && b === undefined)) {
+      const x = typeof a === "string" ? a : isSlots(a) ? Object.values(a).join("\n") : "";
+      const y = typeof b === "string" ? b : isSlots(b) ? Object.values(b).join("\n") : "";
+      if (x !== y) texts.push({ field, slot: "", current: x, other: y });
+      continue;
+    }
+    const sa = (a ?? {}) as Slots;
+    const sb = (b ?? {}) as Slots;
+    for (const slot of [...new Set([...Object.keys(sa), ...Object.keys(sb)])])
+      if ((sa[slot] ?? "") !== (sb[slot] ?? ""))
+        texts.push({ field, slot, current: sa[slot] ?? "", other: sb[slot] ?? "" });
   }
-  return { ...payload, body };
+  return { texts, others };
+}
+
+/** The current payload with every merged text put in its field and slot; the other fields stay. */
+export function withTexts(
+  payload: Record<string, unknown>,
+  texts: TextDiff[],
+  merged: Record<string, string>,
+) {
+  const out: Record<string, unknown> = { ...payload };
+  for (const d of texts) {
+    const value = merged[`${d.field}|${d.slot}`] ?? d.other;
+    if (!d.slot) out[d.field] = value;
+    else out[d.field] = { ...(isSlots(out[d.field]) ? (out[d.field] as Slots) : {}), [d.slot]: value };
+  }
+  return out;
 }
 
 function Side({
@@ -98,8 +138,14 @@ export function DivergenceView({ view, onDone }: { view: View; onDone?: (status:
   const other = view.proposed as Revision | null;
   const a = textOf(current, lang);
   const b = textOf(other, lang);
+  const diffs = textDiffs(current?.payload ?? {}, other?.payload ?? {});
   const [merging, setMerging] = useState(false);
-  const [merged, setMerged] = useState(b.body || a.body);
+  // each text starts as the other edit's text (the one not yet current); the person edits it into the merge
+  const [merged, setMerged] = useState<Record<string, string>>(() =>
+    Object.fromEntries(diffs.texts.map((d) => [`${d.field}|${d.slot}`, d.other || d.current])),
+  );
+  const fieldName = (d: TextDiff) =>
+    `${t(`team.divergence.field.${d.field}`, { defaultValue: d.field })}${d.slot ? ` (${d.slot})` : ""}`;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const open = view.item.state === "queued" || view.item.state === "claimed";
@@ -112,7 +158,7 @@ export function DivergenceView({ view, onDone }: { view: View; onDone?: (status:
         await remoteApi.edit(
           view.record.ref,
           current.revision,
-          withBody(current.payload, merged, lang),
+          withTexts(current.payload, diffs.texts, merged),
           t("team.divergence.merged"),
         );
       await remoteApi.resolve(view.item.id, what === "take" ? "confirmed" : "refuted");
@@ -144,15 +190,28 @@ export function DivergenceView({ view, onDone }: { view: View; onDone?: (status:
           {t("team.divergence.gone")}
         </p>
       ) : merging ? (
-        <label className="teamdlg__field">
-          <span>{t("team.divergence.merged")}</span>
-          <textarea
-            className="fld diverge__merged"
-            rows={8}
-            value={merged}
-            onChange={(e) => setMerged(e.target.value)}
-          />
-        </label>
+        <div className="diverge__merge">
+          {diffs.texts.map((d) => (
+            <label key={`${d.field}|${d.slot}`} className="teamdlg__field">
+              <span>{fieldName(d)}</span>
+              <textarea
+                className="fld diverge__merged"
+                rows={d.field === "label" ? 2 : 6}
+                value={merged[`${d.field}|${d.slot}`] ?? ""}
+                onChange={(e) => setMerged((m) => ({ ...m, [`${d.field}|${d.slot}`]: e.target.value }))}
+              />
+            </label>
+          ))}
+          {diffs.others.length > 0 && (
+            <p className="teamdlg__note">
+              {t("team.divergence.others", {
+                fields: diffs.others
+                  .map((f) => t(`team.divergence.field.${f}`, { defaultValue: f }))
+                  .join(", "),
+              })}
+            </p>
+          )}
+        </div>
       ) : null}
       {failure && (
         <p className="crymerge__error" role="alert">
@@ -169,7 +228,7 @@ export function DivergenceView({ view, onDone }: { view: View; onDone?: (status:
               <Button
                 size="sm"
                 isPending={busy}
-                isDisabled={!merged.trim()}
+                isDisabled={diffs.texts.length === 0}
                 onPress={() => void act("merge")}
               >
                 {t("team.divergence.save")}

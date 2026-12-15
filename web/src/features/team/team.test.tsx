@@ -406,7 +406,7 @@ test("divergence: both texts with who and when, the difference marked, and three
   await user.click(screen.getByRole("button", { name: "Взять другой" }));
   await waitFor(() => expect(outcome).toBe("confirmed"));
   await user.click(screen.getByRole("button", { name: "Написать объединённый" }));
-  expect(screen.getByLabelText("Объединённый текст")).toHaveValue("Ветер 7 м/с, ясно");
+  expect(screen.getByLabelText("Текст (ru)")).toHaveValue("Ветер 7 м/с, ясно");
 });
 
 // --- the team section ---
@@ -546,4 +546,60 @@ test("a member's icon, name and mark stay together, so the icon never sits alone
   expect(who).not.toBeNull();
   expect(who.querySelector("svg")).not.toBeNull();
   expect(within(who).getByText("вы")).toBeInTheDocument();
+});
+
+test("a merge covers every text field the versions differ in, in each language, and names what is not text", async () => {
+  const user = userEvent.setup();
+  let sent: Record<string, unknown> | null = null;
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent = ((await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] })
+        .proposals[0]?.payload as Record<string, unknown>;
+      return undefined;
+    }),
+    http.post("/api/v1/review/items/:id/resolve", () =>
+      HttpResponse.json({ verification_id: "0193b7c2-0000-7000-8000-00000000f002", status: "verified" }),
+    ),
+  );
+  const both = {
+    ...view,
+    current: {
+      ...view.current,
+      payload: {
+        kind: "document",
+        label: { ru: "Отчёт", en: "Report" },
+        summary_plain: { ru: "Ясно" },
+        body: { ru: "Ветер 5 м/с" },
+        tags: ["ветер"],
+      },
+    },
+    proposed: {
+      ...view.proposed,
+      payload: {
+        kind: "document",
+        label: { ru: "Отчёт за день", en: "Daily report" },
+        summary_plain: { ru: "Ясно, сухо" },
+        body: { ru: "Ветер 7 м/с" },
+        tags: ["ветер", "мачта"],
+      },
+    },
+  };
+  await renderWithApp(<DivergenceView view={both as never} />);
+  await user.click(screen.getByRole("button", { name: "Написать объединённый" }));
+  expect(screen.getByLabelText("Заголовок (ru)")).toHaveValue("Отчёт за день");
+  expect(screen.getByLabelText("Заголовок (en)")).toHaveValue("Daily report");
+  expect(screen.getByLabelText("Кратко (ru)")).toHaveValue("Ясно, сухо");
+  expect(screen.getByLabelText("Текст (ru)")).toHaveValue("Ветер 7 м/с");
+  expect(screen.getByText(/Другие различия \(tags\) не текст/)).toBeInTheDocument();
+  const title = screen.getByLabelText("Заголовок (ru)");
+  await user.clear(title);
+  await user.type(title, "Отчёт: ветер");
+  await user.click(screen.getByRole("button", { name: "Сохранить объединённый" }));
+  await waitFor(() => expect(sent).not.toBeNull());
+  expect(sent).toMatchObject({
+    label: { ru: "Отчёт: ветер", en: "Daily report" },
+    summary_plain: { ru: "Ясно, сухо" },
+    body: { ru: "Ветер 7 м/с" },
+    tags: ["ветер"],
+  });
 });

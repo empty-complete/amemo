@@ -83,7 +83,14 @@
       "done_keep": "The current text is kept.",
       "done_take": "The other text is taken.",
       "done_merge": "The merged text is saved.",
-      "gone": "The divergence is resolved already."
+      "gone": "The divergence is resolved already.",
+      "field": {
+        "label": "Title",
+        "summary_plain": "Summary",
+        "body": "Text",
+        "description": "Description"
+      },
+      "others": "The other differences ({{fields}}) are not text: they stay as in the current version. You can change them by editing the record."
     },
     "section": {
       "members": "Members",
