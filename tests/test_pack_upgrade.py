@@ -16,6 +16,8 @@ CORE_A14 = Path(__file__).with_name("fixtures") / "core-v0.1.0a14"
 EXAMPLE = Path(__file__).with_name("packs") / "example"
 A14, A15 = ("99e76cb96c50c0fcb6ee7c292cc8b0bb82dfcc715ec052dea99bb5eb07fdb72d",
             "0266d89f66b8ed356d3e524d38248563f8be61d7873c72656d6fedbb493a756e")
+# дайджест нового вида ядра 2.0.0 (выпуски 0.1.0a14–0.1.0a18): ключ packs.SHIPPED_LEGACY
+CORE_200 = "cc102e3a72810e4d986978d2d5ccdfc136bc3430a96cb4ac601346566063c7b9"
 
 
 def _state(conn):
@@ -29,15 +31,16 @@ def test_fixture_is_the_core_of_0_1_0a14():
     """Фикстура — ядро выпуска 0.1.0a14: его дайджест прежнего вида и есть тот, что записан в базах пользователей."""
     old = packs.load_pack(CORE_A14)
     assert (old.name, old.version, old.legacy_digest) == ("core", "2.0.0", A14)
-    # в базу 0.1.0a14 писал то же, что пишет нынешнее ядро: различаются только тексты skills/
-    assert old.digest == packs.load_pack(packs.CORE_PACK).digest
+    # в базу 0.1.0a14 писал то же, что ядро 2.0.0 последующих выпусков: различались только тексты skills/
+    assert old.digest == CORE_200
 
 
 def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
-    """База, в которую ядро поставил 0.1.0a14, готовится нынешним кодом без ошибки, и её состояние — как у новой.
+    """База, в которую ядро поставил 0.1.0a14, готовится нынешним кодом без ошибки, и её словарь — как у новой.
 
     Выпуск 0.1.0a14 записал строку ядра с дайджестом прежнего вида своих файлов (A14, test_fixture_is_the_core_of_0_1_0a14):
-    он и записывается в строку после загрузки фикстуры."""
+    он и записывается в строку после загрузки фикстуры. Нынешнее ядро — новая версия: её строка добавляется рядом, строка
+    2.0.0 остаётся историей, понятия ядра 2.0.0 остаются, новые — добавляются."""
     with monkeypatch.context() as m:
         m.setattr(packs, "discover", lambda: [CORE_A14])
         db.prepare(pg)
@@ -48,11 +51,12 @@ def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
 
     core = packs.load_pack(packs.CORE_PACK)
     pack, concepts, active = _state(pg)
-    assert pack[0] == ("core", "2.0.0", core.digest) and [p[0] for p in pack] == ["core", "team"]   # одна строка ядра
-    assert concepts == concepts_before == {(c.scheme, c.code) for c in core.concepts}
+    assert [p[0] for p in pack] == ["core", "core", "team"]                  # ядро 2.0.0 — историей, 2.1.0 — рядом
+    assert pack[:2] == [("core", "2.0.0", A14), ("core", core.version, core.digest)]
+    assert concepts_before < concepts == {(c.scheme, c.code) for c in core.concepts}
     shipped_team = {t.code for t in packs.load_pack(packs.TEAM_PACK).templates}       # пакет team — рядом с ядром
-    assert [a for a in active if a[0] not in shipped_team] == active_before == \
-        sorted((t.code, t.version) for t in core.templates)
+    assert [a for a in active if a[0] not in shipped_team] == sorted((t.code, t.version) for t in core.templates)
+    assert {code for code, _ in active if code not in shipped_team} == {code for code, _ in active_before}
     assert pg.execute("SELECT count(*) FROM template_active").fetchone()[0] == \
         pg.execute("SELECT count(DISTINCT code) FROM template_active").fetchone()[0]
     db.prepare(pg)                                                       # повторно — без ошибок и перемен
@@ -60,12 +64,14 @@ def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
 
 
 @pytest.mark.parametrize("stored", [A14, A15])
-def test_core_row_of_any_released_version_is_accepted(pg, stored):
-    """Строка ядра 2.0.0 с дайджестом, с которым его ставили 0.1.0a14 и 0.1.0a15, принимается и переписывается."""
+def test_core_row_of_any_released_version_is_accepted(pg, stored, monkeypatch):
+    """Строка ядра 2.0.0 с дайджестом, с которым его ставили 0.1.0a14 и 0.1.0a15, принимается и переписывается, пока
+    загружается то же ядро 2.0.0."""
+    monkeypatch.setattr(packs, "discover", lambda: [CORE_A14])
     db.prepare(pg)
     pg.execute("UPDATE pack SET digest = %s WHERE name = 'core'", (stored,))
     db.load_vocab(pg)
-    assert pg.execute("SELECT digest FROM pack WHERE name = 'core'").fetchone()[0] == packs.load_pack(packs.CORE_PACK).digest
+    assert pg.execute("SELECT digest FROM pack WHERE name = 'core'").fetchone()[0] == CORE_200
 
 
 def _example_with_skill(tmp_path):
@@ -124,21 +130,24 @@ def test_old_style_row_of_another_content_is_refused(pg, monkeypatch):
     """Дайджест прежнего вида, который не сходится ни с нынешними файлами, ни с выпусками, — по-прежнему отказ."""
     db.prepare(pg)
     pg.execute("UPDATE pack SET digest = %s WHERE name = 'core'", ("0" * 64,))
-    with pytest.raises(db.MigrationError, match="pack core 2.0.0.*raise the version"):
+    with pytest.raises(db.MigrationError, match=f"pack core {packs.load_pack(packs.CORE_PACK).version}.*raise the version"):
         db.load_vocab(pg)
 
 
 def test_shipped_legacy_digest_does_not_cover_another_core_content(tmp_path, monkeypatch):
     """Разрешение SHIPPED_LEGACY привязано к содержимому ядра: правка словаря ядра без новой версии его снимает."""
-    core = shutil.copytree(packs.CORE_PACK, tmp_path / "core")
+    core = shutil.copytree(CORE_A14, tmp_path / "core")
     vocab = core / "vocab" / "kind.yaml"
     vocab.write_text(vocab.read_text(encoding="utf-8") + "# правка словаря\n", encoding="utf-8")
     assert not packs.same_content(packs.load_pack(core), A14)
-    assert packs.same_content(packs.load_pack(packs.CORE_PACK), A14)
+    assert packs.same_content(packs.load_pack(CORE_A14), A14)
+    assert not packs.same_content(packs.load_pack(packs.CORE_PACK), A14)       # ядро другой версии
 
 
 def test_bundle_of_an_earlier_release_passes_the_pack_check(pg, monkeypatch, tmp_path):
-    """Подборка 0.1.0a14–0.1.0a16 несёт дайджест ядра прежнего вида: проверка пакетов её принимает."""
+    """Подборка 0.1.0a14–0.1.0a16 несёт дайджест ядра прежнего вида: проверка пакетов её принимает — и в базе, где
+    загружено то же ядро 2.0.0, и в базе с более новым ядром (новое ядро содержит всё прежнего)."""
+    monkeypatch.setattr(packs, "discover", lambda: [CORE_A14])
     db.prepare(pg)
     root = tmp_path / "b"
     root.mkdir()
@@ -147,3 +156,7 @@ def test_bundle_of_an_earlier_release_passes_the_pack_check(pg, monkeypatch, tmp
     manifest["packs"][0]["digest"] = "0" * 64
     with pytest.raises(bundle.BundleError, match="core 2.0.0 \\(loaded with another digest\\)"):
         bundle._check_packs(pg, json.loads(json.dumps(manifest)), root, root)
+    monkeypatch.undo()
+    db.prepare(pg)                                              # нынешнее ядро — более новая версия
+    manifest["packs"][0]["digest"] = A15
+    assert bundle._check_packs(pg, manifest, root, root) == []

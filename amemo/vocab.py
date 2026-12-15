@@ -6,6 +6,10 @@
 objects-as-atoms). По ней интерфейс группирует виды и раскрашивает граф; ни одна проверка по ней не ветвится. Вид без
 family — work: вид пакета, не разметившего свои виды, не выдаётся за источник.
 
+Как вид называет вещь (Concept.naming, спецификация 2026-12-15-amemo-duplicates-design): thing — одно название —
+одна вещь, person — ещё и фамилия с совместимыми инициалами, none — записи вида с одним названием могут говорить разное
+(заметки, факты, решения). Без поля — thing у семьи object, иначе none: старые словари и свои виды работают без правки.
+
 Читается таблица concept — то, что загрузил db.load_vocab (пакеты и служебные перечни схемы).
 """
 from __future__ import annotations
@@ -14,6 +18,7 @@ import psycopg
 
 FAMILIES = ("source", "work", "object")
 DEFAULT_FAMILY = "work"
+NAMINGS = ("thing", "person", "none")
 
 
 class VocabError(ValueError):
@@ -26,6 +31,17 @@ def family(conn: psycopg.Connection, kind: str) -> str:
     if row is None:
         raise VocabError(f"atom kind {kind!r}: not in the kind vocabulary")
     return row[0] or DEFAULT_FAMILY
+
+
+def naming(conn: psycopg.Connection, kind: str) -> str:
+    """Как вид называет вещь: thing, person или none. Нет такого вида — none: поиск дубликатов не спорит со словарём."""
+    row = conn.execute("SELECT data->>'naming', data->>'family' FROM concept WHERE scheme = 'kind' AND code = %s",
+                       (kind,)).fetchone()
+    if row is None:
+        return "none"
+    if row[0] in NAMINGS:
+        return row[0]
+    return "thing" if row[1] == "object" else "none"
 
 
 def families(conn: psycopg.Connection) -> dict[str, str]:
@@ -42,7 +58,7 @@ def object_kinds(conn: psycopg.Connection) -> list[str]:
 
 def entries(conn: psycopg.Connection, scheme: str) -> list[dict]:
     """Понятия схемы по коду: code, label (ru, en), definition (или None), pack — откуда понятие (имя пакета,
-    schema — служебный перечень схемы, agent — добавил агент), broader (или None); у вида атома ещё family,
+    schema — служебный перечень схемы, agent — добавил агент), broader (или None); у вида атома ещё family и naming,
     у величины (scheme property) — unit: единица UCUM по умолчанию из словаря или None.
     Схема без понятий — пустой список. Устаревшая схема entity_class (до 0.3.0) — виды семьи object в прежней форме."""
     if scheme == "entity_class":
@@ -62,6 +78,8 @@ def entries(conn: psycopg.Connection, scheme: str) -> list[dict]:
                  "broader": data.get("broader")}
         if scheme == "kind":
             entry["family"] = data.get("family") or DEFAULT_FAMILY
+            naming_ = data.get("naming")
+            entry["naming"] = naming_ if naming_ in NAMINGS else ("thing" if entry["family"] == "object" else "none")
             entry["aliases"] = aliases.get(code, [])
         elif scheme == "property":
             entry["unit"] = data.get("unit")

@@ -183,9 +183,11 @@ def test_object_alias_duplicate_suggests_merge(kb):
     """Подсказка дубля одна для всех записей — merge (спецификация objects-as-atoms, разд. 2.6)."""
     ids = stored(kb, entity("@e0", cls="organization", label=lab("Пример"), aliases=["Пример и партнёры"]))
     issues, _ = run(kb, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
-    assert codes(issues) == [("duplicate", "warning", "@e1")]
-    assert [c["suggest"] for c in issues[0].details["candidates"]] == ["merge"]
-    assert issues[0].details["candidates"][0]["ref"] == f"atm:{ids['@e0']}"
+    # название равно другому названию записи того же вида — ещё и та же вещь (канал имён, спецификация дубликатов)
+    assert codes(issues) == [("same_thing", "warning", "@e1"), ("duplicate", "warning", "@e1")]
+    assert issues[0].details["candidates"][0]["rule"] == "other_name"
+    assert [c["suggest"] for c in issues[1].details["candidates"]] == ["merge"]
+    assert issues[1].details["candidates"][0]["ref"] == f"atm:{ids['@e0']}"
 
 
 def test_object_other_kind_is_not_duplicate(kb):

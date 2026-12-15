@@ -993,6 +993,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/duplicates/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Live records of the same kind and crystal with the same name (same name, a name equal to another name, for people one surname with compatible initials) — the hint under the capture field. A kind that names nothing — no items. Pairs marked different are not offered */
+        get: operations["duplicateCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/duplicates/distinct": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected team crystal — decided on the team server */
+        post: operations["markDistinct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/duplicates/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Clear duplicate pairs waiting in the review queue, checked again now: one group for one action. A clear pair has the same label after trimming and case folding, the same kind and crystal, equal codes and files where both have them, a full name of two words for a person, shared evidence (folder, about target, source or a direct link), the same citations by a person's records and no contradiction */
+        get: operations["clearDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/duplicates/clear/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge exactly the clear pairs the person was shown, by item and version from GET /duplicates/clear: one merge per pair, each with its own undo. An empty list merges nothing; a pair no longer in the group or changed since it was shown — 409 clear_changed, nothing merged. Person only */
+        post: operations["mergeClearDuplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/merge/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo the merge in which this record is the superseded one, while the survivor is unchanged. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges */
+        post: operations["undoMergeOfRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/duplicates/distinct/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a mark that two records are different things (a model's claim or a person's decision): the pair is proposed again. Person only */
+        post: operations["withdrawDistinct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/merges/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The proposed merged text of two records (the survivor's body plus names and texts of the other it lacks), what is the same and what differs. Writes nothing */
+        get: operations["mergePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/merges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected team crystal — merged on the team server */
+        post: operations["mergeRecords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/merges/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed */
+        post: operations["undoMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/review/enqueue": {
         parameters: {
             query?: never;
@@ -3016,6 +3169,8 @@ export interface components {
                 reason: string;
                 count: number;
             }[];
+            /** @description Documents were set aside because the server writes kinds or values this version of amemo does not know (for example a new link kind): update amemo, then they apply */
+            needs_update?: boolean;
             /** @description Records of the copy that lack a document from the server (atm:<id>), up to 50 */
             incomplete: string[];
             /** @description Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost) */
@@ -3217,7 +3372,7 @@ export interface components {
         /** @enum {string} */
         ReviewState: "none" | "pending" | "accepted" | "declined";
         /** @enum {string} */
-        ReviewReason: "semantic" | "warning" | "high_risk" | "semantic_doubt" | "edit" | "source_changed" | "audit" | "calibration" | "imported" | "divergence";
+        ReviewReason: "semantic" | "warning" | "high_risk" | "semantic_doubt" | "edit" | "source_changed" | "audit" | "calibration" | "imported" | "divergence" | "duplicate";
         /** @enum {string} */
         ReviewItemState: "queued" | "claimed" | "done" | "obsolete";
         RefLabel: {
@@ -3225,6 +3380,49 @@ export interface components {
             label: string;
             kind?: string;
             entity_class?: string;
+            merged_into?: components["schemas"]["MergeTarget"];
+        };
+        /** @description One record of a clear pair, with what tells the two apart at a glance */
+        ClearSide: {
+            ref: string;
+            label: string | null;
+            kind: string;
+            /** @description First line of the description or text */
+            first_line: string | null;
+            folder: string | null;
+            /** Format: date-time */
+            created_at: string;
+            sources: number;
+        };
+        /** @description The record this one was merged into: a mention of the merged record leads there */
+        MergeTarget: {
+            ref: string;
+            label: string | null;
+        };
+        MergeView: {
+            /** @description Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server */
+            id: string | null;
+            /** @description The other record of the merge */
+            ref: string;
+            label?: string | null;
+            /** @description Catalyst merged an obvious duplicate by itself */
+            auto: boolean;
+            /** Format: date-time */
+            at: string;
+            /** @description Who merged */
+            agent: string;
+            undoable: boolean;
+            /**
+             * @description Why undo is not possible now
+             * @enum {string|null}
+             */
+            why?: "already_undone" | "merged_again" | "edited_later" | "status_changed" | null;
+        };
+        RecordMerges: {
+            /** @description This record was merged into that one (the bar «Merged into») */
+            into: components["schemas"]["MergeView"] | null;
+            /** @description Records merged into this one */
+            merged: components["schemas"]["MergeView"][];
         };
         /**
          * @description Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)
@@ -3372,6 +3570,17 @@ export interface components {
             attachments?: components["schemas"]["AttachmentView"][];
             open_items: components["schemas"]["ReviewItem"][];
             usefulness?: number | null;
+            merge?: components["schemas"]["RecordMerges"];
+            /** @description Live marks that this record and another are different things: a model's claim or a person's decision; a person withdraws any */
+            distinct?: {
+                id: string;
+                other: components["schemas"]["MergeTarget"];
+                reason: string;
+                agent: string;
+                by_person: boolean;
+            }[];
+            /** @description Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into */
+            redirected_from?: string;
         };
         LinkEnd: {
             /** @description atm: reference */
@@ -3868,6 +4077,58 @@ export interface components {
             proposed?: Record<string, never> | null;
             /** @description для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to) */
             versions?: Record<string, never> | null;
+            /** @description for duplicate — the other record of the pair and the proposed merged text */
+            pair?: components["schemas"]["DuplicatePair"] | null;
+        };
+        DuplicatePair: {
+            other: components["schemas"]["RecordView"];
+            /** @enum {string} */
+            rule: "same_name" | "other_name" | "initials" | "meaning";
+            /** @description Catalyst's one sentence why (a pair it found by meaning) */
+            why?: string;
+            /** @description Fields equal in both records */
+            same: string[];
+            /** @description Fields that differ */
+            differs: string[];
+            proposal?: components["schemas"]["MergeProposal"] | null;
+        };
+        MergeResult: {
+            /** @description Merge id: POST /merges/{id}/undo */
+            id: string;
+            changeset_id: string;
+            survivor: string;
+            retired: string;
+            /** @description The survivor's current revision after the merge */
+            revision: number;
+            auto: boolean;
+            moved: {
+                from: string;
+                to: string | null;
+                /** @enum {string} */
+                how: "moved" | "collapsed" | "dropped";
+            }[];
+        };
+        MergeProposal: {
+            /** @description The record that stays (by default the older one) */
+            survivor: string;
+            /** @description The record that becomes superseded */
+            retired: string;
+            /** @description Current revision of the survivor the proposal starts from */
+            revision: number;
+            /** @description Proposed merged body (amem.atom/1): the survivor, plus names and texts of the other one it lacks */
+            body: Record<string, never>;
+            same: string[];
+            differs: string[];
+            /** @description Single values that differ: the person chooses which stays */
+            conflicts?: {
+                field: string;
+                survivor?: unknown;
+                retired?: unknown;
+            }[];
+            /** @description Fields of the survivor that change */
+            changes?: string[];
+            /** @description Fields of the retired record kept only in its history (its key, its provenance) */
+            left?: string[];
         };
         ReviewStats: {
             /**
@@ -3959,6 +4220,11 @@ export interface components {
              * @enum {string}
              */
             family?: "source" | "work" | "object";
+            /**
+             * @description Only for an atom kind: how it names a thing — thing (one name, one thing), person (also one surname with compatible initials), none (records with one title may say different things)
+             * @enum {string}
+             */
+            naming?: "thing" | "person" | "none";
             /** @description Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code */
             aliases?: {
                 code: string;
@@ -4376,6 +4642,11 @@ export interface components {
              * @default true
              */
             keeper_writes: boolean;
+            /**
+             * @description «Каталист объединяет явные дубликаты»; off by default
+             * @default false
+             */
+            auto_merge: boolean;
             /** @description «Проверять другой моделью»; off by default */
             independent_review: boolean;
             paused: boolean;
@@ -6981,6 +7252,324 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    duplicateCandidates: {
+        parameters: {
+            query: {
+                kind: string;
+                label: string;
+                alias?: string[];
+                crystal?: string;
+                /** @description The record being edited: not offered, and its pairs marked different are skipped */
+                exclude?: string;
+                lang?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            ref: string;
+                            label: string | null;
+                            kind: string;
+                            /** @enum {string} */
+                            rule: "same_name" | "other_name" | "initials";
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    markDistinct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    a: string;
+                    b: string;
+                    /** @description How they differ; without it — «marked different in review» */
+                    reason?: string;
+                    /**
+                     * Format: uuid
+                     * @description The duplicate item this decides: it is closed
+                     */
+                    review_item?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Remembered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        a: string;
+                        b: string;
+                        reason: string;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearDuplicates: {
+        parameters: {
+            query?: {
+                lang?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            item: string;
+                            /** @description Fingerprint of the pair as shown; send it back to merge it */
+                            version: string;
+                            survivor: components["schemas"]["ClearSide"];
+                            retired: components["schemas"]["ClearSide"];
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergeClearDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: {
+                        /** Format: uuid */
+                        item: string;
+                        version: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Merged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        merged: {
+                            id: string;
+                            survivor: string;
+                            retired: string;
+                            item: string;
+                        }[];
+                        skipped: {
+                            item: string;
+                            why: string;
+                        }[];
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoMergeOfRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changeset_id: string;
+                        survivor: string;
+                        retired: string;
+                        links: number;
+                        items?: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawDistinct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        a: string;
+                        b: string;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergePreview: {
+        parameters: {
+            query: {
+                survivor: string;
+                retired: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeProposal"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergeRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The record that stays */
+                    survivor: string;
+                    /** @description The record that becomes superseded */
+                    retired: string;
+                    /** @description The person's merged text over the proposal: label, aliases, summary_plain, body */
+                    text?: {
+                        label?: Record<string, never>;
+                        aliases?: string[];
+                        summary_plain?: Record<string, never> | null;
+                        body?: Record<string, never> | null;
+                    };
+                    /**
+                     * Format: uuid
+                     * @description The duplicate item this decides: it is closed
+                     */
+                    review_item?: string;
+                    /** @description Which value stays where the two records hold different single values (the conflicts of the preview); without a choice the merge answers 409 merge_choice_required with conflicts */
+                    choices?: {
+                        [key: string]: "survivor" | "retired";
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Merged */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeResult"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changeset_id: string;
+                        survivor: string;
+                        retired: string;
+                        /** @description Links of the other record written again */
+                        links: number;
+                        /** @description Review items the merge had closed, queued again */
+                        items?: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     enqueueReview: {
         parameters: {
             query?: never;
@@ -7876,6 +8465,8 @@ export interface operations {
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
+                    auto_merge?: boolean;
                 };
             };
         };

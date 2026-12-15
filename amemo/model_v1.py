@@ -230,6 +230,7 @@ class CheckCode(str, Enum):
     bundle_key_collision = "bundle_key_collision"
     bundle_object_conflict = "bundle_object_conflict"
     bundle_pack_conflict = "bundle_pack_conflict"
+    same_thing = "same_thing"
 
 
 class ReviewReason(str, Enum):
@@ -246,6 +247,7 @@ class ReviewReason(str, Enum):
     calibration = "calibration"
     imported = "imported"
     divergence = "divergence"
+    duplicate = "duplicate"
 
 
 class ReviewItemState(str, Enum):
@@ -338,6 +340,15 @@ class FieldType(str, Enum):
     choice = "choice"
     tags = "tags"
     text = "text"
+
+
+class NamingRule(str, Enum):
+    """
+    Как вид атома называет вещь (Concept.naming, спецификация 2026-12-15-amemo-duplicates-design): thing — две действующие записи вида с одним названием или с названием, равным другому названию, — дубликат; person — ещё и фамилия с совместимыми инициалами; none — вид не называет вещь. Без поля: семья object — thing, остальные — none.
+    """
+    thing = "thing"
+    person = "person"
+    none = "none"
 
 
 class KindFamily(str, Enum):
@@ -1447,6 +1458,7 @@ class Concept(ConfiguredBaseModel):
     symmetric: Optional[bool] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Concept']} })
     via_field: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Concept']} })
     family: Optional[KindFamily] = Field(default=None, description="""Семья вида атома — только у понятий scheme kind; без неё вид считается work.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Concept']} })
+    naming: Optional[NamingRule] = Field(default=None, description="""Как вид называет вещь — только у понятий scheme kind; без поля — thing у семьи object, иначе none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Concept']} })
 
     @field_validator('scheme')
     def pattern_scheme(cls, v):

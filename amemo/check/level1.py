@@ -30,12 +30,12 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from pydantic import ValidationError
 
 from .. import canon, lang, legacy_entities, model_v1, packs
-from ..records import PREFIX, TARGET, RecordError, as_uuid
+from ..records import PREFIX, TARGET, RecordError, as_uuid, merged_into
 from . import templates, units
 from .report import Report
 from .templates import Rules
@@ -44,6 +44,12 @@ LEVEL = 1
 MODELS = {"atom": model_v1.AtomPayload}
 CODE_FIELD = {"atom": "kind"}       # схема понятий кода записи и столбец её таблицы
 RETIRED = frozenset({"deprecated", "superseded"})
+DISTINCT_REASON_MIN, DISTINCT_REASON_MAX = 20, 500    # знаков в причине «это другая вещь» (distinct_pair)
+DISTINCT_REASON_WORDS = 4                               # причина — короткое предложение, а не слово (H3 рецензии)
+# заглушки вместо причины: «different», «n/a», текст подсказки отказа и подобное
+PLACEHOLDERS = re.compile(r"<[^>]*>|^\W*(different|another|other|not the same|distinct|n/?a|none|test|abc|xxx|"
+                          r"другой|другая|другое|разные|не то же)\W*$", re.IGNORECASE)
+REDIRECT = "merged_into"      # вид связи, который пишет только объединение записей (amemo/merges.py)
 # величины и уточнения тела — у каждой проверяются жёсткие правила разд. 3.3
 VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifiers[]"), "link": ("qualifiers[]",)}
 NAME = re.compile(r"@[a-z0-9_]+")
@@ -87,6 +93,10 @@ class Prepared:
     rules: Rules | None
     ok: bool                       # тело разобралось — дальше идти можно
     base_revision: int | None = None   # правка начата от этой ревизии (check.Proposal.base_revision)
+    # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
+    # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
+    distinct_from: list[dict] = field(default_factory=list)
+    distinct_ok: list[dict] = field(default_factory=list)   # те из них, что уровень 4 назвал той же вещью
 
 
 @dataclass
@@ -125,12 +135,14 @@ class _Link:
     symmetric: bool
 
 
-def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None) -> Batch:
+def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
+          redirects: bool = False) -> Batch:
     """Уровень 1 над пачкой: замечания — в report, разобранная пачка — уровням 2–4. В базу ничего не пишет.
 
     proposals — check.Proposal (target, payload, record_id), links — тела связей LinkPayload. agent — кто пишет
     (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются."""
     run = _Level1(conn, report, agent)
+    run.redirects = redirects             # подборка переносит объединения как есть (M5 рецензии)
     for i, proposal in enumerate(proposals):
         run.prepare(i, proposal)
     for item in run.items:
@@ -205,9 +217,36 @@ class _Level1:
         if proposal.record_id is not None:
             self.existing(i, item, proposal.record_id)
             item.base_revision = getattr(proposal, "base_revision", None)
+        self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
         if item.ok:
             item.rules = self.rules(target, item.code)
+
+    def distinct(self, item: Prepared, declared) -> None:
+        """Форма distinct_from: список {ref, reason}; reason — от DISTINCT_REASON_MIN до DISTINCT_REASON_MAX знаков.
+        Существование ref проверяет уровень 4, когда ищет дубликаты."""
+        if declared is None:
+            return
+        where = f"{item.label}: distinct_from"
+        if item.record_id is not None:          # «это другая вещь» — только при создании записи (H3 рецензии)
+            self.schema(where, ["distinct_from"], "distinct_from goes only with a new record, not with an edit")
+            return
+        if not isinstance(declared, list):
+            self.schema(where, ["distinct_from"], "a list of {ref, reason} is required")
+            return
+        for j, entry in enumerate(declared):
+            ref = entry.get("ref") if isinstance(entry, dict) else None
+            reason = entry.get("reason") if isinstance(entry, dict) else None
+            if not isinstance(entry, dict) or set(entry) - {"ref", "reason"} or not isinstance(ref, str) \
+                    or not isinstance(reason, str) \
+                    or not DISTINCT_REASON_MIN <= len(reason.strip()) <= DISTINCT_REASON_MAX \
+                    or len(reason.split()) < DISTINCT_REASON_WORDS or PLACEHOLDERS.search(reason.strip()):
+                self.schema(f"{where}[{j}]", ["distinct_from", j],
+                            f"an object {{ref, reason}} is required: ref — atm:<UUID or key> or @name of this batch, "
+                            f"reason — a sentence of {DISTINCT_REASON_WORDS} words or more ({DISTINCT_REASON_MIN} to "
+                            f"{DISTINCT_REASON_MAX} characters) that says how the two things differ")
+                continue
+            item.distinct_from.append({"ref": ref, "reason": reason.strip()})
 
     def existing(self, i: int, item: Prepared, record_id) -> None:
         """Правка: запись должна быть в базе; статус выведенной из оборота записи правку запрещает."""
@@ -230,9 +269,15 @@ class _Level1:
             return
         self.ids[(t, item.record_id)] = i
         if item.status in RETIRED:
-            self.add("violation", "retired_record", item.label,
-                     f"The record is retired (status {item.status}): restore its status first",
-                     status=item.status)
+            into = merged_into(self.conn, item.record_id) if item.status == "superseded" else None
+            if into is not None:               # объединённая запись: правка — у остающейся
+                self.add("violation", "retired_record", item.label,
+                         f"The record was merged into atm:{into}: read atm:{into} (amemo_get) and edit it instead",
+                         status=item.status, merged_into=f"atm:{into}")
+            else:
+                self.add("violation", "retired_record", item.label,
+                         f"The record is retired (status {item.status}): restore its status first",
+                         status=item.status)
 
     def parse(self, model, payload, label: str) -> bool:
         try:
@@ -453,6 +498,10 @@ class _Level1:
             self.add("violation", "link_not_allowed", f"{label}: rel",
                      f"The link {rel} is set by the atom field {concept['via_field']}, not by a separate link.",
                      rel=rel, via_field=concept["via_field"])
+            concept = None
+        elif rel == REDIRECT and not getattr(self, "redirects", False):
+            self.add("violation", "link_not_allowed", f"{label}: rel",
+                     f"The link {rel} is written only by merging two records, not by a batch.", rel=rel)
             concept = None
         src = self.resolve(payload["src"], f"{label}: src")
         dst = self.resolve(payload["dst"], f"{label}: dst")

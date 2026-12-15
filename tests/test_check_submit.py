@@ -513,8 +513,10 @@ def test_similar_object_goes_to_person_with_merge(kb, store, docs):
     result = send(kb, store, docs, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
     assert result.records[0]["status"] == "needs_review"
     [queued] = result.queued
-    assert queued["reason"] == "warning"
+    # название — другое название записи того же вида: пункт «дубликат» с парой (спецификация дубликатов)
+    assert queued["reason"] == "duplicate"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (queued["id"],)).fetchone()[0]
+    assert details["pair"] == f"atm:{old['record_id']}" and details["rule"] == "other_name"
     [cand] = [c for c in details["candidates"] if c["code"] == "duplicate"]
     assert cand["ref"] == f"atm:{old['record_id']}" and cand["suggest"] == "merge"
 

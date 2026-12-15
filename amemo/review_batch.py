@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from . import api, lang, private, records, review
 from .ids import uuid7
 
-NOT_BATCH = ("semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration")
+NOT_BATCH = ("semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration", "duplicate")
 RETIRED = ("rejected", "deprecated", "superseded")
 NOTE = "Catalyst's recommendation accepted as a group"
 

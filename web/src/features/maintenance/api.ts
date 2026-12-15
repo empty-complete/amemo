@@ -21,6 +21,7 @@ export type MaintenanceChange = {
   /** «Каталист проверяет записи» (стадия проверки обхода). */
   catalyst_verifies?: boolean;
   verify_budget?: number;
+  auto_merge?: boolean;
   linker?: string | null;
   reviewer?: string | null;
 };

@@ -23,6 +23,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
     "search_code": (DERIVED, None), "embedding": (DERIVED, None), "embedding_model": (LOCAL, None),
     "object_text": (DERIVED, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
+    "record_name": (DERIVED, None),
     # своё устройство
     "object_path": (LOCAL, None), "crystal": (LOCAL, None), "crystal_log": (LOCAL, None),
     "import_history": (LOCAL, None), "retrieval": (LOCAL, None), "retrieval_item": (LOCAL, None),
@@ -41,6 +42,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_memory": (LOCAL, None), "catalyst_note_flag": (LOCAL, None),
+    # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
+    # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно
+    "distinct_pair": (LOCAL, None), "record_merge": (LOCAL, None),
     # отметка «прочитано»: в своём amemo — личных кристаллов; на сервере — участников, читается только маршрутами
     # /crystals/{id}/news и /read, в обмен не входит
     "read_mark": (LOCAL, None),

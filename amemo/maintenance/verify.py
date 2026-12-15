@@ -31,7 +31,7 @@ from ..ids import uuid7
 # на вердикт Каталиста (details.verification). Выборка аудита его вердиктов остаётся независимой проверкой.
 SELF_CHECK_REASONS = ("audit", "calibration")
 NOT_OWN_CHECK = (
-    "(ri.reason <> ALL(ARRAY['audit', 'calibration']) AND ri.created_by IS DISTINCT FROM %(k)s "
+    "(ri.reason <> ALL(ARRAY['audit', 'calibration', 'duplicate']) AND ri.created_by IS DISTINCT FROM %(k)s "
     "AND NOT EXISTS (SELECT 1 FROM verification own WHERE own.id::text = ri.details->>'verification' "
     "AND own.agent = %(k)s))")
 CHUNK = 25                     # пунктов на один запуск агента

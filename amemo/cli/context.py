@@ -42,6 +42,7 @@ def detected_agent(env: Mapping[str, str]) -> tuple[str, str] | None:
         if not MODEL.fullmatch(agent):
             raise CliError(f"AMEMO_AS_MODEL {as_model!r}: a name of lowercase Latin letters, digits and «_.-» is required",
                            exit=USAGE, code="bad_agent")
+        _not_program(agent, "AMEMO_AS_MODEL")
         return agent, "AMEMO_AS_MODEL"
     if env.get("CLAUDECODE", "").strip() == "1":
         return CLAUDE_CODE, "CLAUDECODE=1"
@@ -49,6 +50,15 @@ def detected_agent(env: Mapping[str, str]) -> tuple[str, str] | None:
         if env.get(var, "").strip():
             return CODEX, var
     return None
+
+
+def _not_program(agent: str, where: str) -> None:
+    """Имена model:amemo-… — агенты самой программы (identity.SERVICE_PREFIX: Каталист, миграции, синхронизация):
+    вызывающий ими не назовётся, иначе его пакеты выглядели бы как пакеты программы без человека (D4 перепроверки)."""
+    from ..identity import SERVICE_PREFIX
+    if agent.startswith(SERVICE_PREFIX):
+        raise CliError(f"{where} {agent}: the names {SERVICE_PREFIX}… belong to amemo itself; give your model another "
+                       "name", exit=USAGE, code="bad_agent")
 
 
 def _default(value):
@@ -97,6 +107,7 @@ class Context:
                 if not AGENT.fullmatch(explicit):
                     raise CliError(f"--agent {explicit!r}: person:<name> or model:<name> is required (lowercase Latin "
                                    f"letters, digits, «_.-»)", exit=USAGE, code="bad_agent")
+                _not_program(explicit, "--agent")
                 if detected is not None and explicit.startswith("person:"):
                     raise CliError(f"--agent {explicit}: in the environment of an agent ({detected[1]}) writing as a person "
                                    f"is not accepted — the command comes from {detected[0]}", exit=USAGE, code="bad_agent",

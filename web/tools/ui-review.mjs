@@ -2627,6 +2627,73 @@ const scenes = {
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
   },
+  // 45. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
+  // пара в очереди проверки и окно объединения из неё
+  async "45-review-duplicate"(page) {
+    const r = await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`);
+    const item = (await r.json()).find((i) => (i.label ?? "").startsWith("Пальчиковский"));
+    if (!item) throw new Error("образец: нет пункта «дубликат» с Пальчиковским");
+    await open(page, `/ui/review/${item.id}`);
+    await page.locator(".dpair").waitFor();
+    await shot(page, "45-review-duplicate", { pair: await box(page.locator(".dpair")) });
+    await page.getByRole("button", { name: t("dup.merge") }).click();
+    await page.locator(".merge input.fld").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+  // 46. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
+  async "46-record-merge"(page) {
+    const ref = await find("Пальчиковский");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("merge.menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "46-merge-menu");
+    await item.click();
+    const field = page.getByRole("searchbox", { name: t("merge.find") });
+    await field.waitFor();
+    await field.fill("Пальчиковский");
+    await page.locator(".merge__hit").first().waitFor();
+    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".merge")) });
+    await page.locator(".merge__hit").first().click();
+    await page.locator(".merge__keep").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+  // 47. полоса объединения: у остающейся записи («Объединено с этой» и «Отменить») и у заменённой
+  async "47-merged-bar"(page) {
+    const ref = await find("Ветров А.С.");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    const bar = page.locator(".mergebar").first();
+    await bar.waitFor();
+    await bar.getByRole("button", { name: t("merge.undo") }).hover();
+    await shot(page, "47-merged-bar-survivor", { bar: await box(bar) });
+    await bar.getByRole("link").click();
+    await page.locator(".mergebar").first().waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "47-merged-bar-retired", { bar: await box(page.locator(".mergebar").first()) });
+  },
+  // 49. явные пары одной группой над очередью: список и действие «Объединить N пар»
+  async "49-clear-pairs"(page) {
+    await open(page, "/ui/review");
+    const group = page.locator(".clearpairs");
+    await group.waitFor();
+    await group.getByRole("button", { name: t("dup.clear_show") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "49-clear-pairs", { group: await box(group) });
+  },
+  // 48. похожие записи под полем записи при создании человека
+  async "48-capture-same-name"(page) {
+    await open(page, "/ui/new?kind=person");
+    const title = page.getByRole("textbox", { name: t("edit.title") });
+    await title.waitFor();
+    await title.fill("В.В. Пальчиковский");
+    await page.locator(".samename").waitFor();
+    await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
+  },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).

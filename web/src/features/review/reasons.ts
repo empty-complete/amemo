@@ -14,6 +14,7 @@ export const REASON_ICON: Record<Reason, IconName> = {
   calibration: "ruler",
   imported: "inbox",
   divergence: "pencil",
+  duplicate: "merge",
 };
 
 export const REASONS = Object.keys(REASON_ICON) as Reason[];
@@ -36,5 +37,6 @@ export const NOT_BATCH: readonly string[] = [
   "divergence",
   "audit",
   "calibration",
+  "duplicate",
 ];
 export const batchable = (r: string) => !NOT_BATCH.includes(r);

@@ -83,6 +83,26 @@ jobs:
               for name in ("Входящие", "Черновики", "Встречи", "Закупки", "Отчёты", "Фото с площадки"):
                   api.folder_create(conn, f"Области/{name}", agent=s.agent)
           PY
+      - name: Duplicates — two records of one person in the queue, one pair merged (scenes 45–49)
+        run: |
+          /tmp/amemo/bin/python - <<'PY'
+          from amemo import db, duplicates, merges, records, settings
+          s = settings.load()
+          with db.connect(s.dsn) as conn:
+              def put(label, text, about=None):
+                  body = {"kind": "person", "label": {"ru": label}, "summary_plain": {"ru": text},
+                          **({"about": [about]} if about else {})}
+                  item = records.Item("atom", body, status="auto_verified")
+                  return records.commit(conn, [item], agent="model:cowork").revisions[0].record_id
+              station = records.commit(conn, [records.Item("atom", {"kind": "project", "label": {"ru": "Метеостанция «Ветер»"}},
+                                                           status="auto_verified")], agent="model:cowork").revisions[0].record_id
+              put("Пальчиковский В.В.", "Главный инженер проекта метеостанции.", f"atm:{station}")
+              put("Пальчиковский В.В.", "Подписал акт приёмки площадки.", f"atm:{station}")
+              a = put("Ветров А.С.", "Наладчик датчиков ветра.")
+              b = put("Ветров А.С.", "Проверял мачту после шторма.")
+              merges.merge(conn, a, b, agent=s.agent)
+              print(duplicates.scan(conn, auto=False))
+          PY
       - name: Start the service
         run: |
           nohup /tmp/amemo/bin/python -m amemo.service > /tmp/service.log 2>&1 &

@@ -1259,6 +1259,272 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /duplicates/candidates:
+    get:
+      tags: [read]
+      operationId: duplicateCandidates
+      summary: "Live records of the same kind and crystal with the same name (same name, a name equal to another name, for people one surname with compatible initials) — the hint under the capture field. A kind that names nothing — no items. Pairs marked different are not offered"
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string } }
+        - { name: label, in: query, required: true, schema: { type: string } }
+        - { name: alias, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: exclude, in: query, schema: { type: string }, description: "The record being edited: not offered, and its pairs marked different are skipped" }
+        - { name: lang, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [ref, label, kind, rule]
+                      properties:
+                        ref: { type: string }
+                        label: { type: [string, "null"] }
+                        kind: { type: string }
+                        rule: { type: string, enum: [same_name, other_name, initials] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /duplicates/distinct:
+    post:
+      tags: [write]
+      operationId: markDistinct
+      summary: "«These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected team crystal — decided on the team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [a, b]
+              properties:
+                a: { type: string }
+                b: { type: string }
+                reason: { type: string, description: "How they differ; without it — «marked different in review»" }
+                review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+      responses:
+        "201":
+          description: Remembered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [a, b, reason]
+                properties:
+                  a: { type: string }
+                  b: { type: string }
+                  reason: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /duplicates/clear:
+    get:
+      tags: [review]
+      operationId: clearDuplicates
+      summary: "Clear duplicate pairs waiting in the review queue, checked again now: one group for one action. A clear pair has the same label after trimming and case folding, the same kind and crystal, equal codes and files where both have them, a full name of two words for a person, shared evidence (folder, about target, source or a direct link), the same citations by a person's records and no contradiction"
+      parameters:
+        - { name: lang, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [item, survivor, retired, version]
+                      properties:
+                        item: { type: string, format: uuid }
+                        version: { type: string, description: "Fingerprint of the pair as shown; send it back to merge it" }
+                        survivor: { $ref: "#/components/schemas/ClearSide" }
+                        retired: { $ref: "#/components/schemas/ClearSide" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /duplicates/clear/merge:
+    post:
+      tags: [write]
+      operationId: mergeClearDuplicates
+      summary: "Merge exactly the clear pairs the person was shown, by item and version from GET /duplicates/clear: one merge per pair, each with its own undo. An empty list merges nothing; a pair no longer in the group or changed since it was shown — 409 clear_changed, nothing merged. Person only"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [item, version]
+                    properties:
+                      item: { type: string, format: uuid }
+                      version: { type: string }
+      responses:
+        "200":
+          description: Merged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merged, skipped]
+                properties:
+                  merged:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, survivor, retired, item]
+                      properties:
+                        id: { type: string }
+                        survivor: { type: string }
+                        retired: { type: string }
+                        item: { type: string }
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      required: [item, why]
+                      properties:
+                        item: { type: string }
+                        why: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/merge/undo:
+    post:
+      tags: [write]
+      operationId: undoMergeOfRecord
+      summary: "Undo the merge in which this record is the superseded one, while the survivor is unchanged. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges"
+      parameters: [{ name: ref, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Undone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changeset_id, survivor, retired, links]
+                properties:
+                  changeset_id: { type: string }
+                  survivor: { type: string }
+                  retired: { type: string }
+                  links: { type: integer }
+                  items: { type: integer }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /duplicates/distinct/{id}/withdraw:
+    post:
+      tags: [write]
+      operationId: withdrawDistinct
+      summary: "Withdraw a mark that two records are different things (a model's claim or a person's decision): the pair is proposed again. Person only"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Withdrawn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, a, b]
+                properties:
+                  id: { type: string }
+                  a: { type: string }
+                  b: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /merges/preview:
+    get:
+      tags: [read]
+      operationId: mergePreview
+      summary: "The proposed merged text of two records (the survivor's body plus names and texts of the other it lacks), what is the same and what differs. Writes nothing"
+      parameters:
+        - { name: survivor, in: query, required: true, schema: { type: string } }
+        - { name: retired, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeProposal" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /merges:
+    post:
+      tags: [write]
+      operationId: mergeRecords
+      summary: "Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected team crystal — merged on the team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [survivor, retired]
+              properties:
+                survivor: { type: string, description: "The record that stays" }
+                retired: { type: string, description: "The record that becomes superseded" }
+                text:
+                  type: object
+                  description: "The person's merged text over the proposal: label, aliases, summary_plain, body"
+                  properties:
+                    label: { type: object }
+                    aliases: { type: array, items: { type: string } }
+                    summary_plain: { type: [object, "null"] }
+                    body: { type: [object, "null"] }
+                review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+                choices: { type: object, additionalProperties: { type: string, enum: [survivor, retired] }, description: "Which value stays where the two records hold different single values (the conflicts of the preview); without a choice the merge answers 409 merge_choice_required with conflicts" }
+      responses:
+        "201":
+          description: Merged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeResult" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /merges/{id}/undo:
+    post:
+      tags: [write]
+      operationId: undoMerge
+      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Undone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changeset_id, survivor, retired, links]
+                properties:
+                  changeset_id: { type: string }
+                  survivor: { type: string }
+                  retired: { type: string }
+                  links: { type: integer, description: "Links of the other record written again" }
+                  items: { type: integer, description: "Review items the merge had closed, queued again" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /review/enqueue:
     post:
       tags: [review]
@@ -1741,6 +2007,7 @@ paths:
                 keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
                 catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
+                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -3246,6 +3513,7 @@ components:
         diverged: { type: integer, description: "Records with an open divergence item" }
         parked: { type: integer, description: "Documents from the server set aside because they could not be applied (a reference outside the crystal, a broken constraint); retried when a page brings documents" }
         parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
+        needs_update: { type: boolean, description: "Documents were set aside because the server writes kinds or values this version of amemo does not know (for example a new link kind): update amemo, then they apply" }
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
@@ -3440,7 +3708,7 @@ components:
 
     ReviewReason:
       type: string
-      enum: [semantic, warning, high_risk, semantic_doubt, edit, source_changed, audit, calibration, imported, divergence]
+      enum: [semantic, warning, high_risk, semantic_doubt, edit, source_changed, audit, calibration, imported, divergence, duplicate]
 
     ReviewItemState:
       type: string
@@ -3454,6 +3722,48 @@ components:
         label: { type: string }
         kind: { type: string }
         entity_class: { type: string }
+        merged_into: { $ref: "#/components/schemas/MergeTarget" }
+
+    ClearSide:
+      type: object
+      description: "One record of a clear pair, with what tells the two apart at a glance"
+      required: [ref, label, kind, first_line, folder, created_at, sources]
+      properties:
+        ref: { type: string }
+        label: { type: [string, "null"] }
+        kind: { type: string }
+        first_line: { type: [string, "null"], description: "First line of the description or text" }
+        folder: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        sources: { type: integer }
+
+    MergeTarget:
+      type: object
+      description: "The record this one was merged into: a mention of the merged record leads there"
+      required: [ref, label]
+      properties:
+        ref: { type: string }
+        label: { type: [string, "null"] }
+
+    MergeView:
+      type: object
+      required: [id, ref, auto, at, undoable, agent]
+      properties:
+        id: { type: [string, "null"], description: "Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server" }
+        ref: { type: string, description: "The other record of the merge" }
+        label: { type: [string, "null"] }
+        auto: { type: boolean, description: "Catalyst merged an obvious duplicate by itself" }
+        at: { type: string, format: date-time }
+        agent: { type: string, description: "Who merged" }
+        undoable: { type: boolean }
+        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, null], description: "Why undo is not possible now" }
+
+    RecordMerges:
+      type: object
+      required: [into, merged]
+      properties:
+        into: { oneOf: [{ $ref: "#/components/schemas/MergeView" }, { type: "null" }], description: "This record was merged into that one (the bar «Merged into»)" }
+        merged: { type: array, items: { $ref: "#/components/schemas/MergeView" }, description: "Records merged into this one" }
 
     AuthorClass:
       type: string
@@ -3600,6 +3910,20 @@ components:
         attachments: { type: array, items: { $ref: "#/components/schemas/AttachmentView" }, description: "Дополнительные файлы показанной ревизии" }
         open_items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
         usefulness: { type: [number, "null"] }
+        merge: { $ref: "#/components/schemas/RecordMerges" }
+        distinct:
+          type: array
+          description: "Live marks that this record and another are different things: a model's claim or a person's decision; a person withdraws any"
+          items:
+            type: object
+            required: [id, other, reason, agent, by_person]
+            properties:
+              id: { type: string }
+              other: { $ref: "#/components/schemas/MergeTarget" }
+              reason: { type: string }
+              agent: { type: string }
+              by_person: { type: boolean }
+        redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
 
     LinkEnd:
       type: object
@@ -4084,6 +4408,61 @@ components:
         current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет" }
         proposed: { type: [object, "null"], description: "для edit и imported — ревизия пункта (те же поля и changes — отличия от текущей, пути RFC 6901)" }
         versions: { type: [object, "null"], description: "для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to)" }
+        pair: { oneOf: [{ $ref: "#/components/schemas/DuplicatePair" }, { type: "null" }], description: "for duplicate — the other record of the pair and the proposed merged text" }
+
+    DuplicatePair:
+      type: object
+      required: [other, rule, same, differs]
+      properties:
+        other: { $ref: "#/components/schemas/RecordView" }
+        rule: { type: string, enum: [same_name, other_name, initials, meaning] }
+        why: { type: string, description: "Catalyst's one sentence why (a pair it found by meaning)" }
+        same: { type: array, items: { type: string }, description: "Fields equal in both records" }
+        differs: { type: array, items: { type: string }, description: "Fields that differ" }
+        proposal: { oneOf: [{ $ref: "#/components/schemas/MergeProposal" }, { type: "null" }] }
+
+    MergeResult:
+      type: object
+      required: [id, changeset_id, survivor, retired, revision, moved, auto]
+      properties:
+        id: { type: string, description: "Merge id: POST /merges/{id}/undo" }
+        changeset_id: { type: string }
+        survivor: { type: string }
+        retired: { type: string }
+        revision: { type: integer, description: "The survivor's current revision after the merge" }
+        auto: { type: boolean }
+        moved:
+          type: array
+          items:
+            type: object
+            required: [from, to, how]
+            properties:
+              from: { type: string }
+              to: { type: [string, "null"] }
+              how: { type: string, enum: [moved, collapsed, dropped] }
+
+    MergeProposal:
+      type: object
+      required: [survivor, retired, revision, body, same, differs]
+      properties:
+        survivor: { type: string, description: "The record that stays (by default the older one)" }
+        retired: { type: string, description: "The record that becomes superseded" }
+        revision: { type: integer, description: "Current revision of the survivor the proposal starts from" }
+        body: { type: object, description: "Proposed merged body (amem.atom/1): the survivor, plus names and texts of the other one it lacks" }
+        same: { type: array, items: { type: string } }
+        differs: { type: array, items: { type: string } }
+        conflicts:
+          type: array
+          description: "Single values that differ: the person chooses which stays"
+          items:
+            type: object
+            required: [field]
+            properties:
+              field: { type: string }
+              survivor: {}
+              retired: {}
+        changes: { type: array, items: { type: string }, description: "Fields of the survivor that change" }
+        left: { type: array, items: { type: string }, description: "Fields of the retired record kept only in its history (its key, its provenance)" }
 
     ReviewStats:
       type: object
@@ -4159,6 +4538,7 @@ components:
         broader: { type: [string, "null"] }
         unit: { type: [string, "null"], description: "Только словарь property: единица UCUM по умолчанию" }
         family: { type: string, enum: [source, work, object], description: "Только у вида атома (scheme kind)" }
+        naming: { type: string, enum: [thing, person, none], description: "Only for an atom kind: how it names a thing — thing (one name, one thing), person (also one surname with compatible initials), none (records with one title may say different things)" }
         aliases: { type: array, description: "Only scheme kind: reviewed aliases of this kind (code and name); a kind filter or a kind choice accepts an alias and stores the kind code", items: { type: object, required: [code, label], properties: { code: { type: string }, label: { type: object, properties: { ru: { type: string }, en: { type: string } } } } } }
 
     Base:
@@ -4534,6 +4914,7 @@ components:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Катализ может записывать своё»; on by default" }
+        auto_merge: { type: boolean, default: false, description: "«Каталист объединяет явные дубликаты»; off by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }

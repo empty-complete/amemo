@@ -224,6 +224,16 @@ test("«Каталист записывает свои заметки» вклю
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
 });
 
+test("«Каталист объединяет явные дубликаты» выключено по умолчанию и включается переключателем", async () => {
+  const user = userEvent.setup();
+  const { calls } = serve();
+  await renderWithApp(<KeeperSettings />);
+  const merges = await screen.findByRole("switch", { name: "Каталист объединяет явные дубликаты" });
+  expect(merges).not.toBeChecked();
+  await user.click(merges);
+  await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { auto_merge: true } }));
+});
+
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {
   const user = userEvent.setup();
   const { calls } = serve();

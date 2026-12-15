@@ -31,7 +31,16 @@ function withContext(i: (typeof db.reviewItems)[number]) {
 
 type Rec = { recommend: "accept" | "reject"; sure: boolean; reason: string };
 const recOf = (i: object) => (i as { recommendation?: Rec | null }).recommendation ?? null;
-const NOT_BATCH = ["semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration"];
+const NOT_BATCH = [
+  "semantic",
+  "high_risk",
+  "edit",
+  "imported",
+  "divergence",
+  "audit",
+  "calibration",
+  "duplicate",
+];
 const sureOne = (i: { reason: string }) => !NOT_BATCH.includes(i.reason) && !!recOf(i)?.sure;
 const batches: Record<string, string[]> = {};
 const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у совета один id
@@ -198,6 +207,8 @@ export const handlersE = [
     db.save();
     return HttpResponse.json({ verification_id: crypto.randomUUID(), status, queued: [] });
   }),
+  // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
+  http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
   http.get("/api/v1/review/stats", ({ request }) => {
     const days = Number(new URL(request.url).searchParams.get("days") ?? 7);
     const byReason: Record<string, { queued: number; claimed: number }> = {};
