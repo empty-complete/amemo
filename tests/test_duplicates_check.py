@@ -212,3 +212,13 @@ def test_h3_a_person_decision_is_final_until_that_person_withdraws_it(kb, store)
     duplicates.withdraw_distinct(kb, mark["id"], agent=PERSON)
     assert duplicates.scan(kb)["pairs"] == 1
     assert api.record(kb, ref)["distinct"] == []
+
+
+def test_m4_a_common_first_name_does_not_hide_the_same_full_name(kb, store):
+    many = [records.Item("atom", {"kind": "person", "label": {"ru": f"Иван Сидоров {i}"}})
+            for i in range(duplicates.ROWS_MAX + 10)]
+    records.commit(kb, many, agent=MODEL)
+    target = submit(kb, store, PERSON, {"kind": "person", "label": {"ru": "Иван Петров"}})["records"][0]["ref"]
+    issues = refused(kb, store, MODEL, {"kind": "person", "label": {"ru": "Иван Петров"}})
+    assert any(i["severity"] == "violation" and target in i["message"] for i in issues)
+    assert any(i["severity"] == "info" and "were all checked" in i["message"] for i in issues)

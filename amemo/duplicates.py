@@ -32,22 +32,36 @@ def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude
     [{ref, record_id, label, kind, rule, revision}] от сильного признака к слабому. Вид не называет вещь — [].
     exclude — id записей, которые не предлагать (сама запись, записи пачки); of — id записи, для которой ищут: пары
     с ней из distinct_pair не предлагаются."""
+    return search_candidates(conn, payload, crystal=crystal, exclude=exclude, of=of, limit=limit, lang_=lang_)[0]
+
+
+def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude=(), of=None, limit: int = 10,
+                      lang_: str | None = None) -> tuple[list[dict], bool]:
+    """candidates и признак truncated (M4 рецензии): названия целиком (признаки 1–2) проверяются все, без предела;
+    слова имени (признак 3) — до ROWS_MAX записей, и тогда truncated = True: частое имя не замедляет запись, но и
+    не проходит молча."""
     kind = payload.get("kind") if isinstance(payload, dict) else None
     naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
     if naming == "none":
-        return []
+        return [], False
     keys = _keys(payload, naming)
     if not keys or conn.execute("SELECT to_regclass('distinct_pair')").fetchone()[0] is None:
-        return []                         # база до 0039: названий для поиска ещё нет
-    rows = conn.execute(
-        "SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
-        "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
-        "AND NOT a.id = ANY(%s::uuid[]) "
-        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
-        "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) "
-        "ORDER BY a.id LIMIT %s",
-        (keys, kind, list(LIVE), crystal, [str(x) for x in exclude], of, of, ROWS_MAX)).fetchall()
+        return [], False                  # база до 0039: названий для поиска ещё нет
+    sql = ("SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+           "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
+           "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
+           "AND NOT a.id = ANY(%s::uuid[]) "
+           "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
+           "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) ORDER BY a.id")
+    base = (kind, list(LIVE), crystal, [str(x) for x in exclude], of, of)
+    rows = conn.execute(sql, ([k for k in keys if k.startswith("n:")], *base)).fetchall()
+    seen = {r[0] for r in rows}
+    truncated = False
+    words = [k for k in keys if k.startswith("w:")]
+    if words:
+        more = conn.execute(sql + " LIMIT %s", (words, *base, ROWS_MAX + 1)).fetchall()
+        truncated = len(more) > ROWS_MAX
+        rows += [r for r in more[:ROWS_MAX] if r[0] not in seen]
     out = []
     for record_id, body, n in rows:
         rule = names.rule(payload, body, naming)
@@ -55,7 +69,7 @@ def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude
             out.append({"ref": f"atm:{record_id}", "record_id": record_id,
                         "label": lang.pick(body.get("label"), lang_), "kind": kind, "rule": rule, "revision": n})
     out.sort(key=lambda c: (names.RULES.index(c["rule"]), str(c["record_id"])))
-    return out[:limit]
+    return out[:limit], truncated
 
 
 def ordered(a, b) -> tuple[uuid.UUID, uuid.UUID]:
@@ -165,30 +179,38 @@ def naming_kinds(conn: psycopg.Connection) -> dict[str, str]:
     return out
 
 
-def pairs(conn: psycopg.Connection) -> list[dict]:
-    """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3:
-    [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Пары из distinct_pair не выдаются."""
+PAIRS_MAX = 2000         # пар за один обход, не больше; дальше — следующим обходом, и обход об этом говорит
+
+
+def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
+    """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3, ещё не
+    предложенные (открытого или решённого пункта duplicate нет) и не решённые человеком как разные:
+    [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Не больше limit пар за вызов
+    (M4 рецензии): соединение идёт по виду и кристаллу, ключи есть только у видов, которые называют вещь, а слова — у
+    людей; тела читаются одним запросом."""
     kinds = naming_kinds(conn)
     if not kinds:
         return []
-    people = [k for k, v in kinds.items() if v == "person"]
     rows = conn.execute(
-        "SELECT DISTINCT k1.record_id, k2.record_id FROM record_name k1 "
+        "SELECT DISTINCT k1.record_id, k2.record_id FROM atom a1 "
+        "JOIN record_name k1 ON k1.record_id = a1.id "
         "JOIN record_name k2 ON k2.key = k1.key AND k2.record_id > k1.record_id "
-        "JOIN atom a1 ON a1.id = k1.record_id JOIN atom a2 ON a2.id = k2.record_id "
-        "WHERE a1.kind = a2.kind AND a1.crystal = a2.crystal AND a1.kind = ANY(%(kinds)s) "
-        "AND a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
-        "AND (k1.key LIKE 'n:%%' OR a1.kind = ANY(%(people)s)) "
+        "JOIN atom a2 ON a2.id = k2.record_id AND a2.kind = a1.kind AND a2.crystal = a1.crystal "
+        "WHERE a1.kind = ANY(%(kinds)s) AND a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
         "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a1.crystal) "
         "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id "
         "  AND d.withdrawn_at IS NULL AND d.agent LIKE 'person:%%') "
-        "ORDER BY 1, 2", {"kinds": list(kinds), "live": list(LIVE), "people": people}).fetchall()
+        "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.reason = 'duplicate' AND i.state <> 'obsolete' "
+        "  AND ((i.record_id = k2.record_id AND i.details->>'pair' = 'atm:' || k1.record_id) "
+        "    OR (i.record_id = k1.record_id AND i.details->>'pair' = 'atm:' || k2.record_id))) "
+        "ORDER BY 1, 2 LIMIT %(limit)s", {"kinds": list(kinds), "live": list(LIVE), "limit": limit}).fetchall()
+    ids = sorted({str(x) for row in rows for x in row})
+    info = {r[0]: r for r in conn.execute(
+        "SELECT a.id, a.kind, a.created_at, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+        "WHERE a.id = ANY(%s::uuid[])", (ids,))} if ids else {}
     out = []
     for x, y in rows:
-        info = {r[0]: r for r in conn.execute(
-            "SELECT a.id, a.kind, a.created_at, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-            "WHERE a.id = ANY(%s::uuid[])", ([str(x), str(y)],))}
-        if len(info) < 2:
+        if x not in info or y not in info:
             continue
         rule = names.rule(info[x][3], info[y][3], kinds[info[x][1]])
         if rule is None:
@@ -395,8 +417,10 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
     records._require_autocommit(conn)
     # явное auto=True (команда владельца) не обходит сервер команды; auto=None — настройка
     auto = auto_setting(conn) if auto is None else (auto and not _team(conn))
-    found = pairs(conn)
-    out = {"pairs": len(found), "merged": [], "queued": [], "clear": 0, "skipped": 0}
+    found = pairs(conn, limit=PAIRS_MAX + 1)
+    stopped = len(found) > PAIRS_MAX
+    found = found[:PAIRS_MAX]
+    out = {"pairs": len(found), "merged": [], "queued": [], "clear": 0, "skipped": 0, "stopped": stopped}
     gone: set = set()
     for pair in found:
         older, newer = pair["older"], pair["newer"]

@@ -26,7 +26,7 @@ from . import authorship, lang as lang_, names, sources
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
-RECORD_NAME_PROJECTION = 4           # с этой версии проекция пишет и названия записей (record_name, дубликаты)
+RECORD_NAME_PROJECTION = 5           # с этой версии проекция пишет и названия записей (record_name, дубликаты)
 PROJECTION = RECORD_NAME_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
 Target = Literal["atom"]          # запись одна — атом; "entity" принимается как устаревшее имя (до 0.3.0)
@@ -141,6 +141,16 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
+def _name_keys(conn: psycopg.Connection, payload: dict) -> set[str]:
+    """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
+    from . import vocab
+    kind = payload.get("kind") or payload.get("entity_class")
+    naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
+    if naming == "none":
+        return set()
+    return {k for k in names.keys(payload) if naming == "person" or k.startswith("n:")}
+
+
 def _has_record_name(conn: psycopg.Connection) -> bool:
     """Есть ли таблица record_name (0039): база, подготовленная до неё (миграция ещё не применена), пишет поиск без
     названий — их построит перестройка после миграции (PROJECTION)."""
@@ -192,7 +202,7 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
                             [(target, record_id, code) for code in text.codes])
             if names_:
                 cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                                [(record_id, key) for key in sorted(names.keys(payload))])
+                                [(record_id, key) for key in sorted(_name_keys(conn, payload))])
 
 
 def projection_version(conn: psycopg.Connection) -> int:

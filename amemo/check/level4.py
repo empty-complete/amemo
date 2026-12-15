@@ -166,7 +166,12 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
             report.add(LEVEL, "violation", "schema", e.where, f"Does not match the schema: {e}", msg=str(e))
             refused = True
             continue
-        found = duplicates.candidates(conn, item.payload, crystal=home, exclude=in_batch, of=item.record_id)
+        found, truncated = duplicates.search_candidates(conn, item.payload, crystal=home, exclude=in_batch,
+                                                        of=item.record_id)
+        if truncated:
+            report.add(LEVEL, "info", "same_thing", item.label,
+                       f"Names with the same surname were checked up to {duplicates.ROWS_MAX} records; records with "
+                       "the same full name were all checked.", truncated=True)
         for other, other_home, _ in earlier:
             rule = names.rule(item.payload, other.payload, naming) if other.code == item.code \
                 and other_home == home else None

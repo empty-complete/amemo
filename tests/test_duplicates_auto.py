@@ -209,7 +209,7 @@ def test_scan_is_idempotent(kb):
     pair(kb)
     first = duplicates.scan(kb)
     second = duplicates.scan(kb)
-    assert len(first["queued"]) == 1 and second["queued"] == [] and second["skipped"] == 1
+    assert len(first["queued"]) == 1 and second["queued"] == [] and second["pairs"] == 0
 
 
 # --- C1: модель не обходит проверку человеком ---
@@ -259,3 +259,16 @@ def test_c1_a_model_merge_never_raises_the_survivor_status(kb):
     assert status(kb, a) == "auto_verified"
     merges.undo(kb, done["id"], agent=PERSON)
     assert status(kb, a) == "verified" and status(kb, b) == "auto_verified"
+
+
+# --- M4: обход постраничный и говорит, когда остановился ---
+
+def test_m4_the_scan_stops_after_its_limit_and_says_so(kb, monkeypatch):
+    monkeypatch.setattr(duplicates, "PAIRS_MAX", 2)
+    for i in range(3):
+        put(kb, {"kind": "organization", "label": {"ru": f"Фирма {i}"}})
+        put(kb, {"kind": "organization", "label": {"ru": f"Фирма {i}"}})
+    first = duplicates.scan(kb)
+    assert first["pairs"] == 2 and first["stopped"] is True
+    second = duplicates.scan(kb)
+    assert second["pairs"] == 1 and second["stopped"] is False

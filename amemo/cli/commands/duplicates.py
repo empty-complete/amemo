@@ -30,6 +30,8 @@ def _summary(d: dict) -> str:
     merged = len(d["merged"])
     lines = [f"Pairs found: {d['pairs']}. Merged: {merged}. Queued for review: {len(d['queued'])}, "
              f"clear: {d.get('clear', 0)} (merge them at once: amemo duplicates clear --merge)."]
+    if d.get("stopped"):
+        lines.append("Stopped after this many pairs: run the scan again to continue.")
     for m in d["merged"]:
         lines.append(f"  merged {m['retired']} into {m['survivor']} (undo: amemo duplicates undo {m['id']})")
     for q in d["queued"]:

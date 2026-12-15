@@ -39,7 +39,7 @@ def test_prepare_builds_names_for_a_base_of_an_earlier_projection(pg):
     pg.execute("DELETE FROM record_name")
     pg.execute("UPDATE meta SET value = %s WHERE key = 'search_projection'", (Jsonb(search.UNICODE_CASE_PROJECTION),))
     db.prepare(pg)
-    assert keys(pg, rid) == {"n:ооо ромашка", "w:ооо", "w:ромашка"}
+    assert keys(pg, rid) == {"n:ооо ромашка"}                       # слова имени — только у людей (M4)
 
 
 def test_merge_and_distinct_rows_cannot_be_deleted(pg):
@@ -53,3 +53,9 @@ def test_merge_and_distinct_rows_cannot_be_deleted(pg):
     with pytest.raises(psycopg.errors.CheckViolation):
         pg.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, created_at) VALUES "
                    "('01900000-0000-7000-8000-000000000002', %s, %s, 'two people', 'person:o', now())", (b, a))
+
+
+def test_m4_kinds_that_name_nothing_get_no_names(pg):
+    db.prepare(pg)
+    note = put(pg, {"kind": "note", "label": {"ru": "Итоги недели"}, "body": {"ru": "Текст."}})
+    assert keys(pg, note) == set()
