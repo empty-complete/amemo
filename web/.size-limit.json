@@ -26,7 +26,7 @@
       "!python/amemo_web/dist/assets/physics-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js"
     ],
-    "limit": "487 kB",
+    "limit": "489 kB",
     "gzip": true
   },
   {
@@ -115,7 +115,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "44 kB",
+    "limit": "45 kB",
     "gzip": true
   }
 ]

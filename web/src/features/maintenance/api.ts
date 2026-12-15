@@ -2,6 +2,7 @@
 // (amemo/service/maintenance_http.py, схема MaintenanceStatus в контракте v1). Своей политики здесь нет: кто может
 // менять и что значит каждое состояние, решает служба.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
@@ -30,12 +31,34 @@ export function pollEvery(s: MaintenanceStatus | undefined): number {
   return s?.state === "running" ? 3_000 : 60_000;
 }
 
-/** Состояние обслуживания. Ответ 4xx (старая служба без /maintenance — 404) не повторяется. */
-export function useMaintenance() {
+// Обход, запрошенный на этом устройстве: когда нажали «Запустить обход». Служба берёт его не сразу, а строка
+// состояния должна показать работу тотчас — до первого ответа, что проход идёт.
+const passSubs = new Set<() => void>();
+let requested: number | null = null;
+export const passRequest = {
+  set(at: number | null) {
+    requested = at;
+    for (const f of passSubs) f();
+  },
+};
+/** Время запроса обхода (мс) или null. */
+export const usePassRequested = () =>
+  useSyncExternalStore(
+    (f) => {
+      passSubs.add(f);
+      return () => passSubs.delete(f);
+    },
+    () => requested,
+    () => null,
+  );
+
+/** Состояние обслуживания. Ответ 4xx (старая служба без /maintenance — 404) не повторяется. fast — спрашивать раз
+ * в 2 с (обход запрошен, но ещё не начался). */
+export function useMaintenance(fast = false) {
   return useQuery({
     queryKey: MAINTENANCE_KEY,
     queryFn: async () => data(await api.GET("/maintenance")),
-    refetchInterval: (query) => pollEvery(query.state.data),
+    refetchInterval: (query) => (fast ? 2_000 : pollEvery(query.state.data)),
     refetchOnWindowFocus: true,
     retry: (n, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && n < 2,
   });
@@ -52,9 +75,13 @@ export function useMaintenanceActions() {
     }),
     run: useMutation({
       mutationFn: async () => data(await api.POST("/maintenance/run")),
+      onMutate: () => passRequest.set(Date.now()),
       onSuccess: put,
       // проход уже идёт (409 maintenance_running) — свежий статус покажет его
-      onError: () => qc.invalidateQueries({ queryKey: MAINTENANCE_KEY }),
+      onError: () => {
+        passRequest.set(null);
+        void qc.invalidateQueries({ queryKey: MAINTENANCE_KEY });
+      },
     }),
   };
 }

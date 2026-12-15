@@ -112,6 +112,37 @@ export function chatHandlers() {
   return [
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
+    http.get("/api/v1/chat/usage", () => {
+      // расход лимитов: время сброса — от текущего, чтобы «через 3ч 30м» не уходило в прошлое
+      const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+      const usage: components["schemas"]["ProviderUsageList"] = {
+        providers: [
+          {
+            provider: "claude",
+            name: "Claude",
+            client: "claude-code",
+            state: "ok",
+            read_at: new Date().toISOString(),
+            windows: [
+              { kind: "session", percent: 2, resets_at: at(210), minutes: 300, scope: null },
+              { kind: "week", percent: 33, resets_at: at(6 * 1440), minutes: 10080, scope: null },
+              { kind: "model", percent: 33, resets_at: at(6 * 1440), minutes: null, scope: "Fable" },
+            ],
+          },
+          {
+            provider: "openai",
+            name: "OpenAI",
+            client: "codex",
+            state: "ok",
+            read_at: new Date().toISOString(),
+            windows: [
+              { kind: "week", percent: 44, resets_at: at(4 * 1440 + 13 * 60), minutes: 10080, scope: null },
+            ],
+          },
+        ],
+      };
+      return HttpResponse.json(usage);
+    }),
     http.post("/api/v1/chat/providers/:provider/accounts", async ({ params, request }) => {
       const p = providers.find((x) => x.id === params.provider && x.api_keys);
       if (!p) return HttpResponse.json({ code: "not_found", status: 404 }, { status: 404 });
