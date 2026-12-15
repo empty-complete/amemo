@@ -314,6 +314,26 @@ def _scoped(conn, scope, ctx, work, caller):
             raise
         except cloud_scope.OutsideGrant:
             raise problems.Problem(404, "not_found", "no such record") from None
+        except Exception as e:                     # noqa: BLE001 — каждая ошибка облачного вызова — через фильтр
+            raise _cleaned_problem(conn, scope, e) from None
+
+
+def _cleaned_problem(conn, scope, exc: BaseException):
+    """Ошибка облачного вызова без чужого: detail, issues и warnings проходят cloud_scope.clean строго (строка,
+    где упомянуто чужое, убирается целиком); что осталось назвать чужое — общее сообщение без подробностей."""
+    from .. import cloud_scope
+
+    problem = exc.problem if isinstance(exc, _Refused) else problems.to_problem(exc)
+    if problem.code == "internal":
+        return exc                                  # подробностей наружу и так нет; в журнал — как прежде
+    try:
+        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
+        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
+    except cloud_scope.OutsideGrant:
+        detail, extra = None, {}
+    if detail is None and problem.detail is not None:
+        detail = "the request was refused"
+    return problems.Problem(problem.status, problem.code, detail, headers=problem.headers, **extra)
 
 
 GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})

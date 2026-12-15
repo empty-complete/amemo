@@ -14,7 +14,7 @@ import uuid
 
 import psycopg
 
-from . import lang, names, vocab
+from . import lang, names, visibility, vocab
 from .ids import uuid7
 
 LIVE = ("draft", "needs_review", "auto_verified", "verified")
@@ -50,7 +50,7 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
     sql = ("SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
            "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
            "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
-           "AND NOT a.id = ANY(%s::uuid[]) "
+           "AND NOT a.id = ANY(%s::uuid[]) AND " + visibility.sql("a") + " "
            "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
            "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) ORDER BY a.id")
     base = (kind, list(LIVE), crystal, [str(x) for x in exclude], of, of)

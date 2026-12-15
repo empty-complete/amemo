@@ -851,3 +851,25 @@ def test_text_refs_resolve_only_inside_the_grant_and_move_writes_nothing_outside
         assert kb.execute("SELECT count(*) FROM folder_log WHERE record_id = %s",
                           (ref.split(":")[1],)).fetchone()[0] == 0
 
+
+def test_a_refused_submit_never_names_a_hidden_record(svc, kb):
+    """N2: the duplicate check sees only the grant, so neither a refusal nor its warnings name a private record of
+    the granted crystal or a record of another crystal."""
+    from amemo import crystals, records
+    from amemo.records import Item
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    made = records.commit(kb, [Item("atom", {"kind": "person", "label": {"ru": "Зельда Квинто"},
+                                             "scope": {"visibility": "private"}})], agent="person:ann")
+    private = str(made.revisions[0].record_id)
+    team_note = _note(kb, "Zebra quantum ledger", crystal=team).split(":")[1]
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    for payload in ({"kind": "person", "label": {"ru": "Зельда Квинто"}, "basis": "author"},
+                    {"kind": "note", "label": {"en": "Zebra quantum ledger"}, "body": {"en": "Zebra quantum ledger"},
+                     "basis": "author"}):
+        answer = json.dumps(_tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom",
+                                                                                    "payload": payload}]}))
+        assert private not in answer and team_note not in answer and "same name" not in answer, answer
