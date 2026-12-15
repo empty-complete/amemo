@@ -221,6 +221,22 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
 
 
 def _touched_by_person(conn, record_id) -> bool:
+    """Запись создал, правил или проверял человек (D4 перепроверки: и запись, перенесённая программой, —
+    model:amemo-migration и подобные, — первый автор которой не модель-клиент, считается записью человека)."""
+    if _program_first(conn, record_id):
+        return True
+    return _person_hands(conn, record_id)
+
+
+def _program_first(conn, record_id) -> bool:
+    """Первую ревизию записал агент самой программы (identity.SERVICE_PREFIX) — перенос данных человека."""
+    from .identity import SERVICE_PREFIX
+    row = conn.execute("SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                       "WHERE r.atom_id = %s ORDER BY r.n LIMIT 1", (record_id,)).fetchone()
+    return row is not None and row[0].startswith(SERVICE_PREFIX)
+
+
+def _person_hands(conn, record_id) -> bool:
     """Запись создал, правил или проверял человек (условие д): любая ревизия или решение проверки не модели, смена
     статуса не моделью. Перенос в папку текст не меняет и не мешает. Статус verified от проверяющей модели — не
     касание человека."""

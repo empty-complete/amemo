@@ -353,3 +353,19 @@ def test_d2_each_pair_of_the_group_says_what_tells_the_two_apart(kb):
     assert g["retired"]["first_line"] == "Подписал акт приёмки."
     assert g["retired"]["kind"] == "person" and g["retired"]["sources"] == 0
     assert g["survivor"]["created_at"] <= g["retired"]["created_at"] and "folder" in g["retired"]
+
+
+# --- D4 перепроверки: перенесённые программой записи человека ---
+
+def test_d4_a_record_the_program_moved_in_counts_as_the_person(kb):
+    a = put(kb, dict(OWNER), agent="model:amemo-migration")
+    assert duplicates._touched_by_person(kb, a)
+    b, _ = pair(kb)                                     # первый автор — модель-клиент, затем миграция: модель
+    edit(kb, b, body(kb, b) | {"tags": ["люди"]}, agent="model:amemo-migration")
+    assert not duplicates._touched_by_person(kb, b)
+
+
+def test_d4_callers_cannot_take_a_program_name(tmp_path, capsys):
+    from amemo import cli
+    code = cli.main(["duplicates", "auto", "on"], env={"HOME": str(tmp_path), "AMEMO_AS_MODEL": "amemo-catalyst"})
+    assert code == 2 and "belong to amemo itself" in capsys.readouterr().err

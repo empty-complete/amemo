@@ -435,6 +435,8 @@ def test_http_mcp_agent_header_is_model_only(http, kb, docs):
     client = http()
     refused = client.mcp(INIT, **{"X-Amemo-Agent": PERSON})
     assert refused.status_code == 400 and refused.json()["code"] == "bad_agent"
+    program = client.mcp(INIT, **{"X-Amemo-Agent": "model:amemo-catalyst"})          # D4 перепроверки
+    assert program.status_code == 400 and program.json()["code"] == "bad_agent"
     sid = _open(client, **{"X-Amemo-Agent": "model:installer"})
     body = {"proposals": [{"target": "atom", "payload": fact()}]}
     done = _tool(client, sid, "amemo_submit", body, **{"X-Amemo-Agent": "model:installer"})

@@ -929,6 +929,9 @@ class HttpMcp:
         if not settings_.MODEL.fullmatch(header):
             return problems.Problem(400, "bad_agent", f"X-Amemo-Agent {header[:80]!r}: model:<name> is required "
                                     f"(lowercase Latin letters, digits, «_.-»); /mcp is always a model")
+        if header.startswith(identity.SERVICE_PREFIX):     # имена агентов самой программы — как на сервере команды
+            return problems.Problem(400, "bad_agent", f"X-Amemo-Agent {header[:80]!r}: the names "
+                                    f"{identity.SERVICE_PREFIX}… belong to amemo itself; give your model another name")
         if token_model is not None and header != token_model:
             return problems.Problem(403, "forbidden",
                                     f"X-Amemo-Agent {header}: the token was issued to the agent {token_model}")
