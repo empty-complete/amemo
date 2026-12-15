@@ -12,6 +12,7 @@ import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import { type LangString, pickText, typedString } from "../../ui/lang";
 import { recordPath } from "../records/RecordList";
+import { useRemoteOf, writeGate } from "../team/state";
 import type { LinkProposal, Proposal } from "../write/proposal";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
@@ -297,7 +298,13 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const title = labelEdited ? v.label : firstSentence(v.decided);
   // «было» не загрузилось (запись удалена, нет связи): сказать и дать выбрать заново, а не молчать на «Запомнить»
   const wasFailed = wasRecord.isError || (source.isError && !v.was && !v.wasText.trim());
-  const lack = wasFailed ? "was_failed" : missing({ ...v, label: title });
+  // «было» из кристалла, куда писать нельзя (читатель, отозванная связь): отклонение туда не запишется
+  const wasGate = writeGate(useRemoteOf(wasCrystal).remote).create;
+  const lack = wasFailed
+    ? "was_failed"
+    : v.was && wasRecord.data && wasGate
+      ? "was_readonly"
+      : missing({ ...v, label: title });
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
   const save = () => {
     setTried(true);

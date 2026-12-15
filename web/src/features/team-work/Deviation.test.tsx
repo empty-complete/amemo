@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
-import { MAIN_CRYSTAL } from "../../mocks/db";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
@@ -353,6 +353,50 @@ test("«было» не загрузилось — форма говорит о�
   await renderWithApp(<DeviationForm was="atm:gone" />, "/new");
   expect(
     await screen.findByText("Запись «Было» не загрузилась. Уберите её и выберите снова."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+});
+
+test("«было» из кристалла, где человек только читает, — форма говорит, что туда писать нельзя", async () => {
+  const TEAM = "0193b7c2-0000-7000-8000-0000000000d2";
+  db.crystals.push({
+    id: TEAM,
+    name: "Объект Б",
+    main: false,
+    created_at: "2026-12-14T09:00:00Z",
+    remote: {
+      name: "team-b",
+      url: "https://team.example.org",
+      role: "reader",
+      sync: true,
+      state: "in_sync",
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      synced_at: "2026-12-14T09:00:00Z",
+    },
+  });
+  server.use(
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      params.ref === "atm:ro"
+        ? HttpResponse.json(
+            view({
+              ref: "atm:ro",
+              crystal: { id: TEAM, name: "Объект Б" },
+              payload: { kind: "decision", label: { ru: "Чужое решение" } },
+            }),
+          )
+        : undefined,
+    ),
+  );
+  await renderWithApp(<DeviationForm was="atm:ro" />, "/new");
+  expect(
+    await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую запись."),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
 });
