@@ -65,7 +65,8 @@ test("пару можно убрать из группы: объединяютс
   const user = userEvent.setup();
   await renderWithApp(<ClearPairs />);
   await user.click(await screen.findByRole("button", { name: "Показать" }));
-  await user.click(screen.getAllByRole("button", { name: "Убрать из группы" })[1]);
+  const [, second] = screen.getAllByRole("button", { name: "Убрать из группы" });
+  await user.click(second as HTMLElement);
   await user.click(screen.getByRole("button", { name: "Объединить 1 пару" }));
   await screen.findByText("Объединена 1 пара.");
   expect(calls).toEqual([JSON.stringify({ items: [{ item: ITEM, version: `v-${ITEM}` }] })]);
