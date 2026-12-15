@@ -27,6 +27,17 @@ export const settingsWindow = {
 /** The page «Мои виды» inside «Виды атомов»: settingsWindow.open(MY_KINDS). */
 export const MY_KINDS = "kinds/mine";
 
+// ?settings=раздел — открыть окно на разделе (ссылка из amemo project trust); параметр не остаётся в адресе
+if (typeof window !== "undefined") {
+  const url = new URL(window.location.href);
+  const asked = url.searchParams.get("settings");
+  if (asked && /^[a-z/]{1,40}$/.test(asked)) {
+    open = asked;
+    url.searchParams.delete("settings");
+    window.history.replaceState(window.history.state, "", url);
+  }
+}
+
 export const useSettingsWindow = () => useSyncExternalStore(subscribe, () => open);
 
 /** Плагины ядра — части экрана, которые выключаются в настройках; граф («карта») — тоже плагин. */

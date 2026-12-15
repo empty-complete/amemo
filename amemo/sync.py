@@ -26,6 +26,7 @@ import re
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import psycopg
@@ -241,6 +242,9 @@ def by_crystal(conn: psycopg.Connection, crystal) -> Remote | None:
 def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error: str | None = None) -> None:
     conn.execute("UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s",
                  (state, (error or "")[:2000] or None, remote_id))
+    if state in ("revoked", "detached"):
+        # доступа больше нет: кэш «Нового» (подписи, полученные, пока он был) не показывается и не хранится
+        conn.execute("UPDATE remote SET news = NULL WHERE id = %s", (remote_id,))
 
 
 def _classify(answer: Answer) -> SyncError:
@@ -833,6 +837,12 @@ def _state(conn, remote: Remote, transport: Transport) -> dict:
     if state.get("role") in ("reader", "member", "admin"):
         conn.execute("UPDATE remote SET role = %s WHERE id = %s AND role IS DISTINCT FROM %s",
                      (state["role"], remote.id, state["role"]))
+    if remote.crystal is not None and "kinds" in state:
+        # разрешённые и личные виды командного кристалла — в строку копии: устройство без сети отказывает той же
+        # причиной, что сервер (team_kinds). Прежний сервер поля не шлёт — у копии остаётся умолчание
+        from . import team_kinds
+        if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (remote.crystal,)).fetchone() is not None:
+            team_kinds.from_state(conn, remote.crystal, state["kinds"])
     return state
 
 
@@ -1007,15 +1017,38 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             if link_id not in taken:
                 items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})["links"].append(link_id)
         new = []
-        for (agent, cs), u in items.items():          # пределы сервера: длинный пакет — несколько единиц
-            for i in range(0, max(len(u["records"]), 1), PUSH_RECORDS):
-                part = {"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
-                        "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": []}
-                if part["records"]:
-                    new.append(part)
-            for i in range(0, len(u["links"]), PUSH_LINKS):
+        all_links = [link for u in items.values() for link in u["links"]]
+        ends = {r[0]: (r[1], r[2]) for r in conn.execute(
+            "SELECT id, src_atom, dst_atom FROM link WHERE id = ANY(%s)", (all_links,)).fetchall()}
+        known = {r[0] for r in conn.execute(
+            "SELECT ref FROM sync_known WHERE confirmed AND ref = ANY(%s)",
+            ([end for pair in ends.values() for end in pair],)).fetchall()}
+        groups = []
+        for (agent, cs), u in items.items():
+            groups.append(((agent, cs), u, [{"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
+                                              "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": []}
+                                             for i in range(0, len(u["records"]), PUSH_RECORDS)]))
+        # записи всех новых единиц этого вызова и ещё не принятых прежних: связь к такой записи едет со своим
+        # началом — единица её конца уходит раньше (_in_reference_order, прежние — по порядку очереди), а если её
+        # отклонят, зависящая не уходит (push)
+        queued_elsewhere = {atom for _, _, parts in groups for part in parts for atom in part["records"]} | set(open_of)
+        for (agent, cs), u, parts in groups:          # пределы сервера: длинный пакет — несколько единиц
+            # связь — в ту единицу, где её начало, если и конец там же или уже известен серверу: сервер проверяет её
+            # вместе с записью (обязательная связь шаблона — supersedes отклонения, план 2026-12-14-amemo-team-work),
+            # а связь с концом в другой единице не отклоняет записи этой. Остальные связи — своими единицами
+            home = {atom: n for n, part in enumerate(parts) for atom in part["records"]}
+            rest = []
+            for link in u["links"]:
+                src, dst = ends.get(link, (None, None))
+                n = home.get(src)
+                if n is not None and (dst in known or dst in queued_elsewhere) and len(parts[n]["links"]) < PUSH_LINKS:
+                    parts[n]["links"].append(link)
+                else:
+                    rest.append(link)
+            new.extend(parts)
+            for i in range(0, len(rest), PUSH_LINKS):
                 new.append({"agent": agent, "changeset": cs, "records": [], "revisions": [],
-                            "links": u["links"][i:i + PUSH_LINKS]})
+                            "links": rest[i:i + PUSH_LINKS]})
         new = _in_reference_order(conn, new)
         used: set = set()
         for u in new:
@@ -1024,8 +1057,9 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             if unit_id in used or conn.execute("SELECT 1 FROM sync_outbox WHERE id = %s", (unit_id,)).fetchone():
                 unit_id = uuid7()
             used.add(unit_id)
-            conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent')",
+            # created_at — свой момент у каждой: push идёт по нему, и порядок зависимостей сохраняется
+            conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state, "
+                         "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent', clock_timestamp())",
                          (unit_id, remote.id, u["changeset"], u["agent"], u["records"], u["revisions"], u["links"]))
     return len(new)
 
@@ -1148,7 +1182,20 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     rows = conn.execute("SELECT id, agent, records, revisions, links FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
     sent = accepted = rejected = 0
+    # записи отклонённых единиц, которые больше нигде не ждут отправки: единица, что на них ссылается, не уходит
+    blocked = {r[0] for r in conn.execute(
+        "SELECT DISTINCT r FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %(id)s AND o.state = 'rejected' "
+        "AND NOT EXISTS (SELECT 1 FROM sync_outbox n WHERE n.remote = %(id)s AND r = ANY(n.records) "
+        "AND n.state IN ('unsent', 'sent', 'accepted')) AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r "
+        "AND k.confirmed)", {"id": remote.id}).fetchall()}
     for unit_id, agent, recs, revs, links in rows:
+        waits = _depends_on(conn, recs, revs, links) & blocked
+        if waits:
+            conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s", (Jsonb(_local_report(
+                "depends_on_rejected", "not sent: it refers to a record the server refused (" +
+                ", ".join(f"atm:{r}" for r in sorted(waits, key=str)[:5]) + "); fix that record and send it again")),
+                unit_id))
+            continue
         known = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE ref = ANY(%s) AND confirmed",
                                             (list(recs) + list(revs) + list(links),)).fetchall()}
         if known >= set(recs) | set(revs) | set(links):
@@ -1206,7 +1253,19 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                 else:
                     rejected += 1
                     _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
+                    blocked |= set(recs)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _depends_on(conn, recs, revs, links) -> set:
+    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий."""
+    own = set(recs)
+    out = set()
+    for src, dst in conn.execute("SELECT src_atom, dst_atom FROM link WHERE id = ANY(%s)", (list(links),)).fetchall():
+        out |= {src, dst}
+    for refs in _refs_of(conn, list(revs)).values():
+        out |= set(refs)
+    return out - own
 
 
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
@@ -1231,6 +1290,7 @@ def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = 
         if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
     pulled = pull(conn, name, transport, store=store)
+    refresh_news(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
@@ -1238,13 +1298,13 @@ def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = 
 
 
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,
-            transport: Transport | None = None) -> dict:
+            transport: Transport | None = None, params: dict | None = None) -> dict:
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
     X-Amemo-Agent). Ответ сервера возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
     transport = transport or transport_for(conn, remote.name)
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     try:
-        answer = transport.request(method, path, json_body=body, headers=headers)
+        answer = transport.request(method, path, json_body=body, headers=headers, params=params)
     except TransportError as e:
         set_state(conn, remote.id, "offline", str(e))
         raise SyncError(f"no connection to the team server: {e} — changing a record of a team crystal needs a "
@@ -1257,6 +1317,30 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         raise SyncError(str((problem or {}).get("detail") or err), state=err.state,
                         code=(problem or {}).get("code") or err.code, status=answer.status)
     return answer.json()
+
+
+NEWS_CACHED = 5               # событий «Нового» в кэше remote.news: сводка хука — до пяти строк
+
+
+def refresh_news(conn: psycopg.Connection, remote: Remote, transport: Transport | None = None) -> dict | None:
+    """«Новое» подключённого кристалла для этого человека — в remote.news (сводка хука и счётчик GET /crystals без
+    сети). Сбой и прежний сервер без маршрута — кэш не меняется: «Новое» — подсказка, а не условие обмена."""
+    if remote.crystal is None:
+        return None
+    transport = transport or transport_for(conn, remote.name)
+    try:
+        answer = transport.request("GET", f"/api/v1/crystals/{remote.crystal}/news",
+                                   params={"limit": NEWS_CACHED})
+    except TransportError:
+        return None
+    body = answer.json() if answer.status == 200 else None
+    if not isinstance(body, dict) or not isinstance(body.get("events"), list) or \
+            not isinstance(body.get("unread"), int):
+        return None
+    cached = {"unread": body["unread"], "events": body["events"][:NEWS_CACHED], "cursor": body.get("cursor"),
+              "fetched_at": datetime.now(timezone.utc).isoformat()}
+    conn.execute("UPDATE remote SET news = %s WHERE id = %s", (Jsonb(cached), remote.id))
+    return cached
 
 
 def _gaps(conn, remote: Remote) -> list[str]:

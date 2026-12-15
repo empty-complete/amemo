@@ -410,6 +410,14 @@ export const q = {
       staleTime: 60_000,
       retry: false,
     }),
+  /** Repositories that ask to bind agents' records to a crystal, waiting or trusted (this device only). */
+  projects: () =>
+    queryOptions({
+      queryKey: ["projects"],
+      queryFn: async () => data(await api.GET("/projects")),
+      staleTime: 30_000,
+      retry: false,
+    }),
   /** Active crystals of the base, each with its record count (the main one first). */
   crystals: () =>
     queryOptions({

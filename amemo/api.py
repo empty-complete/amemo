@@ -41,7 +41,7 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, migrate, notes_md, team, verbatim
+from . import attachments, crystals, identity, link_review, migrate, news, notes_md, team, verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1397,13 +1397,82 @@ def _person_crystals(agent: str, what: str) -> None:
 def crystal_list(conn: psycopg.Connection) -> dict:
     """CrystalList: действующие кристаллы, основной первым; читает любой. У подключённого командного кристалла —
     remote: имя подключения, адрес, роль, синхронизация, состояние связи, неотправленные, отклонённые,
-    расхождения (sync.summary); у остальных — null."""
+    расхождения (sync.summary); у остальных — null. unread — непрочитанное «Новое» человека этого вызова
+    (identity.current: человек службы или участник сервера команды); у подключённого — из кэша последнего обмена
+    (remote.news), без сети; неизвестно — null."""
     listed = crystals.listing(conn)
-    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
-        from . import sync
-        for c in listed:
+    synced = conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None
+    reader = _reader(conn, identity.current())
+    for c in listed:
+        c["unread"] = None
+        if synced:
+            from . import sync
             c["remote"] = sync.summary(conn, c["id"])
+            if c["remote"] is not None:
+                cached = conn.execute("SELECT news FROM remote WHERE crystal = %s AND sync_state IS DISTINCT FROM "
+                                      "'revoked' AND sync_state IS DISTINCT FROM 'detached'", (c["id"],)).fetchone()
+                unread = (cached[0] or {}).get("unread") if cached else None
+                c["unread"] = unread if isinstance(unread, int) else None
+                continue
+        if conn.execute("SELECT to_regclass('read_mark')").fetchone()[0] is not None:
+            c["unread"] = news.count(conn, uuid.UUID(str(c["id"])), person=reader)
     return {"crystals": listed}
+
+
+def _reader(conn: psycopg.Connection, agent: str | None) -> uuid.UUID | None:
+    """uid человека, для которого «Новое»: человек агента (модель пишет и читает от имени своего человека)."""
+    if not agent:
+        return None
+    row = conn.execute("SELECT uid FROM person WHERE agent = %s", (agent,)).fetchone()
+    return row[0] if row else None
+
+
+def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, agent: str, everything=False,
+                 topic=None, limit=None) -> dict:
+    """News: «Новое» кристалла после отметки человека owner (news.events) — только чтение, отметка не двигается.
+    Подключённый командный кристалл — ответ сервера (отметка там, одна на все устройства); нет связи — SyncError
+    needs_connection."""
+    from . import sync
+
+    crystal = _crystal(conn, crystal_id)
+    if crystal is None:
+        raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
+    everything = _bool(everything, "all", default=False)
+    limit = _int(limit, "limit", low=1, high=news.LIMIT_MAX)
+    remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
+        else None
+    if remote is not None:
+        params = {"all": "true" if everything else "false", **({"topic": topic} if topic else {}),
+                  **({"limit": limit} if limit is not None else {})}
+        return sync.forward(conn, remote, "GET", f"/api/v1/crystals/{crystal}/news", None, agent=agent, params=params)
+    try:
+        return news.events(conn, crystal, person=_reader(conn, owner), everything=everything, topic=topic,
+                           limit=limit)
+    except news.NewsError as e:
+        raise BadRequest(str(e)) from None
+
+
+def crystal_read(conn: psycopg.Connection, crystal_id, *, owner: str | None, agent: str, up_to=None) -> dict:
+    """Отметить «Новое» прочитанным до up_to (cursor ответа news) — только человек: сводка агента и чтение моделью
+    отметку не двигают. Подключённый командный кристалл — на сервере (кэш remote.news обновляется сразу)."""
+    from . import sync
+
+    _person_crystals(agent, "marks the news as read")
+    crystal = _crystal(conn, crystal_id)
+    if crystal is None:
+        raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
+    remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
+        else None
+    if remote is not None:
+        result = sync.forward(conn, remote, "POST", f"/api/v1/crystals/{crystal}/read",
+                              {} if up_to is None else {"up_to": up_to}, agent=agent)
+        sync.refresh_news(conn, remote)
+        return result
+    person = _reader(conn, owner) or identity.ensure(conn, owner or agent)
+    try:
+        return news.read(conn, crystal, person=person, up_to=up_to)
+    except news.NewsError as e:
+        raise BadRequest(str(e)) from None
 
 
 def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
@@ -1442,6 +1511,41 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
+
+
+def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
+    """KindsList кристалла: разрешённые и личные виды (team_kinds.view). У подключённой копии — список, пришедший с
+    синхронизацией. Права — у маршрута (на сервере команды — администратор)."""
+    from . import team_kinds
+
+    crystal = _crystal(conn, crystal_id)
+    if crystal is None:
+        raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
+    return team_kinds.view(conn, crystal)
+
+
+def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str) -> dict:
+    """Задать разрешённые и личные виды кристалла (только человек; на сервере команды — администратор, его таблица
+    прав). У подключённой копии список меняет сервер: запрос уходит туда от владельца токена, копия берёт ответ сразу
+    (обмен принесёт то же). personal всегда содержит личные виды по умолчанию."""
+    from . import sync, team_kinds
+
+    _person_crystals(agent, "chooses the kinds of a crystal")
+    crystal = _crystal(conn, crystal_id)
+    if crystal is None:
+        raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
+    crystals.require_active(conn, crystal)
+    remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
+        else None
+    if remote is not None:
+        body = {"allowed": allowed, **({"personal": personal} if personal is not None else {})}
+        result = sync.forward(conn, remote, "PUT", f"/api/v1/crystals/{crystal}/kinds", body, agent=agent)
+        team_kinds.from_state(conn, crystal, result)
+        return team_kinds.view(conn, crystal)
+    try:
+        return team_kinds.store(conn, crystal, allowed, personal, agent=agent)
+    except team_kinds.KindsError as e:
+        raise BadRequest(str(e)) from None
 
 
 def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:
@@ -2181,6 +2285,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     crystal = _crystal(conn, crystal)
     if crystal is not None:
         crystals.require_active(conn, crystal)
+        # подключённый командный кристалл с ролью reader или отозванной связью: запись отказывает здесь, а не только
+        # при отправке на сервер — привязка проекта и явный crystal не пишут туда, где человек только читает
+        from . import binding
+        why = binding.refusal(conn, crystal)
+        if why is not None:
+            raise Forbidden(why)
     route = None if routed else _sync_route(conn, crystal, proposals, links)
     if route is not None:
         from . import sync

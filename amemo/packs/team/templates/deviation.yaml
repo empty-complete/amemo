@@ -1,0 +1,25 @@
+code: deviation
+version: 1.0.0
+target: atom
+applies_to: deviation
+description: {ru: "Отклонение: было, не прошло, решили; решает человек."}
+# «было» — связь supersedes к записи или документу, «не прошло» — body, «решили» — description, «к чему относится» —
+# about; все обязательны. Принятое человеком отклонение выводит исходную запись из оборота (amemo/team_kinds.py)
+extends: [has_label]
+high_risk: [always]
+fields:
+  - path: body
+    required: true
+    severity: violation
+    message: {ru: "«Не прошло»: в body нет того, что случилось и почему.", en: "What did not work and why: body is empty."}
+  - path: description
+    required: true
+    severity: violation
+    message: {ru: "«Решили»: в description нет того, что сделано.", en: "What was decided and done: description is empty."}
+  - path: about
+    required: true
+    severity: violation
+    message: {ru: "Не указано, к чему относится отклонение (about).", en: "What the deviation concerns: about is empty."}
+links:
+  required:
+    - {rel: supersedes, severity: violation}

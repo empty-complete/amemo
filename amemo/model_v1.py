@@ -198,6 +198,8 @@ class CheckCode(str, Enum):
     record_error = "record_error"
     revision_stale = "revision_stale"
     base_revision_required = "base_revision_required"
+    kind_not_allowed = "kind_not_allowed"
+    personal_kind = "personal_kind"
     source_unresolved = "source_unresolved"
     version_missing = "version_missing"
     digest_mismatch = "digest_mismatch"
