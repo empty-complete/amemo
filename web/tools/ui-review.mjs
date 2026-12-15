@@ -668,7 +668,12 @@ const scenes = {
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
+      // a folder with nothing inside has no chevron; the tree never says «Пусто»
+      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
+    if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
+      throw new Error("the folder tree says «Пусто»");
   },
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
@@ -1269,6 +1274,100 @@ const scenes = {
     await memory.scrollIntoViewIfNeeded();
     await page.locator(".kmem summary").first().click();
     await shot(page, "40-catalyst-settings", { memory: await box(memory) });
+  },
+  // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
+  // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;
+  // мысль, оставленная службой на устройстве (held/), добавляется к ответу GET /drafts — в образце её нет.
+  async "39-drafts"(page) {
+    const card = page.locator(".thought-composer");
+    await open(page, "/ui/");
+    await card.waitFor();
+    const before = await box(card);
+    const scope = await page.evaluate(async () => {
+      const s = await (await fetch("/api/v1/session")).json();
+      return JSON.stringify([s.base, s.agent]);
+    });
+    const day = 86_400_000;
+    const drafts = [
+      ["Проверить В-2 после ночи с инеем\nСравнить с психрометром", {}, 2 * 3_600_000],
+      ["Обсудить обогрев корпуса", { delivery: "unconfirmed" }, day],
+      ["Код щита <private>4821</private> на площадке", {}, 3 * day],
+    ];
+    await page.evaluate(
+      ([list, sc]) => {
+        list.forEach(([text, extra, ago], i) => {
+          const id = `${"d".repeat(31)}${i}`;
+          const updated = new Date(Date.now() - ago).toISOString();
+          localStorage.setItem(
+            `amemo.capture:${id}`,
+            JSON.stringify({ id, text, about: null, homeScope: sc, lang: "ru", updated, ...extra }),
+          );
+        });
+      },
+      [drafts, scope],
+    );
+    const deviceList = (url) => url.pathname.endsWith("/api/v1/drafts");
+    await page.route(deviceList, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const at = new Date(Date.now() - 5 * day).toISOString();
+      body.drafts.push({
+        v: 1,
+        id: "e".repeat(32),
+        text: "Ставим мачту на 2 м",
+        slot: "ru",
+        about: null,
+        updated: at,
+        file: `held/${"e".repeat(32)}.0a1b2c3d.json`,
+        state: "conflict",
+        held: { reason: "conflict", at },
+      });
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/ui/");
+    await card.waitFor();
+    const after = await box(card);
+    // the capture card keeps one height whether or not drafts exist
+    if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5)
+      layoutFailures.push({ step: "39-drafts-home", what: "captureHeight", before, after });
+    layoutShift.push({ control: "drafts-capture-card", before, after });
+    if (phone) {
+      await openMenu(page);
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-menu");
+    } else {
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-home", { card: after });
+    }
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .rows li").first().waitFor();
+    await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
+    await page.locator(".drafts .rows li").first().locator(".row__chk").check();
+    await page.locator(".drafts .selbar").waitFor();
+    await shot(page, "39-drafts-selected");
+    await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
+    await page
+      .locator(".drafts .rows li")
+      .first()
+      .getByRole("button", { name: t("drafts.delete") })
+      .click();
+    await page.getByRole("dialog").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "39-drafts-delete");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("crystals.cancel") })
+      .click();
+    await page.unroute(deviceList);
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage))
+        if (k.startsWith("amemo.capture:")) localStorage.removeItem(k);
+    });
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .region-msg").waitFor();
+    await shot(page, "39-drafts-empty", {
+      entry: await page.locator("#sidebar .library__drafts").count(),
+    });
   },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };

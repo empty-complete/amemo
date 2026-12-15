@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { continueFromList } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { resetQueue } from "./submitQueue";
 
@@ -218,15 +219,10 @@ test("a held draft of this vault is offered for recovery as a new draft and its 
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  await renderWithApp(<TopBar />);
-  await startCapture();
-  const sheet = screen.getByRole("dialog");
-  await userEvent.click(await within(sheet).findByText("Нужно ваше решение"));
-  await userEvent.click(within(sheet).getByRole("button", { name: /Сохранённый при конфликте ключа/ }));
-  const field = within(screen.getByRole("dialog")).getByRole("textbox");
+  // the held thought is in the drafts list; it continues in the home capture field as a new draft
+  const { field } = await continueFromList("Сохранённый при конфликте ключа");
   expect(field).toHaveValue("Сохранённый при конфликте ключа");
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(removed).toEqual([token]));
   expect(puts.every((p) => p.id !== heldId)).toBe(true);
 });

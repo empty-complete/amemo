@@ -3,6 +3,7 @@ import { HttpResponse, http } from "msw";
 import { createRef } from "react";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { continueFromList } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import type { CaptureFile } from "./captureFileStore";
 import { type CaptureCommands, QuickWrite } from "./QuickWrite";
@@ -190,7 +191,7 @@ test("if startup already saved the text, attach to its exact receipt and pin the
   await waitFor(() => expect(bytes.size).toBe(0));
 });
 
-test("the sheet reopens file drafts only for their vault and login and keeps earlier plain drafts available", async () => {
+test("the drafts list holds this vault's file drafts and earlier plain sheet drafts; the capture field has no drafts", async () => {
   storeQuickDraft({ ...newQuickDraft(null), text: "Older plain sheet thought" });
   storeQuickDraft({
     ...newQuickDraft(null),
@@ -199,7 +200,7 @@ test("the sheet reopens file drafts only for their vault and login and keeps ear
     files: [{ id: "old", name: "elsewhere.txt", type: "text/plain", size: 5, role: "attachment" }],
   });
   const commands = createRef<CaptureCommands>();
-  await renderWithApp(<QuickWrite ref={commands} about={null} focusSearch={() => {}} />);
+  const first = await renderWithApp(<QuickWrite ref={commands} about={null} focusSearch={() => {}} />);
   act(() => commands.current?.open());
   await pick(new File(["one"], "Sheet.txt"));
   const fileDraft = readQuickDrafts().find((d) => d.files?.[0]?.name === "Sheet.txt");
@@ -208,11 +209,12 @@ test("the sheet reopens file drafts only for their vault and login and keeps ear
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   act(() => commands.current?.open());
   const sheet = await screen.findByRole("dialog");
-  fireEvent.click(within(sheet).getByText("Черновики", { exact: false, selector: "summary" }));
-  expect(within(sheet).getByRole("button", { name: "Older plain sheet thought" })).toBeInTheDocument();
-  expect(within(sheet).queryByText("Other vault's file thought")).toBeNull();
-  fireEvent.click(within(sheet).getByRole("button", { name: "Sheet.txt" }));
-  expect(await within(sheet).findByRole("combobox", { name: "Роль файла Sheet.txt" })).toBeVisible();
+  expect(within(sheet).queryByText("Черновики")).toBeNull();
+  first.unmount();
+  const { field } = await continueFromList("Sheet.txt");
+  expect(field).toHaveValue("");
+  expect(await screen.findByRole("combobox", { name: "Роль файла Sheet.txt" })).toBeVisible();
+  expect(screen.queryByText("Черновики")).toBeNull();
 });
 
 test("switching vaults after file selection cannot send its bytes to the new vault", async () => {
