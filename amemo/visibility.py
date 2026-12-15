@@ -43,10 +43,14 @@ def keep(ids) -> None:
         _kept.set(_kept.get() | frozenset(str(uuid.UUID(str(i))) for i in ids))
 
 
-def sql(alias: str) -> str:
+def sql(alias: str, *, kept: bool = False) -> str:
     """Условие SQL «запись alias (строка atom) видна вызову»: кристалл из выдачи и не скрытая. Без ограничения —
     TRUE. UUID кристаллов вставляются литералом (только из uuid.UUID): без параметров, в запросах обоих стилей.
-    В тексте нет знака процента — psycopg не примет его за параметр."""
+    В тексте нет знака процента — psycopg не примет его за параметр.
+
+    kept=True — ещё и записи, которые облачная правка возвращает на место (keep). Только для разрешения ссылки по
+    UUID (records.resolve): кандидаты проверки дублей, поиск, «Новое» и прочее их не видят — иначе проверка имени
+    отвечала бы, есть ли скрытая запись с таким названием (повтор ревью R4-1)."""
     allowed = _crystals.get()
     if allowed is None:
         return "TRUE"
@@ -55,7 +59,7 @@ def sql(alias: str) -> str:
     listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
     seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
             f"WHERE vis_c.atom_id = {alias}.id AND vis_c.payload #>> '{{scope,visibility}}' = 'private'))")
-    kept = _kept.get()
+    kept = _kept.get() if kept else frozenset()
     if not kept:
         return seen
     return f"({seen} OR {alias}.id = ANY('{{{','.join(sorted(kept))}}}'::uuid[]))"

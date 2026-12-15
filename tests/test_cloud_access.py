@@ -1366,3 +1366,35 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
                     "summary_plain": {"en": "mentions hidden"}, "basis": "author"}}]})
     assert refused.get("isError") and refused["structuredContent"]["code"] == "hidden_references"
     assert _rows(kb, mention) == before
+
+
+def test_keeping_hidden_references_does_not_open_the_name_check(svc, kb):
+    """R4-1: a cloud edit that keeps a hidden reference must not make that record visible to the duplicate check:
+    a new person with the hidden record's name gets the same outcome as one with any other name."""
+    from amemo import records
+    from amemo.records import Item
+
+    svc.open_()
+    made = records.commit(kb, [Item("atom", {"kind": "person", "label": {"ru": "Тайная Персона"},
+                                             "scope": {"visibility": "private"}})], agent="person:ann")
+    hidden = f"atm:{made.revisions[0].record_id}"
+    holders = []
+    for n in range(2):
+        held = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": f"holder {n}"},
+                                                 "body": {"en": "plain"}, "summary_plain": {"en": "plain"},
+                                                 "about": [hidden], "basis": "author"})], agent="person:ann")
+        holders.append(str(held.revisions[0].record_id))
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+
+    def batch(holder, name):
+        edit = {"target": "atom", "record_id": holder, "base_revision": 1,
+                "payload": {"kind": "note", "label": {"en": "holder, renamed"}, "body": {"en": "plain"},
+                            "summary_plain": {"en": "plain"}, "basis": "assumed"}}
+        person = {"target": "atom", "payload": {"kind": "person", "label": {"ru": name},
+                                                "summary_plain": {"ru": name}, "basis": "assumed"}}
+        answer = _tool(svc, token, sid, "amemo_submit", {"proposals": [edit, person]})
+        return bool(answer.get("isError")), (answer.get("structuredContent") or {}).get("code")
+
+    assert batch(holders[0], "Тайная Персона") == batch(holders[1], "Совсем Другая")
