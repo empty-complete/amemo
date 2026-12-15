@@ -80,7 +80,7 @@ jobs:
               for name in ("Входящие", "Черновики", "Встречи", "Закупки", "Отчёты", "Фото с площадки"):
                   api.folder_create(conn, f"Области/{name}", agent=s.agent)
           PY
-      - name: Duplicates — two records of one person in the queue, one pair merged (scenes 39–42)
+      - name: Duplicates — two records of one person in the queue, one pair merged (scenes 45–48)
         run: |
           /tmp/amemo/bin/python - <<'PY'
           from amemo import db, duplicates, merges, records, settings

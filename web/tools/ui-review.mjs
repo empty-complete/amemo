@@ -668,7 +668,12 @@ const scenes = {
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
+      // a folder with nothing inside has no chevron; the tree never says «Пусто»
+      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
+    if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
+      throw new Error("the folder tree says «Пусто»");
   },
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
@@ -1229,63 +1234,157 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
-  // 39. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
+  // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
+  // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;
+  // мысль, оставленная службой на устройстве (held/), добавляется к ответу GET /drafts — в образце её нет.
+  async "39-drafts"(page) {
+    const card = page.locator(".thought-composer");
+    await open(page, "/ui/");
+    await card.waitFor();
+    const before = await box(card);
+    const scope = await page.evaluate(async () => {
+      const s = await (await fetch("/api/v1/session")).json();
+      return JSON.stringify([s.base, s.agent]);
+    });
+    const day = 86_400_000;
+    const drafts = [
+      ["Проверить В-2 после ночи с инеем\nСравнить с психрометром", {}, 2 * 3_600_000],
+      ["Обсудить обогрев корпуса", { delivery: "unconfirmed" }, day],
+      ["Код щита <private>4821</private> на площадке", {}, 3 * day],
+    ];
+    await page.evaluate(
+      ([list, sc]) => {
+        list.forEach(([text, extra, ago], i) => {
+          const id = `${"d".repeat(31)}${i}`;
+          const updated = new Date(Date.now() - ago).toISOString();
+          localStorage.setItem(
+            `amemo.capture:${id}`,
+            JSON.stringify({ id, text, about: null, homeScope: sc, lang: "ru", updated, ...extra }),
+          );
+        });
+      },
+      [drafts, scope],
+    );
+    const deviceList = (url) => url.pathname.endsWith("/api/v1/drafts");
+    await page.route(deviceList, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const at = new Date(Date.now() - 5 * day).toISOString();
+      body.drafts.push({
+        v: 1,
+        id: "e".repeat(32),
+        text: "Ставим мачту на 2 м",
+        slot: "ru",
+        about: null,
+        updated: at,
+        file: `held/${"e".repeat(32)}.0a1b2c3d.json`,
+        state: "conflict",
+        held: { reason: "conflict", at },
+      });
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/ui/");
+    await card.waitFor();
+    const after = await box(card);
+    // the capture card keeps one height whether or not drafts exist
+    if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5)
+      layoutFailures.push({ step: "39-drafts-home", what: "captureHeight", before, after });
+    layoutShift.push({ control: "drafts-capture-card", before, after });
+    if (phone) {
+      await openMenu(page);
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-menu");
+    } else {
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-home", { card: after });
+    }
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .rows li").first().waitFor();
+    await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
+    await page.locator(".drafts .rows li").first().locator(".row__chk").check();
+    await page.locator(".drafts .selbar").waitFor();
+    await shot(page, "39-drafts-selected");
+    await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
+    await page
+      .locator(".drafts .rows li")
+      .first()
+      .getByRole("button", { name: t("drafts.delete") })
+      .click();
+    await page.getByRole("dialog").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "39-drafts-delete");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("crystals.cancel") })
+      .click();
+    await page.unroute(deviceList);
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage))
+        if (k.startsWith("amemo.capture:")) localStorage.removeItem(k);
+    });
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .region-msg").waitFor();
+    await shot(page, "39-drafts-empty", {
+      entry: await page.locator("#sidebar .library__drafts").count(),
+    });
+  },
+  // 45. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
   // пара в очереди проверки и окно объединения из неё
-  async "39-review-duplicate"(page) {
+  async "45-review-duplicate"(page) {
     const r = await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`);
     const item = (await r.json()).find((i) => (i.label ?? "").startsWith("Пальчиковский"));
     if (!item) throw new Error("образец: нет пункта «дубликат» с Пальчиковским");
     await open(page, `/ui/review/${item.id}`);
     await page.locator(".dpair").waitFor();
-    await shot(page, "39-review-duplicate", { pair: await box(page.locator(".dpair")) });
+    await shot(page, "45-review-duplicate", { pair: await box(page.locator(".dpair")) });
     await page.getByRole("button", { name: t("dup.merge") }).click();
     await page.locator(".merge input.fld").first().waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "39-merge-dialog-from-review", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".merge")) });
     await page.keyboard.press("Escape");
   },
-  // 40. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
-  async "40-record-merge"(page) {
+  // 46. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
+  async "46-record-merge"(page) {
     const ref = await find("Пальчиковский");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
     const item = page.getByRole("menuitem", { name: t("merge.menu") });
     await item.waitFor();
     await item.hover();
-    await shot(page, "40-merge-menu");
+    await shot(page, "46-merge-menu");
     await item.click();
     const field = page.getByRole("searchbox", { name: t("merge.find") });
     await field.waitFor();
     await field.fill("Пальчиковский");
     await page.locator(".merge__hit").first().waitFor();
-    await shot(page, "40-merge-picker", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".merge")) });
     await page.locator(".merge__hit").first().click();
     await page.locator(".merge__keep").waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "40-merge-dialog", { dialog: await box(page.locator(".merge")) });
+    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
     await page.keyboard.press("Escape");
   },
-  // 41. полоса объединения: у остающейся записи («Объединено с этой» и «Отменить») и у заменённой
-  async "41-merged-bar"(page) {
+  // 47. полоса объединения: у остающейся записи («Объединено с этой» и «Отменить») и у заменённой
+  async "47-merged-bar"(page) {
     const ref = await find("Ветров А.С.");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     const bar = page.locator(".mergebar").first();
     await bar.waitFor();
     await bar.getByRole("button", { name: t("merge.undo") }).hover();
-    await shot(page, "41-merged-bar-survivor", { bar: await box(bar) });
+    await shot(page, "47-merged-bar-survivor", { bar: await box(bar) });
     await bar.getByRole("link").click();
     await page.locator(".mergebar").first().waitFor();
     await page.waitForTimeout(600);
-    await shot(page, "41-merged-bar-retired", { bar: await box(page.locator(".mergebar").first()) });
+    await shot(page, "47-merged-bar-retired", { bar: await box(page.locator(".mergebar").first()) });
   },
-  // 42. похожие записи под полем записи при создании человека
-  async "42-capture-same-name"(page) {
+  // 48. похожие записи под полем записи при создании человека
+  async "48-capture-same-name"(page) {
     await open(page, "/ui/new?kind=person");
     const title = page.getByRole("textbox", { name: t("edit.title") });
     await title.waitFor();
     await title.fill("В.В. Пальчиковский");
     await page.locator(".samename").waitFor();
-    await shot(page, "42-capture-same-name", { hint: await box(page.locator(".samename")) });
+    await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
 };
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
