@@ -6,11 +6,13 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import { dup, mergeClear, refreshAfterMerge, undoMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { kindLabel } from "../records/RecordList";
 import "./duplicate.css";
 
 type Side = components["schemas"]["ClearSide"];
@@ -18,11 +20,13 @@ type Side = components["schemas"]["ClearSide"];
 /** Одна запись пары: что отличает её на взгляд — вид, первая строка, папка, когда создана, сколько источников. */
 function Side({ side, role }: { side: Side; role: string }) {
   const { t, i18n } = useTranslation();
+  const vocab = useQuery(q.vocab("kind"));
   return (
     <div className="clearpairs__side">
       <span className="muted">{role}</span>
       <span>
-        {side.label ?? side.ref} <span className="muted">· {side.kind}</span>
+        {side.label ?? side.ref}{" "}
+        <span className="muted">· {kindLabel(vocab.data, side.kind, i18n.language)}</span>
       </span>
       {side.first_line && <span className="clearpairs__line">{side.first_line}</span>}
       <span className="muted">

@@ -53,6 +53,7 @@ test("явные пары — одна группа: что их различа�
   await user.click(screen.getByRole("button", { name: "Показать" }));
   expect(screen.getByText("Подписал акт приёмки.")).toBeInTheDocument();
   expect(screen.getByText("Главный инженер проекта.")).toBeInTheDocument();
+  expect((await screen.findAllByText(/· Человек/)).length).toBe(2);
   expect(screen.getByRole("link", { name: "Сравнить" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Объединить 1 пару" }));
   expect(await screen.findByText("Объединена 1 пара.")).toBeInTheDocument();
