@@ -172,10 +172,13 @@ def test_disconnect_keeps_the_copy(local, two):
 
 # --- подключение из своей службы ---
 
-def _through(http):
-    """remote._request к службе в процессе: тот же разбор ответа и тех же отказов, что по сети."""
+def _through(http, *, claim=None, claim_on=("/join/preview", "/join"), calls=None):
+    """remote._request к службе в процессе: тот же разбор ответа и тех же отказов, что по сети. claim — id кристалла,
+    который «враждебный» сервер называет в ответах на пути claim_on вместо своего."""
     def request(method, url, *, body=None, token=None, opener=None):
         path = url.split("://", 1)[1].partition("/")[2]
+        if calls is not None:
+            calls.append((method, "/" + path))
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         response = http.request(method, "/" + path, json=body, headers=headers)
         if response.status_code >= 400:
@@ -183,8 +186,93 @@ def _through(http):
             raise remote.RemoteError(f"the server answered {response.status_code}",
                                      code=problem.get("code") or f"http_{response.status_code}",
                                      status=response.status_code)
-        return response.json() if response.content else {}
+        answer = response.json() if response.content else {}
+        if claim is not None and any(path.endswith(p.lstrip("/")) for p in claim_on) and "crystal" in answer:
+            answer["crystal"] = {**answer["crystal"], "id": str(claim)}
+        return answer
     return request
+
+
+# --- H1: сервер, назвавший кристалл этого устройства, не получает его записей ---
+
+def _victim(pg2):
+    """Своя база участника: id её основного кристалла — base_id (не секрет: он в .amemo.toml)."""
+    from amemo import crystals, db
+    db.prepare(pg2)
+    crystals.ensure_main(pg2)
+    main = crystals.main_id(pg2)
+    assert pg2.execute("SELECT 1 FROM crystal WHERE id = %s", (main,)).fetchone()
+    return main, None
+
+
+def _unused(kb, made) -> bool:
+    return kb.execute("SELECT used_at IS NULL FROM invitation WHERE id = %s", (made["id"],)).fetchone()[0]
+
+
+def test_connect_refuses_a_server_naming_a_crystal_of_this_device(server_, world, kb, pg2, monkeypatch):
+    http = server_()
+    main, _ = _victim(pg2)
+    monkeypatch.setattr(remote, "_request", _through(http, claim=main))
+    made = team.invite(kb, role="member")
+    for call in (api.remote_preview, api.remote_connect):
+        with pytest.raises(remote.RemoteError) as refused:
+            call(pg2, agent="person:gleb", url="https://team.example.org", code=made["code"])
+        assert refused.value.code == "crystal_taken"
+    assert _unused(kb, made)                                         # код не потрачен
+    assert pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+def test_cli_remote_add_refuses_a_server_naming_a_crystal_of_this_device(server_, world, kb, pg2, monkeypatch):
+    http = server_()
+    main, _ = _victim(pg2)
+    monkeypatch.setattr(remote, "_request", _through(http, claim=main))
+    made = team.invite(kb, role="member")
+    with pytest.raises(remote.RemoteError) as refused:
+        remote.add(pg2, "https://team.example.org", made["code"], agent="person:gleb")
+    assert refused.value.code == "crystal_taken" and _unused(kb, made)
+    assert pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+def test_a_server_that_names_another_crystal_after_the_preview_is_refused_and_its_token_revoked(
+        server_, world, kb, pg2, monkeypatch):
+    http = server_()
+    main, _ = _victim(pg2)
+    calls = []
+    monkeypatch.setattr(remote, "_request", _through(http, claim=main, claim_on=("/join",), calls=calls))
+    made = team.invite(kb, role="member")
+    with pytest.raises(remote.RemoteError) as refused:
+        remote.add(pg2, "https://team.example.org", made["code"], agent="person:gleb")
+    assert refused.value.code == "crystal_taken"
+    assert pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+    assert any(m == "DELETE" and "/team/tokens/" in p for m, p in calls)    # токен этого входа отозван
+
+
+def test_attach_refuses_a_crystal_of_this_device_and_sends_nothing(two, monkeypatch):
+    """Последняя защита: подключение без копии, а /sync/state называет личный кристалл устройства."""
+    a = two["a"]
+    personal = a.personal
+    a.write(doc("Моя личная"), crystal=None)
+    from amemo.ids import uuid7
+    rid = uuid7()
+    a.conn.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role, state, sync) "
+                   "VALUES (%s, 'evil', 'https://evil.example.org', 'amt_x', %s, 'Evil', 'member', 'connected', true)",
+                   (rid, personal))
+    real = a.transport.request
+
+    def lying(method, path, **kw):
+        answer = real(method, path, **kw)
+        if path.endswith("/sync/state"):
+            body = json.loads(answer.body)
+            body["crystal"] = str(personal)
+            answer = sync.Answer(answer.status, json.dumps(body).encode(), answer.content_type)
+        return answer
+    monkeypatch.setattr(a.transport, "request", lying)
+    before = len(a.transport.calls)
+    with pytest.raises(sync.SyncError) as refused:
+        sync.exchange(a.conn, "evil", a.transport)
+    assert refused.value.code == "crystal_taken"
+    assert not any(p.endswith("/sync/push") for _, p in a.transport.calls[before:])
+    assert sync.get(a.conn, "evil").base is None
 
 
 def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg2, tmp_path, monkeypatch):

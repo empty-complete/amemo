@@ -1459,6 +1459,14 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
                         state="other_server", code="other_server")
     if remote.crystal is not None and remote.crystal != crystal:
         raise SyncError("the server names another crystal than the one connected", code="other_server")
+    exists = conn.execute("SELECT 1 FROM crystal WHERE id = %s", (crystal,)).fetchone() is not None
+    if exists and not (remote.base is not None and remote.base == base and remote.crystal == crystal):
+        # последняя защита (remote.taken проверяет до траты кода): кристалл с этим id здесь уже есть, и это не копия
+        # этого подключения (своя база сервера, записанная при её создании) — основной, личный или чужая копия.
+        # Взять его значило бы отправить его записи этому серверу первым же обменом
+        set_state(conn, remote.id, "conflict", "the server names a crystal of this device: refused")
+        raise SyncError(f"the server names the crystal {crystal}, which is a crystal of this device and not this "
+                        "connection's copy: refused, nothing is sent", code="crystal_taken", status=409)
     label = conn.execute("SELECT crystal_name FROM remote WHERE id = %s", (remote.id,)).fetchone()[0] or name
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (crystals.CRYSTALS_LOCK,))

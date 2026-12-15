@@ -101,6 +101,28 @@ def _name(value: str | None, fallback: str) -> str:
     return name
 
 
+def taken(conn: psycopg.Connection, url: str, crystal_id) -> str | None:
+    """Почему этот сервер не может стать кристаллом id здесь, или None. Сервер сам называет id своего кристалла, а id
+    кристаллов не секрет (base_id, .amemo.toml): сервер, назвавший id кристалла этого устройства, получил бы его записи
+    первым же обменом. Подключение берёт только кристалл, которого здесь ещё нет, или копию этого же адреса (её
+    подключают снова); основной, личный кристалл и копию другого сервера — нет."""
+    if not crystal_id:
+        return None
+    held = conn.execute("SELECT url FROM remote WHERE crystal = %s", (str(crystal_id),)).fetchone()
+    if held is not None:
+        return None if held[0] == url else "it is the copy of another team server's crystal on this device"
+    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (str(crystal_id),)).fetchone() is not None:
+        return "it is a crystal of this device, not a copy of this server's crystal"
+    return None
+
+
+def _refuse_taken(conn, url: str, crystal_id) -> None:
+    why = taken(conn, url, crystal_id)
+    if why:
+        raise RemoteError(f"the server names the crystal {crystal_id}, but {why}: this invitation is refused, nothing "
+                          "was sent", code="crystal_taken", status=409)
+
+
 def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -> dict:
     """Что даст приглашение сервера address, не тратя код (POST /api/v1/join/preview): кристалл, роль, приглашение
     ли это устройства, срок; и что из этого следует здесь — имя, которое кристалл получит (свободное), подключён ли он
@@ -119,6 +141,7 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -
         raise RemoteError(f"the server exchanges records in a newer format ({seen.get('format')}): update amemo",
                           code="update_required", status=409)
     crystal = seen.get("crystal") or {}
+    _refuse_taken(conn, url, crystal.get("id"))
     held = conn.execute("SELECT name, sync_state FROM remote WHERE crystal = %s", (crystal.get("id"),)).fetchone() \
         if crystal.get("id") else None
     wanted = _name(None, crystal.get("name") or urlsplit(url).hostname or "team")
@@ -157,16 +180,31 @@ def free_label(conn: psycopg.Connection, wanted: str) -> str:
 
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
-        device: str | None = None, opener=None) -> dict:
+        device: str | None = None, opener=None, previewed: bool = False) -> dict:
     """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл."""
     url = base_url(address)
     if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
         raise RemoteError(f"the name {name!r} is taken: amemo remote list", code="exists", status=409)
     me = identity.show(conn, agent)
+    # до того, как код потрачен: сервер не может назвать кристалл этого устройства (taken). Сервер без предпросмотра
+    # (старее) проверяется после входа и ещё раз при первом обмене (sync.attach)
+    try:
+        if not previewed:                     # api.remote_connect уже спросил предпросмотр тем же кодом
+            preview(conn, url, code, opener=opener)
+    except RemoteError as e:
+        if e.code != "server_old":
+            raise
     made = _request("POST", f"{url}/api/v1/join", opener=opener,
                     body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
                           "device": device or platform.node() or "amemo"})
     crystal = made.get("crystal") or {}
+    if taken(conn, url, crystal.get("id")):
+        # сервер назвал при входе не тот кристалл, что в предпросмотре: токен отзывается, ничего не запоминается
+        try:
+            _request("DELETE", f"{url}/api/v1/team/tokens/{made.get('token_id')}", token=made["token"], opener=opener)
+        except RemoteError:
+            pass
+        _refuse_taken(conn, url, crystal.get("id"))
     wanted = _name(name, crystal.get("name") or urlsplit(url).hostname or "team")
     final, n = wanted, 1
     while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
@@ -181,7 +219,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         # первая порция подтверждает то, что у сервера есть, а неподтверждённое копия не удаляет никогда
         with conn.transaction():
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
-                         "member = %s, checked_at = now(), state = 'connected', sync = true, base = NULL, cursor = 0, "
+                         "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
                          "cursor_mark = NULL, sync_state = NULL, sync_error = NULL WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
                           member.get("uid"), old[0]))

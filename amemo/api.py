@@ -1470,7 +1470,7 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent)
+    made = remote.add(conn, url, code, agent=agent, previewed=True)
     if not seen["detached"]:
         conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s", (label, made["name"]))
     try:
