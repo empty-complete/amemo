@@ -50,6 +50,7 @@ import importlib.resources
 import json
 import os
 import time
+import uuid
 from pathlib import Path
 
 import anyio
@@ -62,7 +63,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader, RangeNotSatisfiable, Response
 from starlette.routing import Route
 
-from .. import api, bundle, drafts, journal, private
+from .. import api, binding, bundle, drafts, journal, private
 from . import access, problems, session, timing
 from .app import API, connection, provider
 
@@ -637,6 +638,51 @@ async def merge_crystal(request: Request) -> JSONResponse:
         conn, request.path_params["id"], body.get("into"), agent=request.state.agent)))
 
 
+async def get_crystal_kinds(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.crystal_kinds(conn, request.path_params["id"])))
+
+
+async def put_crystal_kinds(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_kinds_set(
+        conn, request.path_params["id"], allowed=body.get("allowed"), personal=body.get("personal"),
+        agent=request.state.agent)))
+
+
+def get_crystal_news(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.crystal_news(conn, request.path_params["id"], owner=_owner(request),
+                                             agent=request.state.agent, everything=_q(request, "all"),
+                                             topic=_q(request, "topic"), limit=_q(request, "limit")))
+
+
+async def post_crystal_read(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.crystal_read(
+        conn, request.path_params["id"], owner=_owner(request), agent=request.state.agent, up_to=body.get("up_to"))))
+
+
+def get_projects(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(binding.listing(conn))
+
+
+async def decide_project(request: Request) -> JSONResponse:
+    """Доверять, отклонить или отозвать привязку проекта — только человек, вошедший в приложение (cookie сессии):
+    запрос без неё или с X-Amemo-Agent — 403; на сервере команды маршрут выключен (access.HTTP)."""
+    session.person_only(request, "confirming a project")
+    body = await _body(request)
+    root, crystal = body.get("root"), body.get("crystal")
+    if not isinstance(root, str) or not root or len(root) > 4096:
+        raise api.BadRequest("root: the repository root from GET /projects is required")
+    try:
+        crystal_id = uuid.UUID(str(crystal))
+    except ValueError:
+        raise api.BadRequest("crystal: the UUID of a crystal is required") from None
+    return JSONResponse(await _call(request, lambda conn: binding.decide(
+        conn, root, crystal_id, body.get("decision"), agent=request.state.agent)))
+
+
 # --- папки ---
 
 async def create_folder(request: Request) -> JSONResponse:
@@ -1042,6 +1088,12 @@ ROUTES = [
     Route(f"{API}/crystals/{{id}}", rename_crystal, methods=["PATCH"]),
     Route(f"{API}/crystals/{{id}}/atoms", move_to_crystal, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/kinds", get_crystal_kinds, methods=["GET"]),
+    Route(f"{API}/crystals/{{id}}/kinds", put_crystal_kinds, methods=["PUT"]),
+    Route(f"{API}/crystals/{{id}}/news", get_crystal_news, methods=["GET"]),
+    Route(f"{API}/crystals/{{id}}/read", post_crystal_read, methods=["POST"]),
+    Route(f"{API}/projects", get_projects, methods=["GET"]),
+    Route(f"{API}/projects/decide", decide_project, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),

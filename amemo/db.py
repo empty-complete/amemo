@@ -215,7 +215,10 @@ def load_vocab(conn: psycopg.Connection) -> None:
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (MINE_LOCK,))
         for c in packs.service_concepts():
             _upsert_concept(conn, c, "schema", now)
-        loaded = packs.load_packs()
+        # свои виды базы: поставляемый пакет team с тем же кодом уступает им (packs.load_packs), а не валит подготовку
+        own = frozenset(code for (code,) in conn.execute(
+            "SELECT code FROM concept WHERE origin = %s AND scheme = 'kind'", (MINE,)))
+        loaded = packs.load_packs(reserved=own) if own else packs.load_packs()
         if any(p.name == MINE for p in loaded):
             raise MigrationError(f"a pack from a file named {MINE}: the name is taken by the pack of own kinds in the base (packs/mine) — "
                                  f"remove it from AMEMO_PACKS (own kinds of a bundle come in through import)")

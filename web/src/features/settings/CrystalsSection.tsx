@@ -17,6 +17,7 @@ import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
 import { MergeDialog } from "./MergeDialog";
+import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
 
 const MAX_NAME = 80;
@@ -248,6 +249,7 @@ function CrystalList() {
           />
         )}
       </Suspense>
+      {person && <ProjectsBlock />}
       {merging && (
         <MergeDialog
           from={merging}

@@ -2403,6 +2403,49 @@ const scenes = {
   // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
   // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;
   // мысль, оставленная службой на устройстве (held/), добавляется к ответу GET /drafts — в образце её нет.
+  // 41. проекты: репозиторий просит писать записи агентов в кристалл — ждёт подтверждения человека в настройках;
+  // пункт строки состояния ведёт туда же. Список подменён (запросы ставит хук агента)
+  async "41-projects"(page) {
+    const { crystals } = await (await page.request.get(`${base}/api/v1/crystals`)).json();
+    const crystal = crystals[0];
+    const projects = [
+      {
+        root: "/home/anna/projects/manipulator",
+        crystal: crystal.id,
+        crystal_name: crystal.name,
+        state: "pending",
+        requested_at: new Date().toISOString(),
+        decided_at: null,
+      },
+      {
+        root: "\\\\wsl.localhost\\Ubuntu\\home\\anna\\site",
+        crystal: crystal.id,
+        crystal_name: crystal.name,
+        state: "trusted",
+        requested_at: new Date(Date.now() - 86_400_000).toISOString(),
+        decided_at: new Date(Date.now() - 86_000_000).toISOString(),
+      },
+    ];
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/projects"),
+      (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ projects }) }),
+    );
+    await open(page, "/ui/");
+    await page.waitForTimeout(600);
+    await shot(page, "41-projects-statusbar");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    const block = page.locator(".crystals-set__projects");
+    await block.waitFor();
+    await block.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "41-projects", { block: await box(block) });
+  },
   async "39-drafts"(page) {
     const card = page.locator(".thought-composer");
     await open(page, "/ui/");

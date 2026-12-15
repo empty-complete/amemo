@@ -1,0 +1,10 @@
+scheme: kind
+concepts:
+- code: deviation
+  family: work
+  label:
+    ru: отклонение
+    en: deviation
+  definition:
+    ru: Сделано не так, как записано в проекте — что было, что не прошло и почему, что решили.
+    en: Done differently from what the project records — what it was, what did not work and why, what was decided.

@@ -183,6 +183,10 @@ def init(conn: psycopg.Connection, *, days: int | None = None) -> dict:
         # meta.team), а не теряется между снимком заполнения и фиксацией режима. Повтор строки журнала безвреден
         with conn.transaction():
             conn.execute("SELECT amemo_sync_backfill()")
+    if fresh and conn.execute("SELECT to_regproc('amemo_seed_crystal_kinds')").fetchone()[0] is not None:
+        # база с записями становится сервером команды: её кристаллы принимают и виды, что в них уже есть (0038)
+        with conn.transaction():
+            conn.execute("SELECT amemo_seed_crystal_kinds()")
     with conn.transaction():
         _lock(conn)
         now = state(conn)

@@ -36,6 +36,9 @@ Origin — по public_url (и AMEMO_UI_ORIGINS). Ключи прогонов о
 Cookie выдаёт обработчик вызовом grant(request) — GET /api/v1/session и /ui/index.html, — если запрос пришёл со своей
 страницы (Sec-Fetch-Site: same-origin) или с источника из AMEMO_UI_ORIGINS. Сама выдача — здесь, в заголовке ответа:
 секрет не выходит из промежуточного слоя. Записи GET-ом служба не делает, поэтому проверки записи — по методу.
+
+Известный предел: Sec-Fetch-Site и Origin задаёт любой клиент, поэтому процесс от имени пользователя получает
+cookie человека одним запросом; подтверждение проекта (amemo.binding) от такой программы не защищено.
 """
 from __future__ import annotations
 
@@ -256,8 +259,9 @@ class Guard:
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
-        # cookie_person — запрос пришёл с cookie человека этого запуска (person_only): так и только так своя служба
-        # узнаёт человека для действий, которые модель не делает ни с каким заголовком
+        # cookie_person — запрос пришёл с cookie человека этого запуска (session.person_only): так и только так своя
+        # служба узнаёт человека для действий, которые модель не делает ни с каким заголовком (привязка проекта,
+        # подключение командного кристалла, управление командой)
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
                      grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent,
                      cookie_person=person)

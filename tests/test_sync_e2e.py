@@ -278,7 +278,7 @@ def test_removed_member_keeps_unsent_records_and_cannot_write_new_ones(two):
         a.exchange()
     assert sync.get(a.conn, "team").state == "revoked"
     assert revisions(a.conn, kept)[0][2] == "Неотправленная"             # копия читается
-    with pytest.raises(psycopg.errors.RaiseException):
+    with pytest.raises(api.Forbidden, match="revoked"):                  # amemo.binding.refusal, до сторожа копии
         a.write(doc("Новая после исключения"))
     assert server.execute("SELECT 1 FROM atom WHERE id = %s", (kept,)).fetchone() is None
 
