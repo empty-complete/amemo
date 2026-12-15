@@ -153,7 +153,7 @@ async def authorize(request: Request) -> Response:
         return RedirectResponse(oauth.redirect(e.redirect_uri, {"error": e.error, "error_description": e.description,
                                                                 "state": e.state, "iss": cloud.issuer}),
                                 status_code=303, headers=NO_STORE)
-    return _page(language, "waiting", confirm=started["confirm"], client=started["client_name"],
+    return _page(language, "waiting", client=started["client_name"],
                  refresh=f"{WAIT}?request={urllib.parse.quote(started['handle'])}")
 
 
