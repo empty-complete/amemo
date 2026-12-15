@@ -539,3 +539,13 @@ def test_the_screen_never_waits_for_github_for_the_release_branch(monkeypatch):
             break
         time.sleep(0.05)
     assert connections._REF["ref"][1] is True               # refreshed in the background
+
+
+def test_a_lock_that_cannot_be_taken_is_a_result_not_a_crash(env, home, tmp_path):
+    (home / ".cursor").mkdir()
+    blocked = tmp_path / "state-is-a-file"
+    blocked.write_text("")
+    result = connections.connect("cursor", env, state_dir=blocked)
+    assert not result.ok and "connect lock" in result.error
+    everything, = connections.connect_all(env, blocked)
+    assert not everything.ok and "connect lock" in everything.error

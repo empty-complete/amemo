@@ -661,6 +661,8 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
         lock.__enter__()
     except Busy as e:
         return Result(program, False, error=str(e))
+    except OSError as e:                      # the state folder cannot hold the lock: say so, do not fail the request
+        return Result(program, False, error=f"cannot take the connect lock: {e}")
     with _held(lock):
         try:
             if replace and shown is not None:
@@ -701,6 +703,8 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
         lock.__enter__()
     except Busy as e:
         return [Result("all", False, error=str(e))]
+    except OSError as e:
+        return [Result("all", False, error=f"cannot take the connect lock: {e}")]
     with _held(lock):
         try:
             return _connect_all(env, state_dir, dry_run=dry_run)
