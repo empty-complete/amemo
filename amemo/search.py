@@ -152,7 +152,7 @@ def _name_keys(conn: psycopg.Connection, payload: dict) -> set[str]:
 
 
 def _has_record_name(conn: psycopg.Connection) -> bool:
-    """Есть ли таблица record_name (0039): база, подготовленная до неё (миграция ещё не применена), пишет поиск без
+    """Есть ли таблица record_name (0042): база, подготовленная до неё (миграция ещё не применена), пишет поиск без
     названий — их построит перестройка после миграции (PROJECTION)."""
     return conn.execute("SELECT to_regclass('record_name')").fetchone()[0] is not None
 

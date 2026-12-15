@@ -46,7 +46,7 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
         return [], False
     keys = _keys(payload, naming)
     if not keys or conn.execute("SELECT to_regclass('distinct_pair')").fetchone()[0] is None:
-        return [], False                  # база до 0039: названий для поиска ещё нет
+        return [], False                  # база до 0042: названий для поиска ещё нет
     sql = ("SELECT a.id, c.payload, c.n FROM atom a JOIN atom_current c ON c.atom_id = a.id "
            "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
            "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "

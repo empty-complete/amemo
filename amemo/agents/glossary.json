@@ -1,0 +1,306 @@
+{
+  "about": "Words of amemo for people and for Catalyst: one file for the chat panel (marks, Questions), the system prompt and the starter questions. Each term: what it is, what you do with it. forms — the word forms that the chat marks in an answer.",
+  "names": { "ru": "Каталист", "en": "Catalyst" },
+  "terms": [
+    {
+      "id": "atom",
+      "ru": {
+        "term": "атом",
+        "forms": ["атом", "атома", "атому", "атомом", "атоме", "атомы", "атомов", "атомам", "атомами", "атомах"],
+        "what": "Атом — одна мысль, факт или решение, записанные отдельно со своим источником.",
+        "use": "Записывайте одну мысль в один атом: так её легко найти и связать."
+      },
+      "en": {
+        "term": "atom",
+        "forms": ["atom", "atoms"],
+        "what": "An atom is one thought, fact or decision, stored on its own with its source.",
+        "use": "Write one thought per atom, so that you can find it and link it."
+      }
+    },
+    {
+      "id": "crystal",
+      "ru": {
+        "term": "кристалл",
+        "forms": ["кристалл", "кристалла", "кристаллу", "кристаллом", "кристалле", "кристаллы", "кристаллов", "кристаллам", "кристаллами", "кристаллах"],
+        "what": "Кристалл — отдельное хранилище ваших атомов.",
+        "use": "Выберите кристалл, чтобы работать только с его записями."
+      },
+      "en": {
+        "term": "crystal",
+        "forms": ["crystal", "crystals"],
+        "what": "A crystal is a separate store of your atoms.",
+        "use": "Choose a crystal to work only with its records."
+      }
+    },
+    {
+      "id": "catalyst",
+      "ru": {
+        "term": "Каталист",
+        "forms": ["Каталист", "Каталиста", "Каталисту", "Каталистом", "Каталисте"],
+        "what": "Каталист — помощник, который читает ваши записи через подключённую модель.",
+        "use": "Спросите его, чтобы найти записи, связать их или навести порядок."
+      },
+      "en": {
+        "term": "Catalyst",
+        "forms": ["Catalyst"],
+        "what": "Catalyst is the assistant that reads your records through a connected model.",
+        "use": "Ask it to find records, link them or put them in order."
+      }
+    },
+    {
+      "id": "pass",
+      "ru": {
+        "term": "обход",
+        "forms": ["обход", "обхода", "обходу", "обходом", "обходе", "обходы", "обходов"],
+        "what": "Обход — фоновый запуск, в котором Каталист ищет связи между записями и проверяет их.",
+        "use": "Запустите обход после того, как добавили много записей; найденные связи придут вам на проверку."
+      },
+      "en": {
+        "term": "pass",
+        "forms": ["pass", "passes"],
+        "what": "A pass is a background run in which Catalyst finds links between records and checks them.",
+        "use": "Start a pass after you add many records; the links it finds come to you for review."
+      }
+    },
+    {
+      "id": "kind",
+      "ru": {
+        "term": "вид записи",
+        "forms": ["вид записи", "вида записи", "виду записи", "видом записи", "виде записи", "виды записей", "видов записей"],
+        "what": "Вид записи говорит, что это: факт, параметр, решение, вопрос, урок или заметка.",
+        "use": "Выберите вид, когда пишете запись: от вида зависят её поля."
+      },
+      "en": {
+        "term": "record kind",
+        "forms": ["record kind", "record kinds"],
+        "what": "The record kind tells what a record is: a fact, parameter, decision, question, lesson or note.",
+        "use": "Choose the kind when you write a record; the fields depend on it."
+      }
+    },
+    {
+      "id": "review",
+      "ru": {
+        "term": "проверка",
+        "forms": ["проверка", "проверки", "проверке", "проверку", "проверкой", "проверок"],
+        "what": "Проверка — решение человека, что запись или связь верна.",
+        "use": "Откройте то, что ждёт проверки, и примите или отклоните каждый пункт."
+      },
+      "en": {
+        "term": "review",
+        "forms": ["review", "reviews"],
+        "what": "A review is a person's decision that a record or a link is correct.",
+        "use": "Open what waits for review and accept or reject each item."
+      }
+    },
+    {
+      "id": "draft",
+      "ru": {
+        "term": "черновик",
+        "forms": ["черновик", "черновика", "черновику", "черновиком", "черновике", "черновики", "черновиков"],
+        "what": "Черновик — сохранённая запись, которую ещё никто не проверил.",
+        "use": "Проверьте черновик, чтобы он стал проверенной записью."
+      },
+      "en": {
+        "term": "draft",
+        "forms": ["draft", "drafts"],
+        "what": "A draft is a saved record that nobody has checked yet.",
+        "use": "Check a draft to make it a verified record."
+      }
+    },
+    {
+      "id": "link",
+      "ru": {
+        "term": "связь",
+        "forms": ["связь", "связи", "связью", "связей", "связям", "связями", "связях"],
+        "what": "Связь соединяет две записи и говорит, как они связаны.",
+        "use": "Принимайте связь, только если её причина вам понятна."
+      },
+      "en": {
+        "term": "link",
+        "forms": ["link", "links"],
+        "what": "A link joins two records and tells how they relate.",
+        "use": "Accept a link only when its reason is clear to you."
+      }
+    },
+    {
+      "id": "conflict",
+      "ru": {
+        "term": "расхождение",
+        "forms": ["расхождение", "расхождения", "расхождению", "расхождением", "расхождении", "расхождений"],
+        "what": "Расхождение — две записи дают разные значения одного и того же.",
+        "use": "Откройте обе записи и решите, какое значение верно."
+      },
+      "en": {
+        "term": "conflict",
+        "forms": ["conflict", "conflicts"],
+        "what": "A conflict means two records give different values for the same thing.",
+        "use": "Open both records and decide which value is correct."
+      }
+    },
+    {
+      "id": "seed",
+      "ru": {
+        "term": "семя",
+        "forms": ["семя", "семени", "семенем", "семена", "семян"],
+        "what": "Семя — запись без подтверждённых связей.",
+        "use": "Это нормальная стадия: свяжите запись, когда увидите настоящую связь."
+      },
+      "en": {
+        "term": "seed",
+        "forms": ["seed", "seeds"],
+        "what": "A seed is a record with no accepted links.",
+        "use": "This stage is normal: link the record when you see a real connection."
+      }
+    },
+    {
+      "id": "sprout",
+      "ru": {
+        "term": "росток",
+        "forms": ["росток", "ростка", "ростку", "ростком", "ростке", "ростки", "ростков"],
+        "what": "Росток — запись с одной или двумя подтверждёнными связями.",
+        "use": "Делать ничего не нужно: стадия растёт, когда вы принимаете связи."
+      },
+      "en": {
+        "term": "sprout",
+        "forms": ["sprout", "sprouts"],
+        "what": "A sprout is a record with one or two accepted links.",
+        "use": "You need to do nothing: the stage grows when you accept links."
+      }
+    },
+    {
+      "id": "tree",
+      "ru": {
+        "term": "дерево",
+        "forms": ["дерево", "дерева", "дереву", "деревом", "дереве", "деревья", "деревьев"],
+        "what": "Дерево — запись с тремя и более подтверждёнными связями.",
+        "use": "Начинайте с деревьев, когда ищете свои главные темы."
+      },
+      "en": {
+        "term": "tree",
+        "forms": ["tree", "trees"],
+        "what": "A tree is a record with three or more accepted links.",
+        "use": "Start from trees when you look for your main topics."
+      }
+    },
+    {
+      "id": "group",
+      "ru": {
+        "term": "группа",
+        "forms": ["группа", "группы", "группе", "группу", "группой", "групп"],
+        "what": "Группа — набор связанных записей с общим названием.",
+        "use": "Создайте группу, когда Каталист её предложил и вы согласны."
+      },
+      "en": {
+        "term": "group",
+        "forms": ["group", "groups"],
+        "what": "A group is a named set of linked records.",
+        "use": "Create a group when Catalyst suggests one and you agree."
+      }
+    },
+    {
+      "id": "source",
+      "ru": {
+        "term": "источник",
+        "forms": ["источник", "источника", "источнику", "источником", "источнике", "источники", "источников"],
+        "what": "Источник — документ или файл, из которого взята запись.",
+        "use": "Откройте источник, чтобы проверить запись."
+      },
+      "en": {
+        "term": "source",
+        "forms": ["source", "sources"],
+        "what": "A source is the document or file that a record comes from.",
+        "use": "Open the source to check a record."
+      }
+    }
+  ],
+  "questions": [
+    {
+      "id": "can",
+      "ru": {
+        "q": "Что умеет Каталист?",
+        "a": "Каталист ищет ваши записи, объясняет числа кристалла и предлагает связи и группы. Без вашего согласия он ничего не меняет."
+      },
+      "en": {
+        "q": "What can Catalyst do?",
+        "a": "Catalyst finds your records, explains the numbers of your crystal and suggests links and groups. It changes nothing without your consent."
+      }
+    },
+    {
+      "id": "reads",
+      "ru": {
+        "q": "Что Каталист знает о моих записях?",
+        "a": "Для каждого вопроса amemo даёт модели только найденные отрывки и счётчики. Записи с меткой private модель не получает."
+      },
+      "en": {
+        "q": "What does Catalyst know about my records?",
+        "a": "For each question, amemo gives the model only the excerpts it found and the counts. The model never gets records marked private."
+      }
+    },
+    {
+      "id": "changes",
+      "ru": {
+        "q": "Меняет ли Каталист мои записи?",
+        "a": "Нет: связи и группы он только предлагает, а решаете вы. Свои выводы он сохраняет отдельными записями, если вы это разрешили в настройках."
+      },
+      "en": {
+        "q": "Does Catalyst change my records?",
+        "a": "No: it only suggests links and groups, and you decide. It saves its own conclusions as separate records if you allow this in Settings."
+      }
+    },
+    {
+      "id": "where",
+      "ru": {
+        "q": "Куда уходят мои вопросы?",
+        "a": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели. Чаты хранятся только на этом устройстве и не уходят на сервер команды."
+      },
+      "en": {
+        "q": "Where do my questions go?",
+        "a": "The question and the excerpts go to the provider of the chosen model. Chats stay on this device and never go to a team server."
+      }
+    },
+    {
+      "id": "kept",
+      "ru": {
+        "q": "Как долго хранятся чаты?",
+        "a": "amemo хранит до 50 чатов по 100 сообщений; чат без новых сообщений больше года удаляется. Удалить чат можно в списке чатов."
+      },
+      "en": {
+        "q": "How long are chats kept?",
+        "a": "amemo keeps up to 50 chats of 100 messages each; a chat with no new message for a year is deleted. You can delete a chat in the list of chats."
+      }
+    },
+    {
+      "id": "nolinks",
+      "ru": {
+        "q": "Почему в ответе нет ссылок на записи?",
+        "a": "Каталист ссылается только на записи, которые нашёл поиск. Спросите словами, которые есть в ваших записях."
+      },
+      "en": {
+        "q": "Why does an answer have no links to records?",
+        "a": "Catalyst refers only to the records that the search found. Ask with the words that your records use."
+      }
+    },
+    {
+      "id": "model",
+      "ru": {
+        "q": "Как сменить модель?",
+        "a": "Откройте настройки Каталиста и выберите провайдера и модель. Следующий ответ даст новая модель."
+      },
+      "en": {
+        "q": "How do I change the model?",
+        "a": "Open the Catalyst settings and choose a provider and a model. The next answer comes from the new model."
+      }
+    }
+  ],
+  "starters": {
+    "start": { "task": "ask", "ru": "С чего начать?", "en": "Where do I start?" },
+    "kinds": { "task": "ask", "ru": "Какие бывают записи?", "en": "What kinds of records are there?" },
+    "import": { "task": "ask", "ru": "Как перенести заметки из другой программы?", "en": "How do I bring notes from another app?" },
+    "can": { "task": "ask", "ru": "Что ты умеешь?", "en": "What can you do?" },
+    "review": { "task": "statistics", "ru": "Что ждёт моей проверки?", "en": "What waits for my review?" },
+    "unlinked": { "task": "ask", "ru": "Как связать записи, у которых нет связей?", "en": "How do I link records that have no links?" },
+    "group": { "task": "organize", "ru": "Как сгруппировать мои недавние записи?", "en": "How can I group my recent records?" },
+    "recent": { "task": "ask", "ru": "О чём мои последние записи?", "en": "What are my latest records about?" },
+    "stats": { "task": "statistics", "ru": "Сколько у меня записей и связей?", "en": "How many records and links do I have?" }
+  }
+}
