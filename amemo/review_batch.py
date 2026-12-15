@@ -8,7 +8,8 @@
 Вердикты не удаляются: в истории видно и решение, и отмену.
 
 Не принимаются группой: semantic (его проверяет Каталист), high_risk (ошибка дорого стоит — спецификация), edit,
-imported, divergence (решают ревизию, а не статус; их отмена небезопасна) и пункты ждущей ревизии.
+imported, divergence (решают ревизию, а не статус; их отмена небезопасна), audit и calibration (они проверяют
+вердикты, в том числе вердикты самого Каталиста: только по одному, человеком) и пункты ждущей ревизии.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from datetime import datetime, timezone
 from . import api, lang, private, records, review
 from .ids import uuid7
 
-NOT_BATCH = ("semantic", "high_risk", "edit", "imported", "divergence")
+NOT_BATCH = ("semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration")
 RETIRED = ("rejected", "deprecated", "superseded")
 NOTE = "Catalyst's recommendation accepted as a group"
 

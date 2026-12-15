@@ -28,5 +28,13 @@ export const aboutEdit = (r: string) => r === "edit" || r === "imported" || r ==
 
 /** Не принимаются группой (как review_batch.NOT_BATCH службы): смысл проверяет Каталист, «высокий риск» — только по
  * одному, правки и расхождения решают ревизию. */
-export const NOT_BATCH: readonly string[] = ["semantic", "high_risk", "edit", "imported", "divergence"];
+export const NOT_BATCH: readonly string[] = [
+  "semantic",
+  "high_risk",
+  "edit",
+  "imported",
+  "divergence",
+  "audit",
+  "calibration",
+];
 export const batchable = (r: string) => !NOT_BATCH.includes(r);

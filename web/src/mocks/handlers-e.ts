@@ -31,7 +31,7 @@ function withContext(i: (typeof db.reviewItems)[number]) {
 
 type Rec = { recommend: "accept" | "reject"; sure: boolean; reason: string };
 const recOf = (i: object) => (i as { recommendation?: Rec | null }).recommendation ?? null;
-const NOT_BATCH = ["semantic", "high_risk", "edit", "imported", "divergence"];
+const NOT_BATCH = ["semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration"];
 const sureOne = (i: { reason: string }) => !NOT_BATCH.includes(i.reason) && !!recOf(i)?.sure;
 const batches: Record<string, string[]> = {};
 

@@ -7,6 +7,7 @@ import pytest
 
 from amemo import api, authorship, check, db, link_review, records, review
 from amemo.check import Proposal
+from amemo.ids import uuid7
 from amemo.maintenance import runs, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_pdf
@@ -262,3 +263,30 @@ def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):
     s = send(kb, store, docs, 1)
     assert one_verdict(kb, s, "confirmed", PLACE) == ("confirmed", None)
     assert status(kb, s) == "auto_verified"
+
+
+# --- H1: Каталист не получает и не советует по пунктам, которые проверяют его самого ---
+
+def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, store, docs, monkeypatch):
+    from amemo import review_batch
+
+    monkeypatch.setattr(review, "AUDIT_RATE", 1.0)            # выборка аудита берёт каждый вердикт
+    s, other = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    assert one_verdict(kb, s, "confirmed", PLACE) == ("confirmed", None)
+    audit = kb.execute("SELECT id::text FROM review_item WHERE record_id = %s AND reason = 'audit' "
+                       "AND state = 'queued'", (s.records[0]["record_id"],)).fetchone()[0]
+    calibration = person_item(kb, other, reason="calibration")
+    warn = person_item(kb, other)
+    given = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 0, 10))["items"]]
+    assert given == [warn]
+    assert audit not in given and calibration not in given
+    assert verify.open_counts(kb) == (1, 1)                    # смысловой второй записи и замечание; аудит — не ему
+    # даже с советом (например, из старой версии) аудит и калибровка группой не принимаются
+    run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    for item_id in (audit, calibration):
+        kb.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, "
+                   "reason, state) SELECT %s, %s, id, atom_revision_id, 'recommendation', 'accept', true, "
+                   "'Looks fine to me.', 'published' FROM review_item WHERE id = %s", (uuid7(), run, item_id))
+    assert review_batch.preview(kb)["items"] == []
+    out = review_batch.apply(kb, [audit, calibration], agent="person:ann")
+    assert out["applied"] == [] and {x["code"] for x in out["skipped"]} == {"not_eligible"}

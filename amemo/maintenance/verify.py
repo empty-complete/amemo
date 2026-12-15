@@ -25,6 +25,14 @@ from psycopg.types.json import Jsonb
 from .. import api, authorship, private, review
 from ..ids import uuid7
 
+# Каталист не получает и не советует по пунктам, которые проверяют его самого: аудит и калибровка (их решает человек,
+# по одному), пункты, поставленные им самим (его сомнение, выборка аудита его вердиктов), и пункты, которые ссылаются
+# на вердикт Каталиста (details.verification). Выборка аудита его вердиктов остаётся независимой проверкой.
+SELF_CHECK_REASONS = ("audit", "calibration")
+NOT_OWN_CHECK = (
+    "(ri.reason <> ALL(ARRAY['audit', 'calibration']) AND ri.created_by IS DISTINCT FROM %(k)s "
+    "AND NOT EXISTS (SELECT 1 FROM verification own WHERE own.id::text = ri.details->>'verification' "
+    "AND own.agent = %(k)s))")
 CHUNK = 25                     # пунктов на один запуск агента
 SEMANTIC_SHARE = 0.6           # доля смысловых в бюджете; неиспользованная переходит другой стороне
 LEASE = timedelta(hours=1)     # захват смысловых пунктов на время запуска
@@ -67,7 +75,7 @@ def open_counts(conn) -> tuple[int, int]:
         "SELECT count(*) FILTER (WHERE ri.reason = 'semantic' AND (ri.state = 'queued' OR ri.claimed_until < now()) "
         "  AND cs.agent IS DISTINCT FROM %(k)s), "
         "  count(*) FILTER (WHERE ri.reason <> 'semantic' AND ri.state = 'queued' "
-        "    AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by = %(k)s) AND NOT EXISTS ("
+        "    AND " + NOT_OWN_CHECK + " AND NOT EXISTS ("
         "    SELECT 1 FROM catalyst_verdict v WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' "
         "    AND v.state IN ('staged', 'published') AND v.revision_id = ri.atom_revision_id)) "
         f"FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id "
@@ -134,7 +142,7 @@ def _others(conn, limit: int) -> list[dict]:
     rows = conn.execute(
         f"{review._ITEM} WHERE ri.state = 'queued' AND ri.reason <> 'semantic' "
         # свой вопрос (сомнение Каталиста) ждёт ответа владельца, а не рекомендации того же Каталиста
-        "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by = %(k)s) " + review.PUBLIC_ONLY +
+        "AND " + NOT_OWN_CHECK + " " + review.PUBLIC_ONLY +
         f"AND {own} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
         "  WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state IN ('staged', 'published') "
         "  AND v.revision_id = ri.atom_revision_id) "
