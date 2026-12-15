@@ -268,12 +268,15 @@ class _Duplicate(ValueError):
     pass
 
 
-# строки JSON (их не трогаем), комментарии // и /* */ и запятая перед } или ] — то, что допускает JSONC
-_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
+# строки JSON (их не трогаем) и комментарии // и /* */; затем запятая перед } или ] — то, что допускает JSONC.
+# Два прохода: запятая перед комментарием («1, // x» и «}») видна, только когда комментария уже нет
+_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+_TRAILING = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', re.S)
 
 
 def _without_comments(text: str) -> str:
-    return _COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    keep = lambda m: m.group(0) if m.group(0).startswith('"') else ""     # noqa: E731
+    return _TRAILING.sub(keep, _COMMENT.sub(keep, text))
 
 
 def _load_json(path: Path, text: str | None) -> dict:

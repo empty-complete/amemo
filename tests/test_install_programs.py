@@ -462,3 +462,11 @@ def test_the_connect_lock_has_a_time_limit_and_install_takes_it(home, env, tmp_p
         assert "try again" in capsys.readouterr().err
     assert not (home / ".cursor" / "mcp.json").exists()
     assert cli.main(["install", "cursor"], env={**env, "AMEMO_STATE": str(state)}) == 0
+
+
+def test_jsonc_with_a_comma_then_a_comment_before_the_brace_is_a_manual_entry(home, env):
+    path = home / ".gemini" / "settings.json"
+    path.parent.mkdir()
+    path.write_text('{\n  "theme": "dark", // mine\n  "list": [1, /* last */],\n}\n', encoding="utf-8")
+    with pytest.raises(install.ManualEntry):
+        install.install("gemini", env)
