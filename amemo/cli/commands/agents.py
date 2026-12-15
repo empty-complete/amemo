@@ -121,6 +121,8 @@ def run_uninstall(ctx, args) -> int:
 def _run(ctx, args, *, remove: bool) -> int:
     from ...agents import connections
 
+    if args.dry_run:                          # a dry run writes nothing, not even the lock file
+        return _install(ctx, args, remove=remove)
     try:
         with connections.connect_lock(ctx.env, ctx.settings.state):
             return _install(ctx, args, remove=remove)

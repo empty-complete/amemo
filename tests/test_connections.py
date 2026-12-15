@@ -420,6 +420,7 @@ def test_a_dry_run_says_would_and_writes_nothing(env, home, capsys):
     assert cli.main(["connect", "cursor", "--dry-run"], env=env) == 0
     assert "cursor: would connect" in capsys.readouterr().out
     assert not (home / ".cursor" / "mcp.json").exists()
+    assert not list(home.rglob("connections.lock"))            # a dry run leaves no lock file either
     assert cli.main(["connect", "claude-app", "--dry-run"], env=env) == 0
     assert "would connect" in capsys.readouterr().out and not (home / cowork.FILENAME).exists()
 

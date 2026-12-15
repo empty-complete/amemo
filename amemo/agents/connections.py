@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+import contextlib
 from contextlib import contextmanager
 import shutil
 import subprocess
@@ -634,7 +635,7 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
     """connect под замком подключения (connect_lock). shown — отпечаток описания человека, которое показал экран
     перед заменой (shown_hash): если в файле теперь другое, замена не идёт."""
     try:
-        lock = connect_lock(env, state_dir)
+        lock = connect_lock(env, state_dir) if not dry_run else contextlib.nullcontext()
         lock.__enter__()
     except Busy as e:
         return Result(program, False, error=str(e))
@@ -674,7 +675,7 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
     и zip плагина для приложения Claude, если плагина в аккаунте нет или он старый."""
     try:
-        lock = connect_lock(env, state_dir)
+        lock = connect_lock(env, state_dir) if not dry_run else contextlib.nullcontext()
         lock.__enter__()
     except Busy as e:
         return [Result("all", False, error=str(e))]

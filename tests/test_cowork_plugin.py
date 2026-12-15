@@ -209,7 +209,8 @@ def test_release_moves_the_plugin_channel_first_and_only_forward():
 
     root = Path(__file__).resolve().parent.parent
     jobs = yaml.safe_load((root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))["jobs"]
-    job = next(j for j in jobs.values() if any("plugin-stable" in str(step.get("run", "")) for step in j["steps"]))
+    job = next(j for j in jobs.values()
+               if any("plugin-stable" in str(step.get("run", "")) for step in j.get("steps", [])))
     names = [step.get("name") or step.get("uses", "") for step in job["steps"]]
     channel = next(i for i, step in enumerate(job["steps"]) if "plugin-stable" in str(step.get("run", "")))
     uploads = [i for i, step in enumerate(job["steps"]) if "gh release" in str(step.get("run", ""))
