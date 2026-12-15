@@ -38,7 +38,7 @@ test("строка на программу: состояние одной фра
   expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
   expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
-  expect(screen.getByText("Не умеет подключать серверы MCP.")).toBeInTheDocument();
+  expect(screen.getByText("Пока не подключается.")).toBeInTheDocument();
   expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();
 });
 

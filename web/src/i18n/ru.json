@@ -2532,7 +2532,7 @@
     },
     "reason": {
       "needs_cloud": "Нужен доступ из облака.",
-      "no_mcp": "Не умеет подключать серверы MCP."
+      "no_mcp": "Пока не подключается."
     },
     "problem": {
       "several_plugins": "В аккаунте Claude несколько плагинов amemo. Удалите старые: Customize → Plugins.",

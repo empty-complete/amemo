@@ -2532,7 +2532,7 @@
     },
     "reason": {
       "needs_cloud": "Needs access from the cloud.",
-      "no_mcp": "Cannot connect MCP servers."
+      "no_mcp": "Cannot connect yet."
     },
     "problem": {
       "several_plugins": "Your Claude account has more than one amemo plugin. Remove the old ones: Customize → Plugins.",
