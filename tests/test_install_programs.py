@@ -46,17 +46,27 @@ def test_desktop_paths_per_system(home, env):
     assert platforms.desktop_config(win, "windows") == plain
 
 
-def test_desktop_msix_writes_the_file_the_app_reads(home, env, monkeypatch):
+def test_desktop_msix_without_a_private_copy_writes_the_plain_file(home, env, monkeypatch):
+    """The Store app reads the real %APPDATA% file while it has no private copy: amemo writes that file and creates
+    no copy that would hide the person's later edits."""
     win = {**env, "APPDATA": str(home / "Roaming"), "LOCALAPPDATA": str(home / "Local")}
     package = home / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc"
     package.mkdir(parents=True)
     plain, msix = platforms.desktop_configs(win, "windows")
     assert msix == package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json"
-    assert platforms.desktop_config(win, "windows") == msix
+    assert platforms.desktop_config(win, "windows") == plain
     monkeypatch.setattr(platforms, "system_name", lambda system=None: "windows")
     install.install("claude-desktop", win)
-    assert read_json(msix)["mcpServers"]["amemo"]["args"][-3:] == ["mcp", "--agent", "model:claude-desktop"]
-    assert not plain.exists()                     # «Edit Config» opens this one, but the MSIX app does not read it
+    assert read_json(plain)["mcpServers"]["amemo"]["args"][-3:] == ["mcp", "--agent", "model:claude-desktop"]
+    assert not msix.exists()
+
+
+def test_desktop_msix_with_a_private_copy_writes_the_copy(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    msix.parent.mkdir(parents=True)
+    msix.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}}}), encoding="utf-8")
+    install.install("claude-desktop", win)
+    assert "amemo" in read_json(msix)["mcpServers"] and not plain.exists()
 
 
 def test_desktop_keeps_other_servers_and_settings_and_removes_only_its_own(home, env, monkeypatch):
@@ -213,19 +223,16 @@ def _store(home, env, monkeypatch, family="Claude_pzs8sxrjxfjjc"):
     return win, plain, msix
 
 
-def test_desktop_msix_copy_starts_from_the_plain_file_so_its_servers_stay(home, env, monkeypatch):
+def test_desktop_plain_file_with_servers_and_no_private_copy_gets_amemo_and_no_copy(home, env, monkeypatch):
     win, plain, msix = _store(home, env, monkeypatch)
     plain.parent.mkdir(parents=True)
     mine = {"mcpServers": {"filesystem": {"command": "npx", "args": ["fs"]}, "github": {"command": "gh-mcp"}},
             "globalShortcut": "Ctrl+Space"}
     plain.write_text(json.dumps(mine), encoding="utf-8")
     install.install("claude-desktop", win)
-    data = read_json(msix)                         # the file the Store app reads
-    assert data["mcpServers"]["filesystem"] == mine["mcpServers"]["filesystem"]
-    assert data["mcpServers"]["github"] == mine["mcpServers"]["github"] and data["globalShortcut"] == "Ctrl+Space"
-    assert "amemo" in data["mcpServers"]
-    assert read_json(plain) == mine                # the plain file itself is not changed
-    assert plain.with_name(plain.name + install.BACKUP).exists()
+    data = read_json(plain)                        # the file the Store app reads while it has no private copy
+    assert data["mcpServers"]["filesystem"] == mine["mcpServers"]["filesystem"] and "amemo" in data["mcpServers"]
+    assert not msix.exists()
 
 
 def test_desktop_two_files_with_different_servers_are_refused_with_both_paths(home, env, monkeypatch):
@@ -377,6 +384,19 @@ def test_desktop_uninstall_cleans_both_the_plain_file_and_the_msix_copy(home, en
     for path in (plain, msix):
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"mcpServers": {"amemo": ours, "fs": {"command": "fs"}}}), encoding="utf-8")
-    install.uninstall("claude-desktop", win)
+    msix.with_name(msix.name + install.BACKUP).write_text("{}")      # the copy existed before amemo: it stays
+    report = install.uninstall("claude-desktop", win)
     assert read_json(plain)["mcpServers"] == {"fs": {"command": "fs"}}
     assert read_json(msix)["mcpServers"] == {"fs": {"command": "fs"}}
+    assert any("private copy stays" in n for n in report.notes)
+
+
+def test_desktop_uninstall_removes_a_private_copy_amemo_created_that_equals_the_plain_file(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    ours = install.server_entry("stdio", install.amemo_command(win)[0], "claude-desktop", win)
+    plain.parent.mkdir(parents=True)
+    plain.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}}}), encoding="utf-8")
+    msix.parent.mkdir(parents=True)                  # an earlier build of amemo created this shadow copy
+    msix.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}, "amemo": ours}}), encoding="utf-8")
+    install.uninstall("claude-desktop", win)
+    assert not msix.exists() and read_json(plain) == {"mcpServers": {"fs": {"command": "fs"}}}

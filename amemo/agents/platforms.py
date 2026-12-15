@@ -145,11 +145,15 @@ def _servers(path: Path) -> dict | None:
 
 
 def desktop_target(env: Mapping[str, str], system: str | None = None) -> tuple[Path, Path | None]:
-    """Файл, который читает Claude Desktop, и файл, с которого его начать (или None).
+    """Файл, который читает Claude Desktop, и файл, с которого его начать (всегда None: копию не начинаем).
 
+    Приложение из пакета MSIX (https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes)
+    читает и меняет настоящий файл в %APPDATA%, пока личной копии пакета нет; только когда копия есть, сначала
+    открывается она. Поэтому:
     - macOS и Windows без пакета MSIX — обычный файл;
-    - пакет MSIX_FAMILY есть, его копии нет, а обычный файл есть — пишется копия MSIX, начатая с содержимого
-      обычного файла (иначе новая копия спрятала бы его серверы: приложение читает копию, как только она есть);
+    - пакет MSIX_FAMILY есть, а личной копии нет — тоже обычный файл: новая копия заслонила бы его навсегда, и
+      правки человека в нём приложение перестало бы видеть;
+    - личная копия есть — она (её и читает приложение);
     - есть оба и mcpServers в них (кроме amemo) различаются — Unclear с обоими путями;
     - в Packages есть Claude_*, но не MSIX_FAMILY — Unclear: какой файл читает приложение, сказать нельзя.
     Linux — Unclear: приложения нет."""
@@ -166,7 +170,7 @@ def desktop_target(env: Mapping[str, str], system: str | None = None) -> tuple[P
     if msix is None:
         return plain, None
     if not msix.exists():
-        return msix, (plain if plain.exists() else None)
+        return plain, None
     if plain.exists():
         mine, theirs = _servers(msix), _servers(plain)
         if mine is not None and theirs is not None and mine != theirs:

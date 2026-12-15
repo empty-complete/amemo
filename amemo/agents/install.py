@@ -894,22 +894,44 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
 
 
 def _desktop_removal(env: Mapping[str, str], dry_run: bool) -> Report:
-    """Удаление из Claude Desktop — из обоих файлов, обычного и копии MSIX: после перехода с установщика .exe на
-    приложение из Store запись amemo могла остаться в обычном файле. Убирается только запись, которую пишет amemo."""
+    """Удаление из Claude Desktop — из обоих файлов, обычного и личной копии MSIX: после перехода с установщика .exe на
+    приложение из Store запись amemo могла остаться в обычном файле. Убирается только запись, которую пишет amemo.
+    Личная копия удаляется целиком, только если её создал amemo (рядом нет .amemo-backup: до amemo её не было) и
+    без записи amemo она такая же, как обычный файл; иначе файл остаётся (без записи amemo), и это сказано."""
     report = Report("claude-desktop", platforms.DESKTOP_FORMAT, None, dry_run, remove=True)
-    for path in platforms.desktop_configs(env):
+    plain, msix = platforms.desktop_configs(env)
+    for path in (plain, msix):
         if path is None or not path.exists():
             continue
-        current = (_load_json(path, _read(path)).get("mcpServers") or {}).get(SERVER)
-        if current is None:
-            continue
-        if not ours_entry(current, "stdio", "claude-desktop"):
+        data = _load_json(path, _read(path))
+        current = (data.get("mcpServers") or {}).get(SERVER)
+        if current is not None and not ours_entry(current, "stdio", "claude-desktop"):
             report.warnings.append(f"{path}: the amemo entry there is not the one amemo writes; it was left in place")
+            continue
+        if path == msix and _shadow_of(path, plain):
+            report.changes.append(Change(path, _read(path), None, 0o600))
+            report.notes.append(f"{path}: the private copy amemo created is removed; the app reads {plain} again")
+            continue
+        if current is None:
             continue
         change = _json_change(path, drop_mcp, 0o600, removing=True)
         if change is not None:
             report.changes.append(change)
+            if path == msix:
+                report.notes.append(f"{path}: the Store app's private copy stays; amemo did not create it, or it "
+                                    f"differs from {plain}")
     return report
+
+
+def _shadow_of(msix: Path, plain: Path | None) -> bool:
+    """Личную копию MSIX создал amemo, и без записи amemo она совпадает с обычным файлом."""
+    if plain is None or not plain.exists() or not _created_by_us(msix):
+        return False
+    try:
+        mine, theirs = drop_mcp(_load_json(msix, _read(msix))), drop_mcp(_load_json(plain, _read(plain)))
+    except InstallError:
+        return False
+    return mine == theirs
 
 
 def apply(report: Report, env: Mapping[str, str]) -> Report:
