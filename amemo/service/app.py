@@ -200,6 +200,9 @@ def _cloud(app: Starlette) -> None:
         log.info("cloud access is on: %s", app.state.cloud.public_url or "no public address yet")
 
 
+CLOUD_SWEEP = 300.0     # с между чистками доступа из облака: незанятые клиенты живут не дольше oauth.CLIENT_TTL + это
+
+
 async def _cloud_sweeper(app: Starlette) -> None:
     """Истёкшие токены и запросы входа — раз в SWEEP_EVERY; сбой не роняет службу."""
     from .. import oauth
@@ -213,7 +216,7 @@ async def _cloud_sweeper(app: Starlette) -> None:
 
     while True:
         await anyio.to_thread.run_sync(prune)
-        await anyio.sleep(SWEEP_EVERY)
+        await anyio.sleep(CLOUD_SWEEP)
 
 
 class TeamProbe:

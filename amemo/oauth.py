@@ -42,6 +42,7 @@ REFRESH_TTL = timedelta(days=30)
 CODE_TTL = timedelta(minutes=5)
 REQUEST_TTL = timedelta(minutes=10)
 CIMD_TTL = timedelta(hours=24)
+CLIENT_TTL = timedelta(minutes=15)   # клиент без запроса входа и без доступа удаляется чисткой (NEW-7)
 MAX_WAITING = 50                  # ожидающих решения запросов входа одновременно: больше — отказ
 MAX_WAITING_CLIENT = 3            # из них — от одного клиента: чужой клиент не займёт все места
 LAST_USED_EVERY = timedelta(minutes=1)
@@ -967,7 +968,7 @@ def prune(conn: psycopg.Connection) -> int:
     removed += conn.execute("DELETE FROM oauth_request WHERE expires_at < now() - interval '1 day' "
                             "AND (code_expires_at IS NULL OR code_expires_at < now() - interval '1 day')").rowcount
     removed += conn.execute("DELETE FROM oauth_grant WHERE revoked_at < now() - interval '30 days'").rowcount
-    removed += conn.execute("DELETE FROM oauth_client c WHERE c.created_at < now() - interval '1 day' AND NOT EXISTS "
+    removed += conn.execute("DELETE FROM oauth_client c WHERE c.created_at < now() - %s AND NOT EXISTS "
                             "(SELECT 1 FROM oauth_grant g WHERE g.client = c.id) AND NOT EXISTS "
-                            "(SELECT 1 FROM oauth_request r WHERE r.client = c.id)").rowcount
+                            "(SELECT 1 FROM oauth_request r WHERE r.client = c.id)", (CLIENT_TTL,)).rowcount
     return removed

@@ -102,14 +102,10 @@ async def register(request: Request) -> JSONResponse:
     body = await _body(request)
     uris = body.get("redirect_uris")
     first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
-    # по адресу возврата — и общий потолок: свежий адрес не даёт свежей корзины без предела (повтор ревью, N6)
+    # порог — только по адресу возврата. Общего потолка нет: его выбирал бы чужой поток регистраций, и ответ
+    # выдавал бы, открыто ли окно «Подключить чат». Число строк держит чистка: клиент без запроса входа и без
+    # доступа удаляется через CLIENT_TTL (oauth.prune, раз в CLOUD_SWEEP) (повтор ревью NEW-7)
     refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
-    if refused is None:
-        refused = limited(request, "register_all", "all")
-        # общий потолок держит долю для человека: пока он открыл окно «Подключить чат», регистрация идёт из своей
-        # корзины, и чужой поток регистраций её не выбирает (повтор ревью NEW-3)
-        if refused is not None and _window_open(request):
-            refused = limited(request, "register_window", "all")
     if refused is not None:
         return refused
     try:
@@ -520,14 +516,9 @@ def limits() -> dict[str, access.Limiter]:
     адрес возврата, у входа и токенов — client_id, у страницы ожидания — её ручка; flood — общий потолок от потока."""
     return {"flood": access.Limiter(1200, 60.0), "meta": access.Limiter(120, 60.0),
             "revoke": access.Limiter(60, 60.0), "register": access.Limiter(10, 600.0),
-            "register_all": access.Limiter(30, 600.0), "register_window": access.Limiter(10, 600.0),
+
             "authorize": access.Limiter(30, 60.0), "wait": access.Limiter(60, 60.0),
             "token": access.Limiter(60, 60.0), "bearer_fail": access.Limiter(30, 300.0)}
-
-
-def _window_open(request: Request) -> bool:
-    cloud = getattr(request.app.state, "cloud", None)
-    return bool(cloud and cloud.window_until and cloud.window_until > _utcnow())
 
 
 def _source(request: Request) -> str:

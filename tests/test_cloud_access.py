@@ -1067,14 +1067,9 @@ def test_a_client_document_without_a_grant_gets_an_error_page(svc, monkeypatch):
     assert page.status_code == 400 and "location" not in page.headers
 
 
-def test_registration_has_a_global_ceiling_and_good_token_calls_are_not_counted(svc):
-    """N6: fresh redirect hosts do not give fresh buckets without end; successful refreshes never use up a
-    client's limit, failed ones do."""
+def test_good_token_calls_are_not_counted(svc):
+    """N6: successful refreshes never use up a client's limit, failed ones do."""
     svc.open_()
-    codes = [svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": [f"https://h{n}.example/cb"]}).status_code
-             for n in range(31)]
-    assert codes[:30] == [201] * 30 and codes[30] == 429
-    svc.app.state.cloud_limits["register_all"].clear()
     signed = _sign_in(svc)
     refresh = signed["refresh_token"]
     for _ in range(61):
@@ -1249,15 +1244,23 @@ def test_a_public_client_id_cannot_be_used_to_block_its_real_client(svc, monkeyp
     assert elsewhere.status_code == 400                              # another source has its own count
 
 
-def test_the_registration_ceiling_keeps_room_for_the_person(svc):
-    """NEW-3: a flood of registrations cannot keep the person's own chat from registering while the window is open."""
+def test_registration_says_nothing_about_the_window_and_cannot_be_used_up(svc, kb):
+    """NEW-7: with no global ceiling a flood of new hosts never stops the person's chat from registering, the answer
+    is the same with the window open or closed, and unused clients are pruned after CLIENT_TTL."""
     svc.open_()
-    for n in range(30):
-        svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": [f"https://flood{n}.example/cb"]})
-    assert svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": ["https://late.example/cb"]}).status_code == 429
+    closed = [svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": [f"https://flood{n}.example/cb"]})
+              for n in range(40)]
+    assert {r.status_code for r in closed} == {201}
     assert svc.post(f"{API}/window").status_code == 200
-    assert _register(svc)                                            # claude.ai registers inside the window
-
+    opened = svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": ["https://flood-open.example/cb"]})
+    assert opened.status_code == 201 and set(opened.json()) == set(closed[0].json())
+    assert _register(svc)                                            # the person's own chat still registers
+    used = _register(svc)
+    _authorize(svc, used)                                            # a client with a sign-in request is kept
+    kb.execute("UPDATE oauth_client SET created_at = now() - interval '16 minutes'")
+    oauth.prune(kb)
+    left = {r[0] for r in kb.execute("SELECT id FROM oauth_client")}
+    assert left == {used}
 
 
 def test_one_approval_declines_the_others_and_a_closed_window_looks_like_any_refusal(svc):
