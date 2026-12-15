@@ -214,6 +214,11 @@ def get_links(request: Request) -> JSONResponse:
         return JSONResponse(api.links(conn, request.path_params["ref"]))
 
 
+def get_replacements(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.replacements(conn, request.path_params["ref"]))
+
+
 def get_properties(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.properties(conn, request.path_params["ref"], ancestors=_q(request, "ancestors")))
@@ -1208,6 +1213,7 @@ ROUTES = [
     Route(f"{API}/records/{{ref}}", get_record, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/history", get_history, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/links", get_links, methods=["GET"]),
+    Route(f"{API}/records/{{ref}}/replacements", get_replacements, methods=["GET"]),
     Route(f"{API}/link-proposals", list_link_proposals, methods=["GET"]),
     Route(f"{API}/link-proposals", propose_link, methods=["POST"]),
     Route(f"{API}/link-proposals/{{id}}", get_link_proposal, methods=["GET"]),

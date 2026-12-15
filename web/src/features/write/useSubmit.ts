@@ -69,6 +69,8 @@ export function useSubmit() {
               "search",
               "crystals",
               "thought-suggestions",
+              "replacement-chain",
+              "crystal-kinds",
             ])
               qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);

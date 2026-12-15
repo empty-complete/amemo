@@ -141,7 +141,7 @@ test("черновик модели: одна фраза, что исходна�
   ).toBeInTheDocument();
 });
 
-test("заменённая запись: полоса «Заменена отклонением» и цепочка замен", async () => {
+test("заменённая запись: полоса «Заменена отклонением» и цепочка замен одним запросом", async () => {
   server.use(
     http.get("/api/v1/records/:ref/links", ({ params }) =>
       HttpResponse.json(
@@ -151,6 +151,25 @@ test("заменённая запись: полоса «Заменена отк�
       ),
     ),
   );
+  teamWorkMock.state.chains.set("atm:o1", {
+    before: [],
+    after: [
+      {
+        ref: "atm:x1",
+        label: "М10 заменили на М12",
+        kind: "deviation",
+        agent: "person:boris",
+        at: "2026-12-14T10:00:00Z",
+      },
+      {
+        ref: "atm:x2",
+        label: "М12 заменили на М16",
+        kind: "deviation",
+        agent: "person:vera",
+        at: "2026-12-15T10:00:00Z",
+      },
+    ],
+  });
   const v = view({
     ref: "atm:o1",
     status: "superseded",
@@ -165,12 +184,15 @@ test("заменённая запись: полоса «Заменена отк�
   );
   const bar = await screen.findByRole("note");
   expect(bar).toHaveTextContent("Заменена отклонением:");
-  expect(await within(bar).findByRole("link", { name: "М10 заменили на М12" })).toBeInTheDocument();
   const chain = await screen.findByRole("region", { name: "Цепочка замен" });
   const items = within(chain).getAllByRole("listitem");
-  expect(items[0]).toHaveTextContent("Анкер М10");
-  expect(items[1]).toHaveTextContent("М10 заменили на М12");
-  expect(items[1]).toHaveTextContent("boris");
+  expect(items.map((x) => x.textContent)).toEqual([
+    expect.stringContaining("Анкер М10"),
+    expect.stringContaining("М10 заменили на М12"),
+    expect.stringContaining("М12 заменили на М16"),
+  ]);
+  expect(items[2]).toHaveTextContent("vera");
+  expect(teamWorkMock.state.chainGets).toBe(1);
 });
 
 test("вопрос: «Открыт» или «Закрыт решением»", async () => {

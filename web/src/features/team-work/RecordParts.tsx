@@ -1,11 +1,12 @@
 // Части записей командного набора на странице записи (спецификация 2026-12-14-amemo-team-screens-design, раздел 2):
 // отклонение — «Было», «Не прошло», «Решили», «К чему относится» подписанными частями; решение — «Решение»; вопрос —
 // «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменена отклонением» и цепочка замен.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { tw } from "../../api/queries/teamWork";
 import type { components } from "../../api/schema";
 import { agentName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -15,7 +16,6 @@ import { recordPath } from "../records/RecordList";
 import "./team-work.css";
 
 type View = components["schemas"]["RecordView"];
-type LinkView = components["schemas"]["LinkView"];
 type Payload = { kind?: string; body?: LangString; description?: LangString; label?: LangString };
 
 /** Вид записи, у которого страница показывает свои части вместо сплошного текста. */
@@ -162,38 +162,8 @@ type Step = { ref: string; label: string; agent?: string; at?: string };
 export function ReplacementChain({ view }: { view: View }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const qc = useQueryClient();
   const label = pickText((view.payload as unknown as Payload).label, lang) || view.ref;
-  const chain = useQuery({
-    queryKey: ["replacement-chain", view.ref],
-    queryFn: async () => {
-      const links = (ref: string) => qc.fetchQuery(q.links(ref)) as Promise<LinkView[]>;
-      const pick = (list: LinkView[], direction: "in" | "out") =>
-        list.find((l) => l.rel === "supersedes" && l.direction === direction);
-      const before: Step[] = [];
-      const after: Step[] = [];
-      const seen = new Set([view.ref]);
-      // назад: что заменила эта запись
-      let ref = view.ref;
-      for (let i = 0; i < 6; i++) {
-        const l = pick(await links(ref), "out");
-        if (!l || seen.has(l.other.ref)) break;
-        seen.add(l.other.ref);
-        before.unshift({ ref: l.other.ref, label: l.other.label, agent: l.agent, at: l.created_at });
-        ref = l.other.ref;
-      }
-      // вперёд: чем заменена
-      ref = view.ref;
-      for (let i = 0; i < 6; i++) {
-        const l = pick(await links(ref), "in");
-        if (!l || seen.has(l.other.ref)) break;
-        seen.add(l.other.ref);
-        after.push({ ref: l.other.ref, label: l.other.label, agent: l.agent, at: l.created_at });
-        ref = l.other.ref;
-      }
-      return { before, after };
-    },
-  });
+  const chain = useQuery(tw.replacements(view.ref));
   const steps = chain.data;
   if (!steps || (!steps.before.length && !steps.after.length)) return null;
   const line = (s: Step) =>

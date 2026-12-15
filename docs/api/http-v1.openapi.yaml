@@ -340,6 +340,26 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LinkView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/replacements:
+    get:
+      tags: [read]
+      operationId: getRecordReplacements
+      summary: "The chain of replacements of a record in one answer: by live supersedes links, what it replaced (before, earliest first) and what replaced it (after), at most 6 steps each way"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, before, after]
+                properties:
+                  ref: { type: string }
+                  before: { type: array, items: { $ref: "#/components/schemas/ReplacementStep" } }
+                  after: { type: array, items: { $ref: "#/components/schemas/ReplacementStep" } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /link-proposals:
     get:
       tags: [read]
@@ -3645,6 +3665,15 @@ components:
         mark: { type: [string, "null"] }
         offline: { type: boolean, description: "A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer" }
         fetched_at: { type: [string, "null"], format: date-time, description: "With offline — when the events were received" }
+
+    ReplacementStep:
+      allOf:
+        - $ref: "#/components/schemas/RefLabel"
+        - type: object
+          required: [agent, at]
+          properties:
+            agent: { type: string, description: "Who wrote the supersedes link" }
+            at: { type: string, format: date-time }
 
     NewsEvent:
       type: object

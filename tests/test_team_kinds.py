@@ -194,6 +194,18 @@ def test_a_deviation_by_a_person_supersedes_the_original(kb, store, docs):
     assert "counts" not in api.crystal_kinds(kb, main)
 
 
+def test_the_chain_of_replacements_comes_in_one_answer(kb, store, docs):
+    first = ref(write(kb, store, docs, decision("Анкер М10")))
+    second = ref(write(kb, store, docs, deviation(first), links=supersedes(first)))
+    third = ref(write(kb, store, docs, deviation(second, label=text("М12 заменили на М16")),
+                      links=supersedes(second)))
+    middle = api.replacements(kb, second)
+    assert [s["ref"] for s in middle["before"]] == [first] and [s["ref"] for s in middle["after"]] == [third]
+    assert middle["after"][0]["agent"] == PERSON and middle["after"][0]["at"]
+    assert [s["ref"] for s in api.replacements(kb, first)["after"]] == [second, third]
+    assert [s["ref"] for s in api.replacements(kb, third)["before"]] == [first, second]
+
+
 def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):
     original = ref(write(kb, store, docs, decision()))
     made = write(kb, store, docs, deviation(original, basis="assumed"), agent=MODEL, links=supersedes(original))

@@ -821,6 +821,37 @@ def links(conn: psycopg.Connection, ref) -> list[dict]:
     return out
 
 
+REPLACEMENTS_MAX = 6                # шагов цепочки замен в каждую сторону
+
+
+def replacements(conn: psycopg.Connection, ref) -> dict:
+    """Цепочка замен записи одним ответом (страница записи): по действующим связям supersedes назад — что она
+    заменила, вперёд — чем заменена; до REPLACEMENTS_MAX шагов в каждую сторону, без петель. Шаг — RefLabel, кто
+    записал связь и когда; before — от самой ранней записи к этой."""
+    _, record_id = records.resolve(conn, _ref(ref))
+
+    def step(atom, forward: bool):
+        mine, other = ("dst_atom", "src_atom") if forward else ("src_atom", "dst_atom")
+        return conn.execute(f"SELECT {other}, agent, created_at FROM link WHERE {mine} = %s AND rel = 'supersedes' "
+                            "AND retired_at IS NULL ORDER BY created_at, id LIMIT 1", (atom,)).fetchone()
+
+    seen, sides = {record_id}, {"before": [], "after": []}
+    for side, forward in (("before", False), ("after", True)):
+        current = record_id
+        for _ in range(REPLACEMENTS_MAX):
+            row = step(current, forward)
+            if row is None or row[0] in seen:
+                break
+            seen.add(row[0])
+            sides[side].append(row)
+            current = row[0]
+    sides["before"].reverse()
+    labels = _labels(conn, [f"atm:{r[0]}" for r in sides["before"] + sides["after"]])
+    shown = {side: [{**labels[f"atm:{r[0]}"], "agent": r[1], "at": r[2].isoformat()} for r in rows]
+             for side, rows in sides.items()}
+    return {"ref": f"atm:{record_id}", **shown}
+
+
 TIMELINE_EVENTS = 10                # событий истории в timeline по умолчанию (последние)
 
 

@@ -269,6 +269,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/replacements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The chain of replacements of a record in one answer: by live supersedes links, what it replaced (before, earliest first) and what replaced it (after), at most 6 steps each way */
+        get: operations["getRecordReplacements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/link-proposals": {
         parameters: {
             query?: never;
@@ -3326,6 +3343,12 @@ export interface components {
              */
             fetched_at?: string | null;
         };
+        ReplacementStep: components["schemas"]["RefLabel"] & {
+            /** @description Who wrote the supersedes link */
+            agent: string;
+            /** Format: date-time */
+            at: string;
+        };
         NewsEvent: {
             /** @enum {string} */
             event: "created" | "superseded" | "divergence" | "question_closed";
@@ -5802,6 +5825,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkView"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecordReplacements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        before: components["schemas"]["ReplacementStep"][];
+                        after: components["schemas"]["ReplacementStep"][];
+                    };
                 };
             };
             default: components["responses"]["Problem"];

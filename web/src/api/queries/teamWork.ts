@@ -13,6 +13,12 @@ export const NEWS_PAGE = 50;
 export const NEWS_MAX = 500;
 
 export const tw = {
+  /** Цепочка замен записи одним запросом; ключ сбрасывает запись нового пакета (useSubmit). */
+  replacements: (ref: string) =>
+    queryOptions({
+      queryKey: ["replacement-chain", ref],
+      queryFn: async () => data(await api.GET("/records/{ref}/replacements", { params: { path: { ref } } })),
+    }),
   /** «Новое» одного кристалла: важное (решения, отклонения, вопросы) или всё. Чтение отметку не двигает. */
   news: (crystal: string, all: boolean, limit = NEWS_PAGE) =>
     queryOptions({
