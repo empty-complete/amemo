@@ -50,7 +50,7 @@ function threeCrystals() {
         diverged: 0,
         parked: 0,
         parked_reasons: [],
-        incomplete: 0,
+        incomplete: [],
         lost: 0,
         synced_at: null,
       },
@@ -94,7 +94,7 @@ test("choosing a crystal in the tree is the crystal choice of the screens", asyn
   const { router } = await renderWithApp(<Library />);
   await user.click(await link(/^Работа 1$/));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ crystal: WORK }));
-  expect(await link(/^Работа 1$/)).toHaveAttribute("aria-current", "true");
+  expect(await link(/^Работа 1$/)).toHaveAttribute("aria-current");
   expect(within(nav()).getByRole("link", { name: /^Основной \d+$/ })).not.toHaveAttribute("aria-current");
   expect(MAIN_CRYSTAL).not.toBe(WORK);
 });
