@@ -740,11 +740,11 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
     if used is not None:                       # повтор обновления: отзыв всей цепочки
         revoke_grant(conn, grant_id, "refresh_reuse")
         return OAuthError("invalid_grant", "the refresh token was already used: the access is revoked")
+    if form.get("client_id") != client_id:          # OAuth 2.1, 4.3: a public client always names itself
+        return OAuthError("invalid_grant", "client_id is required and must be the client the token was issued to")
     conn.execute("UPDATE oauth_token SET used_at = now() WHERE hash = %s", (hashed,))
     if expires <= _now() or revoked is not None or resource != cloud.resource:
         return OAuthError("invalid_grant", "the refresh token expired or the access was revoked")
-    if form.get("client_id") is not None and form.get("client_id") != client_id:
-        return OAuthError("invalid_grant", "the refresh token was issued to another client")
     if form.get("resource") is not None and not resource_ok(form.get("resource"), cloud):
         return OAuthError("invalid_target", "resource names another server")
     asked = form.get("scope")

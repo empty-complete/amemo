@@ -708,3 +708,13 @@ def test_scope_filter_drops_foreign_elements_and_masks_mentions(kb):
         cloud_scope.clean(kb, scope, {"crystal": str(team)})
     with pytest.raises(cloud_scope.OutsideGrant):
         cloud_scope.clean(kb, scope, {"ref": "atm:0190a000-0000-7000-8000-000000000001"})   # unknown: hidden
+
+
+def test_refresh_needs_the_client_id(svc):
+    svc.open_()
+    signed = _sign_in(svc)
+    missing = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"])
+    assert missing.status_code == 400 and missing.json()["error"] == "invalid_grant"
+    named = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
+                   client_id=signed["client_id"])
+    assert named.status_code == 200, named.text                    # the refused try did not spend the token
