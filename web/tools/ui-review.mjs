@@ -944,26 +944,248 @@ async function openCrystalMenu(page) {
   return trigger;
 }
 
+/** «Подключения» на образце: строка в каждом состоянии (CI-машина ничего не находит, поэтому строки — подмена
+ * GET /connections по контракту Connections). due — мастер открывается сам. */
+function connectionRows() {
+  const base = {
+    problems: [],
+    detail: null,
+    plugin_version: null,
+    plugin_api: null,
+    amemo_version: "0.1.0a19",
+    last_seen: null,
+    actions: [],
+    reason: null,
+    way: null,
+  };
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  return [
+    {
+      ...base,
+      id: "claude-code",
+      name: "Claude Code",
+      kind: "agent",
+      installed: true,
+      state: "connected",
+      way: "plugin",
+      plugin_version: "0.1.0a19",
+      plugin_api: 2,
+      last_seen: ago(12),
+      actions: ["check"],
+    },
+    {
+      ...base,
+      id: "cursor",
+      name: "Cursor",
+      kind: "agent",
+      installed: true,
+      state: "not_connected",
+      actions: ["connect"],
+    },
+    {
+      ...base,
+      id: "codex",
+      name: "Codex",
+      kind: "agent",
+      installed: true,
+      state: "broken",
+      way: "command",
+      problems: ["two_servers"],
+      actions: ["fix"],
+      detail: "config.toml: the table mcp_servers.amemo is defined twice (line 41)",
+    },
+    {
+      ...base,
+      id: "claude-app",
+      name: "Claude",
+      kind: "agent",
+      installed: true,
+      state: "old_version",
+      way: "upload",
+      plugin_version: "0.1.0a11",
+      plugin_api: 1,
+      problems: ["several_plugins"],
+      last_seen: ago(60 * 26),
+      actions: ["plugin_zip", "check"],
+    },
+    {
+      ...base,
+      id: "claude-desktop",
+      name: "Claude Desktop",
+      kind: "agent",
+      installed: true,
+      state: "never_called",
+      way: "command",
+      actions: ["check"],
+    },
+    { ...base, id: "gemini", name: "Gemini CLI", kind: "agent", installed: false, state: "not_installed" },
+    { ...base, id: "kimi", name: "Kimi Code", kind: "agent", installed: false, state: "not_installed" },
+    {
+      ...base,
+      id: "chatgpt",
+      name: "ChatGPT",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "needs_cloud",
+    },
+    {
+      ...base,
+      id: "claude-web",
+      name: "Claude (claude.ai)",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "needs_cloud",
+    },
+    {
+      ...base,
+      id: "alice",
+      name: "Алиса AI",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "needs_cloud",
+    },
+    {
+      ...base,
+      id: "gigachat",
+      name: "GigaChat",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "no_mcp",
+    },
+  ];
+}
+
+async function connectionMocks(page, { due = false, programs = connectionRows(), cloud = null } = {}) {
+  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const state = { programs, due, cloud };
+  const summary = () => ({
+    amemo_version: "0.1.0a19",
+    plugin_api: 2,
+    min_plugin_api: 2,
+    wizard_due: state.due,
+    checked_at: new Date().toISOString(),
+    programs: state.programs,
+  });
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/connections"),
+    (route) => route.fulfill(json(summary())),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/connections/connect"),
+    (route) => {
+      const results = state.programs
+        .filter((r) => r.kind === "agent" && r.installed && r.state !== "connected")
+        .map((r) => ({
+          program: r.id,
+          ok: true,
+          changed: true,
+          left: r.id === "claude-app" ? "upload_plugin" : null,
+          error: null,
+          notes: [],
+        }));
+      state.programs = state.programs.map((r) =>
+        results.some((x) => x.program === r.id && !x.left)
+          ? { ...r, state: "never_called", problems: [], detail: null, actions: ["check"] }
+          : r,
+      );
+      return route.fulfill(json({ results, ...summary() }));
+    },
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/connections/wizard"),
+    (route) => {
+      state.due = false;
+      return route.fulfill(json({ wizard_due: false }));
+    },
+  );
+  // доступ из облака (ветка feat/cloud-access): null — 404, шага нет
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/cloud-access"),
+    (route) => (state.cloud ? route.fulfill(json(state.cloud)) : route.fulfill({ status: 404, body: "" })),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/cloud-access/start"),
+    (route) => {
+      state.cloud = {
+        ...state.cloud,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/example",
+        detail: null,
+      };
+      return route.fulfill(json(state.cloud));
+    },
+  );
+  return state;
+}
+
 const scenes = {
-  // 00. мастер подключения: сам при первом запуске; каждый шаг снимается и пропускается («Пропустить» ничего не пишет)
-  async "00-connection-wizard"(page) {
+  // 00. мастер подключения на свежей службе CI: программ нет, доступа из облака нет — мастер не открывается сам
+  async "00-connection-wizard-quiet"(page) {
+    await page.goto(`${base}/ui/`);
+    await page.locator(".shell").waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(3000);
+    const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
+    await shot(page, "00-connection-wizard-quiet", { wizardOpened: opened > 0 });
+    if (opened) await skipWizard(page);
+  },
+  // 39. «Подключения»: строки в каждом состоянии, не найденные раскрыты
+  async "39-connections"(page) {
+    await connectionMocks(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("connections.title") })
+      .click();
+    await page.getByRole("button", { name: t("connections.connect_all") }).waitFor();
+    await page.getByRole("button", { name: /Не найдены/ }).click();
+    await page.waitForTimeout(600);
+    await shot(page, "39-connections");
+    await page.locator(".setview__body").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-end");
+  },
+  // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → итог
+  async "39-connection-wizard"(page) {
+    await connectionMocks(page, {
+      due: true,
+      cloud: {
+        enabled: false,
+        state: "off",
+        address: null,
+        connector_url: null,
+        action_url: null,
+        detail: null,
+        grants: 0,
+      },
+    });
     await page.goto(`${base}/ui/`);
     await page.locator(".shell").waitFor();
     const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
-    const opened = await wizard
-      .waitFor({ timeout: 8000 })
-      .then(() => true)
-      .catch(() => false);
-    if (!opened) {
-      await openSettings(page);
-      await page
-        .locator(".setview__sec")
-        .filter({ hasText: t("connections.title") })
-        .click();
-      await page.getByRole("button", { name: t("connections.wizard_open") }).click();
-      await wizard.waitFor();
-    }
-    await skipWizard(page, "00-connection-wizard");
+    await wizard.waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "39-connection-wizard-1-programs");
+    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
+    await wizard.getByText(t("connections.wizard.cloud")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-2-cloud-off");
+    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
+    await wizard.getByText(t("connections.wizard.cloud_needs_sign_in")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-3-cloud-sign-in");
+    await wizard.getByRole("button", { name: t("connections.wizard.skip"), exact: true }).click();
+    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-4-summary");
+    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
+    await wizard.waitFor({ state: "detached" });
   },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {

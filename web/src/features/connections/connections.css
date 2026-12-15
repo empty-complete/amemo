@@ -120,9 +120,8 @@
   width: min(480px, calc(100% - 2 * var(--s-lg)));
 }
 .connwiz__marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs) var(--s-sm);
+  display: grid;
+  gap: var(--s-xs);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -133,6 +132,12 @@
   gap: var(--s-2xs);
   color: var(--foreground);
   font-size: var(--t-label);
+}
+.connwiz__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--t-meta);
 }
 .connwiz__url {
   display: flex;

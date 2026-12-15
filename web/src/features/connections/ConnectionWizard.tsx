@@ -34,6 +34,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const start = useCloudStart();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
+  // every program found on this computer: those already connected are shown with a check and stay as they are
+  const found = (list.data?.programs ?? []).filter((p) => p.kind === "agent" && p.installed);
   const hasCloud = cloud.data != null;
   const first: Step = programs.length ? "connect" : hasCloud ? "cloud" : "done";
   const [step, setStep] = useState<Step | null>(null);
@@ -70,12 +72,25 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
             <>
               <p id="connwiz-text">{t("connections.wizard.connect")}</p>
               <ul className="connwiz__marks" aria-label={t("connections.found")}>
-                {programs.map((p) => (
-                  <li key={p.id} className="connwiz__mark">
-                    <ProviderMark id={markOf(p.id)} size={20} />
-                    {p.name}
-                  </li>
-                ))}
+                {found.map((p) => {
+                  const ready = !programs.some((x) => x.id === p.id);
+                  return (
+                    <li key={p.id} className="connwiz__mark" data-ready={ready}>
+                      <ProviderMark id={markOf(p.id)} size={20} />
+                      <span>{p.name}</span>
+                      {ready ? (
+                        <span className="connwiz__note muted">
+                          <Icon name="check" size={13} />
+                          {t("connections.wizard.already")}
+                        </span>
+                      ) : (
+                        p.state === "broken" && (
+                          <span className="connwiz__note muted">{t("connections.wizard.will_fix")}</span>
+                        )
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
               {act.connect.error && (
                 <p className="conn__error" role="alert">

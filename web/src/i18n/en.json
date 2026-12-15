@@ -2579,7 +2579,9 @@
       "next": "Next",
       "close": "Close",
       "done": "Done. These programs use amemo now.",
-      "done_none": "Nothing was changed. You can connect programs later in Settings → Connections."
+      "done_none": "Nothing was changed. You can connect programs later in Settings → Connections.",
+      "already": "already connected",
+      "will_fix": "settings will be fixed"
     }
   }
 }
