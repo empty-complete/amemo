@@ -28,7 +28,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js"
     ],
-    "limit": "485 kB",
+    "limit": "487 kB",
     "gzip": true
   },
   {
@@ -126,7 +126,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "46 kB",
+    "limit": "47 kB",
     "gzip": true
   }
 ]

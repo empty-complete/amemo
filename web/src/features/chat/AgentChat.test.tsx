@@ -7,8 +7,8 @@ import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { KeeperSettings } from "../keeper/KeeperSettings";
+import { StatusBar } from "../statusbar/StatusBar";
 import { AgentChat } from "./AgentChat";
-import { AgentStatusBar } from "./AgentStatusBar";
 import { GroupingProposal } from "./GroupingProposal";
 
 beforeEach(async () => {
@@ -25,7 +25,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
     <>
       <KeeperSettings />
       <AgentChat />
-      <AgentStatusBar />
+      <StatusBar onChat={() => {}} />
     </>,
   );
   await user.click(await screen.findByRole("button", { name: /Provider/ }));
@@ -39,10 +39,12 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
-  expect(within(bar).queryByRole("button")).toBeNull();
+  expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument();
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
-  expect(bar).toHaveTextContent("OpenAI");
-  expect(bar).not.toHaveTextContent("Claude");
+  expect(
+    within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),
+  ).toBeInTheDocument();
+  expect(within(bar).queryByRole("button", { name: /^Catalyst model: Claude/ })).toBeNull();
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
   // the answer offers the predicted next question; choosing it sends it in the same chat
