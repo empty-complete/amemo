@@ -380,6 +380,10 @@ def stamped_copy(path: Path) -> Path:
 def _apply(change: Change) -> None:
     """Правка файла: копия перед первой правкой, атомарная запись, затем файл перечитывается разбором; не читается —
     возвращается прежнее содержимое (или файл убирается, если его не было) и правка — ошибка."""
+    now = _read(change.path)
+    if now != change.before:              # someone wrote the file after the plan read it: do not overwrite that
+        raise InstallError(f"{change.path}: the file changed while amemo was preparing its edit — nothing was "
+                           f"written; try again")
     if change.before is not None and change.after is not None:
         backup(change.path)               # удаление своего (навык, созданный файл) копии не требует
     if change.after is None:

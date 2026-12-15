@@ -78,7 +78,7 @@ def run_connect(ctx, args) -> int:
         ctx.emit(result.to_json(), lambda d: f"{d['program']}: {d['reason']}" + (f" — {d['detail']}" if d["detail"] else ""))
         return 0 if result.ok else ENV
     results = connections.connect_all(ctx.env, state, dry_run=args.dry_run) if args.program == "all" else \
-        [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace)]
+        [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace, state_dir=state)]
     data = {"results": [r.to_json() for r in results], "dry_run": args.dry_run}
     ctx.emit(data, lambda d: "\n".join(_result_line(r) for r in d["results"]) or "Nothing to connect.")
     return 0 if all(r.ok for r in results) else ENV

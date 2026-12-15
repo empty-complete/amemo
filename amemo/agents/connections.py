@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 import shutil
 import subprocess
 import urllib.error
@@ -36,7 +37,7 @@ from pathlib import Path
 from typing import Mapping
 
 from .. import __version__
-from ..portable import home as home_
+from ..portable import file_lock, home as home_
 from . import cowork, install, platforms, seen
 
 STATES = ("connected", "not_connected", "old_version", "never_called", "broken", "manual_entry", "not_installed",
@@ -489,7 +490,27 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     return Result("claude-code", True, True, notes=notes)
 
 
-def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
+LOCK = "connections.lock"
+
+
+@contextmanager
+def connect_lock(env: Mapping[str, str], state_dir: Path | None):
+    """Один подключатель за раз на машине: служба (кнопки, мастер) и `amemo connect` ждут друг друга — двойное нажатие
+    или кнопка во время мастера не пишут одни файлы вперемешку и не ставят плагин дважды."""
+    folder = Path(state_dir) if state_dir is not None else home_(env) / ".cache" / "amemo"
+    folder.mkdir(parents=True, exist_ok=True)
+    with file_lock(folder / LOCK):
+        yield
+
+
+def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False,
+            state_dir: Path | None = None) -> Result:
+    """connect под замком подключения (connect_lock)."""
+    with connect_lock(env, state_dir):
+        return _connect(program, env, dry_run=dry_run, replace=replace)
+
+
+def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
     """Подключить одну программу её лучшим способом. Ошибка — Result(ok=False, error=…), а не исключение.
     replace — заменить описание amemo, которое человек написал сам (только по кнопке строки после подтверждения,
     показавшего оба текста); «Подключить всё» и мастер так не делают."""
@@ -511,6 +532,11 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
 def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
     и zip плагина для приложения Claude, если плагина в аккаунте нет или он старый."""
+    with connect_lock(env, state_dir):
+        return _connect_all(env, state_dir, dry_run=dry_run)
+
+
+def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: bool) -> list[Result]:
     results = []
     for current in rows(env, state_dir):
         if not current.installed or current.kind == "cloud":
@@ -522,9 +548,9 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
         wants = "connect" in current.actions or "update_plugin" in current.actions or \
             "plugin_and_direct" in current.problems
         if current.id in AUTO and (wants or (current.state == "broken" and "fix" in current.actions)):
-            results.append(connect(current.id, env, dry_run=dry_run))
+            results.append(_connect(current.id, env, dry_run=dry_run))
         elif current.id == "claude-app" and "plugin_zip" in current.actions:
-            results.append(connect("claude-app", env, dry_run=dry_run))
+            results.append(_connect("claude-app", env, dry_run=dry_run))
     return results
 
 
@@ -689,7 +715,7 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 def autostart() -> bool | None:
-    """Запускается ли amemo вместе с системой: в Windows — значение в HKCU\…\Run с amemo (его ставит приложение для
+    """Запускается ли amemo вместе с системой: в Windows — значение в HKCU/…/Run с amemo (его ставит приложение для
     Windows, tauri-plugin-autostart). Не Windows — None: сказать нельзя, экран молчит. Программы, подключённые
     адресом, видят amemo только пока он запущен, а свободный порт может занять другая программа."""
     if os.name != "nt":

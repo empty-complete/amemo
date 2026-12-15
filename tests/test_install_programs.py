@@ -318,3 +318,34 @@ def test_json_with_comments_is_left_to_the_person_with_the_entry_to_paste(home, 
     row = connections.row(connections.BY_ID["gemini"], env)
     assert row.state == "manual_entry" and row.actions == [] and '"httpUrl"' in row.paste
     assert all(r.program != "gemini" for r in connections.connect_all(env))
+
+
+# --- одновременные правки ---
+
+def test_a_file_changed_after_the_plan_is_not_overwritten(home, env):
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    path.write_text('{"a": 1}', encoding="utf-8")
+    report = install.plan("cursor", env)
+    path.write_text('{"a": 2}', encoding="utf-8")          # Cursor wrote its settings meanwhile
+    with pytest.raises(install.InstallError, match="changed while"):
+        install.apply(report, env)
+    assert path.read_text(encoding="utf-8") == '{"a": 2}'
+
+
+def test_connects_wait_for_each_other(home, env, tmp_path):
+    import threading
+    import time
+
+    from amemo.agents import connections
+
+    (home / ".cursor").mkdir()
+    order = []
+    with connections.connect_lock(env, tmp_path):
+        worker = threading.Thread(target=lambda: order.append(connections.connect("cursor", env, state_dir=tmp_path).ok))
+        worker.start()
+        time.sleep(0.5)
+        assert order == []                                  # waits for the lock
+        order.append("held")
+    worker.join(10)
+    assert order == ["held", True]

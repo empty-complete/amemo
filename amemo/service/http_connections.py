@@ -64,7 +64,8 @@ async def post_connect(request: Request) -> JSONResponse:
     if program == "all":
         results = await run_in_threadpool(connections.connect_all, env, state_dir)
     else:
-        results = [await run_in_threadpool(lambda: connections.connect(program, env, replace=replace))]
+        results = [await run_in_threadpool(lambda: connections.connect(program, env, replace=replace,
+                                                                       state_dir=state_dir))]
     data = await run_in_threadpool(connections.summary, env, state_dir)
     return JSONResponse({"results": [r.to_json() for r in results], **data}, headers=NO_STORE)
 
