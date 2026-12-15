@@ -442,6 +442,8 @@ def test_remove_keeps_the_copy_guarded_and_add_reconnects_it(two, monkeypatch):
     joined = {}
 
     def join(method, url, *, body=None, token=None, opener=None):
+        if url.endswith("/join/preview"):                  # remote.add asks what the invitation gives first
+            return team.preview(server, body["code"])
         joined.update(team.join(server, body["code"], name=body["name"], uid=body["uid"], device=body["device"]))
         return joined
 
