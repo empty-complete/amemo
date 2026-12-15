@@ -314,7 +314,17 @@
   font-size: var(--t-label);
   line-height: 20px;
 }
-.teamrow__main > svg {
+/* the icon, the name and «вы» stay together on one line; only the date and the last use go to the next */
+.teamrow__who {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+.teamrow__who > svg {
+  flex-shrink: 0;
   color: var(--muted);
 }
 .teamrow__name {

@@ -531,3 +531,19 @@ test("an unfinished connection is listed with its reason and can be finished", a
   await user.click(within(row).getByRole("button", { name: main.team.finish }));
   await waitFor(() => expect(finished).toBe("meteo"));
 });
+
+test("a member's icon, name and mark stay together, so the icon never sits alone on a narrow screen", async () => {
+  connectTeam({ role: "admin" });
+  await renderWithApp(
+    <TeamSection
+      place={{ kind: "remote", crystal: TEAM }}
+      teamRole="admin"
+      me={team.members[0]?.uid as string}
+    />,
+  );
+  const name = await screen.findByText("Анна");
+  const who = name.closest(".teamrow__who") as HTMLElement;
+  expect(who).not.toBeNull();
+  expect(who.querySelector("svg")).not.toBeNull();
+  expect(within(who).getByText("вы")).toBeInTheDocument();
+});

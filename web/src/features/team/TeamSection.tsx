@@ -121,9 +121,11 @@ function Members({
             <li key={m.uid} className="teamsec__item">
               <div className="teamrow">
                 <span className="teamrow__main">
-                  <Icon name="user" />
-                  <span className="teamrow__name">{m.name ?? m.agent}</span>
-                  {m.uid === me && <span className="cryrow__badge">{t("team.section.you")}</span>}
+                  <span className="teamrow__who">
+                    <Icon name="user" />
+                    <span className="teamrow__name">{m.name ?? m.agent}</span>
+                    {m.uid === me && <span className="cryrow__badge">{t("team.section.you")}</span>}
+                  </span>
                   <span className="teamrow__meta">
                     {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
                   </span>
@@ -206,8 +208,10 @@ function Devices({
           {tokens.map((tk) => (
             <li key={tk.id} className="teamrow teamrow--sub">
               <span className="teamrow__main">
-                <Icon name="device" />
-                <span className="teamrow__name">{tk.device}</span>
+                <span className="teamrow__who">
+                  <Icon name="device" />
+                  <span className="teamrow__name">{tk.device}</span>
+                </span>
                 <span className="teamrow__meta">
                   {tk.last_used_at ? (
                     <>
@@ -413,11 +417,13 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
           {unused.map((i) => (
             <li key={i.id} className="teamrow">
               <span className="teamrow__main">
-                <Icon name="link" />
-                <span className="teamrow__name">
-                  {i.member
-                    ? t("team.section.for_device", { name: i.member.slice(0, 8) })
-                    : roleName(t, i.role)}
+                <span className="teamrow__who">
+                  <Icon name="link" />
+                  <span className="teamrow__name">
+                    {i.member
+                      ? t("team.section.for_device", { name: i.member.slice(0, 8) })
+                      : roleName(t, i.role)}
+                  </span>
                 </span>
                 <span className="teamrow__meta">
                   {t("team.section.until", { date: formatDate(i.expires_at, i18n.language, true) })}
