@@ -72,7 +72,11 @@ def html():
 
 
 def _visible(conn, visits):
-    """Check both the pinned revision and current visibility before sharing any field, including titles."""
+    """Check both the pinned revision and current visibility before sharing any field, including titles. A cloud
+    call (amemo.visibility) sees only its grant's crystals: a note of another crystal is unavailable, exactly like a
+    missing one (third check NEW-4)."""
+    from .. import visibility
+
     if not visits:
         return {}
     ids, revisions = zip(*[(ref[4:], revision) for ref, revision in dict.fromkeys(visits)])
@@ -82,7 +86,8 @@ def _visible(conn, visits):
         "JOIN atom_current cur ON cur.atom_id=a.id JOIN atom_revision r ON r.atom_id=a.id "
         "AND r.n=coalesce(wanted.n,cur.n) WHERE a.status=ANY(%s) AND r.review_state <> 'declined' "
         "AND coalesce(cur.payload->'scope'->>'visibility','') <> 'private' "
-        "AND coalesce(r.payload->'scope'->>'visibility','') <> 'private'", (list(ids), list(revisions), list(ACTIVE)))
+        "AND coalesce(r.payload->'scope'->>'visibility','') <> 'private' "
+        f"AND {visibility.sql('a')}", (list(ids), list(revisions), list(ACTIVE)))
     return {(f"atm:{aid}", wanted): (n, rid, payload, status) for aid, wanted, n, rid, payload, current, status in rows
             if not private.marked_fields(payload) and not private.marked_fields(current)}
 

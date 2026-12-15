@@ -105,15 +105,8 @@ export const toDecide = (rows: ConnectionRow[]) => rows.filter((r) => r.installe
 
 // --- доступ из облака (ветка feat/cloud-access): только по проверке возможности ---
 
-export type CloudAccess = {
-  enabled: boolean;
-  state: "off" | "starting" | "needs_sign_in" | "needs_approval" | "on" | "error";
-  address: string | null;
-  connector_url: string | null;
-  action_url: string | null;
-  detail: string | null;
-  grants: number;
-};
+/** GET /cloud-access по контракту (feat/cloud-access): тот же ответ читает блок «Облачные чаты». */
+export type CloudAccess = components["schemas"]["CloudAccess"];
 
 const CLOUD = ["cloud-access"] as const;
 const origin = typeof location === "undefined" ? "http://localhost" : location.origin;

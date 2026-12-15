@@ -37,6 +37,7 @@ tags:
   - { name: speech }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
+  - { name: cloud, description: "Access from cloud chats (amemo/service/http_cloud.py): OAuth for the MCP service of the person's local amemo" }
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
@@ -3157,6 +3158,159 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncPushed" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /cloud-access:
+    get:
+      tags: [cloud]
+      operationId: getCloudAccess
+      summary: "Access from cloud chats (OAuth, amemo/service/http_cloud.py): on or off, its state and the connector address to paste into Claude or ChatGPT. state — off, starting, needs_sign_in, needs_approval (the Tailscale helper; open action_url), on, error (detail says why). 404 — cloud access is not available on this service (a team server, a shared-token service, a non-loopback address): hide the step"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/start:
+    post:
+      tags: [cloud]
+      operationId: startCloudAccess
+      summary: "Open amemo to cloud chats and check the public address. Idempotent. Only the person signed in to the app"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/stop:
+    post:
+      tags: [cloud]
+      operationId: stopCloudAccess
+      summary: "Close amemo to cloud chats: the OAuth addresses and the cloud port stop answering; granted access stays and works again after start. Only the person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/address:
+    put:
+      tags: [cloud]
+      operationId: putCloudAccessAddress
+      summary: "Set the public address by hand (https://name, port 443, no path) or clear it (null) and check it. A new address ends every granted token (another resource). Errors: bad_address (400). Only the person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: [string, "null"] }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/window:
+    post:
+      tags: [cloud]
+      operationId: openCloudConnectWindow
+      summary: "«Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page asks the person to press the button. Only the person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/check:
+    post:
+      tags: [cloud]
+      operationId: checkCloudAccess
+      summary: "Check that this very amemo answers at the public address (GET <address>/oauth/instance). Only the person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/requests:
+    get:
+      tags: [cloud]
+      operationId: listCloudSignIns
+      summary: "Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests, crystals]
+                properties:
+                  requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
+                  crystals:
+                    type: array
+                    description: "The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records"
+                    items:
+                      type: object
+                      required: [id, name, main, team]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        main: { type: boolean }
+                        team: { type: boolean }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/requests/{id}:
+    post:
+      tags: [cloud]
+      operationId: decideCloudSignIn
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, deny] }
+                write: { type: boolean }
+                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, decision]
+                properties:
+                  id: { type: string }
+                  decision: { type: string, enum: [approved, denied] }
+                  confirm: { type: string, description: "On approve: the code to type on the sign-in page" }
+                  scope: { type: string }
+                  crystals: { type: array, items: { type: string } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/grants:
+    get:
+      tags: [cloud]
+      operationId: listCloudGrants
+      summary: "Access granted to cloud chats and not revoked"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grants]
+                properties:
+                  grants: { type: array, items: { $ref: "#/components/schemas/CloudGrant" } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /cloud-access/grants/{id}:
+    delete:
+      tags: [cloud]
+      operationId: revokeCloudGrant
+      summary: "Revoke the access of a cloud chat at once: every token of it stops working. Only the person"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Problem" }
+
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer, description: "Только если служба потребовала вход (общая служба); локальная служба работает без него" }
@@ -3211,6 +3365,47 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    CloudAccess:
+      type: object
+      required: [enabled, state, address, connector_url, action_url, detail, grants, window_until]
+      properties:
+        enabled: { type: boolean }
+        state: { type: string, enum: ["off", starting, needs_sign_in, needs_approval, "on", error] }
+        address: { type: [string, "null"], description: "The public https:// address" }
+        connector_url: { type: [string, "null"], description: "address + /mcp: the line to paste into Claude or ChatGPT" }
+        action_url: { type: [string, "null"], description: "A page to open in the browser (needs_sign_in, needs_approval)" }
+        detail: { type: [string, "null"] }
+        grants: { type: integer, description: "Cloud chats with access" }
+        window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
+    CloudSignIn:
+      type: object
+      required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]
+      properties:
+        id: { type: string }
+        redirect_host: { type: string, description: "Where the code goes after approval: the identity of the client" }
+        client_name: { type: string, description: "The name the client gave itself; not checked" }
+        known: { type: boolean, description: "redirect_host is a client amemo knows (claude.ai, chatgpt.com)" }
+        name_unverified: { type: boolean, description: "The name looks like a known client, but redirect_host is not its host" }
+        client_host: { type: [string, "null"], description: "The host of the client's metadata document; null for a registered client" }
+        write_requested: { type: boolean }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        age_seconds: { type: integer, description: "Only a request younger than 120 s can be approved" }
+        approved: { type: boolean, description: "Approved in the app; waits for its code on the sign-in page" }
+    CloudGrant:
+      type: object
+      required: [id, client_name, redirect_host, known, name_unverified, agent, write, crystals, created_at, last_used_at]
+      properties:
+        id: { type: string }
+        client_name: { type: string }
+        redirect_host: { type: string }
+        known: { type: boolean }
+        name_unverified: { type: boolean }
+        agent: { type: string, description: "model:cloud-<redirect host>-<grant> — the author of its records" }
+        write: { type: boolean }
+        crystals: { type: array, items: { type: string }, description: "The crystals this chat may read and write" }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
     ReviewBatchResult:
       type: object
       required: [batch, applied, skipped]

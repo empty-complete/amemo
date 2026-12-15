@@ -83,6 +83,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(pool.close)
             raise
         app.state.pool = pool
+        await anyio.to_thread.run_sync(_cloud, app)
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
         app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
                                                  docs=settings.docs)
@@ -108,6 +109,13 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_embeddings, app)
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
+                if app.state.cloud is not None:
+                    tasks.start_soon(_cloud_sweeper, app)
+                    listener = app.state.cloud_listener
+                    if listener is not None:
+                        listener.task_group = tasks
+                        if app.state.cloud.enabled:
+                            await listener.ensure()
                 try:
                     yield
                 finally:
@@ -118,10 +126,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_chat, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
+    from . import http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -145,6 +153,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.team_probe = None
     app.state.limits = access.Limits()
     app.state.refusals = access.RefusalBook()
+    app.state.cloud = None                            # lifespan: настройка доступа из облака у личной службы (_cloud)
+    app.state.cloud_limits = http_cloud.limits()
+    http_cloud.redact_access_log()                    # ручка страницы ожидания входа — не в журнал обращений
+    app.state.cloud_listener = None                   # server.listen: облачный порт (CloudListener), в тестах — нет
     return app
 
 
@@ -169,6 +181,42 @@ def _access_mode(app: Starlette, pool: ConnectionPool) -> None:
         return
     app.state.tokens = load_tokens(settings.tokens) if settings.tokens is not None else None
     app.state.team_probe = TeamProbe(pool)
+
+
+def _cloud(app: Starlette) -> None:
+    """Доступ из облачных чатов — только у личной службы на этой машине: адрес loopback, без файла токенов, не сервер
+    команды (точка входа одна — локальный amemo). Иначе app.state.cloud = None: адреса OAuth и /api/v1/cloud-access
+    не отвечают."""
+    from .. import oauth
+    from .server import loopback
+
+    settings = app.state.settings
+    if app.state.team or app.state.tokens is not None or not loopback(settings.host):
+        app.state.cloud = None
+        return
+    with app.state.pool.connection() as conn:
+        app.state.cloud = oauth.state(conn)
+    if app.state.cloud.enabled:
+        log.info("cloud access is on: %s", app.state.cloud.public_url or "no public address yet")
+
+
+CLOUD_SWEEP = 300.0     # с между чистками доступа из облака: незанятые клиенты живут не дольше oauth.CLIENT_TTL + это
+
+
+async def _cloud_sweeper(app: Starlette) -> None:
+    """Истёкшие токены и запросы входа — раз в SWEEP_EVERY; сбой не роняет службу."""
+    from .. import oauth
+
+    def prune() -> None:
+        try:
+            with app.state.pool.connection() as conn:
+                oauth.prune(conn)
+        except Exception as e:                            # noqa: BLE001
+            log.warning("expired cloud sign-ins are not pruned: %s", type(e).__name__)
+
+    while True:
+        await anyio.to_thread.run_sync(prune)
+        await anyio.sleep(CLOUD_SWEEP)
 
 
 class TeamProbe:

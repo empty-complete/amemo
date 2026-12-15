@@ -45,6 +45,8 @@ RUNS = ("one-run maintenance credentials exist only while maintenance runs, and 
 LOCAL = ("connecting a team crystal, its exchange and the team section of a connected crystal are done by the "
          "member's own amemo, not by the team server")
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
+CLOUD = ("access from cloud chats (OAuth) is a feature of the person's local amemo: a team server is never a direct "
+         "entry for chats")
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ R, M, A = _r(READER), _r(MEMBER), _r(ADMIN, person=True)
 PUBLIC = _r(NONE)
 CAT, OWN, DEV, RUN = _r(OFF, why=CATALYST), _r(OFF, why=OWNER), _r(OFF, why=DEVICE), _r(OFF, why=RUNS)
 LOC = _r(OFF, why=LOCAL)
+CLD = _r(OFF, why=CLOUD)
 V = "/api/v1"
 
 HTTP: dict[tuple[str, str], Rule] = {
@@ -184,6 +187,16 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
+    # доступ из облачных чатов (http_cloud): только у личной службы
+    **{key: CLD for key in (
+        ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
+        ("GET", "/.well-known/oauth-authorization-server"), ("GET", "/oauth/instance"), ("POST", "/oauth/register"),
+        ("GET", "/oauth/authorize"), ("GET", "/oauth/authorize/wait"), ("POST", "/oauth/authorize/wait"),
+        ("POST", "/oauth/token"), ("POST", f"{V}/cloud-access/window"),
+        ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
+        ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
+        ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),
+        ("GET", f"{V}/cloud-access/grants"), ("DELETE", f"{V}/cloud-access/grants/{{id}}"))},
 }
 
 # Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те
@@ -265,6 +278,47 @@ def decide(rule: Rule | None, principal: team.Principal | None, *, model: bool, 
         return Refusal(403, "forbidden", f"{what} needs the role {NAMES[rule.role]}; your role is {principal.role}")
     if rule.person and model:
         return Refusal(403, "forbidden", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
+    return None
+
+
+# Облачный чат (вход OAuth, amemo/oauth.py): явный список — только инструменты, чей ответ фильтрует
+# amemo/cloud_scope.py по кристаллам выдачи. Запись — только своих заметок (submit, helpful, move). Никогда: очередь
+# проверки (review_*), приём файла (mark_object), задачи и статус объектов (это файлы папки документов этого
+# компьютера, у облачного чата её нет), прогоны обслуживания, Каталист, хук и всё, чего нет в списке.
+CLOUD_READ, CLOUD_WRITE = "read", "write"
+CLOUD_TOOLS: dict[str, str] = {
+    **{name: CLOUD_READ for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
+                                     "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
+                                     "amemo_graph_bridge", "amemo_vocab", "amemo_news")},
+    **{name: CLOUD_WRITE for name in ("amemo_submit", "amemo_helpful", "amemo_move")},
+}
+
+
+# Каждый инструмент, ресурс и подсказка сервера MCP — с записанным решением для облачного чата: в CLOUD_TOOLS
+# (или CLOUD_RESOURCES — статичные ресурсы без данных кристалла) либо здесь. tests/test_cloud_access.py сверяет
+# с тем, что сервер объявляет, — новый инструмент без решения роняет тест.
+CLOUD_NEVER = frozenset({
+    "amemo_duplicate_propose", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_hook",
+    "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
+    "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
+    "amemo_object_status", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
+    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
+})
+CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
+# навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
+# чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст
+CLOUD_STATIC_RESOURCE_PREFIXES = ("skill://",)
+
+
+def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
+    """Решение для облачного чата до инструмента: None — можно; иначе отказ."""
+    need = CLOUD_TOOLS.get(name)
+    if need is None:
+        return Refusal(403, "off_for_cloud", f"the tool {name} is not available to cloud chats")
+    if need == CLOUD_WRITE and not write:
+        return Refusal(403, "insufficient_scope", f"the tool {name} writes: this cloud chat has read-only access; "
+                       "the person can reconnect it with write access")
     return None
 
 

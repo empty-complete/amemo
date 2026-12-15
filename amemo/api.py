@@ -2656,6 +2656,11 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     crystal — the crystal of the new records of the batch (amemo.crystals); None — the main one. It is checked
     before the batch: no such crystal — CrystalError not_found, a merged one — retired."""
     crystal = _crystal(conn, crystal)
+    from . import visibility
+    if visibility.current() is not None:
+        # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
+        from . import cloud_scope
+        proposals = cloud_scope.keep_hidden(conn, proposals)
     if crystal is not None:
         crystals.require_active(conn, crystal)
         # подключённый командный кристалл с ролью reader или отозванной связью: запись отказывает здесь, а не только

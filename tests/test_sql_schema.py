@@ -55,6 +55,13 @@ NOT_ENUM = {
     ("maintenance_state", "last_result"),
     ("run_credential", "role"),
     ("record_merge", "rule"),  # признак объединения дубликатов (amemo/merges.py: RULES)
+    # Доступ из облачных чатов (0044): вид клиента OAuth, объём и причина отзыва доступа, решение, вид токена.
+    ("oauth_client", "kind"),
+    ("oauth_grant", "scope"),
+    ("oauth_grant", "revoked_why"),
+    ("oauth_request", "decision"),
+    ("oauth_request", "approved_scope"),
+    ("oauth_token", "kind"),
     ("link_run", "role"),
     ("link_run", "model_source"),
     # Проверка машинной связи: разрешённое подмножество словаря rel, заявка и решение рецензента.

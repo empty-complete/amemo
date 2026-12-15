@@ -14,6 +14,10 @@
 участника; какой инструмент кому доступен, решает таблица access.TOOLS (_Server.call_tool, до инструмента): нет
 строки — отказ, читатель не пишет.
 
+Облачный чат (вход OAuth, amemo/oauth.py): агент — model:cloud-<клиент> выданного доступа, владелец вызова — человек
+службы; какой инструмент доступен, решает access.CLOUD_TOOLS (_Server.call_tool, до инструмента): чтение — при
+amemo.read, запись — только при amemo.write, прочее — никогда.
+
 Задача сессии (usefulness.session_activity): у stdio — одна на процесс, у /mcp — на сессию SDK (Mcp-Session-Id).
 Клиент протокола 2026-07-28 и новее сессий не открывает: его задача — на вход (токен или локальная служба) и агента,
 новая после IDLE_CUT тишины; helpful такого клиента сверяет саму выдачу — её агента и вход по метке её задачи
@@ -114,6 +118,7 @@ class Caller:
     issued_to: str | None = None
     run_principal: Any = None      # maintenance.runs.RunPrincipal, only from a verified one-run credential
     owner: str | None = None       # для кого пишет модель (amemo.identity): человек базы; по токену — никто
+    scope: Any = None              # облачный чат: кристаллы выдачи (amemo.cloud_scope.Scope); иначе None
     # своя сессия у этого клиента (Mcp-Session-Id или процесс amemo mcp): только тогда служба помнит привязку проекта
     # (amemo.binding) — метка клиента без сессии общая для его входа и меняется после простоя
     bindable: bool = False
@@ -279,9 +284,10 @@ class _Server(MCPServer):
     форме, что прочие ошибки (failure: problem+json bad_request), а не голым текстом SDK."""
 
     async def call_tool(self, name, arguments, context=None):
-        refusal = _team_refusal(name, context)
+        refusal = _team_refusal(name, context) or _cloud_refusal(name, context)
         if refusal is not None:
             return failure(_Refused(refusal.status, refusal.code, refusal.detail))
+        arguments = _cloud_defaults(name, arguments, context)
         try:
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError:
@@ -307,6 +313,82 @@ def _team_refusal(name: str, context):
         return None
     model = state.get("mcp_agent") != state["team"].agent
     return access.tool_refusal(name, state["team"], model=model)
+
+
+def _scoped(conn, scope, ctx, work, caller):
+    """Облачный вызов. На всё время вызова — visibility.using(кристаллы выдачи): разрешение ссылок и текста, поиск,
+    похожие и кандидаты проверки видят только выданные кристаллы без скрытых записей, поэтому запись вне выдачи
+    ведёт себя как несуществующая (тот же «нет записи», то же число находок) — ещё до инструмента. Ответ проходит
+    cloud_scope.clean как второй рубеж; ошибка — тоже, строго: сообщение, которое называет чужое, заменяется
+    общим (_cleaned_problem)."""
+    from .. import cloud_scope, visibility
+
+    params = ctx.request_context.params or {}
+    name = (params.get("name") if isinstance(params, dict) else getattr(params, "name", None)) or ""
+    arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
+    with visibility.using(scope.crystals):
+        try:
+            cloud_scope.check_inputs(conn, scope, name, arguments or {})
+            if name in GRAPH_TOOLS:
+                cloud_scope.require_every_crystal(conn, scope)
+            try:
+                result = work(conn, caller)
+            except api.Ambiguous as e:
+                e.candidates = cloud_scope.clean(conn, scope, e.candidates, strict=True)
+                raise
+            return cloud_scope.clean(conn, scope, result)
+        except api.Ambiguous:
+            raise
+        except cloud_scope.OutsideGrant:
+            raise problems.Problem(404, "not_found", "no such record") from None
+        except Exception as e:                     # noqa: BLE001 — каждая ошибка облачного вызова — через фильтр
+            raise _cleaned_problem(conn, scope, e) from None
+
+
+def _cleaned_problem(conn, scope, exc: BaseException):
+    """Ошибка облачного вызова без чужого: detail, issues и warnings проходят cloud_scope.clean строго (строка,
+    где упомянуто чужое, убирается целиком); что осталось назвать чужое — общее сообщение без подробностей."""
+    from .. import cloud_scope
+
+    problem = exc.problem if isinstance(exc, _Refused) else problems.to_problem(exc)
+    if problem.code == "internal":
+        return exc                                  # подробностей наружу и так нет; в журнал — как прежде
+    try:
+        detail = cloud_scope.clean(conn, scope, {"detail": problem.detail}, strict=True).get("detail")
+        extra = cloud_scope.clean(conn, scope, dict(problem.extra or {}), strict=True)
+    except cloud_scope.OutsideGrant:
+        detail, extra = None, {}
+    if detail is None and problem.detail is not None:
+        detail = "the request was refused"
+    return problems.Problem(problem.status, problem.code, detail, headers=problem.headers, **extra)
+
+
+GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})
+
+
+def _cloud_defaults(name: str, arguments, context):
+    """Облачный чат с одним выданным кристаллом: поиск, похожие и «Новое» без crystal — в нём (ранжирование по
+    своему кристаллу, а не фильтр после него)."""
+    request = getattr(getattr(context, "request_context", None), "request", None)
+    state = getattr(request, "scope", {}).get("state") if request is not None else None
+    principal = state.get("cloud") if state else None
+    if principal is None or name not in SCOPED_DEFAULT or len(principal.crystals) != 1:
+        return arguments
+    if isinstance(arguments, dict) and arguments.get("crystal") in (None, ""):
+        return {**arguments, "crystal": str(next(iter(principal.crystals)))}
+    return arguments
+
+
+def _cloud_refusal(name: str, context):
+    """Облачный чат (вход OAuth): решение таблицы access.CLOUD_TOOLS до инструмента — чтение при amemo.read, запись
+    только при amemo.write, прочее (прогоны обслуживания, Каталист, хук) — никогда; иначе None."""
+    from . import access
+
+    request = getattr(getattr(context, "request_context", None), "request", None)
+    state = getattr(request, "scope", {}).get("state") if request is not None else None
+    if not state or state.get("cloud") is None:
+        return None
+    return access.cloud_tool_refusal(name, write=state["cloud"].write)
 
 
 @contextlib.contextmanager
@@ -357,7 +439,9 @@ def build(runtime: Runtime) -> MCPServer:
 
             def run():
                 with runtime.connection() as conn, lang_.using(language), identity.using(caller.owner):
-                    return work(conn, caller)
+                    if caller.scope is None:
+                        return work(conn, caller)
+                    return _scoped(conn, caller.scope, ctx, work, caller)
 
             return ok(await anyio.to_thread.run_sync(run))
         except api.Ambiguous as e:
@@ -640,7 +724,12 @@ def build(runtime: Runtime) -> MCPServer:
             owner = caller.owner                # человек вызова: чьё «Новое» и чьи события — свои
             chosen = crystal if crystal not in (None, "") else (
                 runtime.bound(caller.session) if caller.bindable else None)
-            targets = [chosen] if chosen is not None else [c["id"] for c in api.crystal_list(conn)["crystals"]]
+            if chosen is not None:
+                targets = [chosen]
+            elif caller.scope is not None:     # облачный чат: только выданные кристаллы, ни запроса к чужому серверу
+                targets = [str(c) for c in sorted(caller.scope.crystals, key=str)]
+            else:
+                targets = [c["id"] for c in api.crystal_list(conn)["crystals"]]
             return {"crystals": [api.crystal_news(conn, target, owner=owner, agent=caller.agent,
                                                   everything=everything, topic=topic, limit=limit)
                                  for target in targets]}
@@ -756,6 +845,9 @@ def build(runtime: Runtime) -> MCPServer:
                          ctx: Context) -> CallToolResult:
         def work(conn, caller):
             entries = api.vocab_entries(conn, scheme)
+            if caller.scope is not None:            # облачный чат: без понятий, которые знает только чужой кристалл
+                from .. import cloud_scope
+                entries = cloud_scope.vocab(conn, caller.scope, scheme, entries)
             if not entries:          # HTTP отдаёт пустой список; модели полезнее знать, какие схемы есть
                 known = [r[0] for r in conn.execute("SELECT DISTINCT scheme FROM concept ORDER BY 1")]
                 raise api.BadRequest(f"no vocabulary scheme {scheme!r}: there are {', '.join(known)}")
@@ -1018,12 +1110,27 @@ class ServiceRuntime(Runtime):
         owner = state.get("owner")                 # как app.owner у HTTP: его решил session.Guard
         sid = request.headers.get(SESSION_HEADER)
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
-            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner, bindable=True)
+            scope = _cloud_scope(state)
+            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner,
+                          bindable=scope is None, scope=scope)
         principal = _principal(state, agent)
         # A mounted widget can poll for hours while the agent is idle.
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
         return Caller(agent, can_write, self.open_label(principal, touch=touch), issued_to=self.issued_to(principal),
-                      run_principal=run, owner=owner)
+                      run_principal=run, owner=owner, scope=_cloud_scope(state))
+
+
+def _cloud_scope(state: dict):
+    """Кристаллы выдачи облачного чата (session.Guard кладёт его вход в state["cloud"]); не облачный — None."""
+    principal = state.get("cloud")
+    if principal is None:
+        return None
+    from .. import cloud_scope
+
+    return cloud_scope.Scope(frozenset(principal.crystals))
+
+
+SCOPED_DEFAULT = frozenset({"amemo_search", "amemo_similar", "amemo_news"})   # crystal по умолчанию — выданный
 
 
 def _scope_state(ctx) -> tuple[dict, Any]:
