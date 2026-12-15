@@ -327,6 +327,13 @@
   flex-shrink: 0;
   color: var(--muted);
 }
+/* a long name wraps inside its group: shown whole, never cut */
+.teamrow__who .teamrow__name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .teamrow__name {
   min-width: 0;
   overflow: hidden;
