@@ -66,3 +66,22 @@ def test_amemo_news_lists_and_marks_read(run, kb, store, docs, tmp_path, monkeyp
     assert code != 0
     assert run("news", crystal, "--read")[0] == 0
     assert "nothing new" in run("news", crystal)[1]
+
+
+def test_amemo_project_trust_and_untrust(run, kb, tmp_path, monkeypatch):
+    from amemo import api, binding
+
+    target = api.crystal_create(kb, "Манипулятор", agent="person:ann")["id"]
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    (root / binding.FILE).write_text(f'crystal = "{target}"\n', encoding="utf-8")
+    monkeypatch.chdir(root)
+    assert js(run("project", "show", "--json")[1])["state"] == "untrusted"
+    code, _, err = run("project", "trust", extra={"CLAUDECODE": "1"})            # агент не подтверждает
+    assert code != 0 and js(run("project", "show", "--json")[1])["state"] == "untrusted"
+    code, out, err = run("project", "trust")
+    assert code == 0, err
+    assert js(run("project", "show", "--json")[1])["state"] == "bound"
+    assert run("project", "untrust", extra={"CLAUDECODE": "1"})[0] != 0
+    assert run("project", "untrust")[0] == 0
+    assert js(run("project", "show", "--json")[1])["state"] == "untrusted"

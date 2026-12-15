@@ -6,8 +6,10 @@ name (до NAME_MAX знаков, только для показа); не бол
 
 Всё это — на устройстве человека: хук плагина (amemo_hook своей службы) и команда amemo hook. Привязка действует
 (bound), если кристалл есть в этой базе, не влит и человек в нём пишет: личный — да, подключённый командный — роль
-member или admin и связь не отозвана. Подключён с ролью reader (или связь отозвана) — read_only; кристалла нет —
-missing. В обоих случаях записи идут в личный кристалл; агент получает одну строку.
+member или admin и связь не отозвана — и человек подтвердил привязку этого репозитория к этому кристаллу на этом
+устройстве (project_trust: amemo project trust или bind; модель подтвердить не может), иначе untrusted. Подключён с
+ролью reader (или связь отозвана) — read_only; кристалла нет — missing. Во всех трёх случаях записи идут в личный
+кристалл; агент получает одну строку.
 
 Текст агенту — rules_text (одна функция для хука и инструмента плагина; тест сверяет дословно). remembered — путь
 плагина: служба запомнила привязку сессии MCP и amemo_submit без crystal пишет в кристалл проекта; иначе (прямая
@@ -144,7 +146,43 @@ def resolve(conn: psycopg.Connection, root: Path | None, *, log=None) -> Binding
     if row is None or row[1] is not None:
         return Binding(found.crystal, found.name, "missing", personal)
     state = "read_only" if refusal(conn, found.crystal) else "bound"
+    if state == "bound" and not trusted(conn, root, found.crystal):
+        state = "untrusted"
     return Binding(found.crystal, _clean(row[0], NAME_MAX), state, personal)
+
+
+def _key(root: Path) -> str:
+    return str(Path(root).resolve())
+
+
+def trusted(conn: psycopg.Connection, root: Path, crystal: uuid.UUID) -> bool:
+    """Человек этого устройства подтвердил привязку репозитория root к кристаллу crystal (нет таблицы — нет)."""
+    if not _has(conn, "project_trust"):
+        return False
+    return conn.execute("SELECT 1 FROM project_trust WHERE root = %s AND crystal = %s",
+                        (_key(root), crystal)).fetchone() is not None
+
+
+def trust(conn: psycopg.Connection, root: Path, crystal: uuid.UUID, *, agent: str) -> None:
+    """Подтвердить привязку (amemo project trust или bind): только человек — модель привязку не подтверждает,
+    инструмента MCP для этого нет."""
+    from . import api
+
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise api.Forbidden(f"only a person (person:) confirms a project binding, not {agent}: run amemo project "
+                            "trust in your own terminal")
+    conn.execute("INSERT INTO project_trust (root, crystal, trusted_by) VALUES (%s, %s, %s) "
+                 "ON CONFLICT (root, crystal) DO UPDATE SET trusted_at = now(), trusted_by = EXCLUDED.trusted_by",
+                 (_key(root), crystal, agent))
+
+
+def untrust(conn: psycopg.Connection, root: Path, *, agent: str = "person:") -> int:
+    """Отозвать подтверждение привязки репозитория root (все кристаллы); ответ — сколько строк снято."""
+    from . import api
+
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise api.Forbidden(f"only a person (person:) withdraws a project binding, not {agent}")
+    return conn.execute("DELETE FROM project_trust WHERE root = %s", (_key(root),)).rowcount
 
 
 RULES = (
@@ -163,6 +201,9 @@ BOUND = "This project is bound to the amemo crystal \"{name}\" ({id})."
 REMEMBERED = "amemo_submit writes to the project crystal by default; pass crystal=\"{personal}\" for personal records."
 DIRECT = "Pass crystal=\"{id}\" to amemo_submit for project records; without it records go to the personal crystal."
 MISSING = "This project is bound to the amemo crystal {id}, which you do not have. Records go to your personal crystal."
+UNTRUSTED = ("This project asks to bind amemo records to the crystal \"{name}\" ({id}), but the user has not confirmed "
+             "it on this device. Records go to your personal crystal. Only the user can confirm it, by running amemo "
+             "project trust in a terminal in this repository.")
 READ_ONLY = ("This project is bound to the amemo crystal \"{name}\" ({id}), which you can only read. Records go to "
              "your personal crystal.")
 
@@ -174,6 +215,8 @@ def rules_text(binding: Binding, *, remembered: bool) -> str:
         return MISSING.format(**values)
     if binding.state == "read_only":
         return READ_ONLY.format(**values)
+    if binding.state == "untrusted":
+        return UNTRUSTED.format(**values)
     lines = [BOUND.format(**values), *(line.format(**values) for line in RULES),
              (REMEMBERED if remembered else DIRECT).format(**values)]
     return "\n".join(lines)
@@ -206,8 +249,8 @@ def digest(conn: psycopg.Connection, binding: Binding, *, reader: str | None) ->
     Отметку не двигает."""
     from . import news
 
-    if binding.state == "missing":
-        return ""
+    if binding.state != "bound":
+        return ""                         # не подтверждена, только чтение, нет кристалла — сводки нет
     cached = None
     if _has(conn, "remote"):
         row = conn.execute("SELECT news FROM remote WHERE crystal = %s", (binding.crystal,)).fetchone()

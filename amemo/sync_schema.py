@@ -40,6 +40,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # отметка «прочитано»: в своём amemo — личных кристаллов; на сервере — участников, читается только маршрутами
     # /crystals/{id}/news и /read, в обмен не входит
     "read_mark": (LOCAL, None),
+    # подтверждение привязки репозитория человеком — только это устройство
+    "project_trust": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),

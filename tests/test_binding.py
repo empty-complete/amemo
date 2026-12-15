@@ -35,6 +35,11 @@ def repo(tmp_path, content: str | None, name: str = "project") -> str:
     return str(root / "src")
 
 
+def trust(kb, cwd: str, target) -> None:
+    """Человек подтвердил привязку этого репозитория к кристаллу на этом устройстве (amemo project trust)."""
+    binding.trust(kb, hooks.project_root(cwd), target, agent=PERSON)
+
+
 def crystal(kb, name="Манипулятор") -> uuid.UUID:
     return uuid.UUID(api.crystal_create(kb, name, agent=PERSON)["id"])
 
@@ -83,15 +88,18 @@ def test_the_file_is_read_only_at_the_git_root(kb, tmp_path):
 
 def test_states_of_a_binding(kb, tmp_path):
     target = crystal(kb)
-    bound = binding.resolve(kb, hooks.project_root(repo(tmp_path, f'crystal = "{target}"\nname = "Чужое имя"\n')))
+    first = repo(tmp_path, f'crystal = "{target}"\nname = "Чужое имя"\n')
+    trust(kb, first, target)
+    bound = binding.resolve(kb, hooks.project_root(first))
     assert bound.state == "bound" and bound.name == "Манипулятор"        # имя — из своей базы, не из файла
     absent = uuid.uuid4()
     missing = binding.resolve(kb, hooks.project_root(repo(tmp_path, f'crystal = "{absent}"\n', "other")))
     assert missing.state == "missing" and missing.crystal == absent
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'team', 'https://t.example', "
                "'amt_x', %s, 'reader')", (uuid7(), target))
-    assert binding.resolve(kb, hooks.project_root(repo(tmp_path, f'crystal = "{target}"\n', "third"))).state == \
-        "read_only"
+    third = repo(tmp_path, f'crystal = "{target}"\n', "third")
+    trust(kb, third, target)
+    assert binding.resolve(kb, hooks.project_root(third)).state == "read_only"
     with pytest.raises(api.Forbidden, match="only read"):
         api.submit(kb, None, None, agent=PERSON, proposals=[{"target": "atom", "payload": note("x")}],
                    crystal=str(target))
@@ -129,6 +137,7 @@ def test_the_rules_text_word_for_word():
 def test_the_hook_and_the_plugin_tool_say_the_same_rules(kb, env, tmp_path):
     target = crystal(kb)
     cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
     found = binding.resolve(kb, hooks.project_root(cwd))
     command = hooks.session_start(kb, cwd, env, session="s-cmd")
     assert binding.rules_text(found, remembered=False) in command
@@ -155,6 +164,7 @@ def test_the_digest_has_at_most_five_lines_once_per_session(kb, env, tmp_path, s
                        "ref": "@d", "kind": "decision", "label": text(f"Решение {i}"),
                        "summary_plain": text("Решение."), "basis": "author"}}])
     cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
     first = hooks.session_start(kb, cwd, env, session="s-1")
     head = 'Since your last visit, the crystal "Манипулятор" has 7 new:'
     assert head in first
@@ -170,6 +180,7 @@ def test_submit_goes_to_the_bound_crystal_then_to_an_explicit_one(kb, env, tmp_p
     target = crystal(kb)
     main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
     cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
 
     async def main_():
         async with connect(env) as client:
@@ -216,3 +227,56 @@ def test_news_through_mcp_does_not_move_the_mark(kb, env, store, docs):
             assert not err and topic["crystals"][0]["unread"] == 0
     sync(main_)
 
+
+
+# --- H3: привязка действует только после подтверждения человеком на этом устройстве ---
+
+def test_a_cloned_binding_does_not_take_effect_until_the_person_trusts_it(kb, env, tmp_path):
+    target = crystal(kb)
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    cwd = repo(tmp_path, f'crystal = "{target}"\n')                  # файл пришёл с репозиторием
+    root = hooks.project_root(cwd)
+    found = binding.resolve(kb, root)
+    assert found.state == "untrusted"
+    said = hooks.session_start(kb, cwd, env, session="s-0")
+    assert binding.rules_text(found, remembered=True) in said and "Rules for amemo records" not in said
+
+    async def main_():
+        async with connect(env) as client:
+            _, hook = await call(client, "amemo_hook", event="UserPromptSubmit", session_id="s-1", cwd=cwd, prompt="hi")
+            assert "has not confirmed it" in hook["hookSpecificOutput"]["additionalContext"]
+            err, made = await call(client, "amemo_submit", proposals=[{"target": "atom", "payload": note("Сюда")}])
+            assert not err and where(kb, made) == main
+    sync(main_)
+    binding.trust(kb, root, target, agent=PERSON)
+    assert binding.resolve(kb, root).state == "bound"
+
+
+def test_trust_is_asked_again_when_the_crystal_changes_and_can_be_withdrawn(kb, tmp_path):
+    first, second = crystal(kb), crystal(kb, "Другой")
+    cwd = repo(tmp_path, f'crystal = "{first}"\n')
+    root = hooks.project_root(cwd)
+    trust(kb, cwd, first)
+    assert binding.resolve(kb, root).state == "bound"
+    (root / binding.FILE).write_text(f'crystal = "{second}"\n', encoding="utf-8")
+    assert binding.resolve(kb, root).state == "untrusted"
+    (root / binding.FILE).write_text(f'crystal = "{first}"\n', encoding="utf-8")
+    assert binding.resolve(kb, root).state == "bound"
+    binding.untrust(kb, root)
+    assert binding.resolve(kb, root).state == "untrusted"
+
+
+def test_a_model_cannot_trust_a_binding(kb, tmp_path):
+    target = crystal(kb)
+    root = hooks.project_root(repo(tmp_path, f'crystal = "{target}"\n'))
+    with pytest.raises(api.Forbidden):
+        binding.trust(kb, root, target, agent=MODEL)
+    assert binding.resolve(kb, root).state == "untrusted"
+
+
+def test_the_untrusted_text_word_for_word():
+    c = uuid.UUID("01900000-0000-7000-8000-000000000001")
+    assert binding.rules_text(binding.Binding(c, "Manipulator", "untrusted", None), remembered=True) == (
+        f'This project asks to bind amemo records to the crystal "Manipulator" ({c}), but the user has not '
+        "confirmed it on this device. Records go to your personal crystal. Only the user can confirm it, by running "
+        "amemo project trust in a terminal in this repository.")

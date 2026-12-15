@@ -51,3 +51,14 @@ ALTER TABLE remote ADD COLUMN news jsonb;
 
 -- 4. Сервер команды: первая строка журнала записи, ревизии, связи или пункта («новое ли это после отметки»).
 CREATE INDEX sync_log_ref ON sync_log (ref, seq);
+
+-- 5. Своё устройство: человек подтвердил привязку репозитория к кристаллу (amemo project trust, amemo project bind),
+--    как доверие к папке в редакторе. Без строки .amemo.toml из репозитория не направляет записи модели в кристалл.
+--    root — корень git (путь этого устройства), crystal — кристалл из файла: другой кристалл в файле — вопрос заново.
+CREATE TABLE project_trust (
+    root       text NOT NULL CHECK (length(root) BETWEEN 1 AND 4096),
+    crystal    uuid NOT NULL,
+    trusted_at timestamptz NOT NULL DEFAULT now(),
+    trusted_by text NOT NULL CHECK (trusted_by LIKE 'person:%'),
+    PRIMARY KEY (root, crystal)
+);
