@@ -10,6 +10,7 @@ export const EFFECTS_LEVELS: EffectsLevel[] = ["all", "calm", "off"];
 const KEY = "amemo.effects";
 /** Test hook (ui-review): "1" (or a wave point 0–1) draws every effect as one fixed still frame. */
 const STILL_KEY = "amemo.effects.still";
+const STILL_VOICE_KEY = "amemo.effects.still.voice";
 
 const subs = new Set<() => void>();
 const emit = () => {
@@ -88,6 +89,12 @@ export function useEffectsLevel(): EffectsLevel {
 
 /** Effects drawn as one fixed frame (screenshots): no clock runs. */
 export const effectsStill = () => !!read(STILL_KEY);
+/** A fixed voice level 0–1 for the still dictation scene (test hook), or null: the microphone decides. */
+export const stillVoice = (): number | null => {
+  const raw = read(STILL_VOICE_KEY);
+  const v = raw === null || raw === "" ? Number.NaN : Number(raw);
+  return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : null;
+};
 /** Where the still save wave is held, 0–1 of its run (test hook: the stored number, else 0.3). */
 export const stillWavePoint = () => {
   const v = Number(read(STILL_KEY));
