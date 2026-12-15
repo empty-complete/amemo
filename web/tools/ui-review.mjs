@@ -668,7 +668,12 @@ const scenes = {
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
+      // a folder with nothing inside has no chevron; the tree never says «Пусто»
+      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
+    if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
+      throw new Error("the folder tree says «Пусто»");
   },
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
@@ -1229,12 +1234,106 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
+  // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
+  // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;
+  // мысль, оставленная службой на устройстве (held/), добавляется к ответу GET /drafts — в образце её нет.
+  async "39-drafts"(page) {
+    const card = page.locator(".thought-composer");
+    await open(page, "/ui/");
+    await card.waitFor();
+    const before = await box(card);
+    const scope = await page.evaluate(async () => {
+      const s = await (await fetch("/api/v1/session")).json();
+      return JSON.stringify([s.base, s.agent]);
+    });
+    const day = 86_400_000;
+    const drafts = [
+      ["Проверить В-2 после ночи с инеем\nСравнить с психрометром", {}, 2 * 3_600_000],
+      ["Обсудить обогрев корпуса", { delivery: "unconfirmed" }, day],
+      ["Код щита <private>4821</private> на площадке", {}, 3 * day],
+    ];
+    await page.evaluate(
+      ([list, sc]) => {
+        list.forEach(([text, extra, ago], i) => {
+          const id = `${"d".repeat(31)}${i}`;
+          const updated = new Date(Date.now() - ago).toISOString();
+          localStorage.setItem(
+            `amemo.capture:${id}`,
+            JSON.stringify({ id, text, about: null, homeScope: sc, lang: "ru", updated, ...extra }),
+          );
+        });
+      },
+      [drafts, scope],
+    );
+    const deviceList = (url) => url.pathname.endsWith("/api/v1/drafts");
+    await page.route(deviceList, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const at = new Date(Date.now() - 5 * day).toISOString();
+      body.drafts.push({
+        v: 1,
+        id: "e".repeat(32),
+        text: "Ставим мачту на 2 м",
+        slot: "ru",
+        about: null,
+        updated: at,
+        file: `held/${"e".repeat(32)}.0a1b2c3d.json`,
+        state: "conflict",
+        held: { reason: "conflict", at },
+      });
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/ui/");
+    await card.waitFor();
+    const after = await box(card);
+    // the capture card keeps one height whether or not drafts exist
+    if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5)
+      layoutFailures.push({ step: "39-drafts-home", what: "captureHeight", before, after });
+    layoutShift.push({ control: "drafts-capture-card", before, after });
+    if (phone) {
+      await openMenu(page);
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-menu");
+    } else {
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-home", { card: after });
+    }
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .rows li").first().waitFor();
+    await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
+    await page.locator(".drafts .rows li").first().locator(".row__chk").check();
+    await page.locator(".drafts .selbar").waitFor();
+    await shot(page, "39-drafts-selected");
+    await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
+    await page
+      .locator(".drafts .rows li")
+      .first()
+      .getByRole("button", { name: t("drafts.delete") })
+      .click();
+    await page.getByRole("dialog").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "39-drafts-delete");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("crystals.cancel") })
+      .click();
+    await page.unroute(deviceList);
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage))
+        if (k.startsWith("amemo.capture:")) localStorage.removeItem(k);
+    });
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .region-msg").waitFor();
+    await shot(page, "39-drafts-empty", {
+      entry: await page.locator("#sidebar .library__drafts").count(),
+    });
+  },
 
-  // 39–41. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
+  // 40–42. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).
   // amemo.effects.still=1 держит каждый эффект одним неподвижным кадром, чтобы снимок не зависел от времени.
   ...fxScenes("all"),
-  "39-fx-dictation-calm": fxScenes("calm")["39-fx-dictation-calm"],
+  "40-fx-dictation-calm": fxScenes("calm")["40-fx-dictation-calm"],
   ...fxScenes("off"),
 };
 
@@ -1345,23 +1444,23 @@ async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]
 
 function fxScenes(level) {
   return {
-    async [`39-fx-dictation-${level}`](page) {
+    async [`40-fx-dictation-${level}`](page) {
       const speech = await fxSpeech(page);
       await open(page, "/ui/");
       const field = page.locator(".thought-composer");
       await field.waitFor();
-      await fxSteady(`39-fx-dictation-${level}`, field, async () => {
+      await fxSteady(`40-fx-dictation-${level}`, field, async () => {
         await page.getByRole("button", { name: t("speech.idle") }).click();
         await page.getByRole("button", { name: t("speech.recording") }).waitFor();
         await page.waitForTimeout(900);
       });
-      await shot(page, `39-fx-dictation-${level}-listening`);
+      await shot(page, `40-fx-dictation-${level}-listening`);
       await page.evaluate(() => {
         window.__fxGain.gain.value = 0.5;
       });
       // the line under the ring: the recording so far is transcribed every few seconds
       await page.waitForTimeout(4200);
-      await shot(page, `39-fx-dictation-${level}-speaking`, {
+      await shot(page, `40-fx-dictation-${level}-speaking`, {
         state: await page.locator(".fx-voice").getAttribute("data-state"),
         drawn: await page.locator(".fx-voice").getAttribute("data-fx"),
       });
@@ -1369,16 +1468,16 @@ function fxScenes(level) {
       await page.getByRole("button", { name: t("speech.recording") }).click();
       await page.getByText(t("speech.status_transcribing")).waitFor();
       await page.waitForTimeout(700);
-      await shot(page, `39-fx-dictation-${level}-processing`);
+      await shot(page, `40-fx-dictation-${level}-processing`);
     },
-    async [`40-fx-save-${level}`](page) {
+    async [`41-fx-save-${level}`](page) {
       await open(page, "/ui/");
       const input = page.locator("textarea[data-home-input]");
       await input.click();
       await page.keyboard.type(lines[0]);
       const field = page.locator(".thought-composer");
       await fxSteady(
-        `40-fx-save-${level}`,
+        `41-fx-save-${level}`,
         field,
         async () => {
           await page.locator(".thought-submit").click();
@@ -1388,7 +1487,7 @@ function fxScenes(level) {
         // the field may get shorter once it is empty; it must not move
         ["x", "y", "width"],
       );
-      await shot(page, `40-fx-save-${level}`, {
+      await shot(page, `41-fx-save-${level}`, {
         wave: await page.locator("main > canvas").count(),
       });
       // the next thought types at once, wave or not
@@ -1396,7 +1495,7 @@ function fxScenes(level) {
       if ((await input.inputValue()) !== "Следующая")
         throw new Error("поле не принимает ввод после сохранения");
     },
-    async [`41-fx-catalyst-${level}`](page) {
+    async [`42-fx-catalyst-${level}`](page) {
       await fxCatalyst(page);
       await open(page, "/ui/");
       if (phone) await openMenu(page);
@@ -1407,7 +1506,7 @@ function fxScenes(level) {
       await page.locator("#agent-chat-panel .chat-compose textarea").press("Enter");
       await page.locator("#agent-chat-panel .fx-reply--waiting").waitFor();
       await page.waitForTimeout(1200);
-      await shot(page, `41-fx-catalyst-${level}`, {
+      await shot(page, `42-fx-catalyst-${level}`, {
         thinking: await page.locator(".fx-thinking").getAttribute("data-fx"),
       });
     },
@@ -1420,10 +1519,10 @@ const STORAGE = {
   "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" },
   ...Object.fromEntries(
     ["all", "off"].flatMap((level) =>
-      ["39-fx-dictation", "40-fx-save", "41-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
+      ["40-fx-dictation", "41-fx-save", "42-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
     ),
   ),
-  "39-fx-dictation-calm": FX("calm"),
+  "40-fx-dictation-calm": FX("calm"),
 };
 
 for (const [name, scene] of Object.entries(scenes)) {

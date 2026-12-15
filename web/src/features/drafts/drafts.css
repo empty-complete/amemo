@@ -1,0 +1,41 @@
+/* «Черновики»: the records list's rows; the actions sit after the time, one width for every row */
+.drafts__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.drafts__row .ttl[data-private] {
+  color: var(--muted);
+}
+/* a status line of a fixed height: a message appears and goes without moving the list */
+.drafts__notice {
+  min-height: 1.4em;
+  margin: 0 0 var(--s-xs);
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+.drafts__notice[data-error] {
+  color: var(--danger);
+}
+.drafts__ask {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  padding-top: var(--s-2xs);
+}
+@media (max-width: 40rem) {
+  /* the actions stay on the row's last line, at the right */
+  .drafts__row .row__side {
+    justify-content: space-between;
+  }
+  /* the reason is read whole: it wraps under the crystal instead of ending in «…» */
+  .drafts__row .line2 {
+    flex-wrap: wrap;
+    row-gap: 0;
+    white-space: normal;
+  }
+  .drafts__row .line2 > span {
+    overflow: visible;
+  }
+}
