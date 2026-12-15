@@ -724,7 +724,12 @@ def build(runtime: Runtime) -> MCPServer:
             owner = caller.owner                # человек вызова: чьё «Новое» и чьи события — свои
             chosen = crystal if crystal not in (None, "") else (
                 runtime.bound(caller.session) if caller.bindable else None)
-            targets = [chosen] if chosen is not None else [c["id"] for c in api.crystal_list(conn)["crystals"]]
+            if chosen is not None:
+                targets = [chosen]
+            elif caller.scope is not None:     # облачный чат: только выданные кристаллы, ни запроса к чужому серверу
+                targets = [str(c) for c in sorted(caller.scope.crystals, key=str)]
+            else:
+                targets = [c["id"] for c in api.crystal_list(conn)["crystals"]]
             return {"crystals": [api.crystal_news(conn, target, owner=owner, agent=caller.agent,
                                                   everything=everything, topic=topic, limit=limit)
                                  for target in targets]}

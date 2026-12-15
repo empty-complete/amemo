@@ -1276,3 +1276,35 @@ def test_one_approval_declines_the_others_and_a_closed_window_looks_like_any_ref
     closed = _authorize(svc, client_id, window=False)
     unknown = _authorize(svc, "amcl_unknown-client-0000", window=False)
     assert (closed.status_code, closed.text) == (unknown.status_code, unknown.text)
+
+
+def test_news_reads_only_granted_crystals_and_counts_no_private_events(svc, kb, monkeypatch):
+    """NEW-9: with two crystals granted, news never touches a third crystal (no request to its team server either),
+    and the unread count does not include events of private records."""
+    from amemo import api, crystals
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    other = str(crystals.create(kb, "Other", agent="person:ann")["id"])
+    from amemo import records
+    from amemo.records import Item
+
+    for n in range(2):                                # written by someone else: news shows only others' events
+        records.commit(kb, [Item("atom", {"kind": "decision", "label": {"en": f"decision secret {n}"},
+                                          "body": {"en": "secret"}, "scope": {"visibility": "private"}})],
+                       agent="model:teammate")
+    _note(kb, "other crystal news", crystal=other)
+    asked = []
+    real = api.crystal_news
+    monkeypatch.setattr(api, "crystal_news", lambda conn, target, **kw: asked.append(str(target)) or real(
+        conn, target, **kw))
+    signed = _sign_in(svc, crystals=[str(_main(kb)), team])
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    for args in ({}, {"everything": True, "limit": 100}):
+        answer = _tool(svc, token, sid, "amemo_news", args)
+        assert not answer.get("isError"), answer
+        assert set(asked) <= {str(_main(kb)), team} and other not in json.dumps(answer)
+        for entry in answer["structuredContent"]["crystals"]:
+            if isinstance(entry, dict) and "unread" in entry and "events" in entry:
+                assert entry["unread"] == len(entry["events"]), entry
