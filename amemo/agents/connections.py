@@ -377,7 +377,8 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
             out.actions.append("fix")
         # a working direct installation is connected: moving to the plugin is the person's choice (the plugin has no
         # PreCompact hint and needs GitHub), a separate row action, never part of «Connect all»
-        out.actions.append("switch_plugin")
+        if release_ref():                     # no release branch yet: the switch could only fail
+            out.actions.append("switch_plugin")
         return _settle(out, True)
     return _settle(out, False)
 
@@ -458,6 +459,30 @@ def _run(argv: list[str], env: Mapping[str, str]) -> tuple[int, str]:
 
 
 OUR_SOURCE = {"source": "github", "repo": cowork.MARKETPLACE_REPO, "ref": cowork.MARKETPLACE_REF}
+REF_CHECK_TIMEOUT = 5.0                 # с на вопрос «есть ли ветка выпуска плагина»
+REF_CACHE_FOR = 3600.0                  # с: ответ помнится час
+_REF: dict = {}
+
+
+def release_ref() -> bool:
+    """Есть ли ветка выпуска плагина (cowork.MARKETPLACE_REF) в репозитории: GitHub API, короткое ожидание, ответ
+    помнится час. Нет ветки, нет сети или ответ непонятен — False: переход на плагин не предлагается и не пробуется
+    (иначе каждое нажатие ждало бы неудачного клонирования до двух минут)."""
+    import time
+
+    cached = _REF.get("ref")
+    if cached is not None and time.monotonic() - cached[0] < REF_CACHE_FOR:
+        return cached[1]
+    url = f"https://api.github.com/repos/{cowork.MARKETPLACE_REPO}/git/ref/heads/{cowork.MARKETPLACE_REF}"
+    request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                                   "User-Agent": "amemo-connections"})
+    try:
+        with urllib.request.urlopen(request, timeout=REF_CHECK_TIMEOUT) as response:    # noqa: S310 — fixed URL
+            found = response.status == 200
+    except (urllib.error.URLError, OSError, ValueError):
+        found = False
+    _REF["ref"] = (time.monotonic(), found)
+    return found
 
 
 def other_marketplace(data: dict) -> dict | None:
@@ -471,6 +496,13 @@ def other_marketplace(data: dict) -> dict | None:
     if isinstance(source, dict) and source.get("source") == "github" and source.get("repo") == cowork.MARKETPLACE_REPO:
         return None
     return source if isinstance(source, dict) else {"source": source}
+
+
+def _ours_without_ref(data: dict) -> bool:
+    known = data.get("extraKnownMarketplaces")
+    entry = known.get(cowork.MARKETPLACE) if isinstance(known, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else None
+    return isinstance(source, dict) and source.get("repo") == cowork.MARKETPLACE_REPO and not source.get("ref")
 
 
 def marketplace_settings(data: dict) -> dict:
@@ -514,7 +546,12 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     if dry_run:
         return Result("claude-code", True, not installed or change is not None)
     errors = []
-    if not installed:
+    if not installed and not release_ref():
+        errors.append(f"the release branch {cowork.MARKETPLACE_REF} does not exist yet")
+    elif not installed:
+        if change is not None and _ours_without_ref(install._load_json(path, install._read(path))):
+            install._apply(change)            # an earlier build wrote no ref: Claude Code refuses #ref until it has one
+            change = None
         for argv in ([claude, "plugin", "marketplace", "add", f"{cowork.MARKETPLACE_REPO}#{cowork.MARKETPLACE_REF}",
                       "--scope", "user"],
                      [claude, "plugin", "install", cowork.MARKETPLACE_ID, "--scope", "user"]):

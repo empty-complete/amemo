@@ -13,6 +13,13 @@ from amemo import cli
 from amemo.agents import install, platforms
 
 
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    from amemo.agents import connections
+
+    monkeypatch.setattr(connections, "release_ref", lambda: True)
+
+
 @pytest.fixture
 def home(tmp_path):
     folder = tmp_path / "home"

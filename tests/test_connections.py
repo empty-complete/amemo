@@ -38,6 +38,14 @@ for line in sys.stdin:
 """
 
 
+@pytest.fixture(autouse=True)
+def release_ref(monkeypatch):
+    """No network in tests: the plugin's release branch exists unless a test says otherwise."""
+    state = {"exists": True}
+    monkeypatch.setattr(connections, "release_ref", lambda: state["exists"])
+    return state
+
+
 @pytest.fixture
 def home(tmp_path):
     folder = tmp_path / "home"
@@ -424,3 +432,47 @@ def test_the_claude_code_plugin_list_is_read_once_a_minute(env, claude):
     connections.forget_plugins()
     connections.claude_plugins(env)
     assert len([c for c in claude() if c[:2] == ["plugin", "list"]]) == 2
+
+
+def test_without_the_release_branch_there_is_no_switch_and_no_plugin_attempt(env, home, claude, release_ref):
+    release_ref["exists"] = False
+    install.install("claude-code", env)
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert "switch_plugin" not in row.actions
+    install.uninstall("claude-code", env)
+    result = connections.connect("claude-code", env)
+    assert result.ok and any("does not exist yet" in n for n in result.notes)
+    assert not [c for c in claude() if c[:2] in (["plugin", "marketplace"], ["plugin", "install"])]
+
+
+def test_an_entry_for_our_repo_without_a_ref_is_updated_before_the_plugin_is_added(env, home, claude):
+    (home / ".claude").mkdir()
+    settings = home / ".claude" / "settings.json"
+    settings.write_text(json.dumps({"extraKnownMarketplaces": {"amemo": {
+        "source": {"source": "github", "repo": "empty-complete/amemo"}, "autoUpdate": False}}}))
+    connections.connect("claude-code", {**env, "STUB_EXIT": "1"})
+    entry = json.loads(settings.read_text())["extraKnownMarketplaces"]["amemo"]
+    assert entry["source"]["ref"] == "plugin-stable" and entry["autoUpdate"] is False
+
+
+def test_the_release_branch_answer_is_kept_for_an_hour(monkeypatch):
+    monkeypatch.undo()                                     # drop the autouse stub: test the real check
+    calls = []
+
+    class Answer:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake(request, timeout):
+        calls.append((request.full_url, timeout))
+        return Answer()
+
+    monkeypatch.setattr(connections.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(connections, "_REF", {})
+    assert connections.release_ref() is True and connections.release_ref() is True
+    assert len(calls) == 1 and calls[0][0].endswith("/git/ref/heads/plugin-stable") and calls[0][1] <= 5
