@@ -1591,7 +1591,8 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
     except sync.SyncError as e:
         if e.status == 401:
             # отказ во входе на сервере — отозванный токен этого устройства, а не вход в свою службу: 401 здесь
-            # просил бы войти в свой amemo
+            # просил бы войти в свой amemo. Состояние подключения — revoked сразу, не со следующим обменом
+            sync.set_state(conn, remote.id, "revoked", "the team server refused the token of this device")
             raise sync.SyncError(f"the team server refused the token of this device: {e}", state="revoked",
                                  code="access_revoked", status=409) from None
         raise

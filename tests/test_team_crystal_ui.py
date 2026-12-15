@@ -462,3 +462,19 @@ def test_a_team_path_names_a_known_route_and_a_uuid(two, method, path):
     a = two["a"]
     with pytest.raises(api.BadRequest):
         api.remote_team(a.conn, a.crystal, agent=a.agent, method=method, path=path)
+
+
+def test_a_refused_token_in_the_team_section_marks_the_crystal_revoked(two, monkeypatch):
+    a = two["a"]
+    real = a.transport.request
+
+    def refused(method, path, **kw):
+        if "/team/" in path:
+            body = json.dumps({"type": "about:blank", "title": "x", "status": 401, "code": "auth_required"}).encode()
+            return sync.Answer(401, body, "application/problem+json")
+        return real(method, path, **kw)
+    monkeypatch.setattr(a.transport, "request", refused)
+    with pytest.raises(sync.SyncError) as revoked:
+        api.remote_team(a.conn, a.crystal, agent=a.agent, method="GET", path="tokens")
+    assert revoked.value.code == "access_revoked" and revoked.value.status == 409
+    assert sync.get(a.conn, "team").state == "revoked"
