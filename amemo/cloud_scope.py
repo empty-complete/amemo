@@ -218,8 +218,11 @@ def vocab(conn: psycopg.Connection, scope: Scope, scheme: str, entries: list[dic
         return entries
     used: set[str] = set()
     if scheme in ("kind", "entity_class"):
-        used = {r[0] for r in conn.execute("SELECT DISTINCT kind FROM atom WHERE crystal = ANY(%s::uuid[])",
-                                           ([str(c) for c in scope.crystals],))}
+        # только видимые записи: вид, которым пользуется лишь скрытая запись, её и выдал бы
+        used = {r[0] for r in conn.execute(
+            "SELECT DISTINCT a.kind FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id "
+            "WHERE a.crystal = ANY(%s::uuid[]) AND coalesce(c.payload #>> '{scope,visibility}', '') <> 'private'",
+            ([str(c) for c in scope.crystals],))}
     return [e for e in entries if e.get("pack") in installed or e.get("code") in used]
 
 

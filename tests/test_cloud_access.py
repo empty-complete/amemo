@@ -1493,3 +1493,17 @@ def test_an_edit_does_not_bring_back_a_record_retired_while_it_was_checked(kb, d
                         "basis": "assumed"}}])
     assert "retired_record" in json.dumps(refused.value.issues, default=str)
     assert kb.execute("SELECT status FROM atom WHERE id = %s", (rid,)).fetchone()[0] == "superseded"
+
+
+def test_a_kind_used_only_by_a_private_record_is_not_in_the_cloud_vocabulary(kb):
+    from psycopg.types.json import Jsonb
+
+    from amemo import api, cloud_scope, records
+    from amemo.records import Item
+
+    kb.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) VALUES ('kind', 'privateonly', %s, "
+               "'agent', now())", (Jsonb({"label": {"en": "Private only"}}),))
+    records.commit(kb, [Item("atom", {"kind": "privateonly", "label": {"en": "secret kind user"},
+                                      "scope": {"visibility": "private"}})], agent="person:ann")
+    entries = cloud_scope.vocab(kb, cloud_scope.Scope(frozenset({_main(kb)})), "kind", api.vocab_entries(kb, "kind"))
+    assert "privateonly" not in {e["code"] for e in entries}
