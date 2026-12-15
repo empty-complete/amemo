@@ -14,7 +14,7 @@ import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { keeperOf, useConnections } from "../chat/api";
-import { useSavedRunId } from "../crystals/MigrationFlow";
+import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import { useUpdates } from "../updates/updates";
