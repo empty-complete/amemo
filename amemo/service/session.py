@@ -298,7 +298,7 @@ class Guard:
         return forwarded(scope, getattr(app_state, "cloud", None)) is not None
 
     async def _cloud(self, scope: Scope, app_state):
-        """Облачный запрос: доступ включён, Host и Origin — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
+        """Облачный запрос: доступ включён, Host — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
         частота по маршруту; у /mcp — токен доступа OAuth (oauth.authenticate при каждом запросе). Ответ-отказ или
         None (агент запроса — модель выданного доступа)."""
         from .. import oauth
@@ -325,9 +325,8 @@ class Guard:
         public = urlsplit(cloud.public_url).hostname
         if host is None or hostname(host) not in {public, *LOCAL_HOSTS}:
             return problems.response(421, "bad_host", "the request names another host")
-        origin = headers.get("origin")
-        if origin is not None and _origin(origin) != cloud.public_url:
-            return problems.response(403, "bad_origin", "a request from a foreign page")
+        # Origin облачному запросу не проверяется: адреса OAuth и /mcp не знают cookie (вход — токеном в заголовке или
+        # кодом с PKCE в теле), подделывать нечего; серверы чатов могут прислать Origin своего сайта (ревью P3)
         bucket = http_cloud.CLOUD_ROUTES.get((method, path))
         if bucket is None:
             return problems.response(404, "not_found", "no such address")

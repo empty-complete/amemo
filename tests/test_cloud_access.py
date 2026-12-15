@@ -399,8 +399,15 @@ def test_cloud_host_and_origin_are_checked(svc):
                    headers={"Host": "evil.example"}).status_code == 421
     assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource",
                    headers={"Host": "amemo.example.ts.net"}).status_code == 200
+    # Origin is not a cloud check: no cookie is read there, and chat servers may send their own site (review P3)
     assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource",
-                   headers={"Origin": "https://evil.example"}).status_code == 403
+                   headers={"Origin": "https://claude.ai"}).status_code == 200
+    signed = _sign_in(svc)
+    with_origin = svc.post(f"{CLOUD}/mcp", content=json.dumps(INIT),
+                           headers={**MCP_HEADERS, "Authorization": f"Bearer {signed['access_token']}",
+                                    "Origin": "https://chatgpt.com"})
+    assert with_origin.status_code == 200, with_origin.text
+    assert "set-cookie" not in with_origin.headers
 
 
 def test_rate_limits_per_route(svc):
