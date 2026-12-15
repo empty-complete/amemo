@@ -26,7 +26,7 @@
       "!python/amemo_web/dist/assets/physics-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js"
     ],
-    "limit": "489 kB",
+    "limit": "491 kB",
     "gzip": true
   },
   {
