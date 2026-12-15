@@ -92,6 +92,11 @@ jobs:
       - name: Screens
         working-directory: web
         run: node tools/ui-review.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+      # страница-образец аморфной оболочки: снимки 60-shell-* и shell-perf.json в тот же артефакт
+      - name: Shell sample
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: node tools/ui-review-shell.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
