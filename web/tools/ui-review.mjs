@@ -2620,7 +2620,13 @@ async function crystalScene(page) {
         .catch(() => {});
     await page.waitForTimeout(300);
     views[state] = await first.getAttribute("data-view");
+    await clipShot(page, spot, `45-crystal-spot-${state}-${theme}-${viewportName}.png`);
+    console.log(`45-crystal-spot-${state}`);
     if (state === "idle") {
+      // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути — до сетки: её снимок
+      // с выключенными анимациями доводит конечные анимации плашек до конца, и они гаснут
+      await clipShot(page, page.getByTestId("crystal-pass"), `45-crystal-pass-${theme}-${viewportName}.png`);
+      console.log("45-crystal-pass");
       // сетка выше окна: на время снимка окно вытягивается, чтобы все восемь строк были в 100 %
       const size = page.viewportSize();
       await page.setViewportSize({ width: size.width, height: 2100 });
@@ -2634,12 +2640,7 @@ async function crystalScene(page) {
         });
       await page.setViewportSize(size);
       console.log("45-crystal-grid");
-      // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути
-      await clipShot(page, page.getByTestId("crystal-pass"), `45-crystal-pass-${theme}-${viewportName}.png`);
-      console.log("45-crystal-pass");
     }
-    await clipShot(page, spot, `45-crystal-spot-${state}-${theme}-${viewportName}.png`);
-    console.log(`45-crystal-spot-${state}`);
   }
   await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
   const stats = await page
