@@ -1,0 +1,307 @@
+// «Настройки → Подключения» (спецификация 2026-12-15, часть 1): одна строка на программу — знак, имя, состояние
+// значком и одной фразой, чем подключена, версии, последнее обращение и одно действие. Сверху — «Подключить всё».
+// Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
+import { Button } from "@heroui/react";
+import { useState } from "react";
+import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { Icon, type IconName } from "../../ui/icons";
+import { ProviderMark } from "../../ui/ProviderMark";
+import { RegionState } from "../../ui/RegionState";
+import { RelativeTime } from "../../ui/RelativeTime";
+import { useCopy } from "../../ui/useCopy";
+import {
+  type ConnectionCheck,
+  type ConnectionResult,
+  type ConnectionRow,
+  mainAction,
+  markOf,
+  toConnect,
+  useConnectionActions,
+  useConnections,
+} from "./connections";
+import { openWizard } from "./wizardStore";
+import "../write/write.css";
+import "./connections.css";
+
+const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
+  connected: ["check", "ok"],
+  never_called: ["clock", "wait"],
+  not_connected: ["dash", "quiet"],
+  old_version: ["warn", "bad"],
+  broken: ["cross", "bad"],
+  manual_entry: ["pencil", "wait"],
+  not_installed: ["dash", "quiet"],
+  unavailable: ["lock", "quiet"],
+};
+
+function statePhrase(row: ConnectionRow, t: (k: string) => string): string {
+  if (row.state === "unavailable") return t(`connections.reason.${row.reason ?? "no_mcp"}`);
+  return t(`connections.state.${row.state}`);
+}
+
+function ProgramRow({
+  row,
+  checked,
+  result,
+}: {
+  row: ConnectionRow;
+  checked?: ConnectionCheck;
+  result?: ConnectionResult;
+}) {
+  const { t } = useTranslation();
+  const act = useConnectionActions();
+  const [icon, tone] = LOOK[row.state];
+  const action = row.kind === "agent" && row.installed ? mainAction(row) : null;
+  const busy =
+    (act.connect.isPending && act.connect.variables === row.id) ||
+    (act.check.isPending && act.check.variables === row.id);
+  const [confirm, setConfirm] = useState(false);
+  const run = () => {
+    if (!action) return;
+    if (action === "check") act.check.mutate(row.id);
+    else if (row.conflict)
+      setConfirm(true); // the person's own entry: show both texts before replacing it
+    else act.connect.mutate(row.id);
+  };
+  const check = checked ?? (act.check.data?.program === row.id ? act.check.data : undefined);
+  const done = result ?? act.connect.data?.results.find((r) => r.program === row.id);
+  return (
+    <li className="conn__row" data-state={row.state}>
+      <ProviderMark id={markOf(row.id)} size={32} />
+      <div className="conn__main">
+        <div className="conn__name">{row.name}</div>
+        <p className="conn__state" data-tone={tone}>
+          <Icon name={icon} size={13} />
+          <span>{statePhrase(row, t)}</span>
+        </p>
+        {(row.way || row.plugin_version) && (
+          <p className="conn__meta muted">
+            {row.way && t(`connections.way.${row.way}`)}
+            {row.plugin_version && (
+              <>
+                {" · "}
+                {t("connections.versions", { plugin: row.plugin_version, amemo: row.amemo_version })}
+              </>
+            )}
+          </p>
+        )}
+        {row.last_seen && (
+          <p className="conn__meta muted">
+            {t("connections.last_seen")} <RelativeTime at={row.last_seen} />
+          </p>
+        )}
+        {row.problems.map((p) => (
+          <p key={p} className="conn__problem" role="note">
+            <Icon name="warn" size={13} />
+            <span>{t(`connections.problem.${p}`)}</span>
+          </p>
+        ))}
+        {row.state === "broken" && row.detail && <p className="conn__detail muted">{row.detail}</p>}
+        {row.state === "manual_entry" && row.paste && <PasteEntry text={row.paste} />}
+        {action === "plugin_zip" && <p className="conn__meta muted">{t("connections.upload_self")}</p>}
+        {row.actions.includes("switch_plugin") && (
+          <div className="conn__switch">
+            <p className="conn__meta muted">{t("connections.switch_note")}</p>
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={act.connect.isPending && act.connect.variables === row.id}
+              onPress={() => act.connect.mutate(row.id)}
+            >
+              {t("connections.action.switch_plugin")}
+            </Button>
+          </div>
+        )}
+        {check && (
+          <p className="conn__check" role="status" data-ok={check.ok}>
+            {t(`connections.check.${check.reason}`, { detail: check.detail ?? "" })}
+          </p>
+        )}
+        {done && (
+          <p className="conn__check" role="status" data-ok={done.ok}>
+            {done.ok
+              ? done.left
+                ? t(`connections.left.${done.left}`)
+                : t(done.changed ? "connections.done" : "connections.already")
+              : t("connections.failed", { detail: done.error ?? "" })}
+          </p>
+        )}
+      </div>
+      {confirm && row.conflict && (
+        <ReplaceDialog
+          name={row.name}
+          conflict={row.conflict}
+          busy={act.replace.isPending}
+          onCancel={() => setConfirm(false)}
+          onReplace={() =>
+            act.replace.mutate(
+              { program: row.id, shown: row.conflict?.hash ?? "" },
+              { onSettled: () => setConfirm(false) },
+            )
+          }
+        />
+      )}
+      {action && (
+        <Button
+          size="sm"
+          variant={action === "check" ? "outline" : "primary"}
+          isPending={busy}
+          onPress={run}
+          className="conn__act"
+        >
+          {t(`connections.action.${action}`)}
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/** A settings file with comments: amemo does not edit it; the entry to add by hand, with a copy button. */
+function PasteEntry({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const { copy, message } = useCopy(t("connections.copy_failed"));
+  return (
+    <div className="conn__paste">
+      <p className="conn__meta muted">{t("connections.paste_hint")}</p>
+      <pre className="conn__pre">{text}</pre>
+      <div className="conn__top">
+        <Button size="sm" variant="outline" onPress={() => void copy(text, t("connections.copied"))}>
+          <Icon name="copy" />
+          {t("connections.copy")}
+        </Button>
+        <span aria-live="polite" className="muted">
+          {message}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** Before amemo replaces an entry the person wrote: both texts side by side, nothing happens without «Заменить». */
+function ReplaceDialog({
+  name,
+  conflict,
+  busy,
+  onCancel,
+  onReplace,
+}: {
+  name: string;
+  conflict: { theirs: string; ours: string; hash: string };
+  busy: boolean;
+  onCancel: () => void;
+  onReplace: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ModalOverlay
+      isOpen
+      onOpenChange={(open) => !open && !busy && onCancel()}
+      isDismissable
+      className="modal-overlay"
+    >
+      <Modal className="modal connwiz">
+        <Dialog className="modal__in" aria-describedby="connrep-text">
+          <Heading slot="title">{t("connections.replace.title", { name })}</Heading>
+          <p id="connrep-text">{t("connections.replace.text")}</p>
+          <p className="conn__meta muted">{t("connections.replace.theirs")}</p>
+          <pre className="conn__pre">{conflict.theirs}</pre>
+          <p className="conn__meta muted">{t("connections.replace.ours")}</p>
+          <pre className="conn__pre">{conflict.ours}</pre>
+          <div className="connwiz__actions">
+            <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
+              {t("connections.replace.cancel")}
+            </Button>
+            <Button autoFocus isPending={busy} onPress={onReplace}>
+              {t("connections.replace.do")}
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+export function ConnectionsSection() {
+  const { t } = useTranslation();
+  const list = useConnections();
+  const act = useConnectionActions();
+  const [folded, setFolded] = useState(true);
+  if (list.error)
+    return (
+      <RegionState
+        state="error"
+        message={errorText(list.error, t("region.offline"))}
+        retry={() => void list.refetch()}
+      />
+    );
+  if (!list.data) return <RegionState state="loading" />;
+  const rows = list.data.programs;
+  const found = rows.filter((r) => r.kind === "agent" && r.installed);
+  const missing = rows.filter((r) => r.kind === "agent" && !r.installed);
+  const cloud = rows.filter((r) => r.kind === "cloud");
+  const results = act.connect.variables === "all" ? act.connect.data?.results : undefined;
+  return (
+    <div className="conn">
+      <div className="conn__top">
+        {/* nothing to connect — no primary button that would do nothing */}
+        {toConnect(rows).length > 0 && (
+          <Button
+            isPending={act.connect.isPending && act.connect.variables === "all"}
+            onPress={() => act.connect.mutate("all")}
+          >
+            <Icon name="link" />
+            {t("connections.connect_all")}
+          </Button>
+        )}
+        <Button variant="ghost" onPress={openWizard}>
+          {t("connections.wizard_open")}
+        </Button>
+      </div>
+      {list.data.autostart === false && (
+        <p className="conn__problem" role="note">
+          <Icon name="info" size={13} />
+          <span>{t("connections.no_autostart")}</span>
+        </p>
+      )}
+      {act.connect.error && (
+        <p className="conn__error" role="alert">
+          {errorText(act.connect.error, t("region.offline"))}
+        </p>
+      )}
+      <ul className="conn__list" aria-label={t("connections.found")}>
+        {found.map((r) => (
+          <ProgramRow key={r.id} row={r} result={results?.find((x) => x.program === r.id)} />
+        ))}
+        {!found.length && <li className="muted">{t("connections.none_found")}</li>}
+      </ul>
+      {missing.length > 0 && (
+        <div className="conn__fold">
+          <button
+            type="button"
+            className="conn__foldbtn"
+            aria-expanded={!folded}
+            onClick={() => setFolded((v) => !v)}
+          >
+            <Icon name={folded ? "chev" : "down"} size={13} />
+            {t("connections.missing", { count: missing.length })}
+          </button>
+          {!folded && (
+            <ul className="conn__list">
+              {missing.map((r) => (
+                <ProgramRow key={r.id} row={r} />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <h3 className="settings__sub conn__sub">{t("connections.cloud")}</h3>
+      <ul className="conn__list">
+        {cloud.map((r) => (
+          <ProgramRow key={r.id} row={r} />
+        ))}
+      </ul>
+    </div>
+  );
+}

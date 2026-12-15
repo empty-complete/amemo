@@ -1,0 +1,10 @@
+{
+  "name": "amemo",
+  "displayName": "amemo",
+  "description": "Shared memory with sourced claims: search, read and propose records in your amemo crystal through the amemo service on your computer; hooks bring relevant records into each session.",
+  "author": {
+    "name": "amemo"
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/empty-complete/amemo"
+}

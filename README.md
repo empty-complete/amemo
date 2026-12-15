@@ -691,8 +691,38 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 
 ## Agent memory
 
-`amemo install claude-code` and `amemo install codex` connect amemo to an agent, globally or with `--project DIR`.
-`amemo uninstall …` removes exactly what was installed; `--dry-run` shows the changes first.
+**One button.** «Settings → Connections» shows the programs on this computer: how each one is connected,
+versions, when it last called amemo, and one action (Connect, Fix, Update the plugin, Check). «Connect all»
+connects every program found, the best way for it. On first run (and once after the update) a wizard offers the
+same: every step is Accept or Skip. From a terminal: `amemo connect` (the list), `amemo connect all`,
+`amemo connect codex --check`.
+
+| Program | How amemo connects it |
+|---|---|
+| Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation |
+| Claude app | the plugin file `~/amemo-plugin.zip`; you upload it: Customize → Plugins → Upload |
+| Claude Desktop | a command in `claude_desktop_config.json` (on Windows from the Microsoft Store, the copy the app reads) |
+| Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
+| Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
+| ChatGPT, claude.ai chat, Alice AI | need access from the cloud |
+| Kimi, GigaChat | cannot connect: the chat does not add your own MCP servers |
+
+The plugin is thin: the MCP server itself serves the skills (MCP Skills extension) and the commands (MCP prompts),
+so an old plugin keeps working with a new amemo. The plugin holds no address of anyone's database: it calls amemo
+on the same computer, everyone's own. To add the marketplace by hand: `/plugin marketplace add empty-complete/amemo#plugin-stable`,
+then `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with releases, not with every change.
+
+**Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code) call
+`127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same
+computer (shared Linux, WSL, remote desktop) can take that port. It then receives your memory requests and can
+slip in its own instructions. On a shared computer keep amemo running (autostart), or connect programs by command:
+Claude Code without the plugin (`amemo install claude-code`); Codex and Claude Desktop always connect that way.
+
+`amemo install claude-code` and `amemo install codex` connect amemo to an agent, globally or with `--project DIR`;
+`amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
+`amemo uninstall …` removes exactly what was installed; `--dry-run` shows the changes first. After each write the
+file is read back; if it does not parse, the previous contents come back. If Codex's `config.toml` already has its
+own `amemo` entry, the installer shows both and replaces it only with `--replace`. In JSON the indent, line endings, key order and final newline are kept; arrays and objects written on one line are expanded. A file with comments is not edited: Connections shows the entry to paste.
 
 | | Claude Code | Codex CLI |
 |---|---|---|

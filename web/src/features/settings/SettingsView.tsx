@@ -25,6 +25,8 @@ import {
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { BundleTabs } from "../bundles/BundlesPage";
+import { ConnectionsSection } from "../connections/ConnectionsSection";
+import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/MigrationFlow";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
@@ -394,6 +396,7 @@ const SERVER = { kind: "server" } as const;
 function useSections(onMine: () => void): Section[] {
   const { t } = useTranslation();
   const session = useQuery(q.session());
+  const connect = useCanConnect();
   const off = new Set(session.data?.off ?? []);
   return withoutOff(off, !!session.data?.role, [
     {
@@ -464,6 +467,24 @@ function useSections(onMine: () => void): Section[] {
         },
       ],
     },
+    ...(connect
+      ? [
+          {
+            id: "connections",
+            icon: "link" as const,
+            title: t("connections.title"),
+            items: [
+              {
+                id: "connections",
+                label: t("connections.title"),
+                hint: `${t("connections.connect_all")} Claude Codex ChatGPT Cursor Gemini Kimi`,
+                wide: true,
+                render: () => <ConnectionsSection />,
+              },
+            ],
+          },
+        ]
+      : []),
     {
       id: "keeper",
       icon: "chat",
@@ -566,6 +587,12 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
   });
   const [query, setQuery] = useState("");
   const strip = useStrip(current);
+  const body = useRef<HTMLDivElement>(null);
+  // a new section starts at its top: the scroll of the previous one would hide its first rows under the strip
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown section changes
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [current, mine]);
   const minePage = mine && !query && current === "kinds";
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
@@ -609,7 +636,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           ))}
         </ul>
       </nav>
-      <div className="setview__body">
+      <div className="setview__body" ref={body}>
         {!shown.length && <p className="muted">{t("settings.nothing")}</p>}
         {minePage && (
           <section className="settings__group setpage" aria-labelledby={titleId ?? "set-mine"}>

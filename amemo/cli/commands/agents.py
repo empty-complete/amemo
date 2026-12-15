@@ -5,7 +5,8 @@
 при неверном вызове: код 2 у Claude Code блокирует событие. Поэтому main CLI отдаёт `amemo hook …` сюда до разбора
 опций и проверки агента (AMEMO_AS_MODEL с ошибкой не должен ронять сессию); разборщик ниже нужен для справки.
 
-`amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки;
+`amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки, а в Claude
+Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` у Codex заменяет описание amemo вне блока);
 `amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное. Базы установщик не касается.
 `amemo install cowork [--out FILE]` собирает zip-плагин для Claude Cowork (amemo/agents/cowork.py): в аккаунт его
 загружает человек. `amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина
@@ -29,16 +30,78 @@ def register(sub, shared) -> None:
                              ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
         p = add(sub, shared, name, help_, run)
-        p.add_argument("target", metavar="AGENT", choices=("claude-code", "codex", "opencode", "cowork"),
-                       help="claude-code, codex, opencode or cowork (plugin ZIP for Claude Cowork)")
+        p.add_argument("target", metavar="AGENT",
+                       choices=("claude-code", "codex", "opencode", "cowork", "claude-desktop", "gemini", "cursor",
+                                "kimi"),
+                       help="claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi or cowork "
+                            "(plugin ZIP for the Claude app)")
         p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
                        help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
         p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
         if name == "install":
+            p.add_argument("--replace", action="store_true",
+                           help="codex: replace an amemo server that is described outside the amemo block")
             p.add_argument("--unless-synced", action="store_true",
                            help="use a direct Claude Code installation until the claude.ai account plugin syncs, "
                                 "then remove the direct installation")
+
+
+    p = add(sub, shared, "connect", "Show the programs on this computer and connect them to amemo.", run_connect)
+    p.add_argument("program", metavar="PROGRAM", nargs="?",
+                   help="a program to connect (claude-code, claude-app, claude-desktop, codex, gemini, cursor, kimi, "
+                        "opencode), or all; without it — the list")
+    p.add_argument("--check", action="store_true", help="call amemo the way PROGRAM does: initialize and one search")
+    p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
+    p.add_argument("--replace", action="store_true",
+                   help="replace an amemo entry that you wrote yourself (one program, not all); a dated copy is kept")
+
+
+def run_connect(ctx, args) -> int:
+    from ...agents import connections
+
+    state = ctx.settings.state
+    if args.program is None:
+        data = connections.summary(ctx.env, state)
+        ctx.emit(data, lambda d: "\n".join(_connection_line(row) for row in d["programs"]))
+        return 0
+    if args.program != "all" and args.program not in connections.BY_ID:
+        raise CliError(f"unknown program {args.program!r}: one of {', '.join(connections.BY_ID)} or all", exit=USAGE,
+                       code="connect")
+    if args.replace and args.program == "all":
+        raise CliError("--replace takes one program: Connect all never replaces what you wrote", exit=USAGE,
+                       code="connect")
+    if args.check:
+        if args.program == "all":
+            raise CliError("--check takes one program", exit=USAGE, code="connect")
+        result = connections.check(args.program, ctx.env, state)
+        ctx.emit(result.to_json(), lambda d: f"{d['program']}: {d['reason']}" + (f" — {d['detail']}" if d["detail"] else ""))
+        return 0 if result.ok else ENV
+    results = connections.connect_all(ctx.env, state, dry_run=args.dry_run) if args.program == "all" else \
+        [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace, state_dir=state)]
+    data = {"results": [r.to_json() for r in results], "dry_run": args.dry_run}
+    ctx.emit(data, lambda d: "\n".join(_result_line(r, args.dry_run) for r in d["results"]) or "Nothing to connect.")
+    return 0 if all(r.ok for r in results) else ENV
+
+
+def _connection_line(row: dict) -> str:
+    extra = [row["way"]] if row["way"] else []
+    extra += row["problems"]
+    if row["last_seen"]:
+        extra.append(f"last call {row['last_seen']}")
+    return f"{row['id']:<15} {row['state']:<14} {', '.join(extra)}".rstrip()
+
+
+def _result_line(result: dict, dry_run: bool = False) -> str:
+    if not result["ok"]:
+        return f"{result['program']}: failed — {result['error']}"
+    if result["left"] == "decide":
+        return f"{result['program']}: needs your decision — {result['error']}"
+    left = {"upload_plugin": " — upload the plugin ZIP in the Claude app: Customize → Plugins → Upload",
+            "restart": " — restart the program"}.get(result["left"] or "", "")
+    if dry_run:
+        return f"{result['program']}: {'would connect' if result['changed'] else 'already connected'}{left}"
+    return f"{result['program']}: {'connected' if result['changed'] else 'already connected'}{left}"
 
 
 def run_hook(ctx, args) -> int:
@@ -56,6 +119,18 @@ def run_uninstall(ctx, args) -> int:
 
 
 def _run(ctx, args, *, remove: bool) -> int:
+    from ...agents import connections
+
+    if args.dry_run:                          # a dry run writes nothing, not even the lock file
+        return _install(ctx, args, remove=remove)
+    try:
+        with connections.connect_lock(ctx.env, ctx.settings.state):
+            return _install(ctx, args, remove=remove)
+    except connections.Busy as e:
+        raise CliError(str(e), exit=ENV, code="install_busy") from None
+
+
+def _install(ctx, args, *, remove: bool) -> int:
     from ...agents import cowork, install
 
     if args.target != "cowork" and args.out is not None:
@@ -74,8 +149,11 @@ def _run(ctx, args, *, remove: bool) -> int:
         elif unless_synced:
             report, synced = install.prefer_plugin(ctx.env, dry_run=args.dry_run)
         else:
-            do = install.uninstall if remove else install.install
-            report = do(args.target, ctx.env, args.project, dry_run=args.dry_run)
+            if remove:
+                report = install.uninstall(args.target, ctx.env, args.project, dry_run=args.dry_run)
+            else:
+                report = install.install(args.target, ctx.env, args.project, dry_run=args.dry_run,
+                                         replace=getattr(args, "replace", False))
     except install.InstallError as e:
         raise CliError(str(e), exit=USAGE, code="install") from None
     except install.AgentCommandError as e:

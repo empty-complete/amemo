@@ -35,6 +35,7 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
@@ -82,6 +83,67 @@ paths:
         content: { audio/wav: { schema: { type: string, format: binary } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [text, language], properties: { text: { type: string }, language: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /connections:
+    get:
+      tags: [connections]
+      operationId: getConnections
+      summary: Programs found on this computer, how each one reaches amemo, versions and last call (owner)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Connections" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /connections/connect:
+    post:
+      tags: [connections]
+      operationId: connectPrograms
+      summary: Connect one program, or every program found ("all"), the best way for it (person in the app)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [program]
+              properties:
+                program: { type: string }
+                replace: { type: boolean, default: false, description: "replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts" }
+                shown: { type: string, description: "with replace: conflict.hash of the text the person saw; a different file is not replaced" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectionsDone" }
+        default: { $ref: "#/components/responses/Problem" }
+  /connections/check:
+    post:
+      tags: [connections]
+      operationId: checkConnection
+      summary: Call amemo the way the program does (its MCP command or address), initialize and one search (person in the app)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [program], properties: { program: { type: string } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConnectionCheck" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /connections/wizard:
+    post:
+      tags: [connections]
+      operationId: finishConnectionWizard
+      summary: The connection wizard is done; it no longer opens by itself (person in the app)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                steps: { type: object, additionalProperties: { type: string, enum: [accepted, skipped] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [wizard_due], properties: { wizard_due: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /session:
@@ -3278,6 +3340,72 @@ components:
               replayed: { type: boolean }
               report: { type: [object, "null"] }
               records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string } } } }
+    Connections:
+      type: object
+      required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
+      properties:
+        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key); null — cannot tell here" }
+        amemo_version: { type: string }
+        plugin_api: { type: integer }
+        min_plugin_api: { type: integer }
+        wizard_due: { type: boolean, description: "the connection wizard opens by itself: first run, or once after an update that brought it" }
+        checked_at: { type: string }
+        programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
+    ConnectionsDone:
+      type: object
+      description: "Connections after an action, with what each connection did"
+      required: [results, amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/ConnectionResult" } }
+        autostart: { type: [boolean, "null"] }
+        amemo_version: { type: string }
+        plugin_api: { type: integer }
+        min_plugin_api: { type: integer }
+        wizard_due: { type: boolean }
+        checked_at: { type: string }
+        programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
+    ConnectionRow:
+      type: object
+      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [agent, cloud] }
+        installed: { type: boolean }
+        state: { type: string, enum: [connected, not_connected, old_version, never_called, broken, manual_entry, not_installed, unavailable] }
+        way: { type: [string, "null"], enum: [plugin, direct, command, address, upload, manual, null] }
+        problems: { type: array, items: { type: string, enum: [several_plugins, plugin_and_direct, two_servers, other_marketplace, desktop_and_app] } }
+        detail: { type: [string, "null"] }
+        plugin_version: { type: [string, "null"] }
+        plugin_api: { type: [integer, "null"] }
+        amemo_version: { type: string }
+        last_seen: { type: [string, "null"] }
+        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check] } }
+        reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
+        paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
+        conflict:
+          description: "two descriptions of amemo: the person's and amemo's, shown before a replace"
+          oneOf:
+            - { type: "null" }
+            - { type: object, required: [theirs, ours, hash], properties: { theirs: { type: string }, ours: { type: string }, hash: { type: string } } }
+    ConnectionResult:
+      type: object
+      required: [program, ok, changed, left, error, notes]
+      properties:
+        program: { type: string }
+        ok: { type: boolean }
+        changed: { type: boolean }
+        left: { type: [string, "null"], enum: [upload_plugin, restart, decide, null] }
+        error: { type: [string, "null"] }
+        notes: { type: array, items: { type: string } }
+    ConnectionCheck:
+      type: object
+      required: [program, ok, reason, detail]
+      properties:
+        program: { type: string }
+        ok: { type: boolean }
+        reason: { type: string, enum: [ok, service_down, not_configured, old_version, failed] }
+        detail: { type: [string, "null"] }
     SpeechSettings:
       type: object
       required: [model, language, runtime, models, downloading, failure]
