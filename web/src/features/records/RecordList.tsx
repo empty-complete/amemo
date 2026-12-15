@@ -21,6 +21,7 @@ import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
+import { RowSyncMark } from "../team/marks";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
@@ -108,6 +109,7 @@ export function RecordRow({
           </span>
         </span>
         <span className="row__side">
+          <RowSyncMark recordRef={r.ref} />
           <StatusText status={r.status} />
           <RelativeTime at={r.recorded_at} />
         </span>

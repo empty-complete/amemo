@@ -1,0 +1,106 @@
+// Small marks of team crystals: the state of the exchange as one icon with its sentence in the tooltip, and the state
+// of a record (not sent, waits for the server, not accepted, divergence, not on the server) as an icon and a word.
+import { Focusable } from "react-aria-components";
+import { useTranslation } from "react-i18next";
+import type { SyncRecord } from "../../api/queries/team";
+import { Tip } from "../../ui/IconButton";
+import { Icon, type IconName } from "../../ui/icons";
+import { type LinkState, LOOK, useSyncMarks } from "./state";
+import { stateText } from "./words";
+import "./team.css";
+
+/** The state of the exchange: one focusable icon; its sentence is the accessible name and the tooltip. */
+export function StateIcon({ state }: { state: LinkState }) {
+  const { t } = useTranslation();
+  const [icon, tone] = LOOK[state];
+  const text = stateText(t, state);
+  return (
+    <Tip text={text} placement="top">
+      <Focusable>
+        <span
+          role="img"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable only to open the tooltip from the keyboard
+          tabIndex={0}
+          aria-label={text}
+          className="teamstate"
+          data-tone={tone}
+          data-state={state}
+        >
+          <Icon name={icon} className={state === "exchanging" ? "teamdlg__spin" : undefined} />
+        </span>
+      </Focusable>
+    </Tip>
+  );
+}
+
+/** The team mark next to the crystal name: the server address in the tooltip. */
+export function TeamMark({ url }: { url: string }) {
+  const { t } = useTranslation();
+  const text = t("team.mark", { url });
+  return (
+    <Tip text={text} placement="top">
+      <Focusable>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focusable only to open the tooltip from the keyboard */}
+        <span role="img" tabIndex={0} aria-label={text} className="teammark">
+          <Icon name="team" />
+        </span>
+      </Focusable>
+    </Tip>
+  );
+}
+
+const RECORD: Record<SyncRecord["state"], [IconName, "wait" | "bad" | "quiet"]> = {
+  unsent: ["upload", "wait"],
+  sent: ["clock", "wait"],
+  rejected: ["cross", "bad"],
+  diverged: ["merge", "bad"],
+  lost: ["warn", "bad"],
+};
+
+/** The tooltip sentence of a record state. */
+export function recordTip(t: (k: string, o?: Record<string, unknown>) => string, rec: SyncRecord): string {
+  if (rec.state === "rejected")
+    return t("team.record.rejected_tip", { reason: rec.reason || t("team.record.rejected_no_reason") });
+  return t(`team.record.${rec.state}_tip`);
+}
+
+/** A record of a team crystal that is not ordinary: icon and word (compact — icon only, the word in the tooltip). */
+export function RecordMark({ rec, compact = false }: { rec: SyncRecord; compact?: boolean }) {
+  const { t } = useTranslation();
+  const [icon, tone] = RECORD[rec.state];
+  const word = t(`team.record.${rec.state}`);
+  const tip = recordTip(t, rec);
+  return (
+    <Tip text={tip} placement="top">
+      <Focusable>
+        <span
+          role="img"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable only to open the tooltip from the keyboard
+          tabIndex={0}
+          aria-label={`${word}. ${tip}`}
+          className="recmark"
+          data-tone={tone}
+          data-state={rec.state}
+        >
+          <Icon name={icon} size={14} />
+          {!compact && <span className="recmark__word">{word}</span>}
+        </span>
+      </Focusable>
+    </Tip>
+  );
+}
+
+/** In a list row or a search hit (inside a link): the icon and the word, the sentence in the title — nothing focusable
+ * inside the link. Nothing for an ordinary record. */
+export function RowSyncMark({ recordRef }: { recordRef: string }) {
+  const { t } = useTranslation();
+  const rec = useSyncMarks().get(recordRef);
+  if (!rec) return null;
+  const [icon, tone] = RECORD[rec.state];
+  return (
+    <span className="recmark recmark--row" data-tone={tone} data-state={rec.state} title={recordTip(t, rec)}>
+      <Icon name={icon} size={14} />
+      <span className="recmark__word">{t(`team.record.${rec.state}`)}</span>
+    </span>
+  );
+}

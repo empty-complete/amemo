@@ -129,7 +129,10 @@ def get_session(request: Request) -> JSONResponse:
     # the owner may withdraw and restore links; the UI shows those actions only to the owner (never on a team server)
     owner = member is None and api.is_owner(request.state.agent, request.state.can_write,
                                             request.app.state.settings.agent)
-    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None,
+    # a team server: what the role table refuses this member, so that the UI leaves it out instead of failing
+    off = access.off_features(member, model=not request.state.agent.startswith("person:")) \
+        if member is not None else []
+    return JSONResponse({**out, "owner": owner, "role": member.role if member is not None else None, "off": off,
                          # the person of the local service: a migration may read a folder on this machine by path
                          "local": _local_owner(request)})
 
@@ -498,16 +501,16 @@ def preview_review_batch(request: Request) -> JSONResponse:
 
 
 def _person_only(request: Request, what: str) -> None:
-    from .app import person_session
+    """Только человек в своей сессии приложения (session.person_only: cookie, без заголовка агента и токена)."""
+    from . import session
 
-    if not person_session(request):
-        raise api.Forbidden(f"only the person of this service, in their own session, {what}")
+    session.person_only(request, what)
 
 
 async def apply_review_batch(request: Request) -> JSONResponse:
     from .. import review_batch
 
-    _person_only(request, "accepts Catalyst's recommendations")
+    _person_only(request, "accepting Catalyst's advice as a group")
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: review_batch.apply(
         conn, body.get("items"), agent=request.state.agent, reason=body.get("reason"))))
@@ -517,7 +520,7 @@ async def undo_catalyst_rejection(request: Request) -> JSONResponse:
     """Человек возвращает запись, которую отклонил Каталист (review.undo_model_rejection)."""
     from .. import review
 
-    _person_only(request, "restores a record Catalyst rejected")
+    _person_only(request, "restoring a record Catalyst rejected")
     agent = request.state.agent
     return JSONResponse(await _call(request, lambda conn: review.undo_model_rejection(
         conn, request.path_params["id"], agent=agent)))
@@ -526,7 +529,7 @@ async def undo_catalyst_rejection(request: Request) -> JSONResponse:
 async def undo_review_batch(request: Request) -> JSONResponse:
     from .. import review_batch
 
-    _person_only(request, "undoes a group decision")
+    _person_only(request, "undoing a group decision")
     return JSONResponse(await _call(request, lambda conn: review_batch.undo(
         conn, request.path_params["id"], agent=request.state.agent)))
 
@@ -538,9 +541,18 @@ def get_review_item(request: Request) -> JSONResponse:
 
 async def resolve_review_item(request: Request) -> JSONResponse:
     body = await _body(request)
-    return JSONResponse(await _call(request, lambda conn: api.review_resolve(
-        conn, request.path_params["id"], agent=request.state.agent, outcome=body.get("outcome"),
-        note=body.get("note"), confidence=body.get("confidence"), store=request.app.state.store)))
+
+    def run(conn):
+        # расхождение командной записи на своём устройстве решает только человек приложения (person_only): решение
+        # уходит на сервер команды его токеном
+        if not request.app.state.team and conn.execute(
+                "SELECT 1 FROM review_item WHERE id::text = %s AND reason = 'divergence'",
+                (str(request.path_params["id"]),)).fetchone():
+            session.person_only(request, "resolving a divergence")
+        return api.review_resolve(conn, request.path_params["id"], agent=request.state.agent,
+                                  outcome=body.get("outcome"), note=body.get("note"),
+                                  confidence=body.get("confidence"), store=request.app.state.store)
+    return JSONResponse(await _call(request, run))
 
 
 async def revert_changeset(request: Request) -> JSONResponse:
@@ -702,10 +714,7 @@ def get_projects(request: Request) -> JSONResponse:
 async def decide_project(request: Request) -> JSONResponse:
     """Доверять, отклонить или отозвать привязку проекта — только человек, вошедший в приложение (cookie сессии):
     запрос без неё или с X-Amemo-Agent — 403; на сервере команды маршрут выключен (access.HTTP)."""
-    if request.app.state.team or not getattr(request.state, "cookie_person", False) \
-            or request.headers.get("x-amemo-agent") is not None:
-        raise api.Forbidden("only the person signed in to the amemo app confirms a project; an agent or a token "
-                            "cannot")
+    session.person_only(request, "confirming a project")
     body = await _body(request)
     root, crystal = body.get("root"), body.get("crystal")
     if not isinstance(root, str) or not root or len(root) > 4096:

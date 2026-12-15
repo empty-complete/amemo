@@ -41,6 +41,7 @@ import { resetRuns } from "../mocks/crystals";
 import { db } from "../mocks/db";
 import { writeLog } from "../mocks/handlers-d";
 import { server } from "../mocks/node";
+import { resetTeam } from "../mocks/team";
 
 // каждый ответ мока сверяется с контрактом; расхождение валит тест, в котором случилось
 const offContract: Promise<string[]>[] = [];
@@ -54,6 +55,7 @@ afterEach(async () => {
   server.resetHandlers();
   db.reset();
   resetRuns();
+  resetTeam();
   writeLog.length = 0;
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });

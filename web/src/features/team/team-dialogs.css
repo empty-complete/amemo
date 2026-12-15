@@ -1,0 +1,426 @@
+/* Team crystals, loaded with the dialogs: connect, turning off, publish, divergence and the team section. The same
+   tokens, sizes and spacing as the crystal rows and dialogs (crystals.css). */
+
+/* dialogs: the width of the merge dialog; publish and divergence are wider */
+.modal.teamdlg {
+  width: min(460px, calc(100% - 2 * var(--s-lg)));
+  max-height: calc(100dvh - 2 * var(--s-lg));
+  overflow-y: auto;
+}
+.modal.teamdlg--wide {
+  width: min(560px, calc(100% - 2 * var(--s-lg)));
+}
+.modal.teamdlg--diverge {
+  width: min(880px, calc(100% - 2 * var(--s-lg)));
+}
+.teamdlg__muted {
+  color: var(--muted) !important;
+}
+.teamdlg__note {
+  margin: 0;
+  color: var(--muted) !important;
+  font-size: var(--t-meta) !important;
+  line-height: 18px;
+}
+.teamdlg__inset {
+  padding: 0 var(--s-xs) var(--s-2xs) calc(var(--s-xs) + 2px);
+}
+.teamdlg__record {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--foreground) !important;
+}
+.teamdlg__form {
+  display: grid;
+  gap: var(--s-sm);
+}
+.teamdlg__field {
+  display: grid;
+  gap: var(--s-2xs);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.teamdlg__field .fld {
+  width: 100%;
+  font-size: var(--t-label);
+}
+.teamdlg__seen {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s-2xs) var(--s-md);
+  margin: 0;
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.teamdlg__seen dt {
+  color: var(--muted);
+}
+.teamdlg__seen dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+}
+.teamdlg__help {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  font-size: var(--t-meta) !important;
+  line-height: 18px;
+}
+.teamdlg__help a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  color: var(--accent);
+}
+.teamdlg__help span {
+  color: var(--muted);
+}
+.teamdlg__progress {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  color: var(--foreground) !important;
+}
+.teamdlg__unsent {
+  display: grid;
+  gap: var(--s-2xs);
+}
+.teamdlg__unsent ul {
+  display: grid;
+  gap: 2px;
+  max-height: min(180px, 30dvh);
+  margin: 0;
+  padding: var(--s-xs) var(--s-sm);
+  overflow-y: auto;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  list-style: none;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.teamdlg__unsent li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.teamdlg__confirm {
+  display: grid;
+  gap: var(--s-xs);
+}
+
+/* publish: the chain with a check per record when chosen by hand */
+.teampub__chain {
+  display: grid;
+  gap: 2px;
+  max-height: min(220px, 34dvh);
+  margin: 0;
+  padding: var(--s-xs) var(--s-sm);
+  overflow-y: auto;
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  list-style: none;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.teampub__chain li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.teampub__pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  cursor: pointer;
+  outline: none;
+}
+.teampub__pick[data-disabled] {
+  cursor: default;
+  opacity: 0.6;
+}
+.teampub__box {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--border);
+  border-radius: 4px;
+  color: var(--accent-foreground);
+}
+.teampub__pick[data-selected] .teampub__box {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.teampub__pick[data-focus-visible] .teampub__box {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.teampub__person {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+/* divergence: two texts side by side; one column on a phone */
+.diverge {
+  display: grid;
+  gap: var(--s-sm);
+  min-width: 0;
+}
+.diverge__intro,
+.diverge__labels {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.diverge__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-sm);
+}
+@media (max-width: 40rem) {
+  .diverge__sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.diverge__side {
+  display: grid;
+  align-content: start;
+  gap: var(--s-2xs);
+  min-width: 0;
+  padding: var(--s-sm);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.diverge__head {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.diverge__by {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.diverge__text {
+  max-height: min(360px, 45dvh);
+  overflow-y: auto;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diverge__mark[data-op="del"] {
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--danger) 18%, transparent);
+  color: inherit;
+}
+.diverge__mark[data-op="add"] {
+  border-radius: 3px;
+  background: color-mix(in oklab, var(--success) 20%, transparent);
+  color: inherit;
+}
+.diverge__merged {
+  width: 100%;
+  min-height: 160px;
+  padding: var(--s-xs);
+  resize: vertical;
+  font: inherit;
+  font-size: var(--t-label);
+  line-height: 22px;
+}
+.diverge__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+
+/* «Команда»: compact rows like Orca settings; devices indented under their member */
+.teamsec {
+  display: grid;
+  gap: var(--s-md);
+  padding: var(--s-sm) 0 var(--s-sm) calc(16px + var(--s-xs));
+  border-bottom: 1px solid var(--separator);
+}
+.teamsec__part {
+  display: grid;
+  gap: var(--s-2xs);
+  min-width: 0;
+}
+.teamsec__head {
+  margin: 0;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 20px;
+}
+.teamsec__sub {
+  margin: var(--s-xs) 0 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 500;
+}
+.teamsec__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.teamsec__list,
+.teamsec__devices {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.teamsec__devices {
+  padding-left: calc(16px + var(--s-xs));
+}
+.teamrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  min-width: 0;
+  min-height: 40px;
+  border-bottom: 1px solid var(--separator);
+}
+.teamrow--sub {
+  min-height: 34px;
+  border-bottom-style: dashed;
+}
+.teamrow__main {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-xs);
+  min-width: 0;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+/* the icon, the name and «вы» stay together on one line; only the date and the last use go to the next */
+.teamrow__who {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+.teamrow__who > svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+/* a long name wraps inside its group: shown whole, never cut */
+.teamrow__who .teamrow__name {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.teamrow__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.teamrow__meta {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+.teamsec__invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.teamsec__add {
+  padding: var(--s-2xs) 0 var(--s-2xs) calc(16px + var(--s-xs));
+}
+.teammade {
+  display: grid;
+  gap: var(--s-2xs);
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+}
+.teammade__label {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.teammade__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.teammade__value {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.teamlog {
+  display: grid;
+  max-height: 280px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.teamlog__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-sm);
+  padding: var(--s-2xs) 0;
+  border-bottom: 1px solid var(--separator);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.teamlog__at {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.teamlog__what {
+  flex: 1;
+  min-width: 0;
+  color: var(--foreground);
+}
+.teamlog__addr {
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+}
+@media (max-width: 40rem) {
+  .teamsec {
+    padding-left: 0;
+  }
+  .teamrow {
+    flex-wrap: wrap;
+    padding: var(--s-2xs) 0;
+  }
+}
+
+/* a choice that does not apply here: dimmed; the sentence under it says why */
+.teamdlg .crymove__opt[data-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
