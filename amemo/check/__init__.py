@@ -77,6 +77,7 @@ class _Plan:
     kept: bool = False                 # человек правит запись модели: статус прежний, пункт — по нему
     owner: str | None = None           # агент текущей ревизии существующей записи — читается под блокировкой
     diverged: tuple[int, int] | None = None   # расхождение: (база правки, текущая ревизия) — правка ждёт решения
+    before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
 
 
 class CheckError(ValueError):
@@ -265,6 +266,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
         p.owner = _owner(conn, t, p.item.record_id)
+        p.before = row[0]
         _decide(p, row[0])
         if p.diverged is not None:
             # расхождение: текущей остаётся версия сервера, правка ждёт решения; статус записи прежний
@@ -310,9 +312,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         out.append({"label": label, "target": t, "record_id": rev.record_id, "revision_id": rev.revision_id,
                     "created": rev.created, "status": status, "review_state": state})
     if _is_person(agent):
-        # человек записал отклонение — оно проверено им самим: исходная запись выходит из оборота в этой же транзакции
-        for rec in out:
-            if rec["target"] == "atom" and rec["status"] == "verified":
+        # человек записал отклонение — оно проверено им самим: исходная запись выходит из оборота в этой же
+        # транзакции, но только при переходе в verified (правка уже принятого отклонения ничего не выводит)
+        for p, rec in zip(plans, out):
+            if rec["target"] == "atom" and rec["status"] == "verified" and p.before != "verified":
                 team_kinds.supersede(conn, rec["record_id"], agent=agent, at=at)
     semantic = any(q["reason"] == "semantic" for q in queued)
     return Submitted("approved", cs, body, out, queued,

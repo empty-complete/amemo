@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import api, db, packs, review, sync, team, team_kinds
+from amemo import api, db, packs, records as records_, review, sync, team, team_kinds
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -277,3 +277,48 @@ def test_a_model_never_writes_a_person_record_into_the_team_crystal_through_mcp(
     done = _call_tool(client, headers, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": payload}]})
     result = done.json()["result"]
     assert result.get("isError") and "personal_kind" in result["content"][0]["text"], result
+
+
+# --- H1 проверки PR #185: отклонение выводит из оборота один раз — при переходе в verified ---
+
+def _late_link(kb, store, docs, deviation_ref: str, target: str) -> None:
+    """Модель добавляет к уже принятому отклонению новую связь supersedes (вместе со своей заметкой)."""
+    note = {"ref": "@n", "kind": "note", "label": text("Заметка модели"), "summary_plain": text("Заметка."),
+            "body": text("Текст."), "basis": "assumed"}
+    write(kb, store, docs, note, agent=MODEL, links=[{"rel": "supersedes", "src": deviation_ref, "dst": target}])
+
+
+def _edit(kb, store, docs, deviation_ref: str, original: str) -> None:
+    write_edit = deviation(original, label=text("Анкер М10 заменили на М12 (опечатка исправлена)"))
+    write_edit.pop("ref")
+    api.submit(kb, store, docs, agent=PERSON, proposals=[{"target": "atom", "record_id": deviation_ref[4:],
+                                                           "base_revision": 1, "payload": write_edit}])
+
+
+def test_a_later_link_does_not_supersede_when_a_person_edits_the_deviation(kb, store, docs):
+    x = ref(write(kb, store, docs, decision("X")))
+    y = ref(write(kb, store, docs, decision("Y", ref="@y")))
+    d = ref(write(kb, store, docs, deviation(x), links=supersedes(x)))
+    assert status(kb, x) == "superseded"
+    _late_link(kb, store, docs, d, y)
+    _edit(kb, store, docs, d, x)
+    assert status(kb, y) == "verified"
+
+
+def test_confirming_an_audit_item_on_an_accepted_deviation_does_not_supersede(kb, store, docs):
+    x = ref(write(kb, store, docs, decision("X")))
+    y = ref(write(kb, store, docs, decision("Y", ref="@y")))
+    d = ref(write(kb, store, docs, deviation(x), links=supersedes(x)))
+    _late_link(kb, store, docs, d, y)
+    item = api.review_enqueue(kb, agent=PERSON, ref=d, reason="audit")["item_id"]
+    api.review_resolve(kb, item, agent=PERSON, outcome="confirmed")
+    assert status(kb, y) == "verified"
+
+
+def test_a_restored_record_stays_restored(kb, store, docs):
+    x = ref(write(kb, store, docs, decision("X")))
+    d = ref(write(kb, store, docs, deviation(x), links=supersedes(x)))
+    assert status(kb, x) == "superseded"
+    records_.set_status(kb, "atom", uuid.UUID(x[4:]), "verified", agent=PERSON, reason="restored by a person")
+    _edit(kb, store, docs, d, x)
+    assert status(kb, x) == "verified"

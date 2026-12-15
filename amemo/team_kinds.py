@@ -31,6 +31,7 @@ DEFAULT_PERSONAL = ("person",)
 DEVIATION = "deviation"
 KINDS_MAX = 200
 RETIRED = ("rejected", "deprecated", "superseded")
+REASON = "superseded by deviation atm:"      # причина в status_log: по ней видно, что это отклонение уже выводило
 
 
 class KindsError(ValueError):
@@ -180,10 +181,11 @@ def check(conn: psycopg.Connection, batch, report, *, crystal: uuid.UUID | None,
 # --- отклонение ---
 
 def supersede(conn: psycopg.Connection, deviation: uuid.UUID, *, agent: str, at: datetime) -> list[uuid.UUID]:
-    """Принятое отклонение выводит из оборота записи, на которые указывает его «было» (действующие связи supersedes):
-    того же кристалла, не виды-объекты (документ остаётся документом) и ещё в обороте. Статус ставит agent —
-    человек, сделавший отклонение проверенным; в копии командного кристалла — ничего (это делает сервер). Вызывать
-    в транзакции записи; ответ — выведенные записи."""
+    """Принятое отклонение выводит из оборота записи, на которые указывает его «было» (действующие связи supersedes
+    в момент принятия — их и видел принимающий): того же кристалла, не виды-объекты (документ остаётся документом),
+    ещё в обороте и не выводившиеся этим отклонением раньше (возвращённую человеком запись оно не трогает). Статус
+    ставит agent — человек, сделавший отклонение проверенным. Вызывающий зовёт только при переходе в verified
+    (check._write, review._apply). В копии командного кристалла — ничего (это делает сервер). Ответ — выведенные."""
     from . import records
 
     row = conn.execute("SELECT crystal, kind, status FROM atom WHERE id = %s", (deviation,)).fetchone()
@@ -200,12 +202,16 @@ def supersede(conn: psycopg.Connection, deviation: uuid.UUID, *, agent: str, at:
         "AND a.crystal = %s AND a.status <> ALL(%s) AND coalesce(c.data->>'family', 'work') <> 'object' "
         "ORDER BY a.id", (deviation, deviation, crystal, list(RETIRED))).fetchall()]
     done = []
+    reason = f"{REASON}{deviation}"
     for target in targets:
         last = records._lock(conn, "atom", target)
         status = conn.execute("SELECT status FROM atom WHERE id = %s", (target,)).fetchone()[0]
         if status in RETIRED:
             continue
-        records.set_status_locked(conn, "atom", target, "superseded", agent=agent,
-                                  reason=f"superseded by deviation atm:{deviation}", at=max(at, last) if last else at)
+        # запись, которую это отклонение уже выводило, а человек вернул, этим отклонением больше не выводится
+        if conn.execute("SELECT 1 FROM status_log WHERE record_id = %s AND reason = %s", (target, reason)).fetchone():
+            continue
+        records.set_status_locked(conn, "atom", target, "superseded", agent=agent, reason=reason,
+                                  at=max(at, last) if last else at)
         done.append(target)
     return done
