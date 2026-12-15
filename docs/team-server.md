@@ -356,6 +356,14 @@ These are known and accepted for now. Plan around them.
   that moment. A link added later, an edit of the deviation or a confirmed audit item supersedes nothing; a record
   the deviation superseded once and a person restored stays restored. Supersede a record by hand (its status) or
   write a new deviation.
+- **Trusting a project stops agents that work through amemo's own interfaces, not a program that imitates the
+  browser.** The app gives the person's session cookie to any request that says it comes from the app's own page
+  (`Sec-Fetch-Site: same-origin`); a process that runs as you on your machine can send that header and then trust a
+  project. No MCP tool, CLI command or hook grants trust, so an agent that uses amemo's interfaces, or a repository
+  file that tells it to, cannot. Limiting the cookie to the page itself would only raise the effort, not change this
+  limit, and it would break the development setup, so it is not done. With a tokens file nobody can trust a project
+  (it fails closed). `amemo project untrust` withdraws this repository only; `--all` withdraws every repository of
+  the crystal. At most 20 requests wait; the oldest drop out, and a declined one is not shown again.
 - **A model holding a member's token without `X-Amemo-Agent` acts as that person**: it can accept deviations (and so
   supersede records), write personal kinds into the team crystal, move the read mark, and with an administrator's
   token change the kinds. It cannot trust a project binding: only the app does that, under your session. Give agents a token only on a device you trust with your

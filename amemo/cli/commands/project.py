@@ -29,9 +29,10 @@ def register(sub, shared) -> None:
     p = add(inner, shared, "trust", "Say where to confirm the binding of this repository: in the amemo app", run_trust)
     p.add_argument("--dir", help="a folder inside the repository (default: the current folder)")
     p.add_argument("--open", action="store_true", help="open the page of the app in the browser")
-    p = add(inner, shared, "untrust", "Withdraw the trust in the crystal of this repository on this device",
-            run_untrust)
+    p = add(inner, shared, "untrust", "Withdraw the trust in this repository's binding on this device", run_untrust)
     p.add_argument("--dir", help="a folder inside the repository (default: the current folder)")
+    p.add_argument("--all", action="store_true",
+                   help="withdraw the trust of every repository bound to the same crystal on this device")
 
 
 def _root(args) -> Path:
@@ -124,8 +125,8 @@ def run_trust(ctx, args) -> int:
 
 
 def run_untrust(ctx, args) -> int:
-    """Отозвать доверие можно и из CLI: отзыв только строже. Снимает доверие ко всем репозиториям кристалла из
-    .amemo.toml на этом устройстве (путь CLI может отличаться от пути хука)."""
+    """Отозвать доверие можно и из CLI: отзыв только строже. Снимает доверие к этому репозиторию (в виде пути CLI;
+    если хук видит его иначе — служба в Windows, CLI в WSL — нужен --all), с --all — ко всем репозиториям кристалла."""
     from ... import api, binding
 
     conn = ctx.connect()
@@ -136,8 +137,9 @@ def run_untrust(ctx, args) -> int:
         raise api.BadRequest(str(e)) from None
     if found is None:
         raise api.BadRequest(f"{root} has no {binding.FILE}")
-    removed = binding.withdraw_crystal(conn, found.crystal)
-    ctx.emit({"root": str(root), "crystal": str(found.crystal), "removed": removed},
-             lambda d: f"The crystal {d['crystal']} is no longer trusted for any repository on this device "
-                       f"({d['removed']} withdrawn)")
+    removed = binding.withdraw(conn, found.crystal, None if args.all else root)
+    ctx.emit({"root": str(root), "crystal": str(found.crystal), "all": args.all, "removed": removed},
+             lambda d: (f"The crystal {d['crystal']} is no longer trusted for any repository on this device"
+                        if d["all"] else f"{d['root']} is no longer trusted on this device")
+             + f" ({d['removed']} withdrawn)")
     return 0

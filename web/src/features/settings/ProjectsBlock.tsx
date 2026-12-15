@@ -9,15 +9,11 @@ import { q } from "../../api/queries";
 import { type ProjectDecision, projectApi } from "../../api/queries/crystals";
 import { Icon } from "../../ui/icons";
 
-/** Конец пути — имя репозитория и папка над ним: начало длинного пути на телефоне всё равно обрезалось бы. */
-export function shortRoot(root: string) {
-  const parts = root.split(/[\\/]/).filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : root;
-}
-
 export function ProjectsBlock() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
   const list = useQuery(q.projects());
   const decide = useMutation({
     mutationFn: projectApi.decide,
@@ -37,14 +33,18 @@ export function ProjectsBlock() {
         {projects.map((p) => (
           <li key={`${p.root} ${p.crystal}`} className="cryrow__item">
             <div className="cryrow">
-              <span className="cryrow__main">
+              <span className="cryrow__main projrow">
                 <Icon name={p.state === "pending" ? "shield" : "check"} />
-                <span className="cryrow__name" title={p.root}>
-                  {shortRoot(p.root)}
-                </span>
-                <span className="cryrow__badge">
-                  {p.crystal_name ?? p.crystal}
-                  {p.state === "pending" ? ` · ${t("crystals.project_pending")}` : ""}
+                {/* путь целиком, с переносами: папку-двойника отличают по началу пути, а не по концу */}
+                <span className="projrow__text">
+                  <span className="projrow__path">{p.root}</span>
+                  <span className="projrow__meta">
+                    {p.crystal_name ?? p.crystal}
+                    {" · "}
+                    {p.state === "pending"
+                      ? t("crystals.project_asked", { when: when(p.requested_at) })
+                      : t("crystals.project_trusted", { when: when(p.decided_at ?? p.requested_at) })}
+                  </span>
                 </span>
               </span>
               <span className="cryrow__acts">

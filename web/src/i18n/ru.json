@@ -1905,9 +1905,10 @@
     "info": "Подсказка"
   },
   "crystals": {
+    "project_asked": "запрос {{when}}, ждёт вас",
+    "project_trusted": "доверено {{when}}",
     "projects_title": "Проекты",
     "projects_intro": "Агенты в этих репозиториях пишут записи проекта в кристалл, только когда вы доверите это здесь.",
-    "project_pending": "ждёт вас",
     "project_trust": "Доверять",
     "project_decline": "Отклонить",
     "project_withdraw": "Отозвать",

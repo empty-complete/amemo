@@ -113,3 +113,24 @@ def test_amemo_news_read_all_marks_more_than_a_page(run, kb, tmp_path, monkeypat
     assert code == 0, err
     assert "nothing new" in run("news", crystal)[1]
     assert run("news", crystal, "--read-all", "--agent", "model:helper")[0] != 0
+
+
+def test_amemo_project_untrust_withdraws_only_this_repository_unless_all(run, kb, tmp_path, monkeypatch):
+    import uuid
+
+    from amemo import api, binding
+
+    target = api.crystal_create(kb, "Манипулятор", agent="person:ann")["id"]
+    roots = []
+    for name in ("one", "two"):
+        root = tmp_path / name
+        (root / ".git").mkdir(parents=True)
+        (root / binding.FILE).write_text(f'crystal = "{target}"\n', encoding="utf-8")
+        binding.request(kb, root, uuid.UUID(target), None)
+        binding.decide(kb, root, uuid.UUID(target), "trust", agent="person:ann")
+        roots.append(root)
+    monkeypatch.chdir(roots[0])
+    assert run("project", "untrust")[0] == 0
+    assert not binding.trusted(kb, roots[0], uuid.UUID(target)) and binding.trusted(kb, roots[1], uuid.UUID(target))
+    assert run("project", "untrust", "--all")[0] == 0
+    assert not binding.trusted(kb, roots[1], uuid.UUID(target))

@@ -14,6 +14,9 @@ member или admin и связь не отозвана — и человек п
 Текст агенту — rules_text (одна функция для хука и инструмента плагина; тест сверяет дословно). remembered — путь
 плагина: служба запомнила привязку сессии MCP и amemo_submit без crystal пишет в кристалл проекта; иначе (прямая
 установка) агент передаёт crystal сам. Сводка «Нового» — digest: до DIGEST_LINES строк, отметку не двигает.
+
+Известный предел: подтверждение в приложении останавливает агента, который работает через интерфейсы amemo (MCP,
+CLI, хуки), но не программу, которая от имени пользователя изображает браузер (cookie выдаётся своей странице).
 """
 from __future__ import annotations
 
@@ -165,6 +168,9 @@ def trusted(conn: psycopg.Connection, root, crystal: uuid.UUID) -> bool:
                         (_key(root), crystal)).fetchone() is not None
 
 
+PENDING_MAX = 20                 # ждущих подтверждения запросов на устройстве
+
+
 def request(conn: psycopg.Connection, root, crystal: uuid.UUID, name: str | None) -> None:
     """Записать запрос подтверждения (pending) для приложения; есть — обновить имя и время, решённый не трогать.
     Соединение хука — только для чтения по умолчанию: запись — своей транзакцией READ WRITE."""
@@ -178,6 +184,11 @@ def request(conn: psycopg.Connection, root, crystal: uuid.UUID, name: str | None
                      "ON CONFLICT (root, crystal) DO UPDATE SET crystal_name = EXCLUDED.crystal_name, "
                      "requested_at = now() WHERE project_trust.state = 'pending'",
                      (_key(root), crystal, (name or "")[:200] or None))
+        # ждущих — не больше PENDING_MAX: самые старые выпадают (папки-двойники не копятся); отклонённый не
+        # возвращается — строку с решением запрос не трогает
+        conn.execute("DELETE FROM project_trust WHERE state = 'pending' AND (root, crystal) NOT IN "
+                     "(SELECT root, crystal FROM project_trust WHERE state = 'pending' "
+                     "ORDER BY requested_at DESC, root LIMIT %s)", (PENDING_MAX,))
 
 
 DECISIONS = ("trust", "decline", "withdraw")
@@ -204,12 +215,15 @@ def decide(conn: psycopg.Connection, root, crystal: uuid.UUID, decision: str, *,
     return {"root": key, "crystal": str(crystal), "state": row[0]}
 
 
-def withdraw_crystal(conn: psycopg.Connection, crystal: uuid.UUID) -> int:
-    """amemo project untrust: отозвать доверие ко всем репозиториям этого кристалла на устройстве — отзыв только
-    строже, поэтому CLI вправе (и путь CLI может отличаться от пути хука). Ответ — сколько снято."""
+def withdraw(conn: psycopg.Connection, crystal: uuid.UUID, root=None) -> int:
+    """amemo project untrust: отозвать доверие к этому репозиторию (root) или, без root, ко всем репозиториям
+    кристалла на устройстве (--all). Отзыв только строже, поэтому CLI вправе. Ответ — сколько снято."""
     if not _has(conn, "project_trust"):
         return 0
-    return conn.execute("DELETE FROM project_trust WHERE crystal = %s AND state = 'trusted'", (crystal,)).rowcount
+    if root is None:
+        return conn.execute("DELETE FROM project_trust WHERE crystal = %s AND state = 'trusted'", (crystal,)).rowcount
+    return conn.execute("DELETE FROM project_trust WHERE crystal = %s AND root = %s AND state = 'trusted'",
+                        (crystal, _key(root))).rowcount
 
 
 def listing(conn: psycopg.Connection) -> dict:

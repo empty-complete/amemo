@@ -407,3 +407,20 @@ def test_only_the_person_in_the_app_decides_and_never_on_a_team_server(start, kb
     assert binding.resolve(kb, hooks.project_root(cwd)).state == "bound"
     withdrawn = person.post("/api/v1/projects/decide", json={**body, "decision": "withdraw"})
     assert withdrawn.status_code == 200 and binding.resolve(kb, hooks.project_root(cwd)).state == "untrusted"
+
+
+# --- P2: запросов ждущих — не больше PENDING_MAX, старые выпадают; отклонённый не показывается снова ---
+
+def test_pending_requests_are_capped_and_a_declined_one_stays_hidden(kb):
+    target = crystal(kb)
+    for i in range(binding.PENDING_MAX + 5):
+        binding.request(kb, f"/home/u/look-alike-{i:02d}", target, "Манипулятор")
+        kb.execute("UPDATE project_trust SET requested_at = now() - make_interval(secs => %s) WHERE root = %s",
+                   (100 - i, f"/home/u/look-alike-{i:02d}"))
+    listed = [p["root"] for p in binding.listing(kb)["projects"]]
+    assert len(listed) == binding.PENDING_MAX
+    assert "/home/u/look-alike-00" not in listed
+    binding.request(kb, "/home/u/look-alike-00", target, "Манипулятор")   # снова — новый запрос, самый свежий
+    binding.decide(kb, "/home/u/look-alike-00", target, "decline", agent=PERSON)
+    binding.request(kb, "/home/u/look-alike-00", target, "Манипулятор")   # хук спрашивает снова
+    assert "/home/u/look-alike-00" not in [p["root"] for p in binding.listing(kb)["projects"]]
