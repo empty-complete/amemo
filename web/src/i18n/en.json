@@ -2128,7 +2128,8 @@
     "error": {
       "needs_connection": "No connection to the team server. Try again when the connection is back.",
       "access_revoked": "The server does not accept this device: access is revoked.",
-      "forbidden": "Your role does not allow this."
+      "forbidden": "Your role does not allow this.",
+      "crystal_taken": "The server names a crystal of this device as its own. The connection is refused and nothing was sent. Tell the administrator of the server."
     },
     "mark": "Team crystal at {{url}}",
     "roles": {
@@ -2211,6 +2212,8 @@
     "section": {
       "title": "Team",
       "last_admin": "This is the last administrator. Make another member an administrator first."
-    }
+    },
+    "unfinished": "The connection is not finished: the crystal is not set up here. Nothing was sent.",
+    "finish": "Finish"
   }
 }

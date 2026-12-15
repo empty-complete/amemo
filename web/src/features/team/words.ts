@@ -45,7 +45,7 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
   }
 }
 
-const TEAM_CODES = ["needs_connection", "access_revoked", "forbidden", "last_admin"];
+const TEAM_CODES = ["needs_connection", "access_revoked", "forbidden", "last_admin", "crystal_taken"];
 
 /** The error of a team action in plain words when the service named its case; otherwise "". */
 export function teamError(e: unknown, t: T): string {

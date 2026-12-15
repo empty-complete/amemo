@@ -1990,8 +1990,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). A crystal connected already — 409 already_connected, the code is not spent; a label taken here — 409 crystal_exists. The same errors as /remotes/preview. Only a person. Off on a team server */
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished (the connection is listed as unfinished). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remotes/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; another failure — 409 connect_unfinished, the connection stays listed. Only the person signed in to the app. Off on a team server */
+        post: operations["finishRemote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2741,6 +2758,13 @@ export interface components {
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
+            /** @description Team connections whose crystal is not set up here yet (the invitation was accepted, setting the crystal up failed): finish them with POST /remotes/finish; the background exchange also retries */
+            unfinished?: {
+                name: string;
+                url: string;
+                crystal_name: string | null;
+                error: string | null;
+            }[];
         };
         CrystalMoved: {
             moved: {
@@ -8188,6 +8212,37 @@ export interface operations {
                         crystal: components["schemas"]["CrystalRef"];
                         /** @enum {string|null} */
                         role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The connection name from GET /crystals, unfinished */
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        crystal: components["schemas"]["CrystalRef"];
                     };
                 };
             };

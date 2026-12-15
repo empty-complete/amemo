@@ -197,14 +197,36 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     made = _request("POST", f"{url}/api/v1/join", opener=opener,
                     body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
                           "device": device or platform.node() or "amemo"})
-    crystal = made.get("crystal") or {}
-    if taken(conn, url, crystal.get("id")):
-        # сервер назвал при входе не тот кристалл, что в предпросмотре: токен отзывается, ничего не запоминается
+    named = (made.get("crystal") or {}).get("id")
+    before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
+    try:
+        return _store(conn, url, made, name)
+    except Exception as e:
+        # код уже потрачен, а подключение здесь не записано: токен этого входа отзывается на сервере, здесь не
+        # остаётся ничего наполовину. Новая строка удаляется; отключённая копия, которую подключали снова,
+        # возвращается в прежнее состояние (её записи не трогаются)
+        if not conn.autocommit:
+            conn.rollback()
+        if before is not None:
+            conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
+                         "state = 'removed' WHERE name = %s AND token = %s", (before[0], made.get("token")))
+        else:
+            conn.execute("DELETE FROM remote WHERE token = %s", (made.get("token"),))
         try:
             _request("DELETE", f"{url}/api/v1/team/tokens/{made.get('token_id')}", token=made["token"], opener=opener)
         except RemoteError:
             pass
-        _refuse_taken(conn, url, crystal.get("id"))
+        if isinstance(e, RemoteError):
+            raise
+        raise RemoteError(f"the server accepted the invitation, but this device could not record the connection "
+                          f"({type(e).__name__}): nothing is kept here and the new device token is revoked; the "
+                          "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
+
+
+def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None) -> dict:
+    """Запомнить подключение после входа (код уже потрачен): новая строка или копия того же кристалла снова."""
+    crystal = made.get("crystal") or {}
+    _refuse_taken(conn, url, crystal.get("id"))      # сервер назвал при входе не тот кристалл, что в предпросмотре
     wanted = _name(name, crystal.get("name") or urlsplit(url).hostname or "team")
     final, n = wanted, 1
     while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():

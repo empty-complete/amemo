@@ -305,3 +305,81 @@ def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg
     assert twice.value.code == "already_connected"
     # код второго приглашения не потрачен
     assert http.post(f"{V1}/join/preview", json={"code": again["code"]}).status_code == 200
+
+
+# --- M1: «Подключить» — всё или видимо незавершённое ---
+
+def _gleb(server_, kb, pg2, monkeypatch, **kw):
+    from amemo import db
+    http = server_()
+    db.prepare(pg2)
+    monkeypatch.setattr(remote, "_request", _through(http, **kw))
+    return http, team.invite(kb, role="member")
+
+
+URL = "https://team.example.org"
+
+
+def test_connect_checks_the_name_before_the_code_is_spent(server_, world, kb, pg2, monkeypatch):
+    _, made = _gleb(server_, kb, pg2, monkeypatch)
+    from amemo import crystals
+    crystals.create(pg2, "Команда", agent="person:gleb")
+    with pytest.raises(crystals.CrystalError):
+        api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"], label="команда")
+    assert _unused(kb, made) and pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+def test_a_refused_join_stores_nothing(server_, world, kb, pg2, monkeypatch):
+    _, made = _gleb(server_, kb, pg2, monkeypatch)
+    real = remote._request
+
+    def refuse_join(method, url, **kw):
+        if url.endswith("/api/v1/join"):
+            raise remote.RemoteError("the server answered 503", code="unreachable", status=503)
+        return real(method, url, **kw)
+    monkeypatch.setattr(remote, "_request", refuse_join)
+    with pytest.raises(remote.RemoteError):
+        api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"])
+    assert pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+def test_a_failure_recording_the_connection_keeps_nothing_and_revokes_the_token(server_, world, kb, pg2, monkeypatch):
+    _, made = _gleb(server_, kb, pg2, monkeypatch)
+    monkeypatch.setattr(remote, "get", lambda conn, name: (_ for _ in ()).throw(RuntimeError("disk full")))
+    with pytest.raises(remote.RemoteError) as failed:
+        api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"])
+    assert failed.value.code == "connect_failed"
+    # no half connection here, and the server holds no live token of this device
+    assert pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+    from amemo import identity
+    uid = identity.find(pg2, "person:gleb")["uid"]
+    assert kb.execute("SELECT count(*) FROM access_token WHERE person = %s AND revoked_at IS NULL",
+                      (uid,)).fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("failure", [sync.SyncError("the server is busy", code="sync_conflict"),
+                                     RuntimeError("database went away")])
+def test_a_failure_setting_the_crystal_up_leaves_a_visible_unfinished_connection(
+        server_, world, kb, pg2, monkeypatch, failure):
+    _, made = _gleb(server_, kb, pg2, monkeypatch)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: (_ for _ in ()).throw(failure))
+    with pytest.raises(remote.RemoteError) as unfinished:
+        api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"], label="Команда")
+    assert unfinished.value.code == "connect_unfinished"
+    listed = api.crystal_list(pg2)
+    contract.validate(listed, "#/components/schemas/CrystalList")
+    [row] = listed["unfinished"]
+    assert row["crystal_name"] == "Команда" and "not finished" in row["error"]
+    # finished later, without the code: the same attach, now working
+    monkeypatch.undo()
+    created = {}
+
+    def attach_ok(conn, name, transport=None):
+        crystal = conn.execute("SELECT crystal FROM remote WHERE name = %s", (name,)).fetchone()[0]
+        conn.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Команда')", (crystal,))
+        conn.execute("UPDATE remote SET base = %s WHERE name = %s", (crystal, name))
+        created["id"] = crystal
+        return crystal
+    monkeypatch.setattr(sync, "attach", attach_ok)
+    done = api.remote_finish(pg2, row["name"], agent="person:gleb")
+    assert done["crystal"]["id"] == str(created["id"]) and api.crystal_list(pg2)["unfinished"] == []

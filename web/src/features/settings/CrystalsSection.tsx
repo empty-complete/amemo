@@ -15,6 +15,7 @@ import { type Crystal, sortCrystals } from "../crystals/choice";
 import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
 import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
+import { UnfinishedRow } from "../team/Unfinished";
 import { MergeDialog } from "./MergeDialog";
 import "../crystals/crystals.css";
 
@@ -187,6 +188,9 @@ function CrystalList() {
             </li>
           ),
         )}
+        {(list.data?.unfinished ?? []).map((u) => (
+          <UnfinishedRow key={u.name} item={u} person={person} />
+        ))}
         {creating && editRow(NEW)}
       </ul>
       {crystals.length === 1 && !creating && <p className="crystals-set__intro">{t("crystals.only_main")}</p>}

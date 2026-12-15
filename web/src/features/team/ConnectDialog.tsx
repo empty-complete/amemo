@@ -37,6 +37,9 @@ const CODES = [
   "server_old",
   "crystal_exists",
   "identity_taken",
+  "crystal_taken",
+  "connect_unfinished",
+  "connect_failed",
 ];
 
 /** The error in the words of this dialog when the service named its case; otherwise its own text. */

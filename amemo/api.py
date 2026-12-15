@@ -1386,11 +1386,17 @@ def crystal_list(conn: psycopg.Connection) -> dict:
     remote: имя подключения, адрес, роль, синхронизация, состояние связи, неотправленные, отклонённые,
     расхождения (sync.summary); у остальных — null."""
     listed = crystals.listing(conn)
+    unfinished = []
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync
         for c in listed:
             c["remote"] = sync.summary(conn, c["id"])
-    return {"crystals": listed}
+        # подключения, у которых кристалл здесь ещё не заведён (вход удался, первая настройка — нет): видны, чтобы
+        # их можно было завершить (POST /remotes/finish), а не висели молча
+        unfinished = [{"name": n, "url": u, "crystal_name": cn, "error": err} for n, u, cn, err in conn.execute(
+            "SELECT r.name, r.url, r.crystal_name, r.sync_error FROM remote r WHERE r.token <> '' AND (r.crystal IS "
+            "NULL OR NOT EXISTS (SELECT 1 FROM crystal c WHERE c.id = r.crystal)) ORDER BY r.name").fetchall()]
+    return {"crystals": listed, "unfinished": unfinished}
 
 
 def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
@@ -1471,13 +1477,52 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     if not seen["detached"]:
         crystals._free(conn, label)
     made = remote.add(conn, url, code, agent=agent, previewed=True)
-    if not seen["detached"]:
-        conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s", (label, made["name"]))
+    # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
+    # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
     try:
+        if not seen["detached"]:
+            conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s", (label, made["name"]))
         sync.attach(conn, made["name"])
-    except sync.SyncError as e:          # подключено; кристалл заведёт обмен — состояние видно в списке
-        sync.set_state(conn, sync.get(conn, made["name"]).id, e.state, str(e))
+    except Exception as e:                                   # noqa: BLE001 — любая: подключение остаётся видимым
+        _unfinished(conn, made["name"], e)
     return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"]}
+
+
+def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
+    """Подключение записано, кристалл здесь не заведён: состояние conflict с причиной, отказ connect_unfinished."""
+    from . import remote, sync
+
+    if not conn.autocommit:
+        conn.rollback()
+    reason = str(e) if isinstance(e, (sync.SyncError, remote.RemoteError)) else type(e).__name__
+    row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
+    if row is not None:
+        sync.set_state(conn, row[0], "conflict", f"the connection is not finished: {reason}")
+    raise remote.RemoteError(f"the server accepted the invitation, but the crystal is not set up here yet ({reason}). "
+                             "The connection is kept and shown as unfinished: finish it, nothing was sent",
+                             code="connect_unfinished", status=409) from e
+
+
+def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
+    """Завершить незавершённое подключение (кристалл здесь не заведён): тот же sync.attach, без кода приглашения."""
+    from . import sync
+
+    _person_crystals(agent, "connects a team crystal")
+    name = _str(name, "name")
+    remote_ = sync.get(conn, name or "")
+    if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
+                                                 (remote_.crystal,)).fetchone():
+        return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)}}
+    try:
+        crystal = sync.attach(conn, name)
+    except Exception as e:                                   # noqa: BLE001 — то же: остаётся видимо незавершённым
+        _unfinished(conn, name, e)
+    return {"name": name, "crystal": {"id": str(crystal), "name": _crystal_name(conn, crystal)}}
+
+
+def _crystal_name(conn, crystal_id) -> str:
+    row = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal_id,)).fetchone()
+    return row[0] if row else ""
 
 
 def remote_disconnect(conn: psycopg.Connection, crystal_id, *, agent: str) -> dict:

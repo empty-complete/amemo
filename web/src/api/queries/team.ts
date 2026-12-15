@@ -26,6 +26,8 @@ export const remoteApi = {
     data(await api.POST("/remotes/preview", { body: { url, code } })),
   connect: async (url: string, code: string, label: string) =>
     data(await api.POST("/remotes", { body: { url, code, label } })),
+  /** Finish a connection whose crystal is not set up here yet (GET /crystals, unfinished). */
+  finish: async (name: string) => data(await api.POST("/remotes/finish", { body: { name } })),
   disconnect: async (crystal: string) => data(await api.DELETE("/crystals/{id}/remote", path(crystal))),
   sync: async (
     crystal: string,

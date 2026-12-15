@@ -486,3 +486,48 @@ test("on the team server itself the section talks to /team/*", async () => {
   await renderWithApp(<TeamSection place={{ kind: "server" }} teamRole="reader" me={null} />);
   await waitFor(() => expect(asked).toBe("/api/v1/team/tokens"));
 });
+
+test("an unfinished connection is listed with its reason and can be finished", async () => {
+  const user = userEvent.setup();
+  let finished = "";
+  server.use(
+    http.get("/api/v1/crystals", () =>
+      HttpResponse.json({
+        crystals: [
+          {
+            id: db.crystals[0]?.id,
+            name: "Основной",
+            main: true,
+            atoms: 3,
+            created_at: "2026-01-10T09:00:00Z",
+            remote: null,
+          },
+        ],
+        unfinished: finished
+          ? []
+          : [
+              {
+                name: "meteo",
+                url: "https://team.example.org",
+                crystal_name: "Метеостанция",
+                error: "the connection is not finished: busy",
+              },
+            ],
+      }),
+    ),
+    http.post("/api/v1/remotes/finish", async ({ request }) => {
+      finished = ((await request.json()) as { name: string }).name;
+      return HttpResponse.json({ name: finished, crystal: { id: TEAM, name: "Метеостанция" } });
+    }),
+  );
+  await renderWithApp(<CrystalsSection />);
+  const row = await waitFor(() => {
+    const el = document.querySelector('[data-unfinished="meteo"]');
+    if (!el) throw new Error("no unfinished row");
+    return el as HTMLElement;
+  });
+  expect(row).toHaveTextContent("Метеостанция");
+  expect(row).toHaveTextContent(main.team.unfinished);
+  await user.click(within(row).getByRole("button", { name: main.team.finish }));
+  await waitFor(() => expect(finished).toBe("meteo"));
+});

@@ -149,3 +149,7 @@
     text-align: right;
   }
 }
+
+.teamunfinished__icon {
+  color: var(--warning);
+}

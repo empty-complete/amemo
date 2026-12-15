@@ -198,6 +198,20 @@ async def remote_connect(request: Request) -> JSONResponse:
     return JSONResponse(made, status_code=201)
 
 
+async def remote_finish(request: Request) -> JSONResponse:
+    """Завершить незавершённое подключение и начать первый обмен в фоне."""
+    import threading
+
+    from .. import sync
+    from .http_v1 import _body
+    body = await _body(request)
+    done = await _call(request, lambda conn: api.remote_finish(conn, body.get("name"), agent=request.state.agent))
+    sync.BUSY.add(done["name"])
+    threading.Thread(target=_first_exchange, args=(request.app, done["name"]), daemon=True,
+                     name=f"amemo-first-exchange-{done['name']}").start()
+    return JSONResponse(done)
+
+
 async def remote_disconnect(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.remote_disconnect(
         conn, request.path_params["id"], agent=request.state.agent)))
@@ -240,6 +254,7 @@ TEAM = f"{API}/crystals/{{id}}/team"
 ROUTES = [
     Route(f"{API}/remotes/preview", remote_preview, methods=["POST"]),
     Route(f"{API}/remotes", remote_connect, methods=["POST"]),
+    Route(f"{API}/remotes/finish", remote_finish, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/remote", remote_disconnect, methods=["DELETE"]),
     Route(f"{API}/crystals/{{id}}/sync/plan", crystal_sync_plan, methods=["GET"]),
     Route(f"{API}/crystals/{{id}}/sync/records", crystal_sync_records, methods=["GET"]),

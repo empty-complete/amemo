@@ -155,7 +155,9 @@
       "update_required": "The server runs a newer amemo. Update amemo, then try again.",
       "server_old": "The server runs an old amemo. Ask the administrator to update the server.",
       "crystal_exists": "A crystal with this name exists. Type another name.",
-      "identity_taken": "The server knows you already. For a second device, ask for a device invitation."
+      "identity_taken": "The server knows you already. For a second device, ask for a device invitation.",
+      "connect_unfinished": "The server accepted the invitation, but the crystal is not set up here. The connection stays in the list: finish it.",
+      "connect_failed": "The server accepted the invitation, but this device did not record the connection. Nothing is kept here. The invitation code is used: ask for a new one."
     }
   }
 }
