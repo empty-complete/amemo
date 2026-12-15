@@ -26,13 +26,16 @@ import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
 import { RecordEditor } from "../write/RecordEditor";
+import { namesThing } from "../write/SameNameHint";
 import { usePending } from "../write/submitQueue";
 import { AgentView } from "./AgentView";
 import { Body, type WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
 import { type DerivedDialog, DerivedWidget } from "./Derived";
+import { DistinctMarks } from "./DistinctMarks";
 import { recordToDocument } from "./doc";
 import { KindWidget } from "./Kind";
+import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
@@ -42,6 +45,7 @@ import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWi
 import "./record.css";
 
 const SourceView = lazy(() => import("./SourceView"));
+const MergeDialog = lazy(() => import("./MergeDialog"));
 
 type View = components["schemas"]["RecordView"];
 export type RecordMode = "human" | "source" | "agent";
@@ -154,6 +158,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [toCrystal, setToCrystal] = useState(false);
   const { crystals } = useCrystal();
   const canCrystal = person && crystals.length > 1 && !!view.crystal;
+  // «Объединить с…»: человек, действующая запись вида, который называет вещь (дубликаты)
+  const [merging, setMerging] = useState(false);
+  const kindEntry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
+    (e) => e.code === String((view.payload as { kind?: string }).kind ?? ""),
+  );
+  const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
+  const canMerge = person && live && namesThing(kindEntry);
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);
   const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
@@ -264,6 +275,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "crystal") setToCrystal(true);
                     if (key === "publish") setPublishing(true);
                     if (key === "split" || key === "group") setDerived(key);
+                    if (key === "merge") setMerging(true);
                   }}
                 >
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
@@ -288,6 +300,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   {canCrystal && (
                     <Dropdown.Item id="crystal" textValue={t("crystals.move_menu")}>
                       <Label>{t("crystals.move_menu")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canMerge && (
+                    <Dropdown.Item id="merge" textValue={t("merge.menu")}>
+                      <Label>{t("merge.menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {owner && (
@@ -385,6 +402,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           </>
         ) : (
           <>
+            <MergedBar merge={view.merge} person={person} recordRef={view.ref} />
+            <DistinctMarks marks={view.distinct} person={person} />
             <h1 id="rec-title" className="title">
               {label}
             </h1>
@@ -438,6 +457,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           open={moving}
           onClose={() => setMoving(false)}
         />
+        {merging && (
+          <Suspense fallback={null}>
+            <MergeDialog
+              current={{ ref: view.ref, label: label || view.ref }}
+              kind={kind}
+              onClose={() => setMerging(false)}
+              onMerged={(done) => {
+                if (done.survivor !== view.ref) navigate(recordPath(done.survivor));
+              }}
+            />
+          </Suspense>
+        )}
         <Suspense fallback={null}>
           {publishing && (
             <PublishDialog

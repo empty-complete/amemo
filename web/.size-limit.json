@@ -32,9 +32,24 @@
       "!python/amemo_web/dist/assets/WaveLive-*.js",
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js",
-      "!python/amemo_web/dist/assets/AgentChat-*.js"
+      "!python/amemo_web/dist/assets/AgentChat-*.js",
+      "!python/amemo_web/dist/assets/MergeDialog-*.js",
+      "!python/amemo_web/dist/assets/DuplicatePair-*.js",
+      "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
+      "!python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "506 kB",
+    "limit": "519 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: дубликаты (окно объединения, пара и группа явных пар в очереди)",
+    "path": [
+      "python/amemo_web/dist/assets/MergeDialog-*.js",
+      "python/amemo_web/dist/assets/DuplicatePair-*.js",
+      "python/amemo_web/dist/assets/DuplicateDecide-*.js",
+      "python/amemo_web/dist/assets/ClearPairs-*.js"
+    ],
+    "limit": "12 kB",
     "gzip": true
   },
   {
@@ -166,7 +181,7 @@
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "50 kB",
+    "limit": "52 kB",
     "gzip": true
   }
 ]

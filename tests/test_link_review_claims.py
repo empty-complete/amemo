@@ -74,7 +74,7 @@ def test_claim_text_never_carries_private_parts(kb):
     a = note(kb, "secret", "Ключ лежит у входа <private>под ковриком 1234</private> в мастерской")
     q = note(kb, "ask", "Где ключ от мастерской?", kind="question")
     link_review.propose(kb, principal=linker(), rel="answers", src=end(kb, a, "Ключ лежит у входа"),
-                        dst=end(kb, q, "Где ключ"), reason="r", rules_version="linking/1")
+                        dst=end(kb, q, "Где ключ"), reason="the note answers the question", rules_version="linking/1")
     item = claims.claim(kb, principal=reviewer())[0]
     assert "1234" not in item["src"]["text"] and "private" not in item["src"]["text"]
 
@@ -131,13 +131,13 @@ def test_stale_inactive_or_vetoed_pairs_are_not_claimed(kb, pair, pid):
     assert claims.claim(kb, principal=reviewer()) == []
     other = note(kb, "other", "Закладка из двух слов помогла.")
     link_review.propose(kb, principal=linker(), rel="refines", src=end(kb, other, "Закладка"),
-                        dst=end(kb, q, "в книге"), reason="narrower", rules_version="linking/1")
+                        dst=end(kb, q, "в книге"), reason="it narrows the question", rules_version="linking/1")
     kb.execute("INSERT INTO link_veto (id, rel, a_atom, b_atom, owner, reason) VALUES (%s, 'refines', %s, %s, %s, 'no')",
                (link_review.uuid7(), uuid.UUID(other[4:]), uuid.UUID(q[4:]), OWNER))
     assert claims.claim(kb, principal=reviewer()) == []
     third = note(kb, "third", "Два слова на закладке.")
     link_review.propose(kb, principal=linker(), rel="example_of", src=end(kb, third, "закладке"),
-                        dst=end(kb, q, "в книге"), reason="instance", rules_version="linking/1")
+                        dst=end(kb, q, "в книге"), reason="a concrete instance of it", rules_version="linking/1")
     kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (uuid.UUID(third[4:]),))
     assert claims.claim(kb, principal=reviewer()) == []
 

@@ -1,0 +1,88 @@
+/* Объединение записей: окно «Объединить с…» и полоса на странице записи (спецификация дубликатов). */
+.merge__pick,
+.merge__field,
+.merge__keep {
+  display: grid;
+  gap: var(--s-2xs);
+}
+.merge__lbl {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.merge__found {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.merge__hit,
+.merge__opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--s-2xs) var(--s-xs);
+  border: 1px solid transparent;
+  border-radius: var(--field-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.merge__hit:hover,
+.merge__opt[data-hovered],
+.merge__opt[data-selected] {
+  border-color: var(--border);
+  background: var(--surface-secondary);
+}
+.merge__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.merge textarea.fld {
+  resize: vertical;
+  font: inherit;
+}
+
+.mergebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-sm);
+  padding: var(--s-xs) var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--field-radius);
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+}
+.mergebar > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.merge__hit .merge__name {
+  flex: 1;
+}
+.merge__when {
+  flex: none;
+  font-size: var(--t-label);
+}
+.merge__hit .merge__name {
+  flex: 1;
+}
+.merge__when {
+  flex: none;
+  font-size: var(--t-label);
+}
+.merge__conflicts {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

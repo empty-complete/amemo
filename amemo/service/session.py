@@ -403,6 +403,10 @@ class Guard:
         refusal = access.decide(rule, principal, model=model is not None, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
+        if refusal is None and rule.scope == "own_merge":
+            refusal = await anyio.to_thread.run_sync(_own_merge, app, principal, params.get("id"))
+        if refusal is None and rule.scope == "own_merge_record":
+            refusal = await anyio.to_thread.run_sync(_own_merge_record, app, principal, params.get("ref"))
         if refusal is not None:
             return problems.response(refusal.status, refusal.code, refusal.detail)
         state.update(agent=model or principal.agent, can_write=access.ROLE[principal.role] >= access.MEMBER,
@@ -471,6 +475,16 @@ def _cloud_principal(app, secret: str, cloud):
 def _model_owner(app, principal, model: str):
     with app.state.pool.connection() as conn:
         return access.model_owner(conn, principal, model)
+
+
+def _own_merge_record(app, principal, ref):
+    with app.state.pool.connection() as conn:
+        return access.own_merge_record(conn, principal, ref)
+
+
+def _own_merge(app, principal, merge_id):
+    with app.state.pool.connection() as conn:
+        return access.own_merge(conn, principal, merge_id)
 
 
 def _own_changeset(app, principal, changeset_id):

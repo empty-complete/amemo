@@ -224,6 +224,16 @@ test("«Каталист записывает свои заметки» вклю
   await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { keeper_writes: false } }));
 });
 
+test("«Каталист объединяет явные дубликаты» выключено по умолчанию и включается переключателем", async () => {
+  const user = userEvent.setup();
+  const { calls } = serve();
+  await renderWithApp(<KeeperSettings />);
+  const merges = await screen.findByRole("switch", { name: "Каталист объединяет явные дубликаты" });
+  expect(merges).not.toBeChecked();
+  await user.click(merges);
+  await waitFor(() => expect(calls).toContainEqual({ path: "/maintenance", body: { auto_merge: true } }));
+});
+
 test("проверка другой моделью выключена по умолчанию; включение открывает выбор второй модели", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
@@ -339,4 +349,30 @@ test("строка Claude говорит, что ключ из настроек 
   expect(
     within(claude).getByText("Ключ из настроек Claude Code не используется. Войдите в Claude Code."),
   ).toBeInTheDocument();
+});
+
+test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
+  const user = userEvent.setup();
+  const { calls } = serve();
+  const moved: string[] = [];
+  server.use(
+    http.post("/api/v1/maintenance/notes/:ref/move", ({ params }) => {
+      moved.push(String(params.ref));
+      return HttpResponse.json({ ref: params.ref, status: "deprecated" });
+    }),
+  );
+  await renderWithApp(<KeeperSettings />);
+  const verifies = await screen.findByRole("switch", { name: "Каталист проверяет записи" });
+  expect(verifies).not.toBeChecked();
+  await user.click(verifies);
+  await waitFor(() =>
+    expect(calls).toContainEqual({ path: "/maintenance", body: { catalyst_verifies: true } }),
+  );
+  expect(await screen.findByText("Заметки не по правилам: 1")).toBeInTheDocument();
+  expect(screen.getByText("имя инструмента · \\n в тексте")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
+  await waitFor(() => expect(moved).toEqual(["atm:0193a000-0000-7000-8000-0000000000bb"]));
+  await user.click(screen.getByText("Служебная память: 1"));
+  expect(screen.getByText("Цитату давать текстом, без смещений.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Удалить урок" })).toBeInTheDocument();
 });

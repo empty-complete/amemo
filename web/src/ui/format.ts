@@ -127,10 +127,15 @@ export function formatTime(at: string, lang = "ru") {
 
 type Person = { uid: string; name?: string | null } | null | undefined;
 
+/** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
+export const KEEPER_AGENT = "model:keeper";
+
 /** «person:anna» → «anna», «model:extractor» → «extractor (модель)». person — человек ревизии или события (поле
  * person ответа): у человека — его имя для показа, у модели — для кого она писала: «extractor · для Анна». */
 export function agentName(agent: string | null | undefined, lang = "ru", person?: Person) {
   if (!agent) return "";
+  // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
+  if (agent === KEEPER_AGENT) return lang.startsWith("en") ? "Catalyst" : "Каталист";
   const [kind, name] = agent.split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {

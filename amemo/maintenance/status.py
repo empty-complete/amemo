@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
-from . import runner, runs, schedule
+from . import runner, runs, schedule, verify
 
 RUN_LABELS = {
     ("linker", "done"): "Linker run finished.",
@@ -22,6 +22,10 @@ RUN_LABELS = {
     ("reviewer", "failed"): "Reviewer run failed.",
     ("reviewer", "skipped"): "Reviewer run skipped.",
     ("reviewer", "running"): "Reviewer run in progress.",
+    ("verifier", "done"): "Review queue run finished.",
+    ("verifier", "failed"): "Review queue run failed.",
+    ("verifier", "skipped"): "Review queue run skipped.",
+    ("verifier", "running"): "Review queue run in progress.",
 }
 SYNTHETIC = ("off", "idle", "running", "paused", "waiting", "failed")
 
@@ -36,7 +40,8 @@ def _run_view(row: dict) -> dict:
             "model_source": row["model_source"], "evidence_sha256": row["evidence_sha256"],
             "flags": list(row["flags"] or []), "state": row["state"], "reason": row["reason"],
             "label": RUN_LABELS.get((row["role"], row["state"]), row["state"]),
-            "started_at": _iso(row["started_at"]), "finished_at": _iso(row["finished_at"])}
+            "started_at": _iso(row["started_at"]), "finished_at": _iso(row["finished_at"]),
+            "seen": row.get("scan_seen") or 0}
 
 
 def _pending(conn) -> dict:
@@ -84,6 +89,9 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
     return {
         "enabled": st["enabled"], "paused": st["paused"], "allow_clarity": st["allow_clarity"],
         "keeper_writes": st.get("keeper_writes", True),
+        "auto_merge": st.get("auto_merge", False),
+        "catalyst_verifies": st.get("catalyst_verifies", False),
+        "verification": verify.progress(conn),
         "independent_review": st["independent_review"], "state": _state(st),
         "checkpoint": _iso(st["checkpoint"]), "last_success": _iso(st["last_success"]),
         "last_run": _last_run(st),
@@ -104,7 +112,8 @@ def _synthetic_run(role, state, model, source, reason=None, minute=0):
             "client": "claude-code" if role == "linker" or source == "observed" else "codex",
             "requested_model": model, "observed_model": model if source == "observed" else None,
             "model_source": source, "evidence_sha256": "0" * 64, "flags": [], "state": state, "reason": reason,
-            "label": RUN_LABELS[(role, state)], "started_at": t, "finished_at": None if state == "running" else t}
+            "label": RUN_LABELS[(role, state)], "started_at": t, "finished_at": None if state == "running" else t,
+            "seen": 0}
 
 
 def synthetic(kind: str) -> dict:
@@ -115,7 +124,9 @@ def synthetic(kind: str) -> dict:
                  "reviewer": {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
-    out = {"allow_clarity": False, "keeper_writes": True, "independent_review": kind == "waiting", "enabled": kind != "off",
+    out = {"allow_clarity": False, "keeper_writes": True, "auto_merge": False, "catalyst_verifies": False,
+           "verification": {"enabled": False, "budget": 100, "open_semantic": 586 if kind != "off" else 0,
+                            "open_other": 310 if kind != "off" else 0, "last_handled": 0, "last_runs": 0}, "independent_review": kind == "waiting", "enabled": kind != "off",
            "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",
            "checkpoint": None, "last_success": None, "last_run": None, "executors": executors, "pending": {},
            "schedule": {"installed": kind != "off", "name": schedule.NAME, "platform": "systemd", "error": None},

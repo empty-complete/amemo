@@ -116,6 +116,39 @@ function progress(): MaintenanceProgress {
 
 export const handlersLinking = [
   http.get("/api/v1/maintenance", () => HttpResponse.json(state)),
+  // служебная память Каталиста и заметки не по правилам: в образце — по одной
+  http.get("/api/v1/maintenance/lessons", () =>
+    HttpResponse.json({
+      items: [
+        {
+          id: "0193a000-0000-7000-8000-0000000000aa",
+          text: "Цитату давать текстом, без смещений.",
+          origin: "pass",
+          created_at: "2026-12-15T03:40:00+00:00",
+        },
+      ],
+    }),
+  ),
+  http.delete("/api/v1/maintenance/lessons/:id", ({ params }) => HttpResponse.json({ deleted: params.id })),
+  http.get("/api/v1/maintenance/notes", () =>
+    HttpResponse.json({
+      items: [
+        {
+          ref: "atm:0193a000-0000-7000-8000-0000000000bb",
+          label: "Ошибка вызова инструмента",
+          text: "amemo_link_propose отказал",
+          problems: ["tool_name", "escape"],
+          found_at: "2026-12-15T03:40:00+00:00",
+        },
+      ],
+    }),
+  ),
+  http.post("/api/v1/maintenance/notes/:ref/move", ({ params }) =>
+    HttpResponse.json({ ref: params.ref, status: "deprecated" }),
+  ),
+  http.post("/api/v1/maintenance/notes/:ref/keep", ({ params }) =>
+    HttpResponse.json({ ref: params.ref, decision: "kept" }),
+  ),
   http.put("/api/v1/maintenance", async ({ request }) => {
     const body = (await request.json()) as { enabled?: boolean; paused?: boolean; allow_clarity?: boolean };
     if (typeof body.enabled === "boolean") state.enabled = body.enabled;

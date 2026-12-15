@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { agentName } from "../../ui/format";
+import { agentName, KEEPER_AGENT } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
+import { AuthorMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { MemoryMap } from "../map/MemoryMap";
@@ -21,6 +22,9 @@ import { DivergenceView } from "../team/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
+
+// дубликаты грузятся при первом показе: в основном куске их нет (бюджет size-limit)
+const DuplicatePair = lazy(() => import("./DuplicatePair").then((m) => ({ default: m.DuplicatePair })));
 
 type View = components["schemas"]["ReviewItemView"];
 // details пункта в форме ядра (check._details): issues — коды замечаний, risk — коды риска, candidates —
@@ -144,7 +148,16 @@ function Versions({ v }: { v: View }) {
 }
 
 /** Пункт проверки (разд. 5.7): что спрошено, утверждение с источником, замечания, сравнение, версии, вердикт модели. */
-export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void }) {
+export function ReviewItemPane({
+  id,
+  onBack,
+  advice,
+}: {
+  id: string;
+  onBack?: () => void;
+  /** Совет Каталиста — сразу под вопросом пункта, до самой записи. */
+  advice?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const word = useCodeText();
   const v = useQuery(q.reviewItem(id));
@@ -160,6 +173,13 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
       />
     );
   const { item, record } = v.data;
+  const done = v.data.verification;
+  const place = (done?.place ?? null) as {
+    source?: number;
+    quote?: string;
+    same_client?: string;
+    unverified?: string;
+  } | null;
   const d = (item.details ?? {}) as {
     issues?: Issue[];
     risk?: string[];
@@ -188,6 +208,7 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
         <Icon name={REASON_ICON[item.reason]} />
         {t(`review.q.${item.reason}`)}
       </p>
+      {advice}
       <div className="ritem__head">
         <h1 id="ritem-title" className="title">
           <Link {...recordPath(record.ref)}>{pickText(p.label, i18n.language) || item.label}</Link>
@@ -201,6 +222,39 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
         })}
       </p>
 
+      {item.reason === "semantic_doubt" && item.created_by === KEEPER_AGENT && d.note && (
+        <section className="widget recpanel" aria-label={t("review.catalyst_question")}>
+          <h2>
+            <Icon name="crystal" />
+            {t("review.catalyst_question")}
+          </h2>
+          <p>{d.note}</p>
+        </section>
+      )}
+      {done && (
+        <section className="widget" aria-label={t("review.decided")}>
+          <h2>{t("review.decided")}</h2>
+          <p>
+            <AuthorMark agent={done.agent} lang={i18n.language} />
+            <strong>{agentName(done.agent, i18n.language)}</strong>
+            {done.model && <span className="muted"> · {done.model}</span>}
+            <span className="muted">
+              {" "}
+              · {t(`review.verdict_v.${done.outcome}`, { defaultValue: done.outcome })}
+            </span>
+          </p>
+          {place?.quote && (
+            <p className="muted">
+              {t("review.checked_at", { n: (place.source ?? 0) + 1 })}: «{place.quote}»
+            </p>
+          )}
+          {place?.same_client && (
+            <p className="muted">{t("review.same_client", { client: place.same_client })}</p>
+          )}
+          {place?.unverified && <p className="muted">{t(`review.unverified.${place.unverified}`)}</p>}
+          {done.note && <p>{done.note}</p>}
+        </section>
+      )}
       {item.reason === "semantic_doubt" && d.verdict && (
         <section className="widget verdict" aria-label={t("review.verdict")}>
           <h2>{t("review.verdict")}</h2>
@@ -249,6 +303,15 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
             ))}
           </ul>
         </section>
+      )}
+      {item.reason === "duplicate" && v.data.pair && (
+        <Suspense fallback={null}>
+          <DuplicatePair
+            pair={v.data.pair}
+            record={record}
+            claim={(item.details as { claim?: { id: string; agent: string; reason: string } } | null)?.claim}
+          />
+        </Suspense>
       )}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
       {item.reason === "divergence" && (

@@ -154,7 +154,7 @@ def test_quote_must_sit_at_the_stated_place_of_that_revision(kb, pair):
     src["start"] += 1
     with pytest.raises(link_review.Invalid) as e:
         link_review.propose(kb, principal=linker(), rel="answers", src=src, dst=end(kb, q, "в книге"),
-                            reason="r", rules_version="linking/1")
+                            reason="the note answers the question", rules_version="linking/1")
     assert e.value.code == "quote_mismatch"
 
 
@@ -166,7 +166,7 @@ def test_quote_of_private_text_is_impossible(kb):
         link_review.propose(kb, principal=linker(), rel="answers",
                             src={"ref": a, "revision": 1, "quote": "1234", "start": text.index("1234"),
                                  "end": text.index("1234") + 4},
-                            dst=end(kb, q, "ключ"), reason="r", rules_version="linking/1")
+                            dst=end(kb, q, "ключ"), reason="the note answers the question", rules_version="linking/1")
     assert e.value.code == "quote_mismatch"
 
 
@@ -183,7 +183,7 @@ def test_proposal_on_an_old_revision_is_stale(kb, pair):
     edit(kb, a, ANSWER + " Работает.")
     with pytest.raises(link_review.Conflict) as e:
         link_review.propose(kb, principal=linker(), rel="answers", src=old, dst=end(kb, q, "в книге"),
-                            reason="r", rules_version="linking/1")
+                            reason="the note answers the question", rules_version="linking/1")
     assert e.value.code == "stale_revision"
 
 
@@ -199,7 +199,7 @@ def test_reviewer_cannot_propose_and_labels_are_not_principals(kb, pair):
 
 
 def test_reason_is_privacy_stripped_with_a_warning(kb, pair):
-    out = propose(kb, pair, reason="closes it <private>my PIN 1234</private>")
+    out = propose(kb, pair, reason="it closes the question <private>my PIN 1234</private>")
     assert [w["code"] for w in out["warnings"]] == ["private_removed"]
     stored = kb.execute("SELECT reason FROM link_proposal WHERE id = %s", (out["proposal_id"],)).fetchone()[0]
     assert "1234" not in stored
@@ -359,7 +359,7 @@ def test_reject_and_defer_are_applied_after_sealing(kb, pair):
     lnk, rev = running("linker"), running()
     rejected = propose(kb, pair, lnk)["proposal_id"]
     deferred = link_review.propose(kb, principal=lnk, rel="see_also", src=end(kb, a, "закладке"),
-                                   dst=end(kb, q, "в книге"), reason="same habit", rules_version="linking/1")["proposal_id"]
+                                   dst=end(kb, q, "в книге"), reason="the same reading habit", rules_version="linking/1")["proposal_id"]
     staged_accept(kb, rejected, rev, verdict="reject", reason="intent only")
     staged_accept(kb, deferred, rev, verdict="defer", reason="needs the third note")
     out = seal_both(kb, lnk, rev)
@@ -559,7 +559,7 @@ def test_owner_withdrawal_retires_the_link_and_blocks_republishing(kb, pair, pub
     assert e.value.code == "vetoed"
     with pytest.raises(link_review.Conflict):                       # nor does an association with the same basis
         link_review.propose(kb, principal=linker(), rel="see_also", src=end(kb, a, "закладке"),
-                            dst=end(kb, q, "в книге"), reason="r", rules_version="linking/1")
+                            dst=end(kb, q, "в книге"), reason="the note answers the question", rules_version="linking/1")
     assert link_review.withdraw(kb, owner=OWNER, rel="answers", src=a, dst=q, reason="again")["veto_id"] == out["veto_id"]
     assert link_review.restore(kb, owner=OWNER, rel="answers", src=a, dst=q) is True
     assert propose(kb, pair)["state"] == "pending"

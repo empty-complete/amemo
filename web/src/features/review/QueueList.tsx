@@ -6,15 +6,18 @@ import { q } from "../../api/queries";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, useText } from "../../ui/lang";
+import { AuthorMark } from "../../ui/ProviderMark";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { Grouping, Item, Row } from "./groups";
+import { RecChip } from "./Recommendation";
 import { REASON_ICON } from "./reasons";
 
 const ROW = 84;
 const HEAD = 36;
+const REASON_HEAD = 64; // у группы по причине — ещё одна фраза, что это
 const VIRTUAL_FROM = 60;
 const REF = /^(atm|ent):/;
-const size = (r: Row | undefined) => (r?.kind === "head" ? HEAD : ROW);
+const size = (r: Row | undefined) => (r?.kind === "head" ? (r.reason ? REASON_HEAD : HEAD) : ROW);
 
 /** О чём сомнение — первый кандидат пункта («Похожая запись: …»); подпись — из кеша, только у видимых строк. */
 function Doubt({ it }: { it: Item }) {
@@ -85,6 +88,18 @@ export function QueueList({
             transform: `translateY(${start}px)`,
             height: size(r),
           };
+          if (r.kind === "head" && r.reason) {
+            return (
+              <div key={`h-${r.key}`} role="presentation" className="qhead qhead--reason" style={place}>
+                <span className="qhead__line">
+                  <Icon name={REASON_ICON[r.reason as keyof typeof REASON_ICON] ?? "info"} size={14} />
+                  <span className="qhead__name">{r.name}</span>
+                  <span className="count">{r.count}</span>
+                </span>
+                <span className="qhead__why">{t(`review.why.${r.reason}`)}</span>
+              </div>
+            );
+          }
           if (r.kind === "head")
             return (
               <div key={`h-${r.key}`} role="presentation" className="qhead" style={place}>
@@ -119,8 +134,12 @@ export function QueueList({
                 {grouping === "time" && it.source?.object_name ? (
                   <span className="qrow__doc">{it.source.object_name}</span>
                 ) : (
-                  <span>{agentName(it.author ?? it.created_by, i18n.language)}</span>
+                  <span>
+                    <AuthorMark agent={it.author ?? it.created_by} lang={i18n.language} />
+                    {agentName(it.author ?? it.created_by, i18n.language)}
+                  </span>
                 )}
+                <RecChip rec={it.recommendation} />
                 <RelativeTime at={it.created_at} />
               </span>
             </div>

@@ -28,6 +28,7 @@ import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal } from "./proposal";
+import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
 import { useSubmit } from "./useSubmit";
@@ -427,6 +428,7 @@ export function RecordEditor(p: RecordEditorProps) {
           {issues.label}
         </p>
       )}
+      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} />}
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker

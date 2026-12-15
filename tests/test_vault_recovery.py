@@ -63,7 +63,7 @@ def seed(dsn, tmp_path, docs) -> dict:
         link_review.withdraw(conn, owner=OWNER, rel="see_also", src=a, dst=c, reason="не про это")
         # a pending proposal that a reviewer has claimed (a live lease)
         pending = link_review.propose(conn, principal=linker(), rel="refines", src=end(conn, c, "два слова"),
-                                      dst=end(conn, q, "в книге"), reason="same bookmark",
+                                      dst=end(conn, q, "в книге"), reason="the same bookmark habit",
                                       rules_version="linking/1")["proposal_id"]
         assert [i["proposal_id"] for i in claims.claim(conn, principal=running(), limit=5)] == [pending]
         # authorship: a model wrote it, the owner edited it — the model stays the author

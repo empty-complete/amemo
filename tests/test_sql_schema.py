@@ -54,6 +54,7 @@ NOT_ENUM = {
     ("maintenance_run", "state"),
     ("maintenance_state", "last_result"),
     ("run_credential", "role"),
+    ("record_merge", "rule"),  # признак объединения дубликатов (amemo/merges.py: RULES)
     # Доступ из облачных чатов (0044): вид клиента OAuth, объём и причина отзыва доступа, решение, вид токена.
     ("oauth_client", "kind"),
     ("oauth_grant", "scope"),
@@ -88,6 +89,13 @@ NOT_ENUM = {
     ("invitation", "role"),
     ("access_log", "action"),
     ("remote", "role"),
+    # Каталист разбирает очередь (0043): вид и итог его вердикта, состояние, откуда урок, решение по заметке.
+    ("catalyst_verdict", "kind"),
+    ("catalyst_verdict", "outcome"),
+    ("catalyst_verdict", "recommend"),
+    ("catalyst_verdict", "state"),
+    ("catalyst_memory", "origin"),
+    ("catalyst_note_flag", "decision"),
 }
 
 # поля записей схемы, которых нет в теле ревизии, → где они хранятся

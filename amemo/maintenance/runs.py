@@ -26,7 +26,7 @@ CREDENTIAL_TTL = timedelta(hours=1)
 CREDENTIAL_MAX = timedelta(hours=6)          # the CHECK in 0015
 LOCK_KEY = "amemo.maintain"
 PREFIX = "amr_"
-ROLES = ("linker", "reviewer")
+ROLES = ("linker", "reviewer", "verifier")   # verifier — стадия проверки очереди (maintenance.verify)
 FINAL = ("done", "failed", "skipped")
 RESULTS = ("done", "failed", "skipped", "refused", "paused", "lease_held")
 RUN_COLUMNS = ("id, role, client, requested_model, observed_model, model_source, evidence_sha256, interval_start, "
@@ -116,12 +116,21 @@ def state(conn) -> dict:
 
 
 def set_flags(conn, **values) -> dict:
-    allowed = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"}
+    allowed = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
+               "catalyst_verifies"}
     bad = set(values) - allowed
     if bad:
         raise ValueError(f"unknown maintenance switch: {', '.join(sorted(bad))}")
     for key, value in values.items():
         conn.execute(f"UPDATE maintenance_state SET {key} = %s WHERE id = 1", (bool(value),))
+    return state(conn)
+
+
+def set_verify_budget(conn, budget: int) -> dict:
+    """Сколько пунктов очереди Каталист разбирает за обход (1–500)."""
+    if isinstance(budget, bool) or not isinstance(budget, int) or not 1 <= budget <= 500:
+        raise ValueError("verify_budget: an integer from 1 to 500")
+    conn.execute("UPDATE maintenance_state SET verify_budget = %s WHERE id = 1", (budget,))
     return state(conn)
 
 
@@ -131,8 +140,8 @@ def set_schedule_error(conn, error: str | None) -> None:
 
 def set_executor(conn, role: str, value: str | None, effort: str | None = None) -> dict:
     """Store `client:exact-model` and its effort level for a role (None — back to the default; effort None — the
-    client's default). Validation is the caller's job."""
-    if role not in ROLES:
+    client's default). Validation is the caller's job. Проверка (verifier) идёт на агенте связывателя: своего нет."""
+    if role not in ("linker", "reviewer"):
         raise ValueError(f"unknown run role: {role}")
     conn.execute(f"UPDATE maintenance_state SET {role} = %s, {role}_effort = %s WHERE id = 1",
                  (value, effort if value else None))

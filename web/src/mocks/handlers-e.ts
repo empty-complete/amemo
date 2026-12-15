@@ -29,6 +29,22 @@ function withContext(i: (typeof db.reviewItems)[number]) {
   };
 }
 
+type Rec = { recommend: "accept" | "reject"; sure: boolean; reason: string };
+const recOf = (i: object) => (i as { recommendation?: Rec | null }).recommendation ?? null;
+const NOT_BATCH = [
+  "semantic",
+  "high_risk",
+  "edit",
+  "imported",
+  "divergence",
+  "audit",
+  "calibration",
+  "duplicate",
+];
+const sureOne = (i: { reason: string }) => !NOT_BATCH.includes(i.reason) && !!recOf(i)?.sure;
+const batches: Record<string, string[]> = {};
+const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у совета один id
+
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
 export const handlersE = [
   http.get("/api/v1/review/items", ({ request }) => {
@@ -81,7 +97,63 @@ export const handlersE = [
       facets: {
         docs: facets(filterItems(rows.filter(visible), { about }), names).docs,
         about: facets(filterItems(rows.filter(visible), { object: doc }), names).about,
+        reasons: [...new Set(filtered.map((i) => i.reason))].map((key) => ({
+          key,
+          count: filtered.filter((i) => i.reason === key).length,
+          batch: filtered.filter((i) => i.reason === key && sureOne(i)).length,
+        })),
       },
+    });
+  }),
+  // групповое принятие советов Каталиста (amemo/review_batch.py): список, применение, отмена
+  http.get("/api/v1/review/batch", ({ request }) => {
+    const reason = new URL(request.url).searchParams.get("reason");
+    const items = open()
+      .filter((i) => (!reason || i.reason === reason) && sureOne(i))
+      .map((i) => {
+        const rec = recOf(i);
+        return {
+          item: i.id,
+          ref: i.ref,
+          reason: i.reason,
+          recommend: rec?.recommend,
+          why: rec?.reason,
+          label: i.label,
+          recommendation: REC_ID,
+        };
+      });
+    return HttpResponse.json({ items, count: items.length });
+  }),
+  http.post("/api/v1/review/batch", async ({ request }) => {
+    const { items: shown } = (await request.json()) as { items: { item: string; recommendation: string }[] };
+    const items = shown.map((s) => s.item);
+    const batch = crypto.randomUUID();
+    const applied = [];
+    for (const id of items) {
+      const it = db.reviewItems.find((i) => i.id === id);
+      if (!it || !sureOne(it)) continue;
+      it.state = "done";
+      batches[batch] = [...(batches[batch] ?? []), id];
+      applied.push({
+        item: id,
+        ref: it.ref,
+        status: recOf(it)?.recommend === "accept" ? "verified" : "rejected",
+      });
+    }
+    return HttpResponse.json({ batch, applied, skipped: [] });
+  }),
+  http.post("/api/v1/review/batch/:id/undo", ({ params }) => {
+    const ids = batches[String(params.id)];
+    if (!ids) return problem(404, "Нет такого решения");
+    delete batches[String(params.id)];
+    for (const id of ids) {
+      const it = db.reviewItems.find((i) => i.id === id);
+      if (it) it.state = "queued";
+    }
+    return HttpResponse.json({
+      batch: params.id,
+      undone: ids.map((id) => ({ item: id, ref: "", reopened: [id] })),
+      skipped: [],
     });
   }),
   http.get("/api/v1/review/items/:id", ({ params }) => {
@@ -135,6 +207,8 @@ export const handlersE = [
     db.save();
     return HttpResponse.json({ verification_id: crypto.randomUUID(), status, queued: [] });
   }),
+  // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
+  http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
   http.get("/api/v1/review/stats", ({ request }) => {
     const days = Number(new URL(request.url).searchParams.get("days") ?? 7);
     const byReason: Record<string, { queued: number; claimed: number }> = {};
