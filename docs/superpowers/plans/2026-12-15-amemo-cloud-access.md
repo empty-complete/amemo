@@ -1,0 +1,269 @@
+# amemo · Cloud chat access: OAuth for the MCP service (plan)
+
+Spec: `docs/superpowers/specs/2026-12-15-amemo-connections-and-cloud-access-design.md`, part 3 and items 4–5 of the
+evening change of 15 December. Parts 1–2 (the «Подключения» screen, installers) are on `feat/connections`. This
+branch adds the OAuth sign-in, the cloud listener, the manual public address with its check, and a minimal
+settings section. The one-button tunnel waits for the owner's choice (section 6). The team-server relay is a later,
+separate PR (section 7).
+
+## 1. Research (read on 2026-12-15)
+
+### 1.1 MCP authorization, version 2026-07-28 (current)
+
+The versioning page names `2026-07-28` as current: <https://modelcontextprotocol.io/specification/versioning>.
+Pages: [authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization),
+[server discovery](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery),
+[client registration](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration),
+[security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations),
+[security best practices](https://modelcontextprotocol.io/specification/latest/basic/security_best_practices).
+
+- MCP servers MUST implement Protected Resource Metadata (RFC 9728). Discovery: `resource_metadata` in
+  `WWW-Authenticate` on 401, or the well-known URI. Clients try `/.well-known/oauth-protected-resource/mcp` first,
+  then `/.well-known/oauth-protected-resource`. `authorization_servers` MUST name at least one server.
+- 401 header: `Bearer resource_metadata="…", scope="…"`; invalid or expired tokens MUST get 401. Insufficient scope:
+  SHOULD be 403 with `error="insufficient_scope"`.
+- Authorization servers MUST publish RFC 8414 or OpenID discovery. Issuer without a path: clients try
+  `/.well-known/oauth-authorization-server`, then `/.well-known/openid-configuration`. The `issuer` MUST equal the
+  issuer used to build the URL. Without `code_challenge_methods_supported` clients MUST refuse.
+- Client registration order for clients: pre-registered, then Client ID Metadata Documents (CIMD) if
+  `client_id_metadata_document_supported`, then Dynamic Client Registration (DCR) if `registration_endpoint`. CIMD:
+  servers SHOULD support; the fetched `client_id` MUST equal the URL; redirect URIs MUST be validated; SSRF must be
+  considered. DCR is deprecated in 2026-07-28 (MAY).
+- PKCE: clients MUST use S256. The RFC 8707 `resource` parameter MUST be sent in authorize and token requests. The
+  MCP server MUST reject tokens not issued for it (audience) and MUST NOT pass tokens through.
+- All authorization endpoints MUST be HTTPS; redirect URIs MUST be `localhost` or HTTPS; exact redirect match is
+  MUST. Authorization servers SHOULD send `iss` (RFC 9207) and then MUST advertise
+  `authorization_response_iss_parameter_supported`. Public clients: refresh tokens MUST rotate. Access tokens
+  SHOULD be short-lived (no number given).
+- Consent page MUST name the client, show scopes and the redirect URI host, use CSRF protection and forbid framing.
+
+### 1.2 Claude custom connectors
+
+Pages: <https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp>,
+<https://claude.com/docs/connectors/building/authentication>, <https://claude.com/docs/connectors/building>,
+<https://claude.com/docs/connectors/building/troubleshooting.md>. The older article 11503834 now answers 404.
+
+- Auth: OAuth, a static header, or none. OAuth per MCP 2025-03-26, 2025-06-18 and 2025-11-25.
+- Registration: the dialog offers «Claude's OAuth client (CIMD)», «Automatic registration (DCR)» or «Your own OAuth
+  client». Claude uses CIMD only when the server advertises `client_id_metadata_document_supported: true` and
+  `none` in `token_endpoint_auth_methods_supported`; otherwise DCR. The hosted CIMD URL for claude.ai is not
+  published.
+- Callback for claude.ai, Desktop, mobile and Cowork: `https://claude.ai/api/mcp/auth_callback`.
+- PKCE S256 always; `resource` = canonical server URL with path, no trailing slash. Scopes: from the 401 header,
+  else `scopes_supported`; adds `offline_access` when the server metadata lists it.
+- Refresh: on 401 and up to 5 minutes before expiry; dead refresh tokens must get `invalid_grant`.
+- Network: requests come from Anthropic's cloud; public HTTPS on port 443 only; IPv4 only. Timeouts: 10 s for
+  discovery, registration and token; 30 s for refresh. Free plan: one custom connector.
+
+### 1.3 ChatGPT custom MCP servers
+
+Pages: <https://developers.openai.com/apps-sdk/build/auth>, <https://developers.openai.com/apps-sdk/deploy/connect-chatgpt>,
+<https://developers.openai.com/api/docs/guides/developer-mode>,
+<https://help.openai.com/en/articles/12584461-developer-mode-apps-and-full-mcp-connectors-in-chatgpt-beta>.
+
+- Needs protected resource metadata (`resource`, `authorization_servers`), authorization server metadata at
+  `/.well-known/oauth-authorization-server` or `/.well-known/openid-configuration` with
+  `code_challenge_methods_supported` including `S256`. Sends `resource` in authorize and token requests.
+- Registration: CIMD preferred (client id `https://chatgpt.com/oauth/client.json` or
+  `https://chatgpt.com/oauth/{callback_id}/client.json`, auth `none` or `private_key_jwt`); DCR also used.
+- Redirect: `https://chatgpt.com/connector_platform_oauth_redirect` when the server meets RFC 9207 (sends `iss`),
+  else `https://chatgpt.com/connector/oauth/{callback_id}`.
+- Refresh tokens: request `offline_access`; the server must list it in `scopes_supported`.
+- Write actions need confirmation by default; tools with `readOnlyHint` are read actions.
+- Custom MCP servers: Business, Enterprise and Edu on the web (admins create). Plus and Pro are not named.
+
+### 1.4 What amemo does for both
+
+| Piece | Claude | ChatGPT | amemo |
+|---|---|---|---|
+| Protected resource metadata | yes | yes | both well-known paths and `resource_metadata` in 401 |
+| AS metadata | RFC 8414 | RFC 8414 or OIDC | RFC 8414 at the root issuer |
+| Registration | CIMD (needs `none`) or DCR | CIMD preferred, DCR | both; public clients only (`none`) |
+| Redirect | `https://claude.ai/api/mcp/auth_callback` | `https://chatgpt.com/connector_platform_oauth_redirect` | any registered HTTPS or loopback URI, exact match |
+| `iss` in response | — | required for the stable redirect | always sent, advertised |
+| Refresh | uses it | needs `offline_access` listed | always issued; `offline_access` listed |
+| PKCE | S256 | S256 | S256 only, required |
+
+## 2. Design
+
+### 2.1 Where a cloud request comes from
+
+A tunnel runs on the same computer, so its requests reach amemo from `127.0.0.1`. The peer address cannot tell a
+tunnel from a local program, and headers a proxy sets cannot be trusted. So amemo opens a second listener,
+**the cloud port** (`AMEMO_CLOUD_PORT`, default port + 1 = 8768, `off` disables it), bound to `127.0.0.1` only. The
+tunnel points at it. The guard decides by the local socket the connection arrived on (`scope["server"]`, set by
+uvicorn from `getsockname()`), never by a header:
+
+- a request on the cloud port is always a cloud request;
+- with cloud access on, a request on the main port that carries forwarding headers (`Forwarded`,
+  `X-Forwarded-*`, `CF-Connecting-IP`, `Tailscale-*`, …) or names the public host in `Host` is also treated as a
+  cloud request. Headers can only make a request stricter, never local.
+
+A cloud request never gets the person's cookie, never counts as the person, and reaches only the OAuth endpoints
+and `/mcp` with a bearer token. Everything else on the cloud port is 404.
+
+Cloud access is available only on a personal local service: loopback host, no `AMEMO_TOKENS`, no team mode. On a
+team server the setting cannot be turned on and every OAuth route is refused (owner's correction: the only entry
+point is the local amemo).
+
+### 2.2 The setting
+
+Table `cloud_access` (one row): `enabled` (default false), `public_url` (`https://host` only), `instance` (random
+id for the address check), the last check. While off, the OAuth routes answer 404 on every port and the cloud port
+answers 404 to everything. Turning it on, changing the address and every grant decision are person-only actions
+(`session.person_only`).
+
+### 2.3 OAuth server (amemo/oauth.py, amemo/service/http_cloud.py)
+
+Endpoints (on the cloud port, under the public address):
+
+- `GET /.well-known/oauth-protected-resource[/mcp]` — `resource = <public>/mcp`, `authorization_servers =
+  [<public>]`, `scopes_supported = [amemo.read, amemo.write]`.
+- `GET /.well-known/oauth-authorization-server` — issuer `<public>`, endpoints, `S256`, `none`,
+  `client_id_metadata_document_supported`, `authorization_response_iss_parameter_supported`, scopes with
+  `offline_access`.
+- `POST /oauth/register` — DCR (RFC 7591), public clients only; the answer says `token_endpoint_auth_method:
+  none`.
+- `GET /oauth/authorize` — checks the client and the exact redirect URI first; if either fails, an error page and
+  no redirect. Then PKCE S256, `response_type=code`, `resource`. Creates a waiting request and shows a page with a
+  short confirmation code. The page refreshes itself.
+- `GET /oauth/authorize/wait?request=…` — waiting: the same page; approved: one code, 303 to the redirect URI with
+  `code`, `state`, `iss`; denied: `error=access_denied`.
+- `POST /oauth/token` — `authorization_code` (code, verifier, redirect URI, client, resource) and `refresh_token`
+  (rotation; a reused refresh token or code revokes the whole grant).
+- `POST /oauth/revoke` — RFC 7009.
+
+Consent: the browser that opened the authorize page is not trusted (it is on the internet side). The person
+approves in the amemo app on the computer: «Настройки → Облачные чаты» lists the waiting request with the client
+name, the redirect host, where it came from, the scopes and the same short code. Approve (read, or read and write)
+or deny — person-only (`POST /api/v1/cloud-access/requests/{id}`).
+
+Grant scope is read or read-and-write over **all crystals** of this amemo. Limiting a grant to chosen crystals
+(spec 3.1: «какие кристаллы», default the main crystal) is **not done**: the read tools have no per-request crystal
+filter to enforce it, and a filter only on search would be a false promise. It needs a crystal-visibility layer in
+the api and stays open.
+
+Tokens: random 256-bit secrets with prefixes `amo_` (access), `amor_` (refresh), `amoc_` (code), `amow_`
+(waiting page); only sha256 in the database. Access token: 1 hour. Refresh token: 30 days, rotates on every use. Code: 5 minutes, single use.
+Waiting request: 10 minutes. Each token belongs to a grant; revoking the grant (button «Отозвать», reuse
+detection) ends every token at once, checked on every request.
+
+Agent: `model:cloud-<client name slug>` (for example `model:cloud-claude`). The prefix keeps a cloud client from
+writing as a local agent name. Records go through the same check and queue as any model's records.
+
+### 2.4 Scopes and the MCP tool layer
+
+`amemo.read` (default) and `amemo.write`. The decision is made in `mcp._Server.call_tool` before any tool runs
+(`access.cloud_tool_refusal`), and `can_write` is false for a read-only grant as a second line.
+
+| Tool | Cloud access |
+|---|---|
+| amemo_search, amemo_similar, amemo_timeline, amemo_get, amemo_card, amemo_browse, amemo_explore, amemo_explorer_view, amemo_graph_roles, amemo_graph_bridge, amemo_vocab, amemo_object_status, amemo_tasks, amemo_news | read (`amemo.read`) |
+| amemo_submit, amemo_helpful, amemo_move, amemo_mark_object, amemo_review_claim, amemo_review_release, amemo_review_resolve, amemo_task_claim, amemo_task_release, amemo_task_done, amemo_task_cancel | **write** (`amemo.write`) |
+| amemo_link_propose, amemo_link_review_claim, amemo_link_review_resolve, amemo_link_review_release, amemo_link_changes, amemo_enrich_propose, amemo_enrich_queue, amemo_enrich_review, amemo_keeper_note, amemo_hook | never (maintenance runs, Каталист, local files) |
+
+The list follows `access.TOOLS` (reader → read, member → write, the rest off); a test keeps them in step.
+
+### 2.5 Limits and logs
+
+Behind a tunnel every peer is `127.0.0.1`, so limits are per endpoint, not per address: register 10 per 10
+minutes, authorize 30 per minute, wait page 240 per minute, token 60 per minute, wrong bearer tokens 30 per 5
+minutes (a valid token is checked first and never blocked), at most 20 waiting requests. 429 with `Retry-After`.
+Secrets never go to a log line or an error text: tokens and codes are not in any URL amemo logs (they travel in
+the POST body or the `Location` header), and problem details never echo them.
+
+### 2.6 CIMD fetch
+
+`client_id` that is an `https://` URL with a path: amemo fetches it (no redirects, 5 s, 64 KiB, JSON), only if every
+address of the host is a global address, and caches it for 24 hours. Known limit: the address is resolved twice
+(check and connect), so DNS rebinding between them is possible; the fetch reads only the answer, sends no secrets,
+and the answer must still be a valid client document whose `client_id` equals the URL.
+
+### 2.7 Public address and its check
+
+`PUT /api/v1/cloud-access/address` stores `https://host` (no path, port 443 — Claude accepts only 443). `POST
+/api/v1/cloud-access/check` fetches `<public>/oauth/instance` and compares it with this service's `instance`: success means
+this very service answers at that address. The settings section then shows the connector address `<public>/mcp`
+to paste into Claude and ChatGPT.
+
+### 2.8 UI (minimal; joins the «Подключения» screen later)
+
+«Настройки → Облачные чаты»: switch (off by default, one sentence on what it opens), public address field with
+«Проверить», connector address with copy, waiting requests (approve read / read and write, deny), granted access
+(client, granted, last used, scope, «Отозвать»), the note that the chat works only while the computer and amemo
+are on. Both themes, phone width, HeroUI.
+
+### 2.9 API for the wizard (agreed with the coordinator for `feat/connections`)
+
+- `GET /api/v1/cloud-access` → 200 `{enabled, state, address, connector_url, action_url, detail, grants}`;
+  `state` is `off | starting | needs_sign_in | needs_approval | on | error`. 404 — no cloud access on this service
+  (team server, shared-token service, non-loopback address): the wizard hides the step.
+- `POST /api/v1/cloud-access/start`, `POST /api/v1/cloud-access/stop` — person-only, return the same body; start is
+  idempotent and checks the address.
+- `needs_sign_in` / `needs_approval`: open `action_url` (Tailscale login, then the one-time Funnel approval) and
+  poll `GET`. They come with the Tailscale helper (next PR); with a manual address the states are `off`, `on`,
+  `error`.
+- Also: `PUT …/address`, `POST …/check`, `GET …/requests`, `POST …/requests/{id}`, `GET …/grants`,
+  `DELETE …/grants/{id}`.
+
+## 3. Tasks
+
+1. Migration `0044_cloud_access.sql` (tables `cloud_access`, `oauth_client`, `oauth_request`, `oauth_grant`,
+   `oauth_token`; hashes only); pinned list in `tests/test_db.py`; `sync_schema.TABLES` local.
+2. `amemo/oauth.py`: registration, CIMD, requests, decisions, codes, tokens, rotation, reuse, revocation, pruning.
+3. `amemo/service/http_cloud.py`: well-known, OAuth endpoints, consent pages, management API.
+4. `session.Guard`: cloud request detection, cloud routing, bearer check, rate limits.
+5. `mcp`: cloud tool refusal; agent fixed by the grant.
+6. `server.serve`: the cloud listener; `Settings.cloud_port`.
+7. `access.HTTP` rows (off on a team server), `access.CLOUD_TOOLS`.
+8. OpenAPI paths for `/cloud…`, `schema.d.ts`, settings section, i18n.
+9. Tests (CI only): full flow with a sample client, no token without approval, read-only cannot write, revoked
+   token fails, code and refresh reuse rejected and revoke the grant, foreign redirect rejected without redirect,
+   OAuth routes silent when off, forged «local» headers on the main port require sign-in, cloud port never gets
+   the person, rate limits.
+
+## 4. Not verified here
+
+Real Claude and ChatGPT accounts were not used. Not verified: that Claude's and ChatGPT's CIMD documents pass
+amemo's checks; ChatGPT's DCR request body; which plans let the owner add the connector; how each tunnel passes
+`Host` and forwarding headers (this does not affect safety: the cloud port decides).
+
+## 5. Joining with `feat/connections`
+
+The «Облачные чаты» row of the Подключения screen should take its state from `GET /api/v1/cloud` and open this
+section. The status bar icon when cloud access is on (spec 3.3) is left for that join.
+
+## 6. Tunnel (waiting for the owner)
+
+No tunnel gives a stable HTTPS address without an account, a domain or a command line (checked 2026-12-15):
+
+- Cloudflare Quick Tunnel — no account, but a new address on every start, «for testing and development», no SSE:
+  <https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/>.
+- Tailscale Funnel — stable `https://<machine>.<tailnet>.ts.net`, free on all plans, beta, needs a Tailscale
+  account: <https://tailscale.com/kb/1223/funnel>, <https://tailscale.com/kb/1311/tailscale-funnel>. Client
+  BSD-3-Clause (Windows GUI closed).
+- Cloudflare named tunnel — stable, free, needs an account and a domain on Cloudflare:
+  <https://developers.cloudflare.com/tunnel/>. cloudflared is Apache-2.0.
+- ngrok — free account gets one fixed `*.ngrok-free.app` domain; closed-source agent whose terms forbid
+  redistribution to people without their own account; browser warning page on free plan:
+  <https://ngrok.com/docs/pricing-limits/free-plan-limits>, <https://ngrok.com/tos>.
+- localtunnel, Serveo, localhost.run, Pinggy — no stable address without an account or payment.
+
+The two documented manual options in the settings section: **Tailscale Funnel** (`tailscale funnel --bg 8768`)
+and **Cloudflare named tunnel** (published application → `http://127.0.0.1:8768`). Both point at the cloud port.
+
+**Owner's decision (15 December, wizard):** Tailscale Funnel, hidden, accept/skip only. Checked 2026-12-15:
+tsnet (<https://pkg.go.dev/tailscale.com/tsnet>, BSD-3-Clause) runs a userspace node without admin rights and
+without the system client, has `ListenFunnel(..., FunnelOnly())`, prints a login URL, keeps its own state folder and
+leaves an existing Tailscale untouched. Funnel is off by default per tailnet (HTTPS certificates and the `funnel`
+policy attribute; a one-time web approval), and HTTPS puts machine and tailnet names in public Certificate
+Transparency logs, so the node name is neutral. Terms (<https://tailscale.com/terms>) allow personal and internal
+business use; the free Personal plan is «only suitable for non-commercial use» (pricing FAQ). The helper is a small
+Go program cross-built in CI and shipped with checksums and the BSD-3 notice; its state lives in amemo's data
+folder. That is the **next PR**, behind the API in 2.9.
+
+## 7. Team server relay (later PR)
+
+Owner allows it as an optional setting; default stays local. The connected team server keeps a public HTTPS
+address and forwards chat requests over an outbound connection from the computer; sign-in and rights stay in the
+local amemo. Own plan section and own security review.
