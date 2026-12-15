@@ -268,7 +268,8 @@ class _Duplicate(ValueError):
     pass
 
 
-_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+# строки JSON (их не трогаем), комментарии // и /* */ и запятая перед } или ] — то, что допускает JSONC
+_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
 
 
 def _without_comments(text: str) -> str:

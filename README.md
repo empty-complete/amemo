@@ -722,7 +722,7 @@ Claude Code without the plugin (`amemo install claude-code`); Codex and Claude D
 `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
 `amemo uninstall …` removes exactly what was installed; `--dry-run` shows the changes first. After each write the
 file is read back; if it does not parse, the previous contents come back. If Codex's `config.toml` already has its
-own `amemo` entry, the installer shows both and replaces it only with `--replace`.
+own `amemo` entry, the installer shows both and replaces it only with `--replace`. In JSON the indent, line endings, key order and final newline are kept; arrays and objects written on one line are expanded. A file with comments is not edited: Connections shows the entry to paste.
 
 | | Claude Code | Codex CLI |
 |---|---|---|

@@ -417,3 +417,14 @@ def test_amemo_keeps_managing_its_own_entry_at_the_amemo_url_host(home, env, url
     install.uninstall("gemini", moved)
     path = home / ".gemini" / "settings.json"
     assert not path.exists() or "amemo" not in read_json(path).get("mcpServers", {})
+
+
+def test_jsonc_with_trailing_commas_is_a_manual_entry_too(home, env):
+    from amemo.agents import connections
+
+    path = home / ".gemini" / "settings.json"
+    path.parent.mkdir()
+    path.write_text('{\n  // theme\n  "theme": "dark",\n  "list": [1, 2,],\n}\n', encoding="utf-8")
+    with pytest.raises(install.ManualEntry):
+        install.install("gemini", env)
+    assert connections.row(connections.BY_ID["gemini"], env).state == "manual_entry"
