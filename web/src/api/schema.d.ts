@@ -3286,6 +3286,10 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
+            /** @description Records of the crystal by kind (every status but rejected) */
+            counts?: {
+                [key: string]: number;
+            };
         };
         ProjectList: {
             projects: {
@@ -3312,6 +3316,13 @@ export interface components {
             /** @description Pass it to POST /crystals/{id}/read to mark exactly this answer as read */
             cursor: string;
             mark: string | null;
+            /** @description A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer */
+            offline?: boolean;
+            /**
+             * Format: date-time
+             * @description With offline — when the events were received
+             */
+            fetched_at?: string | null;
         };
         NewsEvent: {
             /** @enum {string} */
@@ -3327,6 +3338,11 @@ export interface components {
             };
             /** Format: date-time */
             at: string;
+            /** @description The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none */
+            related?: null | {
+                ref: string;
+                label: string | null;
+            };
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];

@@ -118,6 +118,33 @@ def _mark(conn, crystal: uuid.UUID, person: uuid.UUID | None) -> tuple[int, date
     return (row[0], row[1] or NEVER) if row else (0, NEVER)
 
 
+def _related(conn, crystal: uuid.UUID, shown: list[tuple]) -> dict[tuple, uuid.UUID]:
+    """Вторая строка события (экран «Новое»): у нового отклонения — что оно заменяет (его связь supersedes), у
+    заменённой записи — отклонение, которое её заменило, у закрытого вопроса — решение (связь answers). Только
+    действующие связи и записи этого кристалла; первая по времени связи."""
+    want = {
+        "deviation": [r[1] for r in shown if r[0] == "created" and r[2] == "deviation"],
+        "superseded": [r[1] for r in shown if r[0] == "superseded"],
+        "question_closed": [r[1] for r in shown if r[0] == "question_closed"],
+    }
+    if not any(want.values()):
+        return {}
+    out: dict[tuple, uuid.UUID] = {}
+    pick = ("SELECT %s::text, l.{atom}, l.{other}, l.created_at FROM link l JOIN atom o ON o.id = l.{other} "
+            "WHERE l.rel = %s AND l.retired_at IS NULL AND l.{atom} = ANY(%s) AND o.crystal = %s")
+    sql = " UNION ALL ".join([
+        pick.format(atom="src_atom", other="dst_atom"),
+        pick.format(atom="dst_atom", other="src_atom") + " AND o.kind = 'deviation'",
+        pick.format(atom="dst_atom", other="src_atom") + " AND o.kind = 'decision'",
+    ]) + " ORDER BY 1, 2, 4"
+    rows = conn.execute(sql, ("created", "supersedes", want["deviation"], crystal,
+                              "superseded", "supersedes", want["superseded"], crystal,
+                              "question_closed", "answers", want["question_closed"], crystal)).fetchall()
+    for event, atom, other, _at in rows:
+        out.setdefault((event, atom), other)
+    return out
+
+
 def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None, everything: bool = False,
            topic=None, limit=None) -> dict:
     """News: события кристалла после отметки человека person (новые первыми), их число и cursor — докуда отметит
@@ -141,13 +168,18 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
                 found.setdefault((event, atom), (event, atom, kind, uid, agent, when))
         rows = sorted(found.values(), key=lambda r: (r[5], str(r[1])), reverse=True)
         shown = rows[:limit]
+        related = _related(conn, crystal, shown)
         labels = dict(conn.execute("SELECT atom_id, payload->'label' FROM atom_current WHERE atom_id = ANY(%s)",
-                                   ([r[1] for r in shown],)).fetchall())
+                                   ([r[1] for r in shown] + list(related.values()),)).fetchall())
         names = dict(conn.execute("SELECT uid, name FROM person WHERE uid = ANY(%s)",
                                   ([r[3] for r in shown if r[3] is not None],)).fetchall())
     out = [{"event": event, "kind": kind, "ref": f"atm:{atom}", "label": lang.pick(labels.get(atom), lang.current()),
             "by": {"uid": str(uid) if uid else None, "name": names.get(uid), "agent": agent},
-            "at": when.isoformat()} for event, atom, kind, uid, agent, when in shown]
+            "at": when.isoformat(),
+            "related": ({"ref": f"atm:{related[(event, atom)]}",
+                         "label": lang.pick(labels.get(related[(event, atom)]), lang.current())}
+                        if (event, atom) in related else None)}
+           for event, atom, kind, uid, agent, when in shown]
     cursor = str(last) if mode == "log" else now.isoformat()
     return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": len(rows), "events": out,
             "cursor": cursor, "mark": str(seq) if mode == "log" else (None if at == NEVER else at.isoformat())}

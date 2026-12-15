@@ -1470,7 +1470,19 @@ def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
     if remote is not None:
         params = {"all": "true" if everything else "false", **({"topic": topic} if topic else {}),
                   **({"limit": limit} if limit is not None else {})}
-        return sync.forward(conn, remote, "GET", f"/api/v1/crystals/{crystal}/news", None, agent=agent, params=params)
+        try:
+            return sync.forward(conn, remote, "GET", f"/api/v1/crystals/{crystal}/news", None, agent=agent,
+                                params=params)
+        except sync.SyncError as e:
+            # без связи — последнее полученное (кэш обмена, remote.news) с пометкой offline: экран «Новое»
+            # показывает его и строку «Нет связи»; кэша нет — прежняя ошибка
+            cached = conn.execute("SELECT news FROM remote WHERE id = %s", (remote.id,)).fetchone()
+            if e.code != "needs_connection" or not cached or not isinstance(cached[0], dict):
+                raise
+            news_cache = cached[0]
+            return {"crystal": str(crystal), "all": False, "topic": None, "unread": news_cache.get("unread", 0),
+                    "events": news_cache.get("events") or [], "cursor": news_cache.get("cursor") or "", "mark": None,
+                    "offline": True, "fetched_at": news_cache.get("fetched_at")}
     try:
         return news.events(conn, crystal, person=_reader(conn, owner), everything=everything, topic=topic,
                            limit=limit)

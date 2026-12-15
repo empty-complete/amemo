@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import api, db, news, review, team
+from amemo import api, db, news, review, sync, team
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -129,6 +129,29 @@ def test_a_superseded_record_and_a_closed_question_are_news(two):
     seen = refs(server_news(two, a))
     assert ("superseded", original) in seen and ("question_closed", question) in seen
     assert any(event == "created" and kind_ref != original for event, kind_ref in seen)
+    # вторая строка (экран «Новое»): что заменено, чем заменено, каким решением закрыт вопрос
+    events = {(e["event"], e["kind"]): e for e in server_news(two, a)["events"]}
+    made_deviation = events[("created", "deviation")]
+    assert made_deviation["related"] == {"ref": original, "label": "Анкер М10"}
+    assert events[("superseded", "decision")]["related"] == {"ref": made_deviation["ref"],
+                                                              "label": "М10 заменили на М12"}
+    closed = events[("question_closed", "question")]["related"]
+    assert closed["label"] == "Кронштейн — на М12"
+    assert events[("created", "decision")]["related"] is None
+
+
+def test_without_a_connection_the_news_is_the_last_exchange(two):
+    a, b = two["a"], two["b"]
+    theirs = made(b.write(record("decision", "Кровля — мембрана ПВХ")))
+    b.exchange(), a.exchange()
+    a.transport.cut = True
+    answer = api.crystal_news(a.conn, a.crystal, owner=a.agent, agent=a.agent)
+    assert answer["offline"] is True and answer["fetched_at"]
+    assert ("created", theirs) in refs(answer) and answer["unread"] >= 1
+    # кэша нет — прежняя ошибка
+    a.conn.execute("UPDATE remote SET news = NULL")
+    with pytest.raises(sync.SyncError):
+        api.crystal_news(a.conn, a.crystal, owner=a.agent, agent=a.agent)
 
 
 def test_a_reader_sees_the_news_and_never_another_crystal(two, world):

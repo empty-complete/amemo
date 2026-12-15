@@ -96,7 +96,9 @@ def view(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
             "personal": list(rules.personal) if rules else [], "team": bool(rules and rules.team),
             "changed_at": row[0].isoformat() if row else None,
             "upgraded_at": row[1].isoformat() if row and row[1] else None,
-            "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)}}
+            "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)},
+            "counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s AND status <> 'rejected' "
+                                        "GROUP BY kind", (crystal,)).fetchall())}
 
 
 def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[str]:
