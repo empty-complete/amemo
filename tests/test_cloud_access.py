@@ -1011,3 +1011,35 @@ def test_registration_has_a_global_ceiling_and_good_token_calls_are_not_counted(
     wrong = [_token(svc, grant_type="authorization_code", code="amoc_x", client_id=signed["client_id"]).status_code
              for _ in range(61)]
     assert wrong[:60] == [400] * 60 and wrong[60] == 429
+
+
+def test_the_fetch_deadline_covers_slow_headers():
+    """N8: a server that trickles its status line and headers cannot hold the fetch past the deadline."""
+    import socket
+    import threading
+    import time
+
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def trickle():
+        conn, _ = server.accept()
+        conn.recv(4096)
+        try:
+            conn.sendall(b"HTTP/1.1 200 OK\r\n")
+            for n in range(40):                       # a header line every 0.2 s for 8 s, never the blank line
+                conn.sendall(f"X-Slow-{n}: x\r\n".encode())
+                time.sleep(0.2)
+        except OSError:
+            pass
+        finally:
+            conn.close()
+            server.close()
+
+    threading.Thread(target=trickle, daemon=True).start()
+    started = time.monotonic()
+    with pytest.raises((ValueError, OSError)):
+        oauth._fetch(f"http://127.0.0.1:{port}/c.json", limit=4096, timeout=1.0, deadline=1.0)
+    assert time.monotonic() - started < 3.0

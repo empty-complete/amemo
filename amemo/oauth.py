@@ -18,7 +18,9 @@ import ipaddress
 import json
 import re
 import secrets
+import http.client
 import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -361,11 +363,63 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 
 
 def _fetch(url: str, *, limit: int, timeout: float, opener=None, deadline: float | None = None) -> bytes:
-    """Тело ответа 200 не больше limit байт; timeout — на одно действие сокета, deadline — на весь запрос: тело
-    читается кусками read1 (не дольше одного приёма), и время сверяется между ними."""
+    """Тело ответа 200 не больше limit байт; timeout — на одно действие сокета, deadline — на весь запрос, включая
+    строку статуса и заголовки: по истечении срока сторож закрывает сокет, и медленный сервер не держит поток
+    (повтор ревью, N8). Перенаправления не выполняются. opener — подмена для тестов (старый путь urllib)."""
     started = time.monotonic()
     budget = deadline if deadline is not None else timeout * 4
-    opener = opener or urllib.request.build_opener(_NoRedirects)
+    if opener is not None:
+        return _fetch_with(opener, url, limit=limit, timeout=timeout, budget=budget, started=started)
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        raise ValueError("an http(s) address is required")
+    kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
+    extra = {"context": ssl.create_default_context()} if parts.scheme == "https" else {}
+    conn = kind(parts.hostname, parts.port, timeout=min(timeout, budget), **extra)
+    expired = threading.Event()
+
+    def kill() -> None:
+        expired.set()
+        sock = conn.sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    watchdog = threading.Timer(budget, kill)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        conn.request("GET", target, headers={"Accept": "application/json", "User-Agent": "amemo"})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError(f"HTTP {response.status}")
+        chunks, size = [], 0
+        while True:
+            if expired.is_set() or time.monotonic() - started > budget:
+                raise ValueError("the answer is too slow")
+            chunk = response.read1(8192)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > limit:
+                raise ValueError("the answer is too large")
+        if expired.is_set():
+            raise ValueError("the answer is too slow")
+        return b"".join(chunks)
+    except (OSError, http.client.HTTPException) as e:
+        if expired.is_set() or time.monotonic() - started > budget:
+            raise ValueError("the answer is too slow") from None
+        raise OSError(str(e)) from None
+    finally:
+        watchdog.cancel()
+        conn.close()
+
+
+def _fetch_with(opener, url: str, *, limit: int, timeout: float, budget: float, started: float) -> bytes:
     request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "amemo"})
     with opener.open(request, timeout=min(timeout, budget)) as response:
         if response.status != 200:
