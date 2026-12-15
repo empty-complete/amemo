@@ -2539,7 +2539,9 @@
       },
       "more": "Show more",
       "hidden_rest": "Notes and other records are in «All». The mark moves when they are shown.",
-      "offline_all": "Without a connection «All» is not available: only the important events are shown."
+      "offline_all": "Without a connection «All» is not available: only the important events are shown.",
+      "crystal_failed": "The news of the crystal «{{name}}» did not load. The list is incomplete.",
+      "retry": "Retry"
     },
     "deviation": {
       "title": "New deviation",

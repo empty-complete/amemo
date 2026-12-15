@@ -2,7 +2,9 @@
 // «прочитано», «Нет связи», пусто.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MAIN_CRYSTAL } from "../../mocks/db";
+import { HttpResponse, http } from "msw";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { NewsPage } from "./NewsPage";
@@ -139,4 +141,18 @@ test("без связи «Всё» недоступно: показано тол
   await renderWithApp(<NewsPage />, "/");
   await screen.findByText("Нет связи. Список может быть неполным.");
   expect(screen.getByText("Всё").closest("button")).toBeDisabled();
+});
+
+test("кристалл, чьё «Новое» не загрузилось, назван над списком остальных", async () => {
+  const TEAM = "0193b7c2-0000-7000-8000-0000000000d1";
+  db.crystals.push({ id: TEAM, name: "Объект А", main: false, created_at: "2026-12-14T09:00:00Z" });
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/news`, () =>
+      HttpResponse.json({ code: "needs_connection", detail: "no connection" }, { status: 409 }),
+    ),
+  );
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }] });
+  await renderWithApp(<NewsPage />, "/");
+  await screen.findByRole("link", { name: /Фасад крепим/ });
+  expect(await screen.findByText(/«Новое» кристалла «Объект А» не загрузилось/)).toBeInTheDocument();
 });

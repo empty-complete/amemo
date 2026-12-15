@@ -228,6 +228,22 @@ export function NewsPage({ all = false }: { all?: boolean }) {
           </span>
         </p>
       )}
+      {!pending &&
+        rows.length > 0 &&
+        answers.map((a, i) =>
+          a.isError && shown[i] ? (
+            <p key={shown[i].id} className="tw-band tw-band--warn" role="alert">
+              <Icon name="warn" />
+              <span>
+                {t("teamwork.news.crystal_failed", { name: shown[i].name })}
+                <span className="tw-band__sub">{errorText(a.error, t("region.offline"))}</span>
+              </span>
+              <Button size="sm" variant="ghost" onPress={() => void a.refetch()}>
+                {t("teamwork.news.retry")}
+              </Button>
+            </p>
+          ) : null,
+        )}
       {pending ? (
         <RegionState state="loading" />
       ) : failed && !rows.length ? (
