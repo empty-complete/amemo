@@ -470,3 +470,18 @@ def test_jsonc_with_a_comma_then_a_comment_before_the_brace_is_a_manual_entry(ho
     path.write_text('{\n  "theme": "dark", // mine\n  "list": [1, /* last */],\n}\n', encoding="utf-8")
     with pytest.raises(install.ManualEntry):
         install.install("gemini", env)
+
+
+def test_desktop_uninstall_removes_a_seeded_copy_that_amemo_later_edited(home, env, monkeypatch):
+    """An earlier build seeded the private copy from the plain file and a later install edited it (so it has a
+    backup): its backup holds amemo's entry and otherwise the plain file, so the copy is amemo's and goes."""
+    win, plain, msix = _store(home, env, monkeypatch)
+    ours = install.server_entry("stdio", install.amemo_command(win)[0], "claude-desktop", win)
+    plain.parent.mkdir(parents=True)
+    plain.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}}}), encoding="utf-8")
+    msix.parent.mkdir(parents=True)
+    seeded = {"mcpServers": {"fs": {"command": "fs"}, "amemo": {**ours, "command": "old-amemo"}}}
+    msix.with_name(msix.name + install.BACKUP).write_text(json.dumps(seeded), encoding="utf-8")
+    msix.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}, "amemo": ours}}), encoding="utf-8")
+    install.uninstall("claude-desktop", win)
+    assert not msix.exists() and read_json(plain) == {"mcpServers": {"fs": {"command": "fs"}}}
