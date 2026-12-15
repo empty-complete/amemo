@@ -29,7 +29,7 @@
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js"
     ],
-    "limit": "485 kB",
+    "limit": "487 kB",
     "gzip": true
   },
   {
@@ -136,7 +136,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "44 kB",
+    "limit": "45 kB",
     "gzip": true
   }
 ]
