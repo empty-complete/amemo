@@ -55,7 +55,12 @@ export default defineConfig({
             ? "codemirror"
             : /node_modules\/(docx-preview|jszip|pako|lie|immediate|setimmediate)\//.test(id)
               ? "docx"
-              : undefined,
+              : // Markdown и очистка HTML нужны только лениво: телу записи и ответам Каталиста — один кусок
+                /node_modules\/(markdown-it|linkify-it|mdurl|uc\.micro|entities|punycode\.js|dompurify)\//.test(
+                    id,
+                  )
+                ? "markdown"
+                : undefined,
       },
     },
   },
