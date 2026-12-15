@@ -131,7 +131,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Дерево папок (scope.folder) со счётчиками */
+        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит) */
         get: operations["getFolders"];
         put?: never;
         /** folders.create: пустая папка в реестре вместе с родителями; уже есть — 409 folder_exists, неверный путь — 422 folder_invalid; структуру папок меняет только человек (person:), модель — 403 forbidden */
@@ -2583,8 +2583,12 @@ export interface components {
         };
         FolderTree: {
             folders: components["schemas"]["Folder"][];
+            /** @description Records without a folder, under the author filter */
             unfiled: number;
+            /** @description Records of the tree, under the author filter */
             total: number;
+            /** @description The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own */
+            keeper: number;
         };
         SourceView: {
             object: string;
@@ -2930,7 +2934,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "mine" | "agents" | "keeper" | "ai";
+            scope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
             /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
             snapshot: string;
             /** @description Semantic link types that make pairs */
@@ -2983,7 +2987,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "mine" | "agents" | "keeper" | "ai";
+            scope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
             snapshot: string;
             ref: string;
             parts_after_removal: number;
@@ -4104,8 +4108,8 @@ export interface components {
         Ref: string;
         /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
         Crystal: string;
-        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
-        AuthorScope: "all" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        AuthorScope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
         ObjectId: string;
         VersionN: number;
         ItemId: string;
@@ -4113,7 +4117,7 @@ export interface components {
         FolderPath: string;
         Kind: string[];
         /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
-        RoleScope: "all" | "mine" | "agents" | "keeper" | "ai";
+        RoleScope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
         StatusFilter: components["schemas"]["Status"][];
         /**
          * @deprecated
@@ -4300,7 +4304,7 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -4368,7 +4372,7 @@ export interface operations {
                 ref?: string;
                 q?: string;
                 limit?: number;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -4393,7 +4397,12 @@ export interface operations {
     };
     getFolders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4627,7 +4636,7 @@ export interface operations {
                 about?: string;
                 limit?: number;
                 cursor?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];

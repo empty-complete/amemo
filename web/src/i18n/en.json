@@ -860,6 +860,15 @@
     "uploadFailed": "Could not upload “{{name}}”. Try again.",
     "tooLarge": "Each file must be 4 GiB or smaller."
   },
+  "library": {
+    "author": "Library filter by author",
+    "catalyst": "Catalyst",
+    "sync": {
+      "in_sync": "Exchange with the server: in sync",
+      "offline": "Exchange with the server: no connection",
+      "other": "Exchange with the server: needs a look"
+    }
+  },
   "drafts": {
     "title": "Drafts",
     "count_one": "{{count}} draft",

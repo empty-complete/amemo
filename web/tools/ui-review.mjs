@@ -1871,6 +1871,26 @@ const scenes = {
       entry: await page.locator("#sidebar .library__drafts").count(),
     });
   },
+  // 40. библиотека с тремя кристаллами: кристаллы — верхний уровень дерева, папки внутри; выбор автора над деревом
+  // меняет счётчики; узел «Каталист» — под деревом (в образце заметок Каталиста нет — узла нет). Дерево с одним
+  // кристаллом снимает 10-nav-tree: до сцен 30-… кристалл в образце один.
+  async "40-library-crystals"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/records");
+    if (phone) await openMenu(page);
+    const branch = page.locator("#sidebar .crystal-branch");
+    await branch.first().waitFor();
+    await page.getByRole("button", { name: "Раскрыть «Obsidian»", exact: true }).click();
+    await page.waitForTimeout(600);
+    await shot(page, "40-library-crystals", { crystals: await branch.count() });
+    await page
+      .locator("#sidebar")
+      .getByRole("combobox", { name: t("library.author") })
+      .selectOption("agents");
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "40-library-crystals-agents");
+  },
 };
 
 /** Сцена 45 в своём браузере с WebGL2 (см. выше). */
