@@ -1354,7 +1354,9 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     done = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "record_id": edited,
                                                                   "base_revision": 1, "payload": payload}]})
     assert not done.get("isError"), done
-    stored = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (edited,)).fetchone()[0]
+    # a model's edit is a new revision (it may wait for review): read the newest one, not the current view
+    stored = kb.execute("SELECT payload FROM atom_revision WHERE atom_id = %s ORDER BY n DESC LIMIT 1",
+                        (edited,)).fetchone()[0]
     assert stored["label"]["en"] == "about both, renamed"
     assert hidden in json.dumps(stored["about"]) and seen in json.dumps(stored["about"])     # nothing was lost
     before = _rows(kb, mention)
