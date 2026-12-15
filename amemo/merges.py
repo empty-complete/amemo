@@ -37,7 +37,7 @@ LIVE = duplicates.LIVE
 REDIRECT = "merged_into"
 EDITABLE = ("label", "aliases", "summary_plain", "body")      # что человек правит в объединённом тексте
 RULES = ("same_name", "other_name", "initials", "meaning", "chosen")
-CATALYST = "model:catalyst"
+CATALYST = "model:amemo-catalyst"      # агент самой программы (identity.SERVICE_PREFIX): клиент им не назовётся
 # порядок статусов по проверенности: объединение моделью не поднимает статус остающейся выше меньшего из двух
 RANK = {"draft": 0, "needs_review": 1, "auto_verified": 2, "verified": 3}
 MODEL_OK = ("auto_verified", "verified")      # объединяет модель только уже проверенное (решение 7, C1 рецензии)

@@ -22,7 +22,8 @@ RULES = ("same_name", "other_name", "initials")
 def norm(text: str) -> str:
     """Название для сравнения: регистр, «ё», знаки препинания и пробелы не различаются."""
     text = unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")
-    text = "".join(ch if unicodedata.category(ch)[0] in "LN" else " " for ch in text)
+    # знаки-диакритики (категория M) — часть слова: деванагари, арабское письмо не распадаются на части (L2 рецензии)
+    text = "".join(ch if unicodedata.category(ch)[0] in "LNM" else " " for ch in text)
     return " ".join(text.split())
 
 

@@ -163,7 +163,7 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
 
 # --- обход: пары во всём кристалле и автоматическое объединение ---
 
-CATALYST = "model:catalyst"
+CATALYST = "model:amemo-catalyst"      # агент самой программы (identity.SERVICE_PREFIX): клиент им не назовётся
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 TEXTS = ("label", "summary_plain", "body", "description")
 SINGLE = ("edition_of", "valid_from", "valid_to")

@@ -74,3 +74,13 @@ def test_keys_cover_full_names_and_words():
     assert names.keys({"label": {"ru": "Иванов сказал что сроки сдвигаются"}}) == {
         "n:иванов сказал что сроки сдвигаются"}
     assert names.keys({"kind": "note"}) == set()
+
+
+def test_l2_combining_marks_stay_inside_a_word():
+    assert names.norm("राम शर्मा") == "राम शर्मा"
+    assert names.norm("राम शर्मा").split() == ["राम", "शर्मा"]
+
+
+def test_l3_catalyst_merges_under_a_program_agent():
+    from amemo import duplicates, identity, merges
+    assert merges.CATALYST.startswith(identity.SERVICE_PREFIX) and duplicates.CATALYST == merges.CATALYST
