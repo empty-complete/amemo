@@ -80,6 +80,8 @@ function usePass(): string | null {
   const waiting = requested != null && now - requested < PASS_FRESH;
   const m = useMaintenance(waiting).data;
   const running = m?.state === "running";
+  // сколько прочитано — общий запрос хода с кристаллом и строкой панели (GET /maintenance/progress)
+  const progress = useQuery({ ...q.maintenanceProgress(), enabled: running }).data;
   const last = m?.last_run?.started_at ? Date.parse(m.last_run.started_at) : null;
   // обход начался или уже прошёл — запрос исполнен; дальше говорит состояние службы
   const settled = requested != null && (running || (last != null && last >= requested - 5_000));
@@ -93,7 +95,10 @@ function usePass(): string | null {
   }, [requested]);
   if (running) {
     const role = m?.runs.find((r) => r.state === "running")?.role;
-    return t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
+    const what = t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
+    return progress?.running && progress.phase === "reading" && progress.total
+      ? `${what} · ${t("crystal.pass.count", { seen: progress.seen, total: progress.total })}`
+      : what;
   }
   return waiting && !settled ? t("statusbar.pass_requested") : null;
 }

@@ -28,6 +28,7 @@
       "result": "Proposed: {{what}}",
       "result_none": "Pass finished: no new links",
       "result_failed": "The pass did not finish; see Catalyst settings",
+      "count": "{{seen}} of {{total}}",
       "open_review": "Open review"
     }
   },
