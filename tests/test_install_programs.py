@@ -400,3 +400,13 @@ def test_desktop_uninstall_removes_a_private_copy_amemo_created_that_equals_the_
     msix.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}, "amemo": ours}}), encoding="utf-8")
     install.uninstall("claude-desktop", win)
     assert not msix.exists() and read_json(plain) == {"mcpServers": {"fs": {"command": "fs"}}}
+
+
+@pytest.mark.parametrize("url", ["http://[::1]:8767", "http://172.20.0.1:8767", "http://amemo.lan:9000"])
+def test_amemo_keeps_managing_its_own_entry_at_the_amemo_url_host(home, env, url):
+    moved = {**env, "AMEMO_URL": url}
+    install.install("gemini", moved)
+    install.install("gemini", moved)                  # its own entry: no refusal
+    install.uninstall("gemini", moved)
+    path = home / ".gemini" / "settings.json"
+    assert not path.exists() or "amemo" not in read_json(path).get("mcpServers", {})

@@ -168,10 +168,11 @@ def server_entry(form: str, command: list[str], model: str, env: Mapping[str, st
     return {form: service_url(env), "headers": {"X-Amemo-Agent": f"model:{model}"}}
 
 
-def ours_entry(entry, form: str, model: str) -> bool:
+def ours_entry(entry, form: str, model: str, env: Mapping[str, str] | None = None) -> bool:
     """Запись сервера amemo — та, что пишет amemo (server_entry), с точностью до пути команды и адреса службы:
-    команда `… mcp --agent model:ИМЯ` с AMEMO_AS_MODEL=ИМЯ или адрес /mcp этой машины с X-Amemo-Agent model:ИМЯ.
-    Чужую (команда другой базы, сервер команды с токеном) установщик не меняет и не удаляет без --replace."""
+    команда `… mcp --agent model:ИМЯ` с AMEMO_AS_MODEL=ИМЯ или адрес …/mcp с заголовком X-Amemo-Agent model:ИМЯ на
+    этой машине (127.0.0.1, localhost, ::1) или на узле AMEMO_URL. Чужую (команда другой базы, сервер команды с
+    токеном) установщик не меняет и не удаляет без --replace."""
     from urllib.parse import urlsplit
 
     if not isinstance(entry, dict):
@@ -183,8 +184,11 @@ def ours_entry(entry, form: str, model: str) -> bool:
     url, headers = entry.get(form), entry.get("headers") or {}
     if not isinstance(url, str) or not isinstance(headers, dict):
         return False
+    hosts = {"127.0.0.1", "localhost", "::1"}
+    if env is not None:
+        hosts.add(urlsplit(service_url(env)).hostname or "")
     parts = urlsplit(url)
-    return parts.hostname in ("127.0.0.1", "localhost") and parts.path.rstrip("/").endswith("/mcp") and \
+    return parts.hostname in hosts and parts.path.rstrip("/").endswith("/mcp") and \
         headers == {"X-Amemo-Agent": f"model:{model}"}
 
 
@@ -779,7 +783,7 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
         seed = lay.servers_seed if not remove and _read(lay.servers_json) is None else None
         source = seed or lay.servers_json                  # the file the entry comes from (MSIX: the plain one)
         current = (_load_json(source, _read(source)).get("mcpServers") or {}).get(SERVER)
-        if current is not None and not ours_entry(current, lay.server_form, lay.model):
+        if current is not None and not ours_entry(current, lay.server_form, lay.model, env):
             if remove:
                 report.warnings.append(f"{lay.servers_json}: the amemo entry there is not the one amemo writes; "
                                        f"it was left in place")
@@ -905,7 +909,7 @@ def _desktop_removal(env: Mapping[str, str], dry_run: bool) -> Report:
             continue
         data = _load_json(path, _read(path))
         current = (data.get("mcpServers") or {}).get(SERVER)
-        if current is not None and not ours_entry(current, "stdio", "claude-desktop"):
+        if current is not None and not ours_entry(current, "stdio", "claude-desktop", env):
             report.warnings.append(f"{path}: the amemo entry there is not the one amemo writes; it was left in place")
             continue
         if path == msix and _shadow_of(path, plain):

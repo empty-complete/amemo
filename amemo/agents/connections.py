@@ -301,7 +301,7 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
                            or {}).get(platforms.SERVER)
             except install.InstallError:
                 current = None
-            manual = current is not None and not install.ours_entry(current, lay.server_form, lay.model)
+            manual = current is not None and not install.ours_entry(current, lay.server_form, lay.model, env)
     if found is not None and found.status == "fail":
         out.state, out.detail = "broken", found.detail
         out.actions.append("fix")
