@@ -26,3 +26,17 @@ export const forPerson = (r: string) => !MODEL_REASONS.includes(r as Reason);
 
 /** Решение о правке (новая ревизия), а не о самой записи: подтверждение делает правку текущей. */
 export const aboutEdit = (r: string) => r === "edit" || r === "imported" || r === "divergence";
+
+/** Не принимаются группой (как review_batch.NOT_BATCH службы): смысл проверяет Каталист, «высокий риск» — только по
+ * одному, правки и расхождения решают ревизию. */
+export const NOT_BATCH: readonly string[] = [
+  "semantic",
+  "high_risk",
+  "edit",
+  "imported",
+  "divergence",
+  "audit",
+  "calibration",
+  "duplicate",
+];
+export const batchable = (r: string) => !NOT_BATCH.includes(r);

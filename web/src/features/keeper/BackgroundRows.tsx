@@ -8,7 +8,9 @@ import { q } from "../../api/queries";
 import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
+import { VerifyOffer } from "../review/VerifyOffer";
 import { Row, Switch } from "../settings/Row";
+import { CatalystMemory } from "./CatalystMemory";
 
 function Runs({ runs }: { runs: MaintenanceRun[] }) {
   const { t, i18n } = useTranslation();
@@ -20,7 +22,8 @@ function Runs({ runs }: { runs: MaintenanceRun[] }) {
         {runs.map((r) => (
           <li key={r.id} data-state={r.state}>
             <span>
-              {t(`keeper.role.${r.role}`)} ·{" "}
+              {t(`keeper.role.${r.role}`)}
+              {r.role === "verifier" && r.seen ? ` · ${t("keeper.seen", { n: r.seen })}` : ""} ·{" "}
               {t(`maintenance.run_state.${r.state}`, { defaultValue: r.state })}
             </span>
             <span className="muted">
@@ -80,6 +83,27 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ keeper_writes: v })}
           />
         </Row>
+        <Row label={t("keeper.verifies")} info={t("keeper.verifies_info")}>
+          <Switch
+            label={t("keeper.verifies")}
+            checked={s.catalyst_verifies ?? true}
+            disabled={!owner || busy}
+            onChange={(v) => act.change.mutate({ catalyst_verifies: v })}
+          />
+        </Row>
+        {s.verification && (s.verification.open_semantic > 0 || s.verification.open_other > 0) && (
+          <Row label={t("keeper.queue")}>
+            <span>
+              {t("keeper.queue_state", {
+                semantic: s.verification.open_semantic,
+                other: s.verification.open_other,
+                budget: s.verification.budget,
+              })}
+            </span>
+          </Row>
+        )}
+        <VerifyOffer />
+        {owner && <CatalystMemory />}
       </section>
       <section className="kcard" aria-labelledby="keeper-background">
         <h3 id="keeper-background" className="settings__sub">

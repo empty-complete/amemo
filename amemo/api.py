@@ -69,6 +69,14 @@ class BadRequest(ValueError):
     """Параметр операции вне контракта: предел, перечисление, формат. У службы — 400 bad_request."""
 
 
+class Rejected(BadRequest):
+    """422 with a code: the input is well formed but breaks a content rule (note_rules, reason_placeholder, …)."""
+
+    def __init__(self, message: str, *, code: str):
+        super().__init__(message)
+        self.code = code
+
+
 class Conflict(Exception):
     """409 with a code: the request is valid, but the state of the base does not allow it now (cursor_stale, …)."""
 
@@ -369,6 +377,10 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
     if crystal_id is not None:
         params["crystal"] = crystal_id
         match += " AND a.crystal = %(crystal)s"
+    if not text.strip():
+        # «Недавние» — записи людей и агентов; заметки Каталиста живут отдельно (спецификация 2026-12-15, раздел 3)
+        params["keeper"] = authorship.KEEPER_AGENT
+        match += f" AND {authorship.origin_sql('atom', 'a.id')} IS DISTINCT FROM %(keeper)s"
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
@@ -1944,21 +1956,32 @@ def review_items(conn: psycopg.Connection, *, state=None, reason=None, record=No
 
 
 def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=None, about=None, query=None,
-                      limit=None, cursor=None, owner=False):
-    from . import review_queue
+                      limit=None, cursor=None, owner=False, crystal=None, folder=None):
+    """Страница очереди проверки. crystal, folder — фильтры записи; у каждого пункта — действующая рекомендация
+    Каталиста (или null); facets.reasons — пункты по причинам, batch — сколько в каждой причине можно принять
+    группой (review_batch)."""
+    from . import review_batch, review_queue
 
     state = _enum(state, "state", ("open", "done"), default="open")
     tab = _enum(who, "who", ("person", "model", "all"), default="person" if state == "open" else "all")
-    rows, following, counts, docs, abouts = review_queue.page(
+    crystal_id = _crystal(conn, crystal)
+    place = _str(folder, "folder") or None
+    rows, following, counts, docs, abouts, reasons = review_queue.page(
         conn, states=list(review.OPEN) if state == "open" else ["done"], reason=_enum(reason, "reason", review.REASONS),
         who=tab, doc=_str(object_ref, "object") or None, about=_str(about, "about") or None,
         query=(_str(query, "q") or "").strip(), limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=50),
-        cursor=cursor, owner=owner)
+        cursor=cursor, owner=owner, crystal=crystal_id, folder=place)
     labels = _labels(conn, [item["key"] for item in abouts])
     for item in abouts:
         item["name"] = labels[item["key"]]["label"]
-    return {"items": _review_rows(conn, rows, hide_private_about=not owner), "next_cursor": following, "counts": counts,
-            "facets": {"docs": docs, "about": abouts}}
+    items = _review_rows(conn, rows, hide_private_about=not owner)
+    recs = review_batch.recommendations(conn, [i["id"] for i in items])
+    for item in items:
+        item["recommendation"] = recs.get(str(item["id"]))
+    batch = review_batch.counts(conn, crystal=crystal_id, folder=place) if state == "open" else {}
+    return {"items": items, "next_cursor": following, "counts": counts,
+            "facets": {"docs": docs, "about": abouts, "reasons": [{**r, "batch": batch.get(r["key"], 0)}
+                                                                   for r in reasons]}}
 
 
 def _review_rows(conn, rows, *, hide_private_about=False):
@@ -2000,6 +2023,16 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
             "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"]}
 
 
+def _verification(conn, item_id) -> dict | None:
+    """Кто решил пункт: агент, итог, уверенность, пояснение и — у прохода Каталиста — модель и место источника."""
+    row = conn.execute("SELECT agent, method, outcome, confidence, note, model, place, created_at, id "
+                       "FROM verification WHERE review_item_id = %s", (item_id,)).fetchone()
+    if row is None:
+        return None
+    return {"id": str(row[8]), "agent": row[0], "method": row[1], "outcome": row[2], "confidence": row[3], "note": row[4],
+            "model": row[5], "place": row[6], "at": _iso(row[7])}
+
+
 def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     """ReviewItemView: пункт, его запись (RecordView) и что сравнивать. У edit и imported — current (текущая ревизия
     записи, null — текущей нет) и proposed (ревизия пункта, с changes — отличиями от текущей, пути RFC 6901);
@@ -2015,9 +2048,13 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
             raise Missing("this review item is unavailable")
     item = _review_item(row, {}, pinned={"label": lang.pick(payload.get("label"), lang.current()),
                                          "kind": payload.get("kind") or payload.get("entity_class")})
+    from . import review_batch
+
+    item["recommendation"] = review_batch.recommendations(conn, [row["id"]]).get(str(row["id"]))
     view = {"item": item, "record": record(conn, row["ref"], revision=None if row["reason"] in COMPARED
                                           else pinned["revision"]),
-            "current": None, "proposed": None, "versions": None, "pair": None}
+            "current": None, "proposed": None, "versions": None, "pair": None,
+            "verification": _verification(conn, row["id"])}
     if row["reason"] == "duplicate":
         view["pair"] = _duplicate_pair(conn, row)
     if row["reason"] in COMPARED:
@@ -2255,11 +2292,13 @@ def _run(principal):
     return principal
 
 
-def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version) -> dict:
-    """amemo_link_propose: a typed edge between two exact current revisions, for independent review."""
+def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version,
+                 dry_run=False) -> dict:
+    """amemo_link_propose: a typed edge between two exact current revisions, for independent review; dry_run —
+    the same checks, nothing written."""
     run = _run(principal)
     return link_review.propose(conn, principal=run, rel=rel, src=src, dst=dst, reason=reason,
-                               rules_version=rules_version)
+                               rules_version=rules_version, dry_run=bool(dry_run))
 
 
 def link_review_claim(conn: psycopg.Connection, *, principal, limit=None) -> dict:
@@ -2300,7 +2339,42 @@ def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title
         raise Forbidden("only Catalyst's own run saves Catalyst notes")
     from .agents import memory
 
-    return memory.write(conn, store, docs, text, title=title)
+    return memory.write(conn, store, docs, text, title=title, run_id=run.run_id)
+
+
+def keeper_lesson(conn: psycopg.Connection, *, principal, text) -> dict:
+    """amemo_keeper_lesson: Каталист (запуск прохода любой роли) записывает технический урок в служебную память
+    (agents.lessons) — не заметку и не запись кристалла."""
+    run = _run(principal)
+    # запуск проверки читает чужой текст записей и источников больше всех: уроков он не пишет
+    if getattr(run, "role", None) not in ("linker", "reviewer"):
+        raise Forbidden("only a linker or reviewer run of Catalyst's pass saves its lessons")
+    from .agents import lessons
+
+    return lessons.add(conn, text, run_id=run.run_id)
+
+
+def verify_queue(conn: psycopg.Connection, *, principal) -> dict:
+    """amemo_verify_queue: порция запуска проверки (maintenance.verify)."""
+    from .maintenance import verify
+
+    return verify.queue(conn, principal=principal)
+
+
+def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confidence, reason, place=None) -> dict:
+    """amemo_verify_record: вердикт Каталиста по смысловому пункту; применяется после конца запуска."""
+    from .maintenance import verify
+
+    return verify.record(conn, principal=principal, item=item, outcome=outcome, confidence=confidence,
+                         reason=reason, place=place)
+
+
+def review_recommend(conn: psycopg.Connection, *, principal, item, recommendation, sure, reason) -> dict:
+    """amemo_review_recommend: рекомендация Каталиста по пункту человека; ничего не меняет."""
+    from .maintenance import verify
+
+    return verify.recommend(conn, principal=principal, item=item, recommendation=recommendation, sure=sure,
+                            reason=reason)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---

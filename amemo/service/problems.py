@@ -134,6 +134,8 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(401, "run_credential_required", message)
     if isinstance(exc, api.Conflict):
         return Problem(409, exc.code, message)
+    if isinstance(exc, api.Rejected):
+        return Problem(422, exc.code, message)
     if isinstance(exc, link_review.LinkReviewError):            # typed status and code of the review store
         return Problem(exc.status, exc.code, message)
     if isinstance(exc, api.ReadOnly):

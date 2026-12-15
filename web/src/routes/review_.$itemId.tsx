@@ -17,6 +17,8 @@ export const Route = createFileRoute("/review_/$itemId")({
         object={s.object}
         about={s.about}
         who={s.who}
+        crystal={s.crystal}
+        folder={s.folder}
       />
     );
   },

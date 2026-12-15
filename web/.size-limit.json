@@ -38,7 +38,7 @@
       "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "!python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "512 kB",
+    "limit": "518 kB",
     "gzip": true
   },
   {
@@ -181,7 +181,7 @@
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "51 kB",
+    "limit": "52 kB",
     "gzip": true
   }
 ]

@@ -97,7 +97,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", "/mcp"): R, ("POST", "/mcp"): R, ("DELETE", "/mcp"): R,
     # писать записи и связи, раскладывать по папкам, проверять черновики моделей
     ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
-    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M, ("POST", f"{V}/review/enqueue"): M,
+    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M,
+    # выключено: совет и отклонение Каталиста (на сервере команды Каталиста нет)
+    ("GET", f"{V}/review/batch"): OWN, ("POST", f"{V}/review/batch"): OWN,
+    ("POST", f"{V}/review/batch/{{id}}/undo"): OWN, ("POST", f"{V}/review/enqueue"): M,
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
@@ -141,6 +144,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/chat/threads/{{slot}}/{{thread_id}}"): CAT, ("GET", f"{V}/chat/starters"): CAT,
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
+    ("GET", f"{V}/maintenance/lessons"): CAT, ("DELETE", f"{V}/maintenance/lessons/{{id}}"): CAT,
+    ("GET", f"{V}/maintenance/notes"): CAT, ("POST", f"{V}/maintenance/notes/{{ref}}/move"): CAT,
+    ("POST", f"{V}/maintenance/notes/{{ref}}/keep"): CAT,
     ("GET", f"{V}/maintenance/progress"): CAT,
     # выключено: ключи прогонов обслуживания и история проверки связей
     ("GET", f"{V}/link-proposals"): RUN, ("POST", f"{V}/link-proposals"): RUN, ("GET", f"{V}/link-proposals/{{id}}"): RUN,
@@ -213,7 +219,8 @@ TOOLS: dict[str, Rule] = {
     **{name: RUN for name in ("amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_resolve",
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
-                              "amemo_keeper_note", "amemo_duplicate_propose")},
+                              "amemo_keeper_note", "amemo_duplicate_propose", "amemo_keeper_lesson",
+                              "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
