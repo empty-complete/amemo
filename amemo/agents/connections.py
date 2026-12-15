@@ -473,28 +473,50 @@ def _run(argv: list[str], env: Mapping[str, str]) -> tuple[int, str]:
 OUR_SOURCE = {"source": "github", "repo": cowork.MARKETPLACE_REPO, "ref": cowork.MARKETPLACE_REF}
 REF_CHECK_TIMEOUT = 5.0                 # с на вопрос «есть ли ветка выпуска плагина»
 REF_CACHE_FOR = 3600.0                  # с: ответ помнится час
+REF_FIRST_TIMEOUT = 1.0                 # с: первый вопрос с экрана, когда ответа ещё нет
 _REF: dict = {}
 
 
-def release_ref() -> bool:
-    """Есть ли ветка выпуска плагина (cowork.MARKETPLACE_REF) в репозитории: GitHub API, короткое ожидание, ответ
-    помнится час. Нет ветки, нет сети или ответ непонятен — False: переход на плагин не предлагается и не пробуется
-    (иначе каждое нажатие ждало бы неудачного клонирования до двух минут)."""
-    import time
-
-    cached = _REF.get("ref")
-    if cached is not None and time.monotonic() - cached[0] < REF_CACHE_FOR:
-        return cached[1]
+def _ask_release_ref(timeout: float) -> bool:
     url = f"https://api.github.com/repos/{cowork.MARKETPLACE_REPO}/git/ref/heads/{cowork.MARKETPLACE_REF}"
     request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                    "User-Agent": "amemo-connections"})
     try:
-        with urllib.request.urlopen(request, timeout=REF_CHECK_TIMEOUT) as response:    # noqa: S310 — fixed URL
-            found = response.status == 200
+        with urllib.request.urlopen(request, timeout=timeout) as response:    # noqa: S310 — fixed URL
+            return response.status == 200
     except (urllib.error.URLError, OSError, ValueError):
-        found = False
+        return False
+
+
+def _remember_ref(found: bool) -> bool:
+    import time
+
     _REF["ref"] = (time.monotonic(), found)
+    _REF.pop("refreshing", None)
     return found
+
+
+def release_ref(*, fresh: bool = False) -> bool:
+    """Есть ли ветка выпуска плагина (cowork.MARKETPLACE_REF) в репозитории (GitHub API). Нет ветки, нет сети или ответ
+    непонятен — False: переход на плагин не предлагается и не пробуется (иначе каждое нажатие ждало бы неудачного
+    клонирования до двух минут).
+
+    Экран «Подключения» не ждёт сети: ответ — из памяти сразу, устаревший (старше часа) обновляется в фоне; памяти
+    нет — один вопрос не дольше REF_FIRST_TIMEOUT. fresh — перед самой установкой плагина: спросить сейчас, с
+    обычным пределом REF_CHECK_TIMEOUT."""
+    import threading
+    import time
+
+    if fresh:
+        return _remember_ref(_ask_release_ref(REF_CHECK_TIMEOUT))
+    cached = _REF.get("ref")
+    if cached is None:
+        return _remember_ref(_ask_release_ref(REF_FIRST_TIMEOUT))
+    if time.monotonic() - cached[0] >= REF_CACHE_FOR and not _REF.get("refreshing"):
+        _REF["refreshing"] = True
+        threading.Thread(target=lambda: _remember_ref(_ask_release_ref(REF_CHECK_TIMEOUT)), daemon=True,
+                         name="amemo-release-ref").start()
+    return cached[1]
 
 
 def other_marketplace(data: dict) -> dict | None:
@@ -558,7 +580,7 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     if dry_run:
         return Result("claude-code", True, not installed or change is not None)
     errors = []
-    if not installed and not release_ref():
+    if not installed and not release_ref(fresh=True):
         errors.append(f"the release branch {cowork.MARKETPLACE_REF} does not exist yet")
     elif not installed:
         if change is not None and _ours_without_ref(install._load_json(path, install._read(path))):

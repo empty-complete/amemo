@@ -17,7 +17,7 @@ from amemo.agents import install, platforms
 def no_network(monkeypatch):
     from amemo.agents import connections
 
-    monkeypatch.setattr(connections, "release_ref", lambda: True)
+    monkeypatch.setattr(connections, "release_ref", lambda fresh=False: True)
 
 
 @pytest.fixture
