@@ -117,7 +117,7 @@ test("projects: a waiting one is trusted or declined here, a trusted one is with
   await renderWithApp(<CrystalsSection />);
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [pending, trusted] = within(list).getAllByRole("listitem");
-  expect(pending).toHaveTextContent("/home/ann/robot");
+  expect(pending).toHaveTextContent("…/ann/robot");
   expect(pending).toHaveTextContent("ждёт вас");
   expect(within(trusted as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeEnabled();
   await user.click(within(pending as HTMLElement).getByRole("button", { name: "Доверять" }));

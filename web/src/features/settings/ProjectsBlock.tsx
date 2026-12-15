@@ -9,6 +9,12 @@ import { q } from "../../api/queries";
 import { type ProjectDecision, projectApi } from "../../api/queries/crystals";
 import { Icon } from "../../ui/icons";
 
+/** Конец пути — имя репозитория и папка над ним: начало длинного пути на телефоне всё равно обрезалось бы. */
+export function shortRoot(root: string) {
+  const parts = root.split(/[\\/]/).filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : root;
+}
+
 export function ProjectsBlock() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -33,8 +39,8 @@ export function ProjectsBlock() {
             <div className="cryrow">
               <span className="cryrow__main">
                 <Icon name={p.state === "pending" ? "shield" : "check"} />
-                <span className="cryrow__name projrow__path" title={p.root}>
-                  {p.root}
+                <span className="cryrow__name" title={p.root}>
+                  {shortRoot(p.root)}
                 </span>
                 <span className="cryrow__badge">
                   {p.crystal_name ?? p.crystal}

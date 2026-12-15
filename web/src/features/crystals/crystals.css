@@ -322,8 +322,3 @@
   font-size: var(--t-label);
   font-weight: 600;
 }
-.projrow__path {
-  direction: rtl;
-  text-align: left;
-  unicode-bidi: plaintext;
-}
