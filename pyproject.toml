@@ -73,7 +73,7 @@ include = ["amemo*"]
 [tool.setuptools.package-data]
 amemo = ["schema/*.yaml", "schema/*.json", "sql/*.sql", "packs/core/pack.yaml", "packs/core/vocab/*.yaml", "packs/core/templates/*.yaml",
         "packs/team/pack.yaml", "packs/team/vocab/*.yaml", "packs/team/templates/*.yaml",
-        "service/*.yaml", "service/*.html", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
+        "service/*.yaml", "service/*.html", "agents/glossary.json", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
         "agents/models-fallback.json"]
 
 [tool.ruff]

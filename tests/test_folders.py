@@ -400,7 +400,7 @@ def test_tree_of_new_base_has_four_empty_folders(kb):
     tree = folders.tree(kb)
     assert tree == {"folders": [{"path": p, "name": p, "count": 0, "children": []}
                                 for p in ("Архив", "Области", "Проекты", "Ресурсы")],
-                    "unfiled": 0, "total": 0}
+                    "unfiled": 0, "total": 0, "keeper": 0}
 
 
 def test_tree_counts_nested_records_and_shows_empty(kb):
@@ -469,7 +469,7 @@ def test_migrations_0008_0009_over_base_with_data(pg, before_folders):
     page = lookup.list_records(pg)
     assert {i["ref"] for i in page["items"]} == refs and page["total"] == 2
     assert all(i["folder"] is None for i in page["items"])
-    assert folders.tree(pg) == {"folders": [], "unfiled": 2, "total": 2}
+    assert folders.tree(pg) == {"folders": [], "unfiled": 2, "total": 2, "keeper": 0}
 
 
 def _old_atom(pg, label: str) -> str:
@@ -566,3 +566,79 @@ def test_folder_log_refuses_move_to_same_folder(kb):
     with pytest.raises(psycopg.errors.CheckViolation):
         kb.execute("INSERT INTO folder_log (id, target, record_id, folder_from, folder_to, agent, changed_at) "
                    "VALUES (%s, 'atom', %s, 'Архив', 'Архив', 'model:amemo-init', now())", (ids.uuid7(), ref[4:]))
+
+
+# --- the library tree: crystals and authors (spec 2026-12-15-amemo-catalyst-review-design, section 6) ---
+
+
+def _paths(nodes) -> list[str]:
+    return [p for n in nodes for p in (n["path"], *_paths(n["children"]))]
+
+
+def _counts(nodes) -> dict[str, int]:
+    return {n["path"]: n["count"] for n in nodes} | {k: v for n in nodes for k, v in _counts(n["children"]).items()}
+
+
+def test_tree_of_one_crystal_holds_its_folders_and_the_main_one_keeps_empty_ones(kb):
+    from amemo import crystals
+
+    side = crystals.create(kb, "Манипулятор", agent=HUMAN)
+    here, there = atom(kb, "в основном"), atom(kb, "в манипуляторе")
+    folders.move(kb, here, "Проекты/Мачта", agent=HUMAN)
+    folders.move(kb, there, "Области/Привод", agent=HUMAN)
+    crystals.move(kb, side["id"], [there], agent=HUMAN)
+    folders.create(kb, "Ресурсы/Пустая", agent=HUMAN)
+
+    main = folders.tree(kb, crystal=crystals.main_id(kb))
+    assert "Проекты/Мачта" in _paths(main["folders"]) and "Ресурсы/Пустая" in _paths(main["folders"])
+    assert "Области/Привод" not in _paths(main["folders"])
+    assert main["total"] == 1
+
+    other = folders.tree(kb, crystal=side["id"])
+    assert _paths(other["folders"]) == ["Области", "Области/Привод"]
+    assert _counts(other["folders"]) == {"Области": 1, "Области/Привод": 1}
+    assert other["total"] == 1 and other["unfiled"] == 0
+
+    every = folders.tree(kb)
+    assert {"Проекты/Мачта", "Области/Привод", "Ресурсы/Пустая"} <= set(_paths(every["folders"]))
+
+
+def test_tree_counts_follow_the_author_and_keeper_notes_have_their_own_count(kb):
+    from amemo import authorship
+
+    def note(label, agent, folder=None):
+        done = records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": label}, "body": {"ru": label}})],
+                              agent=agent)
+        ref = f"atm:{done.revisions[0].record_id}"
+        if folder:
+            folders.move(kb, ref, folder, agent=HUMAN)
+        return ref
+
+    note("моя", HUMAN, "Проекты")
+    note("агента", MODEL, "Проекты")
+    note("вывод Каталиста", authorship.KEEPER_AGENT)
+    note("ещё вывод", authorship.KEEPER_AGENT)
+
+    every = folders.tree(kb, owner=HUMAN)
+    assert _counts(every["folders"])["Проекты"] == 2 and every["unfiled"] == 2 and every["keeper"] == 2
+    library = folders.tree(kb, author="library", owner=HUMAN)
+    assert _counts(library["folders"])["Проекты"] == 2 and library["unfiled"] == 0 and library["keeper"] == 2
+    mine = folders.tree(kb, author="mine", owner=HUMAN)
+    assert _counts(mine["folders"])["Проекты"] == 1 and mine["total"] == 1
+    agents = folders.tree(kb, author="agents", owner=HUMAN)
+    assert _counts(agents["folders"])["Проекты"] == 1 and agents["unfiled"] == 0
+    # the set of folders does not depend on the author: an empty count, not a missing folder
+    assert _paths(mine["folders"]) == _paths(every["folders"])
+    with pytest.raises(ValueError):
+        folders.tree(kb, author="robots")
+
+
+def test_records_of_the_library_scope_leave_out_keeper_notes(kb):
+    from amemo import api, authorship
+
+    mine = records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": "моя"}, "body": {"ru": "x"}})],
+                          agent=HUMAN)
+    records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": "Каталиста"}, "body": {"ru": "y"}})],
+                   agent=authorship.KEEPER_AGENT)
+    listed = api.record_list(kb, author="library", owner=HUMAN, folder="-", nested=False)
+    assert [i["ref"] for i in listed["items"]] == [f"atm:{mine.revisions[0].record_id}"]

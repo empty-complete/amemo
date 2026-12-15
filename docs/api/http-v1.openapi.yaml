@@ -164,7 +164,10 @@ paths:
     get:
       tags: [read]
       operationId: getFolders
-      summary: Дерево папок (scope.folder) со счётчиками
+      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит)"
+      parameters:
+        - { $ref: "#/components/parameters/Crystal" }
+        - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FolderTree" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1521,15 +1524,17 @@ paths:
       - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
     get:
       operationId: getAgentConversation
-      summary: Read the latest 40 exchanges for this login and agent profile.
+      summary: Read the latest 40 exchanges of one chat of this login. Without thread — an empty new chat.
       parameters:
         - { name: profile, in: query, required: true, schema: { type: string } }
+        - { name: thread, in: query, required: false, schema: { type: string, format: uuid } }
       responses:
         "200": { description: Conversation, content: { application/json: { schema: { $ref: "#/components/schemas/ChatHistory" } } } }
         default: { $ref: "#/components/responses/Problem" }
     post:
       operationId: askAgent
       summary: Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
+      description: The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions come from the same model turn (a <followups> block that the service removes from the answer).
       requestBody:
         required: true
         content:
@@ -1543,16 +1548,55 @@ paths:
                 client_key: { type: string, format: uuid }
                 task: { type: string, enum: [ask, statistics, organize], default: ask }
                 message: { type: string, minLength: 1, maxLength: 4000 }
+                thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
         default: { $ref: "#/components/responses/Problem" }
-    delete:
-      operationId: clearAgentConversation
-      summary: Clear this login's conversation with the selected agent.
-      parameters:
-        - { name: profile, in: query, required: true, schema: { type: string } }
+
+  /chat/threads/{slot}:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+    get:
+      operationId: listAgentThreads
+      summary: This login's chats with the keeper, newest first. Local only, never synchronised.
       responses:
-        "200": { description: Empty conversation, content: { application/json: { schema: { $ref: "#/components/schemas/ChatHistory" } } } }
+        "200": { description: Chats, content: { application/json: { schema: { $ref: "#/components/schemas/ChatThreads" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/threads/{slot}/{thread_id}:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+      - { name: thread_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: renameAgentThread
+      summary: Rename one chat of this login.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "200": { description: Chat, content: { application/json: { schema: { $ref: "#/components/schemas/ChatThread" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteAgentThread
+      summary: Delete one chat of this login with all its exchanges.
+      responses:
+        "200": { description: Remaining chats, content: { application/json: { schema: { $ref: "#/components/schemas/ChatThreads" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/starters:
+    get:
+      operationId: getAgentStarters
+      summary: Starter questions for an empty chat, chosen by the state of the crystal without a model call.
+      description: Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+      responses:
+        "200": { description: Starter ids, content: { application/json: { schema: { $ref: "#/components/schemas/ChatStarters" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /chat/conversations/{slot}/turns/{turn_id}/apply:
@@ -2320,13 +2364,13 @@ components:
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
     Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
-    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
-    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
+    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
@@ -2907,11 +2951,12 @@ components:
 
     FolderTree:
       type: object
-      required: [folders, unfiled, total]
+      required: [folders, unfiled, total, keeper]
       properties:
         folders: { type: array, items: { $ref: "#/components/schemas/Folder" } }
-        unfiled: { type: integer }
-        total: { type: integer }
+        unfiled: { type: integer, description: "Records without a folder, under the author filter" }
+        total: { type: integer, description: "Records of the tree, under the author filter" }
+        keeper: { type: integer, description: "The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own" }
 
     SourceView:
       type: object
@@ -3229,7 +3274,7 @@ components:
       required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
         snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
         rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
         totals:
@@ -3291,7 +3336,7 @@ components:
       required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
         snapshot: { type: string }
         ref: { type: string }
         parts_after_removal: { type: integer }
@@ -3717,9 +3762,12 @@ components:
                   connected: { type: boolean }
     ChatTurn:
       type: object
-      required: [id, created_at, question, answer, sources]
+      required: [id, created_at, question, answer, sources, task, thread, followups]
       properties:
         id: { type: string, format: uuid }
+        task: { type: string, enum: [ask, statistics, organize] }
+        thread: { type: string, format: uuid, description: "The chat of this exchange" }
+        followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn; empty when the model gave none" }
         created_at: { type: string, format: date-time }
         question: { type: string }
         answer: { type: string }
@@ -3742,10 +3790,12 @@ components:
             molecule_id: { type: [string, "null"], format: uuid }
         statistics:
           type: [object, "null"]
-          required: [atoms, entities, objects, links, review_open, pending_proposals]
+          required: [atoms, objects, links, review_open, pending_proposals]
           properties:
             atoms: { type: integer }
-            entities: { type: integer }
+            entities: { type: integer, deprecated: true, description: "Only in exchanges saved before entities became atoms (0029); always 0" }
+            review_reasons: { type: object, additionalProperties: { type: integer }, description: "Open review items by reason" }
+            review_oldest_days: { type: [integer, "null"], description: "Age of the oldest open review item in days" }
             objects: { type: integer }
             links: { type: integer }
             review_open: { type: integer }
@@ -3762,9 +3812,32 @@ components:
               snippet: { type: string }
     ChatHistory:
       type: object
-      required: [turns]
+      required: [thread, turns]
       properties:
+        thread: { oneOf: [{ $ref: "#/components/schemas/ChatThread" }, { type: "null" }] }
         turns: { type: array, items: { $ref: "#/components/schemas/ChatTurn" } }
+    ChatThread:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, description: "The first question shortened to 60 characters, or the owner's name for the chat" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time, description: "Time of the last exchange" }
+    ChatThreads:
+      type: object
+      required: [threads]
+      properties:
+        threads: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/ChatThread" } }
+    ChatStarters:
+      type: object
+      required: [starters]
+      properties:
+        starters:
+          type: array
+          minItems: 4
+          maxItems: 6
+          items: { type: string, enum: [start, kinds, import, can, review, unlinked, group, recent, stats] }
 
     MaintenanceStatus:
       type: object
