@@ -150,6 +150,14 @@ def account_plugins(env: Mapping[str, str]) -> list[dict]:
     return found
 
 
+def forget_plugins() -> None:
+    """Забыть прочитанный список плагинов Claude Code (после установки он другой)."""
+    _PLUGINS.clear()
+
+
+_PLUGINS: dict = {}
+
+
 def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
     """Включённые плагины amemo в Claude Code (`claude plugin list --json`); None — команды claude нет."""
     claude = _which("claude", env)
@@ -465,25 +473,40 @@ def _claude_settings(env: Mapping[str, str]) -> Path:
 
 
 def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Result:
-    """Плагин amemo@amemo из каталога с автообновлением; прямая установка снимается. Без claude — прямая установка."""
+    """Плагин amemo@amemo из каталога (ветка выпуска) с автообновлением; прямая установка снимается. Успех — плагин в
+    `claude plugin list --json`, а не текст ответа; только после него пишется settings.json. Плагин не встал (нет
+    сети, нет ветки выпуска) — ничего из каталога не остаётся, а если прямой установки нет, ставится она."""
     claude = _which("claude", env)
     if claude is None:
         report = install.install("claude-code", env, dry_run=dry_run)
         return Result("claude-code", True, bool(report.changes or report.commands),
                       notes=["claude is missing from PATH: amemo used the direct installation."])
     path = _claude_settings(env)
+    installed = any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or [])
     change = install._json_change(path, marketplace_settings, 0o600, removing=False)
     if dry_run:
-        return Result("claude-code", True, True)
+        return Result("claude-code", True, not installed or change is not None)
+    errors = []
+    if not installed:
+        for argv in ([claude, "plugin", "marketplace", "add", f"{cowork.MARKETPLACE_REPO}#{cowork.MARKETPLACE_REF}",
+                      "--scope", "user"],
+                     [claude, "plugin", "install", cowork.MARKETPLACE_ID, "--scope", "user"]):
+            code, text = _run(argv, env)
+            if code != 0:
+                errors.append(f"{' '.join(argv[1:4])}: {text}".strip())
+        forget_plugins()
+        installed = any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or [])
+    if not installed:
+        reason = "; ".join(errors) or "the plugin is not in claude plugin list"
+        if install.inspect("claude-code", env) is not None:
+            return Result("claude-code", False, error=f"the plugin did not install ({reason}); the direct installation "
+                                                      f"stays")
+        report = install.install("claude-code", env)
+        return Result("claude-code", True, bool(report.changes or report.commands),
+                      notes=[f"The plugin did not install ({reason}). amemo used the direct installation."])
+    change = install._json_change(path, marketplace_settings, 0o600, removing=False)
     if change is not None:
         install._apply(change)
-    code, text = _run([claude, "plugin", "marketplace", "add", f"{cowork.MARKETPLACE_REPO}#{cowork.MARKETPLACE_REF}",
-                       "--scope", "user"], env)
-    if code != 0 and "already" not in text.lower():
-        return Result("claude-code", False, change is not None, error=f"claude plugin marketplace add: {text}")
-    code, text = _run([claude, "plugin", "install", cowork.MARKETPLACE_ID, "--scope", "user"], env)
-    if code != 0 and "already" not in text.lower():
-        return Result("claude-code", False, True, error=f"claude plugin install: {text}")
     removed = install.uninstall("claude-code", env)
     notes = ["Run /reload-plugins in an open Claude Code session or start a new one."]
     if removed.changes or removed.commands:

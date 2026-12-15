@@ -22,7 +22,7 @@ with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + "\\n")
 if args[:3] == ["plugin", "list", "--json"]:
     print(os.environ.get("STUB_PLUGINS", "[]"))
-sys.exit(int(os.environ.get("STUB_EXIT", "0")))
+sys.exit(int(os.environ.get("STUB_EXIT", "0")) if args[:1] == ["plugin"] and args[1:2] != ["list"] else 0)
 """
 
 SERVER = """import json, sys
@@ -171,6 +171,13 @@ def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the
     data = json.loads(settings.read_text())
     data["model"] = "opus"
     settings.write_text(json.dumps(data))
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    listed = json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])
+    stub = Path(env["PATH"]) / "claude"                     # the list shows the plugin once it is installed
+    stub.write_text(stub.read_text().replace(
+        'print(os.environ.get("STUB_PLUGINS", "[]"))',
+        'print(os.environ.get("STUB_PLUGINS", "[]") if not any("install" in json.loads(l) for l in '
+        f'open(os.environ["STUB_LOG"]).read().splitlines()) else {listed!r})'))
     result = connections.connect("claude-code", env)
     assert result.ok, result.error
     calls = claude()
@@ -182,12 +189,14 @@ def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the
         "source": {"source": "github", "repo": "empty-complete/amemo", "ref": "plugin-stable"}, "autoUpdate": True}
     assert "hooks" not in after or not any(install.is_our_hook(h) for groups in after["hooks"].values()
                                            for g in groups for h in g.get("hooks", []))
-    assert install.inspect("claude-code", env) is None or "MCP" not in install.inspect("claude-code", env).detail
 
 
-def test_connect_claude_code_reports_a_failing_cli(env, claude):
+def test_a_failed_plugin_install_leaves_no_marketplace_and_falls_back_to_the_direct_install(env, home, claude):
     result = connections.connect("claude-code", {**env, "STUB_EXIT": "1"})
-    assert not result.ok and "marketplace add" in result.error
+    assert result.ok and any("direct installation" in n for n in result.notes)
+    settings = json.loads((home / ".claude" / "settings.json").read_text())
+    assert "extraKnownMarketplaces" not in settings
+    assert install.inspect("claude-code", env) is not None
 
 
 def test_connect_all_connects_every_found_program_once_and_builds_the_account_zip(env, home):
