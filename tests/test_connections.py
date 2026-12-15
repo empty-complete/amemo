@@ -365,3 +365,10 @@ def test_autostart_is_unknown_outside_windows_and_listed(env, monkeypatch):
     assert connections.autostart() is None
     monkeypatch.setattr(connections, "autostart", lambda: False)
     assert connections.summary(env)["autostart"] is False
+
+
+def test_a_kimi_command_alone_is_not_kimi_code(env, tmp_path):
+    fake = Path(env["PATH"]) / "kimi"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    assert not connections.row(connections.BY_ID["kimi"], env).installed

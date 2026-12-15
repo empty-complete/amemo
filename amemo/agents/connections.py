@@ -64,7 +64,8 @@ PROGRAMS = (
     Program("codex", "Codex", "agent", ("codex",), (".codex",), ("model:codex",)),
     Program("gemini", "Gemini CLI", "agent", ("gemini",), (".gemini",), ("model:gemini",)),
     Program("cursor", "Cursor", "agent", ("cursor",), (".cursor",), ("model:cursor",)),
-    Program("kimi", "Kimi Code", "agent", ("kimi",), (".kimi-code",), ("model:kimi",)),
+    # by its own folder only: the older MoonshotAI kimi-cli also installs a `kimi` command and reads another file
+    Program("kimi", "Kimi Code", "agent", (), (".kimi-code",), ("model:kimi",)),
     Program("opencode", "OpenCode", "agent", ("opencode",), (".config/opencode",), ("model:opencode",)),
     Program("chatgpt", "ChatGPT", "cloud", reason="needs_cloud"),
     Program("claude-web", "Claude (claude.ai)", "cloud", reason="needs_cloud"),
