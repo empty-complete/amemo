@@ -382,6 +382,15 @@ def connection(request: Request):
         yield conn
 
 
+def person_session(request: Request) -> bool:
+    """Запрос сделал сам человек локальной службы — с его cookie этого запуска (session.Guard: только тогда агент —
+    Settings.agent, а токена нет). Не токен с именем person:, не отсутствие заголовка агента, не ключ прогона и не
+    вход на сервер команды: действия, которые решает только человек, проверяют это, а не приставку агента."""
+    state = request.state
+    return (getattr(state, "token", None) is None and getattr(state, "run_principal", None) is None
+            and getattr(state, "team", None) is None and state.agent == request.app.state.settings.agent)
+
+
 def owner(request: Request) -> str | None:
     """Для кого пишет модель запроса (amemo.identity) — его решил session.Guard: в локальной службе — человек службы
     (Settings.agent), на сервере команды — человек участника, по токену общей службы или ключу прогона — никто."""

@@ -204,9 +204,12 @@ async def run_maintenance(request: Request) -> JSONResponse:
 
 
 def _owner(request: Request, what: str) -> None:
+    """Владелец в своей сессии (cookie локальной службы), а не токен с его именем и не модель."""
+    from .app import person_session
+
     _person_writer(request, what)
-    if request.state.agent != request.app.state.settings.agent:
-        raise api.Forbidden(f"only the crystal owner {what}")
+    if not person_session(request):
+        raise api.Forbidden(f"only the crystal owner, in their own session, {what}")
 
 
 def _with_conn(app, work):

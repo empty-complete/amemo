@@ -422,6 +422,16 @@ def completion(client, model, prompt, env, effort=None):
 REVIEW_LARGE = 100
 
 
+def _large_queue_offer(conn) -> str:
+    """Что предложить при большой очереди: открыть её, а если проверка записей в обходе включена (maintenance.verify) —
+    ещё и запустить обход: Каталист сверит черновики моделей с источниками и посоветует по остальным."""
+    row = conn.execute("SELECT catalyst_verifies FROM maintenance_state WHERE id = 1").fetchone()
+    if row and row[0]:
+        return ("offer two actions: open the review queue, or start a pass so you check model drafts against their "
+                "sources and advise on the rest; the owner decides every other item. Offer no other action for it.")
+    return "offer one action: open the review queue. Offer no other action for it."
+
+
 def _statistics(conn):
     """Снимок кристалла для ответа о числах: атомы, файлы, связи, открытые проверки (и по причинам, и возраст самой
     старой), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
@@ -550,7 +560,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "enrichment proposals that wait for Catalyst's own separate check. Use only these figures. You "
                     "have no evidence of trends over time. "
                     f"When review_open is over {REVIEW_LARGE}, say in one sentence that the queue is large and what "
-                    "most of it is, and offer one action: open the review queue. Offer no other action for it.")
+                    "most of it is, and " + _large_queue_offer(conn))
         return reply, [], totals, None
     if task == "organize":
         stage("organizing")

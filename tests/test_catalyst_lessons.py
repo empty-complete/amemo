@@ -94,6 +94,7 @@ def client(serve, tmp_path, monkeypatch):
 
 
 def test_owner_sees_and_deletes_lessons_over_http(client, pg):
+    assert client.get(f"{V1}/maintenance/lessons").status_code == 403         # без cookie человека — модель
     assert client.get(f"{V1}/session", headers=SAME).status_code == 200
     first = lessons.add(pg, "Give quotes as exact text")
     r = client.get(f"{V1}/maintenance/lessons", headers=SAME)

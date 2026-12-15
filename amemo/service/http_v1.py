@@ -496,9 +496,17 @@ def preview_review_batch(request: Request) -> JSONResponse:
             folder=_q(request, "folder") or None))
 
 
+def _person_only(request: Request, what: str) -> None:
+    from .app import person_session
+
+    if not person_session(request):
+        raise api.Forbidden(f"only the person of this service, in their own session, {what}")
+
+
 async def apply_review_batch(request: Request) -> JSONResponse:
     from .. import review_batch
 
+    _person_only(request, "accepts Catalyst's recommendations")
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: review_batch.apply(
         conn, body.get("items"), agent=request.state.agent, reason=body.get("reason"))))
@@ -507,6 +515,7 @@ async def apply_review_batch(request: Request) -> JSONResponse:
 async def undo_review_batch(request: Request) -> JSONResponse:
     from .. import review_batch
 
+    _person_only(request, "undoes a group decision")
     return JSONResponse(await _call(request, lambda conn: review_batch.undo(
         conn, request.path_params["id"], agent=request.state.agent)))
 

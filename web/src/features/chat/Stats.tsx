@@ -1,7 +1,8 @@
 // Числа кристалла в ответе Каталиста: каждое — ссылка туда, где с ним работают, подпись — слово из словаря,
-// пояснение в одно предложение — по наведению. Большая очередь проверки — ссылка на неё.
+// пояснение в одно предложение — по наведению. Большая очередь проверки — ссылка на неё и запуск обхода.
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import type { Turn } from "./api";
 
@@ -15,6 +16,27 @@ const TARGET = {
 } as const;
 /** Очередь больше этого — ответ предлагает её разобрать (как REVIEW_LARGE службы). */
 export const REVIEW_LARGE = 100;
+
+/** Большая очередь и проверка записей в обходе включена: запустить обход, чтобы Каталист её разобрал. */
+function RunReview() {
+  const { t } = useTranslation();
+  const m = useMaintenance();
+  const act = useMaintenanceActions();
+  const s = m.data;
+  if (!s?.catalyst_verifies) return null;
+  if (act.run.isSuccess) return <span className="muted">{t("keeper.run_started")}</span>;
+  return (
+    <button
+      type="button"
+      className="chat-textbtn"
+      title={t("chat.counts.run_review_hint")}
+      disabled={act.run.isPending || s.state === "running" || s.paused}
+      onClick={() => act.run.mutate()}
+    >
+      {t("chat.counts.run_review")}
+    </button>
+  );
+}
 
 export function StatsCard({ stats }: { stats: Stats }) {
   const { t, i18n } = useTranslation();
@@ -56,6 +78,7 @@ export function StatsCard({ stats }: { stats: Stats }) {
           <Link className="chat-textbtn" to="/review">
             {t("chat.counts.open_review")}
           </Link>
+          <RunReview />
         </div>
       )}
     </>

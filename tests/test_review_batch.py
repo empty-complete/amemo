@@ -126,3 +126,31 @@ def test_queue_page_carries_recommendations_reasons_and_filters(kb, store, docs,
     assert [i["id"] for i in only["items"]] == [a]
     main = kb.execute("SELECT id FROM crystal LIMIT 1").fetchone()[0]
     assert len(api.review_queue_page(kb, owner=True, crystal=str(main))["items"]) == 2
+
+
+SAME = {"Sec-Fetch-Site": "same-origin"}
+
+
+def test_only_the_persons_own_session_accepts_over_http(kb, store, docs, run, serve, tmp_path):
+    from test_service_core import tokens_file
+
+    a, ra = item(kb, store, docs, 1)
+    recommend(kb, run, a, ra)
+    # без cookie человека запрос локальной службы — от модели: отказ
+    model = serve({"AMEMO_PACKS": str(CHECK_PACK)})
+    assert model.post("/api/v1/review/batch", json={"items": [a]}).status_code == 403
+    # токен с именем человека — тоже не сессия человека
+    path = tokens_file(tmp_path, ("t-ann", PERSON, True))
+    token = serve({"AMEMO_PACKS": str(CHECK_PACK), "AMEMO_TOKENS": path})
+    r = token.post("/api/v1/review/batch", json={"items": [a]}, headers={"Authorization": "Bearer t-ann"})
+    assert r.status_code == 403
+    assert status(kb, ra) == "draft"
+    # человек в своей сессии (cookie этого запуска)
+    person = serve({"AMEMO_PACKS": str(CHECK_PACK)})
+    assert person.get("/api/v1/session", headers=SAME).status_code == 200
+    r = person.post("/api/v1/review/batch", json={"items": [a]}, headers=SAME)
+    assert r.status_code == 200, r.text
+    assert [x["item"] for x in r.json()["applied"]] == [a]
+    undo = person.post(f"/api/v1/review/batch/{r.json()['batch']}/undo", headers=SAME)
+    assert undo.status_code == 200 and status(kb, ra) == "draft"
+    assert model.post(f"/api/v1/review/batch/{r.json()['batch']}/undo").status_code == 403

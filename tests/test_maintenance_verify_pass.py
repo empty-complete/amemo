@@ -135,3 +135,10 @@ def test_no_work_no_run(kb):
     out = go(kb, agent)
     assert [s["role"] for s in agent.seen] == ["linker", "reviewer"]
     assert out["verifier"]["reason"] == "nothing_to_verify"
+
+
+def test_a_large_queue_in_chat_offers_a_pass_while_verification_is_on(kb):
+    from amemo.agents import chat
+    assert "start a pass so you check model drafts against their sources" in chat._large_queue_offer(kb)
+    runs.set_flags(kb, catalyst_verifies=False)
+    assert chat._large_queue_offer(kb) == "offer one action: open the review queue. Offer no other action for it."
