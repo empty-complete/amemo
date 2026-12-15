@@ -8,15 +8,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import {
-  type TeamApi,
-  type TeamInvitationMade,
-  type TeamMember,
-  type TeamPlace,
-  type TeamRole,
-  type TeamToken,
-  teamApi,
-} from "../../api/queries/team";
+import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
+import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSection";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";

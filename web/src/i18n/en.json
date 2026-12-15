@@ -2059,16 +2059,6 @@
   "team": {
     "connect": "Connect a crystal",
     "error": {
-      "bad_address": "The address is not correct. Type an address like https://team.example.org.",
-      "not_https": "A team server works only over https. A code and a token must not travel in plain text. Ask the administrator for an https address.",
-      "unreachable": "The server does not answer. Check the address and the connection, then try again.",
-      "invitation_invalid": "The server did not accept the code. The code has a typo, has expired or was used. Ask the administrator for a new code.",
-      "too_many_requests": "Too many failed attempts. Wait a few minutes.",
-      "already_connected": "This crystal is connected already. It is in the list.",
-      "update_required": "The server runs a newer amemo. Update amemo, then try again.",
-      "server_old": "The server runs an old amemo. Ask the administrator to update the server.",
-      "crystal_exists": "A crystal with this name exists. Type another name.",
-      "identity_taken": "The server knows you already. For a second device, ask for a device invitation.",
       "needs_connection": "No connection to the team server. Try again when the connection is back.",
       "access_revoked": "The server does not accept this device: access is revoked.",
       "forbidden": "Your role does not allow this."

@@ -60,7 +60,7 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
-    "limit": "16 kB",
+    "limit": "20 kB",
     "gzip": true
   },
   {

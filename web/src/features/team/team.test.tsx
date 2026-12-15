@@ -12,6 +12,7 @@ const ru = {
     ...dialogs.team,
     publish: { ...main.team.publish, ...dialogs.team.publish },
     section: { ...main.team.section, ...dialogs.team.section },
+    error: { ...main.team.error, ...dialogs.team.error },
   },
 };
 
