@@ -146,7 +146,9 @@ def listen(app, *, host: str, port: int, log_level: str, server_header: bool, cl
 class CloudListener:
     """Облачный порт 127.0.0.1:port — второй сервер uvicorn в том же цикле событий и с тем же приложением, без своего
     lifespan и без разбора заголовков посредника (scope["server"] — сокет, на нём решение session.Guard). ensure()
-    поднимает его (задачи — в группе lifespan службы, task_group), stop() гасит. Порт занят — listening = False."""
+    поднимает его (задачи — в группе lifespan службы, task_group). Выключение доступа порт не освобождает: он занят
+    до остановки службы и отвечает 404, чтобы туннель, который ещё ведёт сюда, не отдал наружу чужую программу на
+    этом порту. Порт занят — listening = False."""
 
     START_WAIT = 5.0
 

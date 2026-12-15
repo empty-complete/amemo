@@ -63,6 +63,7 @@ export function CloudSection() {
         />
       </div>
       {toggle.error && <p role="alert">{errorText(toggle.error, t("cloud.offline"))}</p>}
+      {!s.enabled && s.address && <p className="muted cloud-set__note">{t("cloud.off_tunnel")}</p>}
       {s.enabled && (
         <>
           <StateLine s={s} />

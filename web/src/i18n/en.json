@@ -2544,6 +2544,7 @@
     "unknown_host": "unknown address",
     "code_prompt": "The code from the sign-in page in the chat",
     "crystals_prompt": "Crystals the chat can see",
-    "team_crystal": "Team crystal: it holds other people's records."
+    "team_crystal": "Team crystal: it holds other people's records.",
+    "off_tunnel": "Off. If your tunnel still leads to this computer, stop it: amemo holds the port while it runs, but after it exits another program can take the port."
   }
 }

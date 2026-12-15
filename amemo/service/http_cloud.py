@@ -329,11 +329,9 @@ async def start(request: Request) -> JSONResponse:
 async def stop(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "closing amemo to cloud chats")
-    answer = await _status(request, lambda conn: oauth.configure(conn, enabled=False))
-    listener = getattr(request.app.state, "cloud_listener", None)
-    if listener is not None:
-        await listener.stop()
-    return answer
+    # облачный порт остаётся занятым этой службой до её остановки и отвечает 404: туннель человека может ещё вести
+    # на него, и занять порт чужой программе (второй службе, серверу разработки) нельзя (ревью P3)
+    return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
 
 
 async def set_address(request: Request) -> JSONResponse:

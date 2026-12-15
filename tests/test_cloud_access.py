@@ -757,3 +757,24 @@ def test_a_fresh_registration_gets_an_error_page_not_a_redirect(svc):
     client_id = _register(svc, uris=("https://evil.example/cb",))
     page = _authorize(svc, client_id, redirect_uri="https://evil.example/cb", response_type="token")
     assert page.status_code == 400 and "location" not in page.headers
+
+
+def test_turning_access_off_keeps_the_cloud_port_held(svc):
+    """P3: the port stays bound (and answers 404) after stop, so a tunnel left running cannot expose a squatter."""
+    class Listener:
+        listening, ensured, stopped = None, 0, 0
+
+        async def ensure(self):
+            self.ensured += 1
+            self.listening = True
+
+        async def stop(self):
+            self.stopped += 1
+
+    listener = Listener()
+    svc.app.state.cloud_listener = listener
+    svc.open_()
+    assert listener.ensured == 1
+    assert svc.post(f"{API}/stop").json()["state"] == "off"
+    assert listener.stopped == 0 and listener.listening is True
+    assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource").status_code == 404
