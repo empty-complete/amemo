@@ -249,3 +249,33 @@ def test_desktop_unknown_package_family_writes_nothing_and_the_row_says_so(home,
     assert not plain.exists() and not msix.exists()
     row = connections.row(connections.BY_ID["claude-desktop"], win)
     assert row.state == "broken" and "cannot tell" in row.detail and "connect" not in row.actions
+
+
+# --- чужая запись amemo в JSON программ: не меняется и не удаляется без --replace ---
+
+def test_json_programs_keep_an_amemo_entry_that_amemo_did_not_write(home, env):
+    from amemo.agents import connections
+
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    team = {"url": "https://team.example.org/mcp", "headers": {"Authorization": "Bearer t"}}
+    path.write_text(json.dumps({"mcpServers": {"amemo": team}}), encoding="utf-8")
+    with pytest.raises(install.InstallError) as refused:
+        install.install("cursor", env)
+    assert "team.example.org" in str(refused.value) and "--replace" in str(refused.value)
+    report = install.uninstall("cursor", env)
+    assert report.warnings and read_json(path)["mcpServers"]["amemo"] == team
+    row = connections.row(connections.BY_ID["cursor"], env)
+    assert row.way == "manual" and "connect" not in row.actions and "fix" not in row.actions
+    install.install("cursor", env, replace=True)
+    assert read_json(path)["mcpServers"]["amemo"]["url"] == "http://127.0.0.1:8767/mcp"
+    assert len(list(path.parent.glob("mcp.json.amemo-2*"))) == 1
+
+
+def test_json_programs_update_their_own_entry_and_remove_only_it(home, env):
+    install.install("gemini", {**env, "AMEMO_URL": "http://127.0.0.1:9000"})
+    install.install("gemini", env)                       # amemo's own entry: updated without --replace
+    path = home / ".gemini" / "settings.json"
+    assert read_json(path)["mcpServers"]["amemo"]["httpUrl"] == "http://127.0.0.1:8767/mcp"
+    install.uninstall("gemini", env)
+    assert not path.exists()

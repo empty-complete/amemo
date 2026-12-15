@@ -168,6 +168,26 @@ def server_entry(form: str, command: list[str], model: str, env: Mapping[str, st
     return {form: service_url(env), "headers": {"X-Amemo-Agent": f"model:{model}"}}
 
 
+def ours_entry(entry, form: str, model: str) -> bool:
+    """Запись сервера amemo — та, что пишет amemo (server_entry), с точностью до пути команды и адреса службы:
+    команда `… mcp --agent model:ИМЯ` с AMEMO_AS_MODEL=ИМЯ или адрес /mcp этой машины с X-Amemo-Agent model:ИМЯ.
+    Чужую (команда другой базы, сервер команды с токеном) установщик не меняет и не удаляет без --replace."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(entry, dict):
+        return False
+    if form == "stdio":
+        args = entry.get("args")
+        return isinstance(args, list) and args[-3:] == ["mcp", "--agent", f"model:{model}"] and \
+            (entry.get("env") or {}) == {"AMEMO_AS_MODEL": model}
+    url, headers = entry.get(form), entry.get("headers") or {}
+    if not isinstance(url, str) or not isinstance(headers, dict):
+        return False
+    parts = urlsplit(url)
+    return parts.hostname in ("127.0.0.1", "localhost") and parts.path.rstrip("/").endswith("/mcp") and \
+        headers == {"X-Amemo-Agent": f"model:{model}"}
+
+
 def hook_command(command: list[str], model: str, event: str) -> str:
     return f"AMEMO_AS_MODEL={model} {shlex.join([*command, 'hook', event])}"
 
@@ -684,6 +704,19 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
     if lay.servers_json is not None:
         server = server_entry(lay.server_form, command, lay.model, env)
         seed = lay.servers_seed if not remove and _read(lay.servers_json) is None else None
+        source = seed or lay.servers_json                  # the file the entry comes from (MSIX: the plain one)
+        current = (_load_json(source, _read(source)).get("mcpServers") or {}).get(SERVER)
+        if current is not None and not ours_entry(current, lay.server_form, lay.model):
+            if remove:
+                report.warnings.append(f"{lay.servers_json}: the amemo entry there is not the one amemo writes; "
+                                       f"it was left in place")
+                return report
+            if not replace:
+                raise InstallError(f"{lay.servers_json}: it already has an amemo entry that amemo did not write. "
+                                   f"Found:\n{json.dumps(current, ensure_ascii=False, indent=2)}\namemo writes:\n"
+                                   f"{json.dumps(server, ensure_ascii=False, indent=2)}\nRun with --replace to replace "
+                                   f"it, or keep your own")
+            report.stamped.append(source)
         change = _json_change(lay.servers_json, drop_mcp if remove else (lambda d: put_mcp(d, server)), mode,
                               removing=remove, seed=seed)
         if change is not None:

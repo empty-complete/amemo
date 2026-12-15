@@ -227,6 +227,15 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     manual = False
     if agent == "codex":
         manual = _codex_tables(out, env)
+    elif found is not None:
+        lay = platforms.layout(agent, env)
+        if lay.servers_json is not None:
+            try:
+                current = (install._load_json(lay.servers_json, install._read(lay.servers_json)).get("mcpServers")
+                           or {}).get(platforms.SERVER)
+            except install.InstallError:
+                current = None
+            manual = current is not None and not install.ours_entry(current, lay.server_form, lay.model)
     if found is not None and found.status == "fail":
         out.state, out.detail = "broken", found.detail
         out.actions.append("fix")
