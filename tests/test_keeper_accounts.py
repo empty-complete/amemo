@@ -124,7 +124,7 @@ def test_login_opens_a_terminal_on_windows_without_the_key(tmp_path):
     assert accounts.CLAUDE_KEY not in child
     assert providers.login("claude", env, windows=False) == {"opened": False, "command": "claude /login"}
     with pytest.raises(providers.ProviderError):
-        providers.login("openai", env, windows=True)
+        providers.login("antigravity", env, windows=True)
 
 
 # --- storage, masking, choice ---
@@ -178,8 +178,9 @@ def test_http_accounts_are_owner_only_and_never_return_the_key(serve, tmp_path, 
     system, work = claude["accounts"]
     assert system["kind"] == "system" and not system["active"]
     assert work["kind"] == "api_key" and work["hint"] == "…9876" and work["active"]
-    chatgpt = {p["id"]: p for p in r.json()["providers"]}["chatgpt"]
-    assert not chatgpt["api_keys"] and chatgpt["accounts"][0]["id"] == "system"
+    openai = {p["id"]: p for p in r.json()["providers"]}["openai"]
+    assert openai["api_keys"] and openai["accounts"][0]["id"] == "system" and openai["client"] == "codex"
+    assert "chatgpt" not in {p["id"] for p in r.json()["providers"]}
     listed = c.get(V1 + "/chat/providers")
     assert ACCOUNT_KEY not in listed.text
     back = c.put(V1 + "/chat/providers/claude/accounts", json={"active": "system"}, headers=SAME).json()

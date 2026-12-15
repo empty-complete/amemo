@@ -10,6 +10,13 @@ on:
   workflow_dispatch:
   workflow_call:
 
+# A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
+# get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
+# the same workflow run directly for the same pull request.
+concurrency:
+  group: runtime-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

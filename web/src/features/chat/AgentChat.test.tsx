@@ -28,13 +28,10 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
       <AgentStatusBar />
     </>,
   );
-  await user.click(await screen.findByRole("button", { name: /Default agent/ }));
-  await user.click(await screen.findByRole("option", { name: "ChatGPT" }));
-  const model = await screen.findByRole("combobox", { name: "Model" });
-  await waitFor(() =>
-    expect(within(model).getByRole("option", { name: "GPT-5.5 Codex" })).toBeInTheDocument(),
-  );
-  await user.selectOptions(model, "gpt-5.5-codex");
+  await user.click(await screen.findByRole("button", { name: /Provider/ }));
+  await user.click(await screen.findByRole("option", { name: "OpenAI" }));
+  await user.click(await screen.findByRole("button", { name: /Model/ }));
+  await user.click(await screen.findByRole("option", { name: /GPT-5\.5 Codex/ }));
   const panel = await screen.findByRole("region", { name: "Catalyst" });
   const conversation = within(panel);
   const input = await conversation.findByRole("textbox");
@@ -44,7 +41,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   const bar = screen.getByRole("contentinfo");
   expect(within(bar).queryByRole("button")).toBeNull();
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
-  expect(bar).toHaveTextContent("ChatGPT");
+  expect(bar).toHaveTextContent("OpenAI");
   expect(bar).not.toHaveTextContent("Claude");
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
   expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();

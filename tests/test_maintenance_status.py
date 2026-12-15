@@ -29,7 +29,8 @@ def test_fresh_vault_is_off_with_all_fields(kb, tmp_path):
     assert s["state"] == "off" and s["enabled"] is False and s["last_run"] is None and s["runs"] == []
     base = kb.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
     assert s["schedule"] == {"installed": False, "name": schedule.name_for(base), "platform": "systemd", "error": None}
-    assert s["executors"]["linker"] == {"client": "claude-code", "model": "claude-opus-5-5", "source": "default",
+    assert s["executors"]["linker"] == {"client": "claude-code", "model": "claude-opus-5-5", "effort": None,
+                                        "source": "default",
                                         "available": True, "reason": None}
     assert s["independent_review"] is False
     assert s["executors"]["reviewer"]["source"] == "keeper"
