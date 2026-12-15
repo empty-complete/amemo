@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
+import { canWave, playSaveWave, stopSaveWave } from "../../ui/motion/saveWave";
 import { useProfileName } from "../settings/profile";
 import { DictationButton } from "../speech/DictationButton";
 import { QuickWrite } from "../write/QuickWrite";
@@ -26,7 +27,8 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
   const session = useQuery(q.session());
   const scope = JSON.stringify([session.data?.base, session.data?.agent]);
   const canWrite = session.data?.can_write;
-  const [receipt, setReceipt] = useState<{ scope: string; ref: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ scope: string; ref: string; wave?: boolean } | null>(null);
+  useEffect(() => stopSaveWave, []);
   const saved = receipt?.scope === scope ? receipt.ref : undefined;
   useEffect(() => {
     if (canWrite && window.matchMedia("(pointer: fine)").matches && document.activeElement === document.body)
@@ -83,9 +85,11 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
                 <>
                   {saved && (
                     <div key={saved} className="capture-receipt" role="status">
-                      <span className="capture-flight" aria-hidden="true">
-                        ✦
-                      </span>
+                      {!receipt?.wave && (
+                        <span className="capture-flight" aria-hidden="true">
+                          ✦
+                        </span>
+                      )}
                       <Icon name="check" />
                       <span>{t("capture.saved")}</span>
                       <Link to="/atom/$ref" params={{ ref: saved }} search={{ view: "human" }}>
@@ -96,7 +100,15 @@ export function CaptureHome({ mapEnabled }: { mapEnabled: boolean }) {
                   <ThoughtSuggestions text={text} scope={scope} />
                 </>
               ),
-              onSaved: (ref) => setReceipt({ scope, ref }),
+              onSaved: (ref) => {
+                // the wave starts at the save button, read now: the button goes once the field is empty
+                const button = document.querySelector<HTMLElement>(".thought-submit");
+                const root = button?.closest("main");
+                const content = root?.firstElementChild;
+                const wave = !!button && !!root && content instanceof HTMLElement && canWave();
+                setReceipt({ scope, ref, wave });
+                if (wave) void playSaveWave(root, content, button.getBoundingClientRect());
+              },
               dictation: (onTranscript, disabled, onBusyChange) => (
                 <DictationButton
                   onTranscript={onTranscript}

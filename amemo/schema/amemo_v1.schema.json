@@ -1150,6 +1150,8 @@
         "record_error",
         "revision_stale",
         "base_revision_required",
+        "kind_not_allowed",
+        "personal_kind",
         "source_unresolved",
         "version_missing",
         "digest_mismatch",
