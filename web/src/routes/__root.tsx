@@ -6,8 +6,8 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
-import { AgentStatusBar } from "../features/chat/AgentStatusBar";
 import { useSettingsWindow } from "../features/settings/store";
+import { StatusBar } from "../features/statusbar/StatusBar";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
 import { UndoToasts } from "../features/write/UndoToast";
 import { ColumnGrip } from "../ui/ColumnGrip";
@@ -102,7 +102,7 @@ function Shell() {
           </aside>
         )}
       </div>
-      <AgentStatusBar />
+      <StatusBar onChat={openChat} />
       <UndoToasts />
       <SettingsLazy />
       <SignIn />

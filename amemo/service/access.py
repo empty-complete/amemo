@@ -117,6 +117,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/log"): A,
     # выключено: Катализ и обслуживание
     ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,
+    ("GET", f"{V}/chat/usage"): CAT,
     ("GET", f"{V}/chat/providers/{{provider}}/models"): CAT, ("POST", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
     ("PUT", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
     ("DELETE", f"{V}/chat/providers/{{provider}}/accounts/{{account}}"): CAT,
