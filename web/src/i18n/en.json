@@ -2623,7 +2623,7 @@
     "address": "Public address",
     "save": "Save",
     "check": "Check",
-    "address_hint": "An https address without a path. The tunnel must lead to 127.0.0.1:8768.",
+    "address_hint": "An https address without a path. The tunnel must lead to 127.0.0.1:{{port}}.",
     "connector": "Address for the chat",
     "copy": "Copy",
     "connector_hint": "Paste it into Claude or ChatGPT as your own connector.",

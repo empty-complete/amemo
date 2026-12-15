@@ -1461,3 +1461,9 @@ def test_a_chat_cannot_plant_or_attach_a_hidden_id_through_kept_references(svc, 
         "links": [{"rel": "depends_on", "src": "@n", "dst": "atm:secret-key"}]})
     assert linked.get("isError"), linked                            # the key does not reach the kept record
     assert _rows(kb, hidden) == before
+
+
+def test_the_status_names_the_real_cloud_port(serve, kb, docs, tmp_path):
+    """The address hint shows the port the tunnel must lead to: the one this service really uses."""
+    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state"), "AMEMO_CLOUD_PORT": "9123"})
+    assert client.get(API).json()["cloud_port"] == 9123
