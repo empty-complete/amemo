@@ -1729,7 +1729,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
-def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
+def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:
     """KindsList кристалла: разрешённые и личные виды (team_kinds.view). У подключённой копии — список, пришедший с
     синхронизацией. Права — у маршрута (на сервере команды — администратор)."""
     from . import team_kinds
@@ -1737,7 +1737,7 @@ def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
     crystal = _crystal(conn, crystal_id)
     if crystal is None:
         raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
-    return team_kinds.view(conn, crystal)
+    return team_kinds.view(conn, crystal, counts=_bool(counts, "counts", default=False))
 
 
 def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str,

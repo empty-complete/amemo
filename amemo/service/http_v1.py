@@ -743,7 +743,8 @@ async def merge_crystal(request: Request) -> JSONResponse:
 
 
 async def get_crystal_kinds(request: Request) -> JSONResponse:
-    return JSONResponse(await _call(request, lambda conn: api.crystal_kinds(conn, request.path_params["id"])))
+    return JSONResponse(await _call(request, lambda conn: api.crystal_kinds(conn, request.path_params["id"],
+                                                                           counts=_q(request, "counts"))))
 
 
 async def put_crystal_kinds(request: Request) -> JSONResponse:

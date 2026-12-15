@@ -68,6 +68,9 @@ test("поле записи: только разрешённые виды кри
   teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision", "note"] });
   const { unmount } = await renderWithApp(<Allowed />, "/");
   expect(await screen.findByText("decision,note")).toBeInTheDocument();
+  // поле записи не просит считать записи по видам
+  expect(teamWorkMock.state.kindGets.length).toBeGreaterThan(0);
+  expect(teamWorkMock.state.kindGets).not.toContain(true);
   unmount();
   teamWorkMock.state.kinds.clear();
   await renderWithApp(<Allowed />, "/");

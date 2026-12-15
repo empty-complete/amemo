@@ -188,8 +188,10 @@ def test_a_deviation_by_a_person_supersedes_the_original(kb, store, docs):
     assert row == (PERSON, f"superseded by deviation {ref(made)}")
     # «Виды записей»: число записей кристалла по видам
     main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
-    counts = team_kinds.view(kb, main)["counts"]
+    counts = api.crystal_kinds(kb, main, counts="true")["counts"]
     assert counts["decision"] == 1 and counts["deviation"] == 1
+    # без ?counts — без подсчёта: поле записи спрашивает список видов на каждой новой записи
+    assert "counts" not in api.crystal_kinds(kb, main)
 
 
 def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):

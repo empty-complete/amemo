@@ -3286,7 +3286,7 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
-            /** @description Records of the crystal by kind (every status but rejected) */
+            /** @description Records of the crystal by kind (every status but rejected); only with ?counts=true */
             counts?: {
                 [key: string]: number;
             };
@@ -6271,7 +6271,10 @@ export interface operations {
     };
     getCrystalKinds: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Add counts: records of the crystal by kind (it counts the whole crystal) */
+                counts?: boolean;
+            };
             header?: never;
             path: {
                 id: string;

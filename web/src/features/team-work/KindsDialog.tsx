@@ -30,7 +30,7 @@ export function KindsDialog({
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
-  const kinds = useQuery(tw.kinds(crystal.id));
+  const kinds = useQuery(tw.kinds(crystal.id, true));
   const vocab = useQuery(q.vocab("kind"));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -66,7 +66,9 @@ export function KindsDialog({
     setFailure("");
     try {
       const saved = await setKinds(crystal.id, next, kinds.data.changed_at);
-      qc.setQueryData(tw.kinds(crystal.id).queryKey, saved);
+      // ответ PUT — без подсчёта: числа записей прежние
+      qc.setQueryData(tw.kinds(crystal.id, true).queryKey, { ...saved, counts: kinds.data.counts });
+      void qc.invalidateQueries({ queryKey: ["crystal-kinds", crystal.id, false] });
     } catch (e) {
       // другой администратор изменил список: перечитать и сказать, а не перезаписать
       if ((e as { code?: string } | null)?.code === "kinds_changed") {

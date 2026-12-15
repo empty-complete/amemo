@@ -95,8 +95,9 @@ def effective(conn: psycopg.Connection, crystal: uuid.UUID | None) -> Rules | No
     return None
 
 
-def view(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
-    """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений)."""
+def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) -> dict:
+    """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений).
+    counts — число записей по видам (окно «Виды записей»): count по всему кристаллу, только когда его просят."""
     rules = effective(conn, crystal)
     row = conn.execute("SELECT changed_at, upgraded_at FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
     allowed = rules.allowed if rules else None
@@ -106,8 +107,9 @@ def view(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
             "changed_at": row[0].isoformat() if row else None,
             "upgraded_at": row[1].isoformat() if row and row[1] else None,
             "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)},
-            "counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s AND status <> 'rejected' "
-                                        "GROUP BY kind", (crystal,)).fetchall())}
+            **({"counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s "
+                                            "AND status <> 'rejected' GROUP BY kind", (crystal,)).fetchall())}
+               if counts else {})}
 
 
 def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[str]:

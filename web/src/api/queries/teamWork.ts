@@ -26,11 +26,16 @@ export const tw = {
       staleTime: 15_000,
       retry: false,
     }),
-  /** Разрешённые виды кристалла и число записей по видам. */
-  kinds: (crystal: string) =>
+  /** Разрешённые виды кристалла; counts — и число записей по видам (окно «Виды записей»: это count по кристаллу). */
+  kinds: (crystal: string, counts = false) =>
     queryOptions({
-      queryKey: ["crystal-kinds", crystal],
-      queryFn: async () => data(await api.GET("/crystals/{id}/kinds", { params: { path: { id: crystal } } })),
+      queryKey: ["crystal-kinds", crystal, counts],
+      queryFn: async () =>
+        data(
+          await api.GET("/crystals/{id}/kinds", {
+            params: { path: { id: crystal }, ...(counts ? { query: { counts: true } } : {}) },
+          }),
+        ),
       staleTime: 60_000,
       retry: false,
     }),
