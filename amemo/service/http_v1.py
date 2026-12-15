@@ -551,6 +551,11 @@ async def mark_distinct(request: Request) -> JSONResponse:
     return JSONResponse(done, status_code=201)
 
 
+async def undo_merge_of_record(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.merge_undo_record(
+        conn, request.path_params["ref"], agent=request.state.agent, store=request.app.state.store)))
+
+
 async def withdraw_distinct(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.withdraw_distinct(
         conn, request.path_params["id"], agent=request.state.agent)))
@@ -1128,6 +1133,7 @@ ROUTES = [
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),
+    Route(f"{API}/records/{{ref}}/merge/undo", undo_merge_of_record, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),
     Route(f"{API}/tasks", list_tasks, methods=["GET"]),
     Route(f"{API}/tasks", create_task, methods=["POST"]),

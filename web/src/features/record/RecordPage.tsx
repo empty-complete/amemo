@@ -372,7 +372,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           </>
         ) : (
           <>
-            <MergedBar merge={view.merge} person={person} />
+            <MergedBar merge={view.merge} person={person} recordRef={view.ref} />
             <DistinctMarks marks={view.distinct} person={person} />
             <h1 id="rec-title" className="title">
               {label}

@@ -931,6 +931,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/merge/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo the merge in which this record is the superseded one, while the survivor is unchanged. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges */
+        post: operations["undoMergeOfRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/duplicates/distinct/{id}/withdraw": {
         parameters: {
             query?: never;
@@ -2541,8 +2558,8 @@ export interface components {
             label: string | null;
         };
         MergeView: {
-            /** @description Merge id: POST /merges/{id}/undo */
-            id: string;
+            /** @description Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server */
+            id: string | null;
             /** @description The other record of the merge */
             ref: string;
             label?: string | null;
@@ -6048,6 +6065,37 @@ export interface operations {
                 };
             };
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoMergeOfRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changeset_id: string;
+                        survivor: string;
+                        retired: string;
+                        links: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

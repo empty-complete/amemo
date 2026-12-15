@@ -521,6 +521,31 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
     return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored}
 
 
+def _of_copy(conn, rid: uuid.UUID) -> dict:
+    """Своя копия командного кристалла: строк record_merge нет (они на сервере), объединения видны по связям
+    merged_into; отменяет сервер (POST /records/{ref}/merge/undo пересылается ему), поэтому id нет (M2 рецензии)."""
+    def view(row, ref):
+        return {"id": None, "ref": ref, "auto": False, "at": row[1].isoformat(), "undoable": True, "why": None,
+                "agent": row[2]}
+    into = conn.execute("SELECT l.dst_atom, l.created_at, l.agent FROM link l JOIN atom a ON a.id = l.src_atom "
+                        "AND a.status = 'superseded' WHERE l.rel = 'merged_into' AND l.src_atom = %s "
+                        "AND l.retired_at IS NULL", (rid,)).fetchone()
+    merged = conn.execute("SELECT l.src_atom, l.created_at, l.agent FROM link l JOIN atom a ON a.id = l.src_atom "
+                          "AND a.status = 'superseded' WHERE l.rel = 'merged_into' AND l.dst_atom = %s "
+                          "AND l.retired_at IS NULL ORDER BY l.created_at", (rid,)).fetchall()
+    return {"into": view(into, f"atm:{into[0]}") if into else None,
+            "merged": [view(r, f"atm:{r[0]}") for r in merged]}
+
+
+def live_merge_of(conn: psycopg.Connection, retired) -> uuid.UUID:
+    """Действующее объединение, в котором эта запись — вторая; нет — MergeError merge_not_found."""
+    row = conn.execute("SELECT id FROM record_merge WHERE retired = %s AND undone_at IS NULL",
+                       (records.as_uuid(retired, "retired"),)).fetchone()
+    if row is None:
+        raise MergeError(f"atm:{retired} is not merged into another record", code="merge_not_found")
+    return row[0]
+
+
 def of_record(conn: psycopg.Connection, record_id) -> dict:
     """Объединения записи для её страницы: into — во что она объединена (действующее объединение, где она вторая),
     merged — что объединено в неё (действующие); у каждого — id, ref другой записи, auto, когда, undoable, why."""
@@ -529,6 +554,9 @@ def of_record(conn: psycopg.Connection, record_id) -> dict:
         rows = cur.execute("SELECT * FROM record_merge WHERE (retired = %s OR survivor = %s) AND undone_at IS NULL "
                            "ORDER BY created_at, id", (rid, rid)).fetchall()
     into, merged = None, []
+    if not rows and duplicates.team_copy(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s",
+                                                             (rid,)).fetchone()[0]):
+        return _of_copy(conn, rid)
     for m in rows:
         why = _why_not(conn, m)
         view = {"id": str(m["id"]), "auto": m["auto"], "at": m["created_at"].isoformat(), "undoable": why is None,

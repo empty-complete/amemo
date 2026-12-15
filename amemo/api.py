@@ -1557,6 +1557,21 @@ def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
     return merges.undo(conn, _str(merge_id, "id"), agent=agent)
 
 
+def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) -> dict:
+    """Отменить объединение, в котором запись ref — вторая (заменённая). Запись подключённого командного кристалла —
+    отменяет сервер команды (нужна связь); копия догоняет сразу (M2 рецензии)."""
+    _merge_person(agent, "undoes a merge")
+    retired = _atm(_str(ref, "ref"))
+    remote = _team_copy_remote(conn, retired)
+    if remote is not None:
+        from . import sync
+        result = sync.forward(conn, remote, "POST", f"/api/v1/records/{retired}/merge/undo", {}, agent=agent)
+        _catch_up(conn, remote, store)
+        return result
+    _, record_id = records.resolve(conn, retired)
+    return merges.undo(conn, merges.live_merge_of(conn, record_id), agent=agent)
+
+
 def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str, store=None) -> dict:
     """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
     сервер команды."""

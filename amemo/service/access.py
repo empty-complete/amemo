@@ -49,7 +49,7 @@ HOOK = "the plugin hook reads files on the machine of the service: on a team ser
 class Rule:
     role: int
     person: bool = False            # только сам человек, без X-Amemo-Agent
-    scope: str | None = None        # own_changeset, own_merge
+    scope: str | None = None        # own_changeset, own_merge, own_merge_record
     why: str | None = None          # у OFF — почему выключено
 
 
@@ -103,6 +103,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/duplicates/distinct/{{id}}/withdraw"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges"): _r(MEMBER, person=True), ("POST", f"{V}/duplicates/distinct"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
+    ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
@@ -269,6 +270,24 @@ def own_merge(conn, principal: team.Principal, merge_id) -> Refusal | None:
     except ValueError:
         return None                                   # неверный id разберёт обработчик (400)
     row = conn.execute("SELECT agent FROM record_merge WHERE id = %s", (mid,)).fetchone()
+    if row is None or row[0] != principal.agent:
+        return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
+    return None
+
+
+def own_merge_record(conn, principal: team.Principal, ref) -> Refusal | None:
+    """Отмена объединения по заменённой записи (с устройства участника): как own_merge, по действующему объединению,
+    где эта запись — вторая."""
+    if principal.role == "admin":
+        return None
+    text = str(ref).split(":", 1)[-1]
+    try:
+        rid = uuid.UUID(text)
+    except ValueError:
+        row = conn.execute("SELECT id FROM atom WHERE key = %s ORDER BY id LIMIT 1", (text,)).fetchone()
+        rid = row[0] if row else None
+    row = conn.execute("SELECT agent FROM record_merge WHERE retired = %s AND undone_at IS NULL",
+                       (rid,)).fetchone() if rid else None
     if row is None or row[0] != principal.agent:
         return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
     return None

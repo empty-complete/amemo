@@ -93,3 +93,8 @@ export async function mergeClear(items?: string[]) {
 export async function withdrawDistinct(id: string) {
   return data(await api.POST("/duplicates/distinct/{id}/withdraw", { params: { path: { id } } }));
 }
+
+/** Отменить объединение, где запись retired — вторая: работает и на своей копии командного кристалла. */
+export async function undoMergeOf(retired: string) {
+  return data(await api.POST("/records/{ref}/merge/undo", { params: { path: { ref: retired } } }));
+}

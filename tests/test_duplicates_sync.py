@@ -52,3 +52,21 @@ def test_a_team_copy_is_not_merged_locally_nor_scanned(two):
         merges.merge(a.conn, first, second, agent=a.agent)
     assert e.value.code == "merge_in_team_copy"
     assert duplicates.scan(a.conn)["pairs"] == 0
+
+
+def test_m2_a_member_sees_the_merge_on_the_copy_and_undoes_it_from_the_device(two):
+    a, b, server = two["a"], two["b"], two["server"]
+    first = uuid.UUID(a.write({**PERSON, "summary_plain": {"ru": "Главный инженер."}})["records"][0]["record_id"])
+    second = uuid.UUID(a.write({**PERSON, "summary_plain": {"ru": "Подписал акт."}})["records"][0]["record_id"])
+    a.exchange()
+    api.merge_records(a.conn, survivor=f"atm:{first}", retired=f"atm:{second}", agent=a.agent, store=a.store)
+    b.exchange()
+    # на копии строк record_merge нет, но полоса видна по связи, и агенту запись ведёт на остающуюся
+    view = api.record(b.conn, f"atm:{second}")
+    assert view["merge"]["into"]["ref"] == f"atm:{first}" and view["merge"]["into"]["id"] is None
+    assert api.record_for_agent(b.conn, f"atm:{second}")["ref"] == f"atm:{first}"
+    # отмена с устройства участника, который объединял, — на сервере
+    api.merge_undo_record(a.conn, f"atm:{second}", agent=a.agent, store=a.store)
+    assert status(server, second) != "superseded" and status(a.conn, second) != "superseded"
+    b.exchange()
+    assert status(b.conn, second) != "superseded"

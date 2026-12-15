@@ -1207,6 +1207,30 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/merge/undo:
+    post:
+      tags: [write]
+      operationId: undoMergeOfRecord
+      summary: "Undo the merge in which this record is the superseded one, while the survivor is unchanged. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges"
+      parameters: [{ name: ref, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: Undone
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changeset_id, survivor, retired, links]
+                properties:
+                  changeset_id: { type: string }
+                  survivor: { type: string }
+                  retired: { type: string }
+                  links: { type: integer }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /duplicates/distinct/{id}/withdraw:
     post:
       tags: [write]
@@ -2884,7 +2908,7 @@ components:
       type: object
       required: [id, ref, auto, at, undoable, agent]
       properties:
-        id: { type: string, description: "Merge id: POST /merges/{id}/undo" }
+        id: { type: [string, "null"], description: "Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server" }
         ref: { type: string, description: "The other record of the merge" }
         label: { type: [string, "null"] }
         auto: { type: boolean, description: "Catalyst merged an obvious duplicate by itself" }
