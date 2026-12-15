@@ -16,7 +16,7 @@ import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/Migr
 import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
-import { KindsButton } from "../team-work/KindsDialog";
+import { KindsButton } from "../team-work/KindsButton";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";

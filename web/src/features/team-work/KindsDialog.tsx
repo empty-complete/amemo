@@ -19,10 +19,6 @@ import { Switch } from "../settings/Row";
 import { Confirm } from "../team/Confirm";
 import "./team-work.css";
 
-/** Кто меняет виды: человек в своём кристалле, в подключённом — администратор. */
-export const mayEditKinds = (crystal: Crystal, person: boolean) =>
-  person && (!crystal.remote || crystal.remote.role === "admin");
-
 export function KindsDialog({
   crystal,
   editable,
@@ -170,20 +166,4 @@ export function KindsDialog({
   );
 }
 
-/** Значок «Виды записей» в строке кристалла: открывает окно. */
-export function KindsButton({ crystal, person }: { crystal: Crystal; person: boolean }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <IconButton icon="tag" label={t("teamwork.kinds.button")} onPress={() => setOpen(true)} />
-      {open && (
-        <KindsDialog
-          crystal={crystal}
-          editable={mayEditKinds(crystal, person)}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
-  );
-}
+export default KindsDialog;

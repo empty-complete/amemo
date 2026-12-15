@@ -36,7 +36,10 @@
       "!python/amemo_web/dist/assets/MergeDialog-*.js",
       "!python/amemo_web/dist/assets/DuplicatePair-*.js",
       "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
-      "!python/amemo_web/dist/assets/ClearPairs-*.js"
+      "!python/amemo_web/dist/assets/ClearPairs-*.js",
+      "!python/amemo_web/dist/assets/news-*.js",
+      "!python/amemo_web/dist/assets/DeviationForm-*.js",
+      "!python/amemo_web/dist/assets/KindsDialog-*.js"
     ],
     "limit": "518 kB",
     "gzip": true
@@ -50,6 +53,16 @@
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
     "limit": "12 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: работа команды («Новое», форма отклонения, виды записей кристалла)",
+    "path": [
+      "python/amemo_web/dist/assets/news-*.js",
+      "python/amemo_web/dist/assets/DeviationForm-*.js",
+      "python/amemo_web/dist/assets/KindsDialog-*.js"
+    ],
+    "limit": "20 kB",
     "gzip": true
   },
   {
@@ -120,7 +133,10 @@
   },
   {
     "name": "Лениво: страница-образец аморфной оболочки (/ui/shell-demo, шаг 1; уходит в основной кусок в шаге 2)",
-    "path": ["python/amemo_web/dist/assets/shell-demo-*.js", "python/amemo_web/dist/assets/shell-demo-*.css"],
+    "path": [
+      "python/amemo_web/dist/assets/shell-demo-*.js",
+      "python/amemo_web/dist/assets/shell-demo-*.css"
+    ],
     "limit": "16 kB",
     "gzip": true
   },
@@ -138,13 +154,19 @@
   },
   {
     "name": "Лениво: DOCX (docx-preview, jszip; источник DOCX)",
-    "path": ["python/amemo_web/dist/assets/docx-*.js", "python/amemo_web/dist/assets/DocxView-*.js"],
+    "path": [
+      "python/amemo_web/dist/assets/docx-*.js",
+      "python/amemo_web/dist/assets/DocxView-*.js"
+    ],
     "limit": "120 kB",
     "gzip": true
   },
   {
     "name": "Лениво: KaTeX (формулы)",
-    "path": ["python/amemo_web/dist/assets/katex-*.js", "python/amemo_web/dist/assets/katex-*.css"],
+    "path": [
+      "python/amemo_web/dist/assets/katex-*.js",
+      "python/amemo_web/dist/assets/katex-*.css"
+    ],
     "limit": "90 kB",
     "gzip": true
   },

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { type LangString, useText } from "../../ui/lang";
@@ -13,10 +13,13 @@ import type { FieldIssues } from "./proposal";
 let rejected: { key: string; issues: FieldIssues } | null = null;
 
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { DeviationForm } from "../team-work/DeviationForm";
 import { emptyDraft, NEW_REF } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import "../record/record.css";
+
+const DeviationForm = lazy(() =>
+  import("../team-work/DeviationForm").then((m) => ({ default: m.DeviationForm })),
+);
 
 const peekIssues = (key: string) => (rejected?.key === key ? rejected.issues : null);
 
@@ -67,7 +70,9 @@ export function NewRecord({
   if (kind === "deviation")
     return (
       <article className="note note--new">
-        <DeviationForm was={was} />
+        <Suspense fallback={<RegionState state="loading" />}>
+          <DeviationForm was={was} />
+        </Suspense>
       </article>
     );
   return <GenericNew about={subject} kind={kind} related={linkTarget} issue={issue} folder={folder} />;

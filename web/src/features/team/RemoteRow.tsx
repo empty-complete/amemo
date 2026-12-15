@@ -9,7 +9,7 @@ import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { KindsButton } from "../team-work/KindsDialog";
+import { KindsButton } from "../team-work/KindsButton";
 import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
 import { type Crystal, linkState, STOPPED } from "./state";

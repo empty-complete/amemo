@@ -7,7 +7,8 @@ import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import type { Crystal } from "../crystals/choice";
 import { useAllowedKinds } from "./allowed";
-import { KindsDialog, mayEditKinds } from "./KindsDialog";
+import { mayEditKinds } from "./KindsButton";
+import { KindsDialog } from "./KindsDialog";
 
 const TEAM = "0193b7c2-0000-7000-8000-0000000000d1";
 const crystal = (role: "admin" | "member" | null): Crystal =>
