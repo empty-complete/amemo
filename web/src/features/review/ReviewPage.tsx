@@ -415,8 +415,14 @@ export function ReviewPage({
         {itemId ? (
           <>
             <div className="review__scroll">
-              {state !== "done" && current && <RecPanel rec={current.recommendation} onTake={take} />}
-              <ReviewItemPane key={itemId} id={itemId} onBack={() => go(null)} />
+              <ReviewItemPane
+                key={itemId}
+                id={itemId}
+                onBack={() => go(null)}
+                advice={
+                  state !== "done" && current ? <RecPanel rec={current.recommendation} onTake={take} /> : null
+                }
+              />
             </div>
             {state !== "done" && current && (
               <fieldset className="decide">

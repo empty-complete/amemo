@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
@@ -144,7 +144,16 @@ function Versions({ v }: { v: View }) {
 }
 
 /** Пункт проверки (разд. 5.7): что спрошено, утверждение с источником, замечания, сравнение, версии, вердикт модели. */
-export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void }) {
+export function ReviewItemPane({
+  id,
+  onBack,
+  advice,
+}: {
+  id: string;
+  onBack?: () => void;
+  /** Совет Каталиста — сразу под вопросом пункта, до самой записи. */
+  advice?: ReactNode;
+}) {
   const { t, i18n } = useTranslation();
   const word = useCodeText();
   const v = useQuery(q.reviewItem(id));
@@ -190,6 +199,7 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
         <Icon name={REASON_ICON[item.reason]} />
         {t(`review.q.${item.reason}`)}
       </p>
+      {advice}
       <div className="ritem__head">
         <h1 id="ritem-title" className="title">
           <Link {...recordPath(record.ref)}>{pickText(p.label, i18n.language) || item.label}</Link>
