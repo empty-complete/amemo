@@ -376,11 +376,12 @@ paths:
                 rel: { type: string, enum: [answers, refines, example_of, depends_on, contradicts, see_also] }
                 src: { $ref: "#/components/schemas/LinkEnd" }
                 dst: { $ref: "#/components/schemas/LinkEnd" }
-                reason: { type: string }
+                reason: { type: string, description: "one real sentence; a single word or only probe and test words is 400 reason_placeholder" }
                 rules_version: { type: string }
+                dry_run: { type: boolean, default: false, description: "check only: state would_create, duplicate or exists with the found offsets; nothing is written" }
       responses:
         "200":
-          description: "pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active"
+          description: "pending — a new proposal; duplicate — the same decision exists; exists — an identical manual link is active; would_create — a dry run"
           content: { application/json: { schema: { $ref: "#/components/schemas/LinkProposeResult" } } }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1087,12 +1088,93 @@ paths:
         - { name: object, in: query, schema: { type: string } }
         - { name: about, in: query, schema: { type: string } }
         - { name: q, in: query, schema: { type: string } }
+        - { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal" }
+        - { name: folder, in: query, schema: { type: string }, description: "Only records of this folder and its subfolders" }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
       responses:
         "200":
           description: A page of matching items and filter choices across the whole queue
           content: { application/json: { schema: { $ref: "#/components/schemas/ReviewQueuePage" } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /review/batch:
+    get:
+      tags: [review]
+      operationId: previewReviewBatch
+      summary: "Items whose sure Catalyst recommendation can be accepted as a group, with record titles"
+      description: >-
+        Never semantic (Catalyst checks those), high_risk (one at a time), edit, imported or divergence (they decide
+        a revision), nor items of a pending revision. Show the list to the person before POST.
+      parameters:
+        - { name: reason, in: query, schema: { $ref: "#/components/schemas/ReviewReason" } }
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: folder, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, count]
+                properties:
+                  count: { type: integer }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [item, ref, reason, recommend, why, label, recommendation]
+                      properties:
+                        item: { type: string, format: uuid }
+                        recommendation: { type: string, format: uuid, description: "Id of the advice shown; send it back to apply" }
+                        ref: { type: string }
+                        reason: { $ref: "#/components/schemas/ReviewReason" }
+                        recommend: { type: string, enum: [accept, reject] }
+                        why: { type: string }
+                        label: { type: string }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [review]
+      operationId: applyReviewBatch
+      summary: "A person accepts Catalyst's sure recommendations for the listed items; each is checked again"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  description: "Exactly what the preview showed; 409 recommendation_changed when any advice changed since"
+                  items:
+                    type: object
+                    required: [item, recommendation]
+                    properties:
+                      item: { type: string, format: uuid }
+                      recommendation: { type: string, format: uuid }
+                reason: { type: [string, "null"], description: "The group the person accepted, for the history" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReviewBatchResult" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /review/batch/{id}/undo:
+    post:
+      tags: [review]
+      operationId: undoReviewBatch
+      summary: "Undo a group acceptance: statuses go back and the items are queued again where the record did not change since"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReviewBatchUndo" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /review/items:
@@ -1923,6 +2005,8 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
+                verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
             example: { paused: true }
       responses:
@@ -1942,6 +2026,86 @@ paths:
       responses:
         "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
         "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/lessons:
+    get:
+      tags: [maintenance]
+      operationId: listCatalystLessons
+      summary: "Catalyst's technical lessons (its service memory, not records); the crystal owner only"
+      description: >-
+        Lessons Catalyst saved with amemo_keeper_lesson and notes the owner moved here. They are not atoms: search,
+        the library, the map and synchronisation never show them. Each pass gives Catalyst the newest ones.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/CatalystLesson" } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/lessons/{id}:
+    delete:
+      tags: [maintenance]
+      operationId: deleteCatalystLesson
+      summary: "Delete one lesson; the crystal owner only"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [deleted], properties: { deleted: { type: string } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/notes:
+    get:
+      tags: [maintenance]
+      operationId: listFlaggedCatalystNotes
+      summary: "Catalyst's notes that break the notes rules, found by a pass; the crystal owner decides"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/FlaggedNote" } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/notes/{ref}/move:
+    post:
+      tags: [maintenance]
+      operationId: moveFlaggedCatalystNote
+      summary: "Move a flagged note into Catalyst's lessons; the note becomes deprecated, its text and history stay"
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string }, example: "atm:0193b7c2-5e1a-7d40-9f2e-000000000001" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/notes/{ref}/keep:
+    post:
+      tags: [maintenance]
+      operationId: keepFlaggedCatalystNote
+      summary: "Keep a flagged note as it is; it is not offered again"
+      parameters:
+        - { name: ref, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -2985,6 +3149,37 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    ReviewBatchResult:
+      type: object
+      required: [batch, applied, skipped]
+      properties:
+        batch: { type: string, format: uuid }
+        applied: { type: array, items: { type: object, required: [item, ref, status], properties: { item: { type: string }, ref: { type: string }, status: { type: string } } } }
+        skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+    ReviewBatchUndo:
+      type: object
+      required: [batch, undone, skipped]
+      properties:
+        batch: { type: string, format: uuid }
+        undone: { type: array, items: { type: object, required: [item, ref, reopened], properties: { item: { type: string }, ref: { type: string }, reopened: { type: array, items: { type: string } } } } }
+        skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+    CatalystLesson:
+      type: object
+      required: [id, text, origin, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        text: { type: string }
+        origin: { type: string, enum: [pass, moved], description: "pass — saved by Catalyst; moved — a note the owner moved here" }
+        created_at: { type: string, format: date-time }
+    FlaggedNote:
+      type: object
+      required: [ref, label, text, problems, found_at]
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        text: { type: string }
+        problems: { type: array, items: { type: string, enum: [tool_name, record_id, escape, code, about_tools, title_long] } }
+        found_at: { type: string, format: date-time }
     SyncState:
       type: object
       required: [format, base, crystal, last, mark, role]
@@ -3732,11 +3927,11 @@ components:
 
     LinkEnd:
       type: object
-      required: [ref, revision, quote, start, end]
+      required: [ref, revision, quote]
       properties:
         ref: { type: string, description: "atm: reference" }
         revision: { type: integer, minimum: 1 }
-        quote: { type: string, description: "exact text of the revision at [start, end)" }
+        quote: { type: string, description: "exact text of the revision; without start and end the server finds its one place (quote_not_found, quote_ambiguous)" }
         start: { type: integer, minimum: 0 }
         end: { type: integer, minimum: 1 }
 
@@ -3745,9 +3940,12 @@ components:
       required: [proposal_id, state, link_id, warnings]
       properties:
         proposal_id: { type: [string, "null"] }
-        state: { type: string, enum: [pending, duplicate, exists] }
+        state: { type: string, enum: [pending, duplicate, exists, would_create] }
         link_id: { type: [string, "null"] }
         warnings: { type: array, items: { type: object, additionalProperties: true } }
+        dry_run: { type: boolean, description: "present and true for a dry run: nothing was written" }
+        src: { $ref: "#/components/schemas/LinkProposalEnd" }
+        dst: { $ref: "#/components/schemas/LinkProposalEnd" }
 
     LinkProposalEnd:
       type: object
@@ -4139,6 +4337,16 @@ components:
           properties:
             docs: { type: array, items: { $ref: "#/components/schemas/ReviewQueueFacet" } }
             about: { type: array, items: { $ref: "#/components/schemas/ReviewQueueFacet" } }
+            reasons:
+              type: array
+              description: "Items by reason under the same filters; batch — how many a person can accept as a group"
+              items:
+                type: object
+                required: [key, count, batch]
+                properties:
+                  key: { $ref: "#/components/schemas/ReviewReason" }
+                  count: { type: integer }
+                  batch: { type: integer }
     ReviewItem:
       type: object
       required: [id, ref, reason, state, created_at]
@@ -4167,11 +4375,34 @@ components:
           type: array
           description: "У списка очереди: о ком запись (about атома, по порядку тела); у сущности — пусто"
           items: { $ref: "#/components/schemas/RefLabel" }
+        recommendation:
+          type: [object, "null"]
+          description: "Catalyst's recommendation for this item (the queue list); it changes nothing, a person decides"
+          required: [recommend, sure, reason]
+          properties:
+            recommend: { type: string, enum: [accept, reject] }
+            sure: { type: boolean }
+            reason: { type: string }
+            at: { type: [string, "null"], format: date-time }
+            quote: { type: [string, "null"], description: "For advice to reject after Catalyst's refutation: the quote of the source place it names" }
 
     ReviewItemView:
       type: object
       required: [item, record]
       properties:
+        verification:
+          type: [object, "null"]
+          description: "Who decided the item; for Catalyst's pass also the model and the source place it checked against"
+          properties:
+            id: { type: string, format: uuid }
+            agent: { type: string }
+            method: { type: string, enum: [llm_judge, human] }
+            outcome: { type: string }
+            confidence: { type: [number, "null"] }
+            note: { type: [string, "null"] }
+            model: { type: [string, "null"] }
+            place: { type: [object, "null"], additionalProperties: true }
+            at: { type: string, format: date-time }
         item: { $ref: "#/components/schemas/ReviewItem" }
         record: { $ref: "#/components/schemas/RecordView" }
         current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет" }
@@ -4413,7 +4644,7 @@ components:
       required: [id, role, client, requested_model, observed_model, model_source, evidence_sha256, state, reason, label, started_at, finished_at]
       properties:
         id: { type: string, format: uuid }
-        role: { type: string, enum: [linker, reviewer] }
+        role: { type: string, enum: [linker, reviewer, verifier], description: "verifier — Catalyst working through the review queue" }
         client: { type: string }
         requested_model: { type: [string, "null"] }
         observed_model: { type: [string, "null"], description: "The exact model the client reported at completion" }
@@ -4425,6 +4656,7 @@ components:
         label: { type: string, description: "English operation label" }
         started_at: { type: string, format: date-time }
         finished_at: { type: [string, "null"], format: date-time }
+        seen: { type: integer, description: "Linker: changed records read; verifier: review items answered" }
     ChatSlot: { type: string, enum: [linker, reviewer] }
     AgentProvider:
       type: object
@@ -4721,6 +4953,18 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
+        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default" }
+        verification:
+          type: object
+          description: "The review stage of the pass: open work and how many items the last pass answered"
+          required: [enabled, budget, open_semantic, open_other, last_handled, last_runs]
+          properties:
+            enabled: { type: boolean }
+            budget: { type: integer, description: "Items per pass, 1-500; 100 by default" }
+            open_semantic: { type: integer, description: "Open semantic items Catalyst may check (not its own records)" }
+            open_other: { type: integer, description: "Open items for a person without Catalyst's recommendation yet" }
+            last_handled: { type: integer }
+            last_runs: { type: integer }
     UpdateStatus:
       type: object
       required: [current, latest, channel, install, auto, state, checked_at, message]

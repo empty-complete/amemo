@@ -24,6 +24,9 @@ test("составные единицы UCUM словами", () => {
 test("размер и агент", () => {
   expect(formatSize(40666)).toMatch(/^39,7\sКБ$/);
   expect(agentName("model:extractor")).toBe("extractor (модель)");
+  expect(agentName("model:keeper")).toBe("Каталист");
+  expect(agentName("model:keeper", "en")).toBe("Catalyst");
+  expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
   expect(agentName("person:anna")).toBe("anna");
 });
 

@@ -2,8 +2,29 @@
 import type { components } from "../../api/schema";
 
 export type Item = components["schemas"]["ReviewItem"];
-export type Grouping = "time" | "source";
-export type Row = { kind: "head"; key: string; name: string; count: number } | { kind: "item"; item: Item };
+export type Grouping = "time" | "source" | "reason";
+export type Row =
+  | { kind: "head"; key: string; name: string; count: number; reason?: string }
+  | { kind: "item"; item: Item };
+
+/** Порядок групп по причине: сначала то, что дороже ошибки и чаще всего ждёт человека. */
+export const REASON_ORDER = [
+  "high_risk",
+  "warning",
+  "semantic_doubt",
+  "source_changed",
+  "edit",
+  "imported",
+  "divergence",
+  "audit",
+  "calibration",
+  "semantic",
+] as const;
+
+/** Ключ группы пункта при выбранной группировке. */
+export function keyOf(it: Item, grouping: Grouping): string {
+  return grouping === "reason" ? it.reason : groupKey(it);
+}
 
 export const NO_SOURCE = "-";
 
@@ -26,9 +47,35 @@ export function filterItems(items: Item[], f: { object?: string; about?: string 
 export function arrange(
   items: Item[],
   grouping: Grouping,
-  names: { none: string },
+  names: { none: string; reason?: (r: string) => string },
+  totals?: Record<string, number>,
 ): { ordered: Item[]; rows: Row[] } {
   if (grouping === "time") return { ordered: items, rows: items.map((item) => ({ kind: "item", item })) };
+  if (grouping === "reason") {
+    // по причине: группы в порядке REASON_ORDER, счётчик — по всей очереди (totals), не только по загруженным
+    const ordered: Item[] = [];
+    const rows: Row[] = [];
+    const rank = (r: string) => {
+      const i = (REASON_ORDER as readonly string[]).indexOf(r);
+      return i < 0 ? REASON_ORDER.length : i;
+    };
+    const reasons = [...new Set(items.map((i) => i.reason))].sort((a, b) => rank(a) - rank(b));
+    for (const r of reasons) {
+      const its = items.filter((i) => i.reason === r);
+      rows.push({
+        kind: "head",
+        key: r,
+        reason: r,
+        name: names.reason?.(r) ?? r,
+        count: Math.max(totals?.[r] ?? 0, its.length),
+      });
+      for (const item of its) {
+        ordered.push(item);
+        rows.push({ kind: "item", item });
+      }
+    }
+    return { ordered, rows };
+  }
   const groups = new Map<string, Item[]>();
   for (const it of items) {
     const k = groupKey(it);
@@ -82,8 +129,8 @@ export function facets(items: Item[], names: { none: string }) {
 export function nextAfter(ordered: Item[], current: Item, grouping: Grouping): Item | null {
   const i = ordered.indexOf(current);
   if (grouping === "time") return ordered[i + 1] ?? ordered[i - 1] ?? null;
-  const k = groupKey(current);
-  const same = (it: Item | undefined) => !!it && it !== current && groupKey(it) === k;
+  const k = keyOf(current, grouping);
+  const same = (it: Item | undefined) => !!it && it !== current && keyOf(it, grouping) === k;
   const after = ordered.slice(i + 1).find(same);
   if (after) return after;
   const before = [...ordered.slice(0, i)].reverse().find(same);

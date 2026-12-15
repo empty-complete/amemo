@@ -39,6 +39,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
     "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
+    # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
+    "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
+    "catalyst_memory": (LOCAL, None), "catalyst_note_flag": (LOCAL, None),
     # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
     # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно
     "distinct_pair": (LOCAL, None), "record_merge": (LOCAL, None),
@@ -74,7 +77,9 @@ COLUMNS: dict[str, dict[str, str]] = {
                                         "changeset_id", "details", "created_at", "created_by", "claimed_by",
                                         "claimed_until", "closed_at")},
     "verification": {c: SYNCED for c in ("id", "review_item_id", "method", "outcome", "confidence", "agent", "note",
-                                         "created_at")},
+                                         "created_at")}
+                    # кто из прохода Каталиста проверял и по какому месту (0043): запуск и модель — этого устройства
+                    | {"run_id": LOCAL, "model": LOCAL, "place": LOCAL},
     "object": {c: SYNCED for c in ("id", "kind", "original_name", "media_type", "format_puid", "url",
                                    "retrieved_at", "created_at")},
     "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},

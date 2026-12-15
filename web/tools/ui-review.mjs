@@ -1953,6 +1953,47 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
+  // 41. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
+  // «Принять уверенные» со списком и отменой, настройки Каталиста со служебной памятью и заметкой не по правилам
+  async "41-review-queue"(page) {
+    await open(page, "/ui/review", 2000);
+    const head = page.locator(".qhead--reason").first();
+    await head.waitFor();
+    await shot(page, "41-review-by-reason", {
+      head: await box(head),
+      bar: await box(page.locator(".rbatchbar")),
+      groups: await page.locator(".qhead--reason").count(),
+    });
+    const advised = page.locator('.qrow:has(.recchip[data-sure="true"])').first();
+    await advised.click();
+    await page.locator(".recpanel").waitFor();
+    await shot(page, "41-review-advice", { chip: await box(page.locator(".qrow .recchip").first()) });
+    // на телефоне открытый пункт закрывает список: групповое действие — со списка
+    await open(page, "/ui/review", 1500);
+    await page.locator(".rbatchbtn").first().click();
+    const dialog = page.locator(".rbatch");
+    await dialog.locator(".rbatch__list li").first().waitFor();
+    await shot(page, "41-review-batch-confirm", {
+      dialog: await box(dialog),
+      listed: await dialog.locator(".rbatch__list li").count(),
+    });
+    await dialog.locator(".rbatch__actions .pillbtn").click();
+    const done = page.locator(".rbatch-done");
+    await done.waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "41-review-batch-undo", { done: await box(done) });
+    await done.locator(".pillbtn").click();
+    await page.waitForTimeout(800);
+  },
+  async "41-catalyst-settings"(page) {
+    await keeperMocks(page);
+    await openKeeper(page);
+    const memory = page.locator(".kmem").first();
+    await memory.waitFor();
+    await memory.scrollIntoViewIfNeeded();
+    await page.locator(".kmem summary").first().click();
+    await shot(page, "41-catalyst-settings", { memory: await box(memory) });
+  },
   // 45. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
   // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
   // блока); затем живой полный вид с замером времени кадра (crystal.json)

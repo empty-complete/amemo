@@ -126,3 +126,59 @@ test("вкладки: «Ждут вас» — решает человек, «Р�
   );
   expect(screen.getByRole("tab", { name: /^Разбирает модель/ })).toHaveAttribute("aria-selected", "false");
 });
+
+const WARN = ID(3);
+const AUDIT = ID(6);
+const advise = (id: string, sure: boolean) => {
+  const it = db.reviewItems.find((i) => i.id === id) as unknown as Record<string, unknown> | undefined;
+  if (it) it.recommendation = { recommend: "accept", sure, reason: "Замечание не меняет смысла." };
+};
+
+test("по причине: группа со счётчиком и фразой, совет Каталиста у пункта", async () => {
+  advise(WARN, true);
+  advise(AUDIT, false);
+  await page(WARN);
+  const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
+  expect(within(list).getByText("Ошибка здесь дорого стоит — только по одному.")).toBeInTheDocument();
+  expect(within(list).getByText("Автопроверка нашла замечание.")).toBeInTheDocument();
+  const warn = within(list).getByRole("option", { selected: true });
+  expect(within(warn).getByText("Каталист: принять")).toHaveAttribute(
+    "title",
+    expect.stringContaining("уверен"),
+  );
+  expect(await screen.findByRole("region", { name: "Совет Каталиста" })).toHaveTextContent(
+    "Замечание не меняет",
+  );
+});
+
+test("принять уверенные: список перед применением, затем отмена одним действием; высокий риск — нет", async () => {
+  const user = userEvent.setup();
+  advise(WARN, true);
+  advise(AUDIT, false);
+  advise(ID(4), true); // высокий риск: группой не принимается
+  await page();
+  const bar = await screen.findByRole("group", { name: "Каталист уверен:" });
+  const buttons = within(bar).getAllByRole("button");
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]).toHaveAccessibleName("замечание проверки: принять уверенные советы (1)");
+  await user.click(buttons[0] as HTMLElement);
+  const dialog = await screen.findByRole("dialog", { name: "Принять советы Каталиста" });
+  await user.click(within(dialog).getByRole("button", { name: "Применить: 1" }));
+  expect(await screen.findByText("Принято: 1")).toBeInTheDocument();
+  expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("done");
+  expect(db.reviewItems.find((i) => i.id === AUDIT)?.state).toBe("queued");
+  await user.click(screen.getByRole("button", { name: "Отменить" }));
+  expect(await screen.findByText("Отменено")).toBeInTheDocument();
+  expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("queued");
+});
+
+test("A — решение как советует Каталист", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  advise(WARN, true);
+  await page(WARN);
+  await screen.findByRole("region", { name: "Совет Каталиста" });
+  await user.keyboard("a");
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+  expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("done");
+});

@@ -67,7 +67,7 @@ def test_stored_linker_proposals_map_back_to_fixture_keys(pg):
                                             "найти абзац"), (stray, atoms["q_bookmark"], "верхней полке", "найти абзац")]:
         src_text = texts["o_bookmark"] if src is atoms["o_bookmark"] else stray_text
         link_review.propose(pg, principal=Run(uuid.uuid4()), rel="answers", src=end(src, src_text, src_quote),
-                            dst=end(dst, texts["q_bookmark"], dst_quote), reason="fixture", rules_version="linking/1")
+                            dst=end(dst, texts["q_bookmark"], dst_quote), reason="a fixture link for quality", rules_version="linking/1")
     edges = from_db(pg, FIXTURE)
     assert edges == [("o_bookmark", "q_bookmark", "answers"), (stray["ref"], "q_bookmark", "answers")]
     s = score(FIXTURE, edges)

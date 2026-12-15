@@ -738,22 +738,26 @@ def build(runtime: Runtime) -> MCPServer:
     # --- semantic link review: only a verified one-run credential (Caller.run_principal) authorises these; the
     # caller's agent string, X-Amemo-Agent and model names in arguments are never read (api.link_*) ---
 
-    END = Field(description="{ref: atm:…, revision: int, quote: exact text, start: int, end: int} — offsets into "
-                            "the full revision text")
+    END = Field(description="{ref: atm:…, revision: int, quote: exact text of that revision} — the server finds the "
+                            "place; start and end (offsets into the full revision text) are optional")
 
     @server.tool(annotations=WRITE, description=(
         "Propose a typed edge between two exact current revisions for independent review. Linker runs only. "
-        "Returns pending, duplicate, exists or a refusal such as vetoed or stale_revision."))
+        "Every call without dry_run creates a real proposal: never make probe or test calls; pass dry_run true to "
+        "check. Returns pending, duplicate, exists (would_create with dry_run) or a refusal such as vetoed, "
+        "stale_revision, quote_not_found, quote_ambiguous or reason_placeholder."))
     async def amemo_link_propose(
             rel: Annotated[Literal["answers", "refines", "example_of", "depends_on", "contradicts", "see_also"],
                            Field(description="relation code, direction src → dst")],
             src: Annotated[dict[str, Any], END], dst: Annotated[dict[str, Any], END],
             reason: Annotated[str, Field(description="one sentence: what one thought gives the other")],
             rules_version: Annotated[str, Field(description="rules version from the run prompt")],
-            ctx: Context) -> CallToolResult:
+            ctx: Context,
+            dry_run: Annotated[bool, Field(description="true: check only, nothing is created")] = False
+    ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.link_propose(
             conn, principal=caller.run_principal, rel=rel, src=src, dst=dst, reason=reason,
-            rules_version=rules_version))
+            rules_version=rules_version, dry_run=dry_run))
 
     @server.tool(annotations=WRITE, description=(
         "Lease pending link proposals with both full revision texts. Reviewer runs only; never your own model's."))
@@ -838,10 +842,10 @@ def build(runtime: Runtime) -> MCPServer:
     # --- the keeper's memory (agents.memory): its own short notes, never an edit of the owner's records ---
 
     @server.tool(annotations=WRITE, description=(
-        "Save one short note of your own as Catalyst: a conclusion, an agreement with the owner or an "
-        "observation worth keeping. It becomes a new note authored by Catalyst and is your memory in later "
-        "passes; it never changes the owner's notes. Catalyst (linker) runs only; refused (keeper_writes_off) when "
-        "the owner turned it off."))
+        "Save one short note as Catalyst: a conclusion from the owner's records, an agreement with the owner or an "
+        "observation about the owner's material, in the owner's language. Never about tools, ids, offsets or your "
+        "mistakes (use amemo_keeper_lesson). At most 3 per pass; it never changes the owner's notes. Linker runs "
+        "only; keeper_writes_off when the owner turned it off."))
     async def amemo_keeper_note(
             text: Annotated[str, Field(description="the note, 1-1000 characters, in the owner's language")],
             ctx: Context,
@@ -849,6 +853,53 @@ def build(runtime: Runtime) -> MCPServer:
     ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.keeper_note(
             conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title))
+
+    @server.tool(annotations=WRITE, description=(
+        "Save one short technical lesson for your later passes: how a tool behaves or a mistake to avoid, at most "
+        "300 characters. It is not a note: the owner sees lessons in Catalyst's settings and may delete them. Runs "
+        "of Catalyst's pass only."))
+    async def amemo_keeper_lesson(
+            text: Annotated[str, Field(description="the lesson, 1-300 characters")], ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.keeper_lesson(conn, principal=caller.run_principal, text=text))
+
+    # --- the review stage of Catalyst's pass (maintenance.verify): a verifier run's own tools; staged, applied by the
+    # runner after the run finishes; amemo_review_resolve stays closed to run credentials (can_write is false) ---
+
+    @server.tool(annotations=WRITE, description=(
+        "Your batch of the review queue (verifier runs only): the oldest semantic items, claimed for this run, and "
+        "the oldest items for the owner, each with the record and its source fragments. Call it once; a repeat call "
+        "returns the items not answered yet."))
+    async def amemo_verify_queue(ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.verify_queue(conn, principal=caller.run_principal))
+
+    @server.tool(annotations=WRITE, description=(
+        "Record your verdict on a semantic item of your batch: confirmed, refuted, doubt (a one-sentence question "
+        "for the owner) or no_source. For confirmed and refuted give place {source: position, quote: a short exact "
+        "quote of that fragment}. It takes effect after the run; nothing is decided now."))
+    async def amemo_verify_record(
+            item: Annotated[str, Field(description="item id from amemo_verify_queue")],
+            outcome: Annotated[Literal["confirmed", "refuted", "doubt", "no_source"], Field(description="verdict")],
+            confidence: Annotated[float, Field(ge=0, le=1, description="0-1, honestly")],
+            reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
+            ctx: Context,
+            place: Annotated[dict[str, Any] | None,
+                             Field(description="{source: int, quote: exact text from that fragment}")] = None
+    ) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.verify_record(
+            conn, principal=caller.run_principal, item=item, outcome=outcome, confidence=confidence, reason=reason,
+            place=place))
+
+    @server.tool(annotations=WRITE, description=(
+        "Recommend a decision on a non-semantic item of your batch: accept or reject, sure true or false, one plain "
+        "sentence of reason. It changes nothing; the owner decides."))
+    async def amemo_review_recommend(
+            item: Annotated[str, Field(description="item id from amemo_verify_queue")],
+            recommendation: Annotated[Literal["accept", "reject"], Field(description="what the owner should do")],
+            sure: Annotated[bool, Field(description="true only when the record and its source leave no doubt")],
+            reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
+            ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.review_recommend(
+            conn, principal=caller.run_principal, item=item, recommendation=recommendation, sure=sure, reason=reason))
 
     return server
 
@@ -858,8 +909,9 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_review_resolve", "amemo_vocab", "amemo_tasks", "amemo_task_claim", "amemo_task_release",
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
-         "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
-         "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook", "amemo_news")
+         "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
+         "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
+         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")
 
 
 # --- /mcp службы ---
