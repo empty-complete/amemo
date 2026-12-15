@@ -532,7 +532,16 @@ def clear_duplicates(request: Request) -> JSONResponse:
         return JSONResponse(api.duplicates_clear(conn, lang=_q(request, "lang")))
 
 
+def _person_of_the_app(request: Request, what: str) -> None:
+    """Своя служба: группа явных пар, отмена объединения и снятие «это разные» — только человек приложения
+    (session.person_only, PR #188). На сервере команды то же решают правила access (участник-человек, своё
+    объединение), а person_only там отказывает всем — поэтому только у своей службы."""
+    if not request.app.state.team:
+        session.person_only(request, what)
+
+
 async def merge_clear_duplicates(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "merging the clear pairs")
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.duplicates_merge_clear(
         conn, agent=request.state.agent, items=body.get("items"))))
@@ -553,6 +562,7 @@ async def merge_records(request: Request) -> JSONResponse:
 
 
 async def undo_merge(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "undoing a merge")
     return JSONResponse(await _call(request, lambda conn: api.merge_undo(
         conn, request.path_params["id"], agent=request.state.agent)))
 
@@ -566,11 +576,13 @@ async def mark_distinct(request: Request) -> JSONResponse:
 
 
 async def undo_merge_of_record(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "undoing a merge")
     return JSONResponse(await _call(request, lambda conn: api.merge_undo_record(
         conn, request.path_params["ref"], agent=request.state.agent, store=request.app.state.store)))
 
 
 async def withdraw_distinct(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "withdrawing a mark that two records differ")
     return JSONResponse(await _call(request, lambda conn: api.withdraw_distinct(
         conn, request.path_params["id"], agent=request.state.agent)))
 

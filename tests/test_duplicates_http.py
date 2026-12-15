@@ -10,6 +10,7 @@ from test_service_write import V1
 from test_team_service import ORIGIN, auth, refused, server_, world  # noqa: F401 — фикстуры сервера команды
 
 pytest_plugins = ["test_service_write"]          # фикстуры kb и start
+UID = "019a0000-0000-7000-8000-000000000009"
 
 
 def test_candidates_hint_under_the_capture_field(start, kb):
@@ -104,3 +105,12 @@ def test_team_member_undoes_only_their_own_merge(server_, world, kb):  # noqa: F
                                headers=auth(world, "member", **ORIGIN)))
     assert client.post(f"{V1}/merges/{by_admin}/undo", json={},
                        headers=auth(world, "admin", **ORIGIN)).status_code == 200
+
+
+@pytest.mark.parametrize("path", [f"{V1}/duplicates/clear/merge", f"{V1}/merges/{UID}/undo",
+                                  f"{V1}/records/atm:{UID}/merge/undo", f"{V1}/duplicates/distinct/{UID}/withdraw"])
+def test_only_the_person_of_the_app_merges_the_group_undoes_and_withdraws(start, kb, path):
+    """session.person_only (PR #188): с cookie человека, но с заголовком агента — отказ person_required."""
+    client = start(person=True)
+    refused = client.post(path, json={"items": []}, headers={"X-Amemo-Agent": "model:claude"})
+    assert refused.status_code == 403 and refused.json()["code"] == "person_required"
