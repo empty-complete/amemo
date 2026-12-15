@@ -3001,7 +3001,7 @@ export interface components {
             plugin_api: number | null;
             amemo_version: string;
             last_seen: string | null;
-            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "check")[];
+            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check")[];
             /** @enum {string|null} */
             reason: "needs_cloud" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */

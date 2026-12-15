@@ -3355,7 +3355,7 @@ components:
         plugin_api: { type: [integer, "null"] }
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
-        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, check] } }
+        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check] } }
         reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
         conflict:

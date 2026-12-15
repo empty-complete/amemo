@@ -101,6 +101,19 @@ function ProgramRow({
         {row.state === "broken" && row.detail && <p className="conn__detail muted">{row.detail}</p>}
         {row.state === "manual_entry" && row.paste && <PasteEntry text={row.paste} />}
         {action === "plugin_zip" && <p className="conn__meta muted">{t("connections.upload_self")}</p>}
+        {row.actions.includes("switch_plugin") && (
+          <div className="conn__switch">
+            <p className="conn__meta muted">{t("connections.switch_note")}</p>
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={act.connect.isPending && act.connect.variables === row.id}
+              onPress={() => act.connect.mutate(row.id)}
+            >
+              {t("connections.action.switch_plugin")}
+            </Button>
+          </div>
+        )}
         {check && (
           <p className="conn__check" role="status" data-ok={check.ok}>
             {t(`connections.check.${check.reason}`, { detail: check.detail ?? "" })}

@@ -381,3 +381,10 @@ def test_a_kimi_command_alone_is_not_kimi_code(env, tmp_path):
     fake.write_text("#!/bin/sh\n")
     fake.chmod(0o755)
     assert not connections.row(connections.BY_ID["kimi"], env).installed
+
+
+def test_a_working_direct_claude_code_install_is_not_switched_by_connect_all(env, home):
+    install.install("claude-code", env)
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert row.way == "direct" and "switch_plugin" in row.actions and "connect" not in row.actions
+    assert all(r.program != "claude-code" for r in connections.connect_all(env))

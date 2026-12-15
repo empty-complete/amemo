@@ -91,7 +91,7 @@ class Row:
     plugin_api: int | None = None
     amemo_version: str = __version__
     last_seen: str | None = None
-    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | check
+    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | switch_plugin | check
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
     paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
@@ -350,7 +350,9 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
         if direct.status == "fail":
             out.state, out.detail = "broken", direct.detail
             out.actions.append("fix")
-        out.actions.append("connect")          # плагин из каталога лучше прямой установки
+        # a working direct installation is connected: moving to the plugin is the person's choice (the plugin has no
+        # PreCompact hint and needs GitHub), a separate row action, never part of «Connect all»
+        out.actions.append("switch_plugin")
         return _settle(out, True)
     return _settle(out, False)
 

@@ -2553,7 +2553,8 @@
       "fix": "Fix",
       "update_plugin": "Update the plugin",
       "plugin_zip": "Make the plugin file",
-      "check": "Check"
+      "check": "Check",
+      "switch_plugin": "Switch to the plugin"
     },
     "check": {
       "ok": "Works.",
@@ -2596,6 +2597,7 @@
       "do": "Replace"
     },
     "paste_hint": "Add this entry to mcpServers yourself:",
-    "no_autostart": "amemo does not start with Windows. Until amemo runs, the programs cannot reach it."
+    "no_autostart": "amemo does not start with Windows. Until amemo runs, the programs cannot reach it.",
+    "switch_note": "The plugin updates itself. It has no hint before the conversation is compacted, and installing it needs access to GitHub."
   }
 }
