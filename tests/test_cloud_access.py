@@ -950,7 +950,7 @@ SECRET = "zephyrine"       # a word only hidden records carry: it must never com
 OWN = f"{MARK} own note"   # the label a write canary gives its own new record: it never carries SECRET
 
 
-def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
+def _canary_args(name: str, hidden: list[str], bridge: str, holder: str = "") -> list[dict]:
     """Probe arguments for one cloud tool: text probes, hidden refs (atm: and bare), hidden text refs, and the
     visible record that links to and mentions every hidden one."""
     panel = "0190a000-0000-7000-8000-0000000000aa"
@@ -980,7 +980,15 @@ def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
                          {"proposals": [{"target": "atom", "payload": {
                              **note, "body": {"en": f"{OWN} [[{hidden[1]}]]"}}}]},
                          {"proposals": [{"target": "atom", "payload": note}],
-                          "links": [{"rel": "depends_on", "src": bridge, "dst": hidden[0]}]}],
+                          "links": [{"rel": "depends_on", "src": bridge, "dst": hidden[0]}]},
+                         # R4-3: an edit that keeps a hidden reference, with a sibling new record in the same batch
+                         {"proposals": [{"target": "atom", "record_id": holder, "base_revision": 1, "payload": {
+                             "kind": "note", "label": {"en": "holder, renamed"}, "body": {"en": "plain"},
+                             "summary_plain": {"en": "plain"}, "basis": "assumed"}},
+                                        {"target": "atom", "payload": {
+                                            "kind": "note", "label": {"en": f"{MARK} sibling"},
+                                            "body": {"en": "sibling"}, "summary_plain": {"en": "sibling"},
+                                            "basis": "assumed"}}]}],
         "amemo_helpful": [{"retrieval_id": panel, "refs": hidden}],
         "amemo_move": [{"ref": MARK, "folder": "Inbox"}, {"ref": hidden[0], "folder": "Inbox"},
                        {"ref": bare[1], "folder": "Inbox"}, {"ref": f"{MARK} team", "folder": "Inbox"}],
@@ -1017,8 +1025,12 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
                           [{"rel": "depends_on", "src": "@bridge", "dst": hidden[0]},
                            {"rel": "depends_on", "src": "@bridge", "dst": hidden[1]}], agent="person:ann")
     bridge = made.refs["@bridge"]
+    held = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": "holder"}, "body": {"en": "plain"},
+                                             "summary_plain": {"en": "plain"}, "about": [hidden[0]],
+                                             "basis": "author"})], agent="person:ann")
+    holder = str(held.revisions[0].record_id)
     folders.create(kb, "Inbox", agent="person:ann")
-    before = {ref: _rows(kb, ref) for ref in hidden}
+    before = {ref: _rows(kb, ref, kept_by=[holder]) for ref in hidden}
     granted = None
     if grant == "two":                                  # a grant of two crystals: nothing is injected for news
         granted = [str(_main(kb)), str(crystals.create(kb, "Second", agent="person:ann")["id"])]
@@ -1026,7 +1038,7 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
     token = signed["access_token"]
     sid = _open_mcp(svc, token)
     uuids = [ref.split(":")[1] for ref in hidden]
-    for args in _canary_args(name, hidden, bridge):
+    for args in _canary_args(name, hidden, bridge, holder):
         answer = _mcp(svc, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                             "params": {"name": name, "arguments": args}}, token, sid)
         text = answer.text
@@ -1043,7 +1055,18 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
             for entry in result["structuredContent"]["crystals"]:
                 if isinstance(entry, dict) and "unread" in entry and "events" in entry:
                     assert entry["unread"] == len(entry["events"]), entry
-        assert {ref: _rows(kb, ref) for ref in hidden} == before, (name, args)
+        assert {ref: _rows(kb, ref, kept_by=[holder]) for ref in hidden} == before, (name, args)
+    if name == "amemo_submit":                         # R4-3: what one call kept is hidden again in the next
+        for tool, args in (("amemo_get", {"refs": [hidden[0]]}), ("amemo_timeline", {"ref": hidden[0]}),
+                           ("amemo_search", {"query": "team body"}), ("amemo_card", {"ref": "team body"})):
+            again = _mcp(svc, {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                               "params": {"name": tool, "arguments": args}}, token, sid)
+            assert not any(u in again.text.lower() for u in uuids), (tool, again.text[:400])
+            result = again.json().get("result") or {}
+            if tool == "amemo_search":
+                assert result["structuredContent"]["items"] == []
+            else:
+                assert result.get("isError"), (tool, again.text[:400])
 
 
 def test_every_mcp_tool_and_resource_has_a_cloud_decision(svc):
@@ -1141,7 +1164,7 @@ def test_a_replaced_pair_revokes_the_chain_when_it_is_used(svc):
     assert svc.get(f"{API}/grants").json()["grants"] == []
 
 
-def _rows(kb, ref: str) -> tuple:
+def _rows(kb, ref: str, kept_by=()) -> tuple:
     """Everything a write could change about a record: revisions, status, crystal, folder log, its links and the
     sync outbox entries that name it."""
     rid = ref.split(":")[1]
@@ -1152,9 +1175,12 @@ def _rows(kb, ref: str) -> tuple:
                        (rid, rid)).fetchone()
     outbox = kb.execute("SELECT count(*) FROM sync_outbox WHERE %s::uuid = ANY(records)", (rid,)).fetchone()
     # rows another record (the chat's own new one) could write about it: about, derived_from, helpful marks
-    pointed = kb.execute("SELECT (SELECT count(*) FROM atom_about WHERE about_id = %s), "
+    # kept_by: records whose cloud edit legitimately keeps their reference to this one (cloud_scope.keep_hidden)
+    pointed = kb.execute("SELECT (SELECT count(*) FROM atom_about ab JOIN atom_revision r ON r.id = ab.revision_id "
+                         "WHERE ab.about_id = %s AND NOT r.atom_id = ANY(%s::uuid[])), "
                          "(SELECT count(*) FROM atom_derived WHERE atom_id = %s), "
-                         "(SELECT count(*) FROM atom_use WHERE atom_id = %s)", (rid, rid, rid)).fetchone()
+                         "(SELECT count(*) FROM atom_use WHERE atom_id = %s)",
+                         (rid, [str(k) for k in kept_by], rid, rid)).fetchone()
     return (tuple(revisions), tuple(atom), tuple(folders), tuple(links), tuple(outbox), tuple(pointed))
 
 
