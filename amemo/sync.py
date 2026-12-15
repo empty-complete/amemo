@@ -1014,17 +1014,29 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             if link_id not in taken:
                 items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})["links"].append(link_id)
         new = []
+        all_links = [link for u in items.values() for link in u["links"]]
+        ends = {r[0]: (r[1], r[2]) for r in conn.execute(
+            "SELECT id, src_atom, dst_atom FROM link WHERE id = ANY(%s)", (all_links,)).fetchall()}
+        known = {r[0] for r in conn.execute(
+            "SELECT ref FROM sync_known WHERE confirmed AND ref = ANY(%s)",
+            ([end for pair in ends.values() for end in pair],)).fetchall()}
         for (agent, cs), u in items.items():          # пределы сервера: длинный пакет — несколько единиц
-            # пакет, который помещается в одну единицу, уходит с записями и связями вместе: сервер проверяет их одной
-            # пачкой, и обязательная связь шаблона (supersedes отклонения, план 2026-12-14-amemo-team-work) — в ней
-            together = len(u["records"]) <= PUSH_RECORDS and u["records"]
-            links = u["links"][:PUSH_LINKS] if together else []
-            rest = u["links"][len(links):]
-            for i in range(0, max(len(u["records"]), 1), PUSH_RECORDS):
-                part = {"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
-                        "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": links if i == 0 else []}
-                if part["records"]:
-                    new.append(part)
+            # связь — в ту единицу, где её начало, если и конец там же или уже известен серверу: сервер проверяет её
+            # вместе с записью (обязательная связь шаблона — supersedes отклонения, план 2026-12-14-amemo-team-work),
+            # а связь с концом в другой единице не отклоняет записи этой. Остальные связи — своими единицами
+            parts = [{"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
+                      "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": []}
+                     for i in range(0, len(u["records"]), PUSH_RECORDS)]
+            home = {atom: n for n, part in enumerate(parts) for atom in part["records"]}
+            rest = []
+            for link in u["links"]:
+                src, dst = ends.get(link, (None, None))
+                n = home.get(src)
+                if n is not None and (home.get(dst) == n or dst in known) and len(parts[n]["links"]) < PUSH_LINKS:
+                    parts[n]["links"].append(link)
+                else:
+                    rest.append(link)
+            new.extend(parts)
             for i in range(0, len(rest), PUSH_LINKS):
                 new.append({"agent": agent, "changeset": cs, "records": [], "revisions": [],
                             "links": rest[i:i + PUSH_LINKS]})

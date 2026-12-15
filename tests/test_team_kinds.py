@@ -414,3 +414,19 @@ def test_an_installed_pack_named_team_is_used_instead_of_the_shipped_one(pg, mon
     db.prepare(pg)
     assert pg.execute("SELECT version FROM pack WHERE name = 'team'").fetchall() == [("9.0.0",)]
     assert pg.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'retro'").fetchone() == ("team",)
+
+
+# --- M3: связь уходит в ту единицу push, где её начало ---
+
+def test_a_long_batch_with_a_deviation_is_accepted_on_push(two):
+    a, server = two["a"], two["server"]
+    original = ref(a.write(decision("Кронштейн М10")))
+    a.exchange()
+    many = [{**node(f"Узел {i}"), "ref": f"@n{i}"} for i in range(sync.PUSH_RECORDS + 1)]
+    made = a.write(*many, deviation(original), links=supersedes(original))
+    a.exchange()
+    deviation_id = uuid.UUID(made["records"][-1]["record_id"])
+    assert server.execute("SELECT status FROM atom WHERE id = %s", (deviation_id,)).fetchone() == ("verified",)
+    assert server.execute("SELECT status FROM atom WHERE id = %s", (uuid.UUID(original[4:]),)).fetchone() == \
+        ("superseded",)
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
