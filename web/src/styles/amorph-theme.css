@@ -1,0 +1,40 @@
+/* Утилиты Tailwind на значения аморфной оболочки (src/styles/amorph.css): rounded-am-16, p-am-12, ease-am-shape,
+   bg-am-surface… Имена с «am-» не пересекаются ни с умолчаниями Tailwind, ни с темой HeroUI. inline — без своих
+   переменных, только ссылки: пока утилиты не используются, этот файл ничего не добавляет в сборку. */
+@theme inline {
+  --radius-am-4: var(--am-radius-4);
+  --radius-am-8: var(--am-radius-8);
+  --radius-am-12: var(--am-radius-12);
+  --radius-am-16: var(--am-radius-16);
+  --radius-am-20: var(--am-radius-20);
+  --radius-am-28: var(--am-radius-28);
+  --radius-am-32: var(--am-radius-32);
+  --radius-am-48: var(--am-radius-48);
+  --radius-am-full: var(--am-radius-full);
+  --spacing-am-4: var(--am-space-4);
+  --spacing-am-8: var(--am-space-8);
+  --spacing-am-12: var(--am-space-12);
+  --spacing-am-16: var(--am-space-16);
+  --spacing-am-20: var(--am-space-20);
+  --spacing-am-28: var(--am-space-28);
+  --spacing-am-32: var(--am-space-32);
+  --spacing-am-48: var(--am-space-48);
+  --ease-am-shape: var(--am-ease-shape);
+  --ease-am-shape-fast: var(--am-ease-shape-fast);
+  --ease-am-shape-slow: var(--am-ease-shape-slow);
+  --ease-am-effects: var(--am-ease-effects);
+  --ease-am-standard: var(--am-ease-standard);
+  --color-am-surface: var(--am-surface);
+  --color-am-surface-container-low: var(--am-surface-container-low);
+  --color-am-surface-container: var(--am-surface-container);
+  --color-am-surface-container-high: var(--am-surface-container-high);
+  --color-am-surface-container-highest: var(--am-surface-container-highest);
+  --color-am-on-surface: var(--am-on-surface);
+  --color-am-on-surface-variant: var(--am-on-surface-variant);
+  --color-am-outline: var(--am-outline);
+  --color-am-outline-variant: var(--am-outline-variant);
+  --color-am-primary: var(--am-primary);
+  --color-am-on-primary: var(--am-on-primary);
+  --color-am-error: var(--am-error);
+  --color-am-on-error: var(--am-on-error);
+}
