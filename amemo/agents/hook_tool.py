@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 import os
-from typing import Iterable, Mapping
+from typing import Callable, Iterable, Mapping
 
 from . import hooks, hostpath
 
@@ -45,14 +45,17 @@ def _session(data: Mapping) -> str | None:
     return session if isinstance(session, str) and hooks._SESSION_ID.fullmatch(session) else None
 
 
-def _start(conn, data: Mapping, env: Mapping[str, str]) -> str:
-    return hooks.session_start(conn, hostpath.local(_value(data, "cwd")), env)
+def _start(conn, data: Mapping, env: Mapping[str, str], bind: Callable | None = None) -> str:
+    """Текст начала сессии; привязка проекта (amemo.binding) запоминается службой для этой сессии MCP (bind)."""
+    return hooks.session_start(conn, hostpath.local(_value(data, "cwd")), env, session=_session(data),
+                               remembered=bind is not None, on_binding=bind)
 
 
-def _text(conn, event: str, data: Mapping, env: Mapping[str, str], opened: Iterable[str]) -> str:
+def _text(conn, event: str, data: Mapping, env: Mapping[str, str], opened: Iterable[str],
+          bind: Callable | None = None) -> str:
     session = _session(data)
     if event == "SessionStart":
-        parts = [_start(conn, data, env)]
+        parts = [_start(conn, data, env, bind)]
         if session:
             hooks._mark_reminded(env, session, "start")
         if _value(data, "source") == "compact":
@@ -64,7 +67,7 @@ def _text(conn, event: str, data: Mapping, env: Mapping[str, str], opened: Itera
     if event == "UserPromptSubmit":
         parts = []
         if session and hooks._mark_reminded(env, session, "start"):
-            parts.append(_start(conn, data, env))
+            parts.append(_start(conn, data, env, bind))
         parts.append(hooks.prompt_submit(conn, _value(data, "prompt"), session, env))
         return "\n\n".join(part for part in parts if part)
     if event == "Stop":
@@ -74,13 +77,14 @@ def _text(conn, event: str, data: Mapping, env: Mapping[str, str], opened: Itera
     return ""
 
 
-def answer(conn, event: str, data: Mapping, env: Mapping[str, str], *, opened: Iterable[str] = ()) -> dict:
+def answer(conn, event: str, data: Mapping, env: Mapping[str, str], *, opened: Iterable[str] = (),
+           bind: Callable | None = None) -> dict:
     """Ответ хука event на вход data (поля события) по соединению conn; opened — ссылки на записи, которые эта
-    сессия MCP открывала. Не бросает."""
+    сессия MCP открывала; bind(crystal) — запомнить привязку проекта для этой сессии MCP. Не бросает."""
     try:
         conn.execute(f"SET statement_timeout = {int(hooks.STATEMENT_TIMEOUT_MS)}")
         try:
-            text = _text(conn, event, data, env, opened)
+            text = _text(conn, event, data, env, opened, bind)
         finally:
             conn.execute("RESET statement_timeout")
     except Exception as exc:              # noqa: BLE001 — хук не показывает агенту ошибку ни при каком сбое

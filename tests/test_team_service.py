@@ -9,7 +9,7 @@ import pytest
 from starlette.routing import Route
 
 import contract
-from amemo import settings, team
+from amemo import settings, team, team_kinds
 from amemo.service import access, create_app, mcp, server
 from test_mcp import INIT, MCP_HEADERS
 from test_service_write import V1, batch, fact
@@ -60,9 +60,9 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 47, "member": 10, "admin": 27, "off": 55}
+    assert {r: roles.count(r) for r in set(roles)} == {"none": 6, "reader": 49, "member": 10, "admin": 29, "off": 57}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
-    assert {r: tools.count(r) for r in set(tools)} == {"reader": 13, "member": 11, "off": 10}
+    assert {r: tools.count(r) for r in set(tools)} == {"reader": 14, "member": 11, "off": 10}
 
 
 def test_unknown_route_and_missing_rule_are_refused():
@@ -78,6 +78,10 @@ def test_unknown_route_and_missing_rule_are_refused():
 def world(kb):
     """Режим команды и по участнику каждой роли: {role: {token, uid, agent}}."""
     made = team.init(kb)
+    # тесты сервера и синхронизации пишут записи любых видов (fact, document): список видов командного кристалла —
+    # все виды базы; умолчание (decision, deviation, question, note) проверяет tests/test_team_kinds.py
+    every = [r[0] for r in kb.execute("SELECT code FROM concept WHERE scheme = 'kind' ORDER BY code")]
+    team_kinds.store(kb, team.crystal(kb)["id"], every, agent=None)
     people = {"admin": team.join(kb, made["invitation"]["code"], name="Anna")}
     for role, name in (("member", "Boris"), ("reader", "Vera")):
         people[role] = team.join(kb, team.invite(kb, role=role)["code"], name=name)

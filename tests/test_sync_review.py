@@ -408,7 +408,8 @@ def test_disable_waits_for_a_unit_without_an_answer(two):
 def test_a_reader_does_not_write_locally_and_is_not_revoked(server_, world, kb, pg2, tmp_path, monkeypatch):
     r = connect(kb, server_(), pg2, tmp_path, "rita", role="reader")
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: r.transport)
-    with pytest.raises(psycopg.errors.RaiseException, match="reader"):
+    # отказ раньше сторожа копии — у api.submit (amemo.binding.refusal), с причиной; сторож остаётся страховкой
+    with pytest.raises(api.Forbidden, match="reader"):
         r.write(doc("Читатель записал"))
     r.exchange()
     assert sync.get(r.conn, "team").state == "in_sync"

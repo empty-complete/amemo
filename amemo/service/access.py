@@ -80,6 +80,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/tags"): R, ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
     ("GET", f"{V}/openapi.json"): R, ("GET", f"{V}/records/{{ref}}/derived"): R, ("GET", f"{V}/molecules/{{id}}"): R,
     ("GET", f"{V}/records/{{ref}}/kind"): R,
+    # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
+    # только сам человек: модель (X-Amemo-Agent) — 403
+    ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
     # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
@@ -98,6 +101,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
+    # разрешённые и личные виды кристалла (участники получают список с синхронизацией, GET /sync/state)
+    ("GET", f"{V}/crystals/{{id}}/kinds"): A, ("PUT", f"{V}/crystals/{{id}}/kinds"): A,
     ("DELETE", f"{V}/folders/{{path:path}}"): A, ("PATCH", f"{V}/folders/{{path:path}}"): A,
     ("PUT", f"{V}/packs/mine/templates/{{code}}"): A, ("DELETE", f"{V}/packs/mine/templates/{{code}}"): A,
     ("POST", f"{V}/bundles/inspect"): A, ("POST", f"{V}/bundles/import"): A, ("POST", f"{V}/migrations/inspect"): A,
@@ -143,12 +148,15 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/speech/transcribe"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
+    # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
+    ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
 }
 
 TOOLS: dict[str, Rule] = {
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
                             "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
-                            "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks")},
+                            "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks",
+                            "amemo_news")},
     **{name: M for name in ("amemo_submit", "amemo_helpful", "amemo_move", "amemo_mark_object",
                             "amemo_review_claim", "amemo_review_release", "amemo_review_resolve",
                             "amemo_task_claim", "amemo_task_release", "amemo_task_done", "amemo_task_cancel")},

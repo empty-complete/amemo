@@ -1307,6 +1307,8 @@
       "retired_record": "The record is retired: restore its status first",
       "revision_stale": "The record changed while you were editing it: open it again and repeat the edit",
       "base_revision_required": "On a team server an edit names the revision it starts from: open the record again and repeat the edit",
+      "kind_not_allowed": "The kind is not allowed in this crystal: its administrator chooses the kinds",
+      "personal_kind": "A model does not write a record of a personal kind into a team crystal: it stays in the personal crystal",
       "record_error": "The batch is not written",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
@@ -1909,6 +1911,13 @@
     "info": "Hint"
   },
   "crystals": {
+    "project_asked": "asked {{when}}, waits for you",
+    "project_trusted": "trusted {{when}}",
+    "projects_title": "Projects",
+    "projects_intro": "Agents in these repositories write project records to the crystal only after you trust it here.",
+    "project_trust": "Trust",
+    "project_decline": "Decline",
+    "project_withdraw": "Withdraw",
     "switcher": "Crystal",
     "all": "All crystals",
     "count_one": "{{count}} crystal",
@@ -2146,6 +2155,7 @@
     "missing": "This record no longer exists."
   },
   "statusbar": {
+    "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",
     "model_tip": "Catalyst model: {{provider}}, {{model}}. Open Catalyst settings",
     "used": "Used",

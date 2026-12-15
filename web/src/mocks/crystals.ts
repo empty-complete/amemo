@@ -58,6 +58,9 @@ const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangl
 
 export const handlersCrystals = [
   http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: active().map(view) })),
+  // projects: none wait in the mocks; a test sets its own list with server.use
+  http.get("/api/v1/projects", () => HttpResponse.json({ projects: [] })),
+  http.post("/api/v1/projects/decide", () => problem(404, "not_found", "no such project request")),
   http.post("/api/v1/crystals", async ({ request }) => {
     const { name } = (await request.json()) as { name?: string };
     if (typeof name !== "string")

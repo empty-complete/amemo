@@ -79,8 +79,11 @@ def last(conn: psycopg.Connection) -> tuple[int, uuid.UUID | None]:
 def state(conn: psycopg.Connection, role: str | None) -> dict:
     seq, mark = last(conn)
     crystal = team_crystal(conn)
+    # kinds — необязательное поле amem.sync/1 (план 2026-12-14-amemo-team-work, решение c): разрешённые и личные виды
+    # командного кристалла. Прежний клиент его не читает и работает как раньше; формат не меняется
+    from . import team_kinds
     return {"format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
-            "mark": str(mark) if mark else None, "role": role}
+            "mark": str(mark) if mark else None, "role": role, "kinds": team_kinds.as_state(conn, crystal)}
 
 
 def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None,

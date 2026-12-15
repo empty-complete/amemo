@@ -1,7 +1,8 @@
 """amemo crystal — кристаллы этой базы (amemo.crystals, спецификация 2026-12-13-amemo-crystals-design).
 
 amemo crystal [list] — действующие кристаллы с числом записей, основной первым. create NAME, rename ID NAME,
-move ID REF... (ссылка или текст, как у amemo folders move), merge ID --into ID — только человек, как в службе:
+move ID REF... (ссылка или текст, как у amemo folders move), merge ID --into ID, kinds ID [--allow …] [--personal …]
+(разрешённые и личные виды; у подключённого командного кристалла — на сервере, роль администратора) — только человек, как в службе:
 операции api.crystal_*, ошибки — по общей таблице кодов (409 — выход 6, 404 — 4, 403 и 422 — 2).
 """
 from __future__ import annotations
@@ -31,6 +32,12 @@ def register(sub, shared) -> None:
     p.add_argument("refs", nargs="+", metavar="REF", help="a reference atm:…")
     p.add_argument("--with-links", action="store_true",
                    help="publish the personal records they refer to as well (never records about a person)")
+    p = add(inner, shared, "kinds", "Show or choose the kinds of records a crystal accepts (administrator)", run_kinds)
+    p.add_argument("id", metavar="ID")
+    p.add_argument("--allow", metavar="KINDS", help="comma-separated kinds the crystal accepts, e.g. "
+                   "decision,deviation,question,note")
+    p.add_argument("--personal", metavar="KINDS", help="comma-separated kinds a model never writes into a team crystal "
+                   "(person always stays in the list)")
 
 
 def _line(c: dict) -> str:
@@ -83,4 +90,33 @@ def run_publish(ctx, args) -> int:
     done = api.crystal_publish(ctx.connect(), args.id, agent=ctx.settings.agent, refs=args.refs,
                                with_links=args.with_links)
     ctx.emit(done, lambda d: f"Published into {d['name']}: {', '.join(d['published']) or 'nothing'}")
+    return 0
+
+
+def _kinds(d: dict) -> str:
+    if not d["restricted"]:
+        return f"{d['crystal']}: every kind is accepted"
+    source = "set by an administrator" if d["stored"] else "default"
+    return (f"{d['crystal']}: accepts {', '.join(d['allowed'])} ({source})\n"
+            f"personal kinds (models never write them into a team crystal): {', '.join(d['personal'])}")
+
+
+def _split(value: str | None) -> list[str] | None:
+    return None if value is None else [part.strip() for part in value.split(",") if part.strip()]
+
+
+def run_kinds(ctx, args) -> int:
+    from ... import api
+
+    conn = ctx.connect()
+    if args.allow is None and args.personal is None:
+        ctx.emit(api.crystal_kinds(conn, args.id), _kinds)
+        return 0
+    allowed = _split(args.allow)
+    if allowed is None:
+        allowed = api.crystal_kinds(conn, args.id)["allowed"]
+        if allowed is None:
+            raise api.BadRequest("--allow: the crystal accepts every kind now — name the kinds it should accept")
+    ctx.emit(api.crystal_kinds_set(conn, args.id, allowed=allowed, personal=_split(args.personal), agent=ctx.agent),
+             _kinds)
     return 0
