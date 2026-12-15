@@ -1115,6 +1115,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage of each signed-in provider account against its limits; only the signed-in vault owner.
+         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again.
+         */
+        get: operations["getProviderUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/providers/{provider}/models": {
         parameters: {
             query?: never;
@@ -1211,13 +1231,75 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the latest 40 exchanges for this login and agent profile. */
+        /** Read the latest 40 exchanges of one chat of this login. Without thread — an empty new chat. */
         get: operations["getAgentConversation"];
         put?: never;
-        /** Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings. */
+        /**
+         * Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
+         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions come from the same model turn (a <followups> block that the service removes from the answer).
+         */
         post: operations["askAgent"];
-        /** Clear this login's conversation with the selected agent. */
-        delete: operations["clearAgentConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/threads/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        /** This login's chats with the keeper, newest first. Local only, never synchronised. */
+        get: operations["listAgentThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/threads/{slot}/{thread_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one chat of this login with all its exchanges. */
+        delete: operations["deleteAgentThread"];
+        options?: never;
+        head?: never;
+        /** Rename one chat of this login. */
+        patch: operations["renameAgentThread"];
+        trace?: never;
+    };
+    "/chat/starters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
+         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+         */
+        get: operations["getAgentStarters"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3294,6 +3376,35 @@ export interface components {
             opened: boolean;
             command: string;
         };
+        ProviderUsageList: {
+            providers: components["schemas"]["ProviderUsage"][];
+        };
+        ProviderUsage: {
+            provider: string;
+            name: string;
+            client: string;
+            /**
+             * @description unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+             * @enum {string}
+             */
+            state: "ok" | "unsupported" | "unavailable";
+            windows: {
+                /**
+                 * @description session — the short window (5 hours); week — the weekly window; model — the weekly window of one model (scope)
+                 * @enum {string}
+                 */
+                kind: "session" | "week" | "model" | "other";
+                percent: number;
+                /** Format: date-time */
+                resets_at: string | null;
+                /** @description Window length */
+                minutes: number | null;
+                /** @description The model of a model window */
+                scope: string | null;
+            }[];
+            /** Format: date-time */
+            read_at: string | null;
+        };
         AgentProviders: {
             providers: components["schemas"]["AgentProvider"][];
         };
@@ -3341,6 +3452,15 @@ export interface components {
         ChatTurn: {
             /** Format: uuid */
             id: string;
+            /** @enum {string} */
+            task: "ask" | "statistics" | "organize";
+            /**
+             * Format: uuid
+             * @description The chat of this exchange
+             */
+            thread: string;
+            /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
+            followups: string[];
             /** Format: date-time */
             created_at: string;
             question: string;
@@ -3359,7 +3479,17 @@ export interface components {
             } | null;
             statistics?: {
                 atoms: number;
-                entities: number;
+                /**
+                 * @deprecated
+                 * @description Only in exchanges saved before entities became atoms (0029); always 0
+                 */
+                entities?: number;
+                /** @description Open review items by reason */
+                review_reasons?: {
+                    [key: string]: number;
+                };
+                /** @description Age of the oldest open review item in days */
+                review_oldest_days?: number | null;
                 objects: number;
                 links: number;
                 review_open: number;
@@ -3373,7 +3503,27 @@ export interface components {
             }[];
         };
         ChatHistory: {
+            thread: components["schemas"]["ChatThread"] | null;
             turns: components["schemas"]["ChatTurn"][];
+        };
+        ChatThread: {
+            /** Format: uuid */
+            id: string;
+            /** @description The first question shortened to 60 characters, or the owner's name for the chat */
+            title: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Time of the last exchange
+             */
+            updated_at: string;
+        };
+        ChatThreads: {
+            threads: components["schemas"]["ChatThread"][];
+        };
+        ChatStarters: {
+            starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
         };
         MaintenanceStatus: {
             enabled: boolean;
@@ -6164,6 +6314,29 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getProviderUsage: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderUsageList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getProviderModels: {
         parameters: {
             query?: {
@@ -6300,6 +6473,7 @@ export interface operations {
         parameters: {
             query: {
                 profile: string;
+                thread?: string;
             };
             header?: never;
             path: {
@@ -6342,6 +6516,11 @@ export interface operations {
                      */
                     task?: "ask" | "statistics" | "organize";
                     message: string;
+                    /**
+                     * Format: uuid
+                     * @description The open chat; omitted — start a new chat
+                     */
+                    thread?: string;
                 };
             };
         };
@@ -6358,11 +6537,9 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    clearAgentConversation: {
+    listAgentThreads: {
         parameters: {
-            query: {
-                profile: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 slot: components["schemas"]["ChatSlot"];
@@ -6371,13 +6548,88 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Empty conversation */
+            /** @description Chats */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChatHistory"];
+                    "application/json": components["schemas"]["ChatThreads"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAgentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remaining chats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThreads"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameAgentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Chat */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentStarters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Starter ids */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatStarters"];
                 };
             };
             default: components["responses"]["Problem"];

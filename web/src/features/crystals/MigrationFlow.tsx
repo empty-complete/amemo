@@ -28,6 +28,7 @@ import { useCopy } from "../../ui/useCopy";
 import { settingsWindow } from "../settings/store";
 import { rememberCrystal, useCrystal } from "./choice";
 import "./migration.css";
+import { readRun, type SavedRun, writeRun } from "./savedRun";
 
 /** What was chosen: the app, the source as the service takes it and how to show it (kind is absent in a run saved
  * before Notion and Evernote — it was Obsidian). */
@@ -39,24 +40,9 @@ type Step =
   | { kind: "run"; picked: Picked; id: string; rejected?: boolean }
   | { kind: "error"; picked?: Picked; message: string; retry: () => void };
 
-const KEY = "amemo.migration";
 /** The run on this device, so the section finds it again after the window was closed. */
-export function savedRun(): { id: string; picked: Picked } | null {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return v && typeof v.id === "string" && v.picked?.source ? v : null;
-  } catch {
-    return null;
-  }
-}
-const saveRun = (run: { id: string; picked: Picked } | null) => {
-  try {
-    if (run) localStorage.setItem(KEY, JSON.stringify(run));
-    else localStorage.removeItem(KEY);
-  } catch {
-    // without storage the run is found again only while this window is open
-  }
-};
+export const savedRun = () => readRun<Picked>();
+const saveRun = (run: SavedRun<Picked> | null) => writeRun(run);
 
 // whether the section shows the migration instead of the list (the import and export block steps aside)
 const subs = new Set<() => void>();

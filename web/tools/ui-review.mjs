@@ -168,6 +168,31 @@ async function openKeeper(page) {
 /** Подмена провайдеров, моделей и выбора Катализа (в CI клиентов нет): по контракту AgentProviders,
  * ProviderModels и ChatAgents. failPut — PUT /chat/agents отвечает «агент не вошёл»; linker — выбранная модель. */
 async function keeperMocks(page, { failPut = false, linker = null } = {}) {
+  // расход лимита у входа в систему (строка учётной записи): как ответил бы Claude Code
+  const soon = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/usage"),
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          providers: [
+            {
+              provider: "claude",
+              name: "Claude",
+              client: "claude-code",
+              state: "ok",
+              read_at: soon(0),
+              windows: [
+                { kind: "session", percent: 12, resets_at: soon(150), minutes: 300, scope: null },
+                { kind: "week", percent: 33, resets_at: soon(6 * 1440 + 1), minutes: 10080, scope: null },
+              ],
+            },
+          ],
+        }),
+      }),
+  );
   const system = (active = true) => ({ id: "system", kind: "system", label: null, hint: null, active });
   const row = (id, name, client, account, extra = {}) => ({
     id,
@@ -796,6 +821,262 @@ const scenes = {
     });
     await shot(page, "14-keeper-chat");
   },
+  // 14b. панель Каталиста по состояниям: пусто (первые вопросы), ответ пишется, ошибка, длинный ответ в Markdown
+  // с плашками записей, пометками слов и следующими вопросами, список чатов, «Вопросы», нет модели. В CI модели нет,
+  // поэтому /chat/* подменяются; остальное — настоящая служба.
+  async "14b-catalyst"(page) {
+    const json = (body, status = 200) => ({
+      status,
+      contentType: status === 200 ? "application/json" : "application/problem+json",
+      body: JSON.stringify(body),
+    });
+    const agent = (slot, source) => ({
+      slot,
+      client: "claude-code",
+      model: "claude-opus-5-5",
+      effort: "high",
+      connected: true,
+      available: true,
+      source,
+      reason: null,
+    });
+    const state = {
+      activity: { state: "idle", reason: null },
+      enabled: false,
+      paused: false,
+      independent_review: false,
+      agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
+    };
+    const now = Date.now();
+    const at = (h) => new Date(now - h * 3600_000).toISOString();
+    const T = (n) => `0193b7c2-5e1a-7d40-9f2e-${String(n).padStart(12, "0")}`;
+    let threads = [];
+    // настоящие записи образца: их карточки читаются у службы
+    const hits = await (
+      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
+    ).json();
+    const real = hits.items
+      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+      .slice(0, 3)
+      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref, snippet: "" }));
+    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
+    const long = {
+      id: T(101),
+      thread: T(1),
+      task: "ask",
+      created_at: at(1),
+      question: "Что у меня записано о датчиках влажности?",
+      answer: [
+        "## Что я нашёл",
+        "",
+        "В кристалле две записи о **датчиках влажности** [1], [2]. Обе описывают подвал корпуса Б.",
+        "",
+        "- Датчик ставят на высоте 30 см от пола [1].",
+        "- Проверку делают раз в месяц [2].",
+        "- Связи между записями нет: обе — семя.",
+        "",
+        "### Что можно сделать",
+        "",
+        "1. Связать записи: вторая уточняет первую.",
+        "2. Добавить источник — паспорт датчика.",
+        "",
+        "| Запись | Стадия |",
+        "|---|---|",
+        "| Монтаж датчика влажности | семя |",
+        "| Проверка датчиков | семя |",
+        "",
+        "Выгрузить записи можно так: `amemo export --kind note`.",
+      ].join("\n"),
+      sources: real.slice(0, 2),
+      statistics: null,
+      grouping: null,
+      followups: ["Как связать эти записи?", "Какие ещё записи о подвале?", "Что такое стадия роста?"],
+    };
+    const short = {
+      ...long,
+      id: T(100),
+      created_at: at(1.1),
+      question: "Привет",
+      answer: "Здравствуйте. Что найти в ваших записях?",
+      sources: [],
+      followups: [],
+    };
+    // числа кристалла: ссылки, большая очередь проверки — ссылка на неё
+    const stats = {
+      ...long,
+      id: T(103),
+      task: "statistics",
+      created_at: at(0.8),
+      question: "Сколько у меня записей и связей?",
+      answer:
+        "Проверки ждут 896 пунктов, больше половины — черновики моделей. Откройте проверку, чтобы разобрать её.",
+      sources: [],
+      statistics: {
+        atoms: 1155,
+        objects: 279,
+        links: 749,
+        review_open: 896,
+        pending_proposals: 7,
+        review_reasons: { semantic_doubt: 586, warning: 163 },
+        review_oldest_days: 34,
+      },
+      followups: [],
+    };
+    // ответ о нескольких записях: записи — карточками, текст — только вывод
+    const latest = {
+      ...long,
+      id: T(102),
+      created_at: at(0.5),
+      question: "Покажи последние записи о точке росы",
+      answer: `Нашёл ${real.length} записи [1], [2]${real[2] ? ", [3]" : ""}. Две считают точку росы разными способами.`,
+      sources: real,
+      followups: ["Чем отличаются эти способы?"],
+    };
+    let hold = null;
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) => route.fulfill(json(state)),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/starters"),
+      (route) => route.fulfill(json({ starters: ["review", "unlinked", "group", "recent", "stats"] })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
+      (route) => route.fulfill(json({ threads })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
+      async (route) => {
+        if (route.request().method() === "POST") {
+          await new Promise((resolve) => {
+            hold = resolve;
+          });
+          return route.fulfill(
+            json({ type: "about:blank", title: "x", status: 503, code: "timeout", detail: "timeout" }, 503),
+          );
+        }
+        return route.fulfill(json({ thread: threads[0] ?? null, turns: [short, long, stats, latest] }));
+      },
+    );
+    const panel = page.locator("#agent-chat-panel .agent-chat");
+    const openPanel = async () => {
+      await open(page, "/ui/");
+      if (phone) await openMenu(page);
+      await page.locator(".sidebar__keeper").click();
+      await panel.waitFor();
+      await page.waitForLoadState("networkidle").catch(() => {});
+      await page.waitForTimeout(600);
+    };
+    await openPanel();
+    await panel.locator(".chat-chip").first().waitFor();
+    await shot(page, "14b-catalyst-empty", { panel: await box(panel) });
+    // ответ пишется: вопрос сразу в переписке, под ним — что Каталист делает
+    state.activity = { state: "searching", reason: null };
+    const field = panel.getByRole("textbox");
+    await field.fill("Что у меня записано о датчиках влажности?");
+    await field.press("Enter");
+    await panel.locator(".chat-waiting").waitFor();
+    await page.waitForTimeout(1800);
+    await shot(page, "14b-catalyst-working");
+    state.activity = { state: "idle", reason: null };
+    hold?.();
+    await panel.locator(".chat-error").waitFor();
+    await shot(page, "14b-catalyst-error");
+    // сохранённые чаты и длинный ответ
+    threads = [
+      { id: T(1), title: "Что у меня записано о датчиках влажности?", created_at: at(2), updated_at: at(1) },
+      { id: T(2), title: "Как сгруппировать мои недавние записи?", created_at: at(30), updated_at: at(26) },
+      { id: T(3), title: "Сколько у меня записей и связей?", created_at: at(200), updated_at: at(190) },
+    ];
+    await openPanel();
+    await panel.locator(".reccard__title").last().waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "14b-catalyst-cards", {
+      cards: await panel.locator(".reccards").last().locator("li").count(),
+    });
+    await panel
+      .locator(".chat-turn")
+      .nth(1)
+      .evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(300);
+    await shot(page, "14b-catalyst-answer");
+    await panel.locator(".chat-log").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(300);
+    await shot(page, "14b-catalyst-answer-end", {
+      followups: await panel.locator(".chat-chips .chat-chip").count(),
+      table: await box(panel.locator(".chat-table").first()),
+    });
+    const term = panel.locator(".chat-term").first();
+    await term.scrollIntoViewIfNeeded();
+    await term.click();
+    await panel.locator(".chat-termtip").waitFor();
+    await shot(page, "14b-catalyst-term", { tip: await box(panel.locator(".chat-termtip")) });
+    await page.keyboard.press("Escape");
+    if (!phone) {
+      const chip = panel.locator(".chat-prose a.chat-ref").first();
+      await chip.scrollIntoViewIfNeeded();
+      await chip.hover();
+      await panel.locator(".chat-refpreview .reccard").waitFor();
+      await page.waitForTimeout(500);
+      await shot(page, "14b-catalyst-preview", { preview: await box(panel.locator(".chat-refpreview")) });
+      await page.mouse.move(0, 0);
+    }
+    if (!phone) {
+      await panel.locator(".chat-turn").last().hover();
+      await page.waitForTimeout(300);
+      await shot(page, "14b-catalyst-actions", { actions: await box(panel.locator(".chat-actions").last()) });
+    }
+    const counts = panel.locator(".keeper-counts").first();
+    await counts.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "14b-catalyst-stats", { counts: await box(counts) });
+    // запрошенный поиск связей: строка над полем, кнопка занята
+    const synthetic = JSON.parse(
+      readFileSync(join(here, "..", "src", "features", "maintenance", "synthetic.json"), "utf8"),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/maintenance"),
+      // проход начат три минуты назад: время в строке — как у настоящего
+      (route) =>
+        route.fulfill(
+          json({
+            ...synthetic.running,
+            runs: synthetic.running.runs.map((r) => ({
+              ...r,
+              started_at: new Date(Date.now() - 180_000).toISOString(),
+            })),
+          }),
+        ),
+    );
+    await page.reload();
+    await page.locator(".shell").waitFor();
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await panel.locator(".chat-passline").waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "14b-catalyst-pass", { line: await box(panel.locator(".chat-passline")) });
+    await panel.getByRole("button", { name: t("chat.threads") }).click();
+    await panel.locator(".chat-threads").waitFor();
+    await shot(page, "14b-catalyst-chats");
+    await panel.getByRole("button", { name: t("chat.help") }).click();
+    await panel.locator(".chat-faq summary").first().click();
+    await shot(page, "14b-catalyst-questions");
+    // нет модели: одно предложение и кнопка в настройки
+    state.agents = state.agents.map((a) => ({
+      ...a,
+      connected: false,
+      available: false,
+      client: "",
+      model: "",
+    }));
+    state.activity = { state: "disconnected", reason: null };
+    await openPanel();
+    await panel.locator(".chat-empty").waitFor();
+    await shot(page, "14b-catalyst-disconnected");
+  },
   // 15. узкое окно с открытым меню (только на телефоне)
   async "15-phone-menu"(page) {
     await open(page, "/ui/");
@@ -1111,7 +1392,11 @@ const scenes = {
     await open(page, "/ui/records");
     const boxes = page.locator(".row__chk");
     await boxes.first().waitFor();
-    for (const i of [1, 2, 3]) await boxes.nth(i).click({ force: true });
+    // флажок — в середину окна: у нижнего края его закрывает строка состояния, а у неё теперь есть кнопки
+    for (const i of [1, 2, 3]) {
+      await boxes.nth(i).evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await boxes.nth(i).click({ force: true });
+    }
     await page.locator(".selbar").waitFor();
     await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
     await page.getByRole("button", { name: t("crystals.move_menu") }).click();
@@ -1233,6 +1518,235 @@ const scenes = {
       mark: await box(mark),
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
+  },
+  // 40. строка состояния (как у Orca): Каталист, расход лимитов провайдеров, справа обмен кристалла команды, записи на
+  // проверке, обновление и перенос заметок. В CI клиентов и сервера команды нет: ответы служб подменяются по
+  // контракту. Замер: строка одной высоты, пустая и полная, и main над ней не сдвигается (layout-shift.json).
+  async "40-status-bar"(page) {
+    const json = (body, status = 200, type = "application/json") => ({
+      status,
+      contentType: type,
+      body: JSON.stringify(body),
+    });
+    const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
+    let mode = "empty";
+    const agents = (state) => ({
+      activity: { state, reason: null },
+      enabled: true,
+      paused: false,
+      independent_review: false,
+      agents: [
+        {
+          slot: "linker",
+          connected: true,
+          client: "claude-code",
+          model: "claude-opus-5-5",
+          source: "keeper",
+          available: true,
+          reason: null,
+        },
+      ],
+    });
+    const usage = {
+      providers: [
+        {
+          provider: "openai",
+          name: "OpenAI",
+          client: "codex",
+          state: "ok",
+          read_at: at(0),
+          windows: [
+            { kind: "week", percent: 44, resets_at: at(4 * 1440 + 13 * 60 + 1), minutes: 10080, scope: null },
+          ],
+        },
+        {
+          provider: "claude",
+          name: "Claude",
+          client: "claude-code",
+          state: "ok",
+          read_at: at(0),
+          windows: [
+            { kind: "session", percent: 2, resets_at: at(211), minutes: 300, scope: null },
+            { kind: "week", percent: 33, resets_at: at(6 * 1440 + 1), minutes: 10080, scope: null },
+            { kind: "model", percent: 33, resets_at: at(6 * 1440 + 1), minutes: null, scope: "Fable" },
+          ],
+        },
+      ],
+    };
+    const remote = (state, extra = {}) => ({
+      name: "team",
+      url: "https://team.example",
+      role: "member",
+      sync: true,
+      state,
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      synced_at: at(-5),
+      ...extra,
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) =>
+        mode === "error"
+          ? route.fulfill(
+              json(
+                { type: "about:blank", title: "Internal Server Error", status: 500, code: "internal" },
+                500,
+                "application/problem+json",
+              ),
+            )
+          : route.fulfill(json(agents(mode === "full" ? "organizing" : "idle"))),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/usage"),
+      (route) => route.fulfill(json(mode === "empty" ? { providers: [] } : usage)),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/crystals"),
+      async (route) => {
+        if (route.request().method() !== "GET" || mode === "empty") return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        const crystals = body.crystals.map((c, i) =>
+          i === 0
+            ? c
+            : {
+                ...c,
+                remote:
+                  mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4, synced_at: at(-1) }),
+              },
+        );
+        if (crystals.length < 2)
+          crystals.push({
+            id: "01938a4c-0000-7000-8000-0000000000c9",
+            name: "Метеостанция",
+            main: false,
+            atoms: 12,
+            created_at: at(-1440),
+            remote: mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4 }),
+          });
+        await route.fulfill({ response, json: { ...body, crystals } });
+      },
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/updates"),
+      async (route) => {
+        if (route.request().method() !== "GET" || mode === "empty") return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        await route.fulfill({
+          response,
+          json:
+            mode === "error"
+              ? { ...body, state: "failed", latest: null }
+              : { ...body, state: "available", latest: { version: "0.1.0a16", url: null } },
+        });
+      },
+    );
+    // идущий обход Каталиста: служба отвечает state running и запуск связывания (строка — «Ищет связи»)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/maintenance"),
+      async (route) => {
+        if (route.request().method() !== "GET" || mode !== "full") return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        const run = {
+          id: "01938a4c-0000-7000-8000-0000000000e1",
+          role: "linker",
+          client: "claude-code",
+          requested_model: "claude-opus-5-5",
+          observed_model: null,
+          model_source: "unknown",
+          evidence_sha256: null,
+          flags: [],
+          state: "running",
+          reason: null,
+          label: "Linker run in progress.",
+          started_at: at(-1),
+          finished_at: null,
+        };
+        await route.fulfill({ response, json: { ...body, state: "running", runs: [run, ...body.runs] } });
+      },
+    );
+    const RUN = "01938a4c-0000-7000-8000-0000000000f1";
+    await page.route(
+      (url) => url.pathname.endsWith(`/api/v1/migrations/${RUN}`),
+      (route) =>
+        route.fulfill(
+          json({
+            id: RUN,
+            source: "obsidian",
+            state: "running",
+            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Хранилище Obsidian" },
+            progress: { phase: "notes", done: 84, total: 212 },
+            started_at: at(-2),
+          }),
+        ),
+    );
+    const measure = () =>
+      page.evaluate(() => {
+        const r = (el) => el?.getBoundingClientRect();
+        const bar = r(document.querySelector(".keeper-status"));
+        const main = r(document.querySelector("main"));
+        return { barHeight: bar?.height, barTop: bar?.top, mainHeight: main?.height, mainWidth: main?.width };
+      });
+    const crop = async (name) => {
+      const b = await box(page.locator(".keeper-status"));
+      if (!b) throw new Error("нет строки состояния");
+      const file = `${name}-${theme}-${viewportName}.png`;
+      await page.screenshot({
+        path: join(out, file),
+        clip: { x: 0, y: b.y - 1, width: device.viewport.width, height: b.height + 2 },
+      });
+      counter++;
+      console.log(file);
+    };
+    await open(page, "/ui/");
+    await page.locator(".sbar__catalyst").waitFor();
+    const empty = await measure();
+    await shot(page, "40-status-bar-empty", { bar: empty });
+    await crop("40-status-bar-empty-crop");
+
+    mode = "full";
+    await page.addInitScript(
+      ([key, id]) => localStorage.setItem(key, JSON.stringify({ id, picked: { source: "obsidian" } })),
+      ["amemo.migration", RUN],
+    );
+    await open(page, "/ui/");
+    if (!phone) await page.locator(".sbar__usage").waitFor();
+    await page.locator(".sbar__right .sbar__item").first().waitFor();
+    await page.waitForTimeout(500);
+    const full = await measure();
+    sameWidth("40-status-bar", "bar height", empty.barHeight, full.barHeight);
+    sameWidth("40-status-bar", "main height", empty.mainHeight, full.mainHeight);
+    sameWidth("40-status-bar", "main width", empty.mainWidth, full.mainWidth);
+    layoutShift.push({ step: "40-status-bar", empty, full });
+    await shot(page, "40-status-bar-full", { bar: full });
+    await crop("40-status-bar-full-crop");
+    if (!phone) {
+      await page.mouse.move(10, 10);
+      await page.locator(".sbar__usage .sbar__item").nth(1).hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "40-status-bar-usage-tip", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    }
+    await page.locator(".sbar__catalyst").focus();
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(600);
+    await crop("40-status-bar-focus-crop");
+
+    mode = "error";
+    await open(page, "/ui/");
+    await page.locator('.sbar__catalyst[data-tone="danger"]').waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "40-status-bar-error", { bar: await measure() });
+    await crop("40-status-bar-error-crop");
   },
   // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
   // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;
