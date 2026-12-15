@@ -64,23 +64,7 @@
   height: var(--fx-avatar, 24px);
 }
 
-/* Catalyst's slots in the chat panel */
-.chat-header:has(> .fx-avatar) > h2 {
-  flex: 1;
-  min-width: 0;
-}
-.fx-reply {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.fx-reply > .fx-avatar {
-  margin-block-start: calc(0.7rem - 2px);
-}
-.fx-reply__body {
-  flex: 1;
-  min-width: 0;
-}
+/* Catalyst's waiting mark in the chat panel: its avatar and the orb, centred on one line */
 .fx-reply--waiting {
   align-items: center;
   margin-block: 0.7rem;

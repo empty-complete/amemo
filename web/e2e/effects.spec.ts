@@ -46,7 +46,7 @@ function fakeServices() {
         agents: [agent, { ...agent, slot: "reviewer", connected: false, available: false }],
       });
     if (path.includes("/api/v1/chat/conversations/"))
-      return method === "POST" ? new Promise<Response>(() => {}) : json({ turns: [] });
+      return method === "POST" ? new Promise<Response>(() => {}) : json({ thread: null, turns: [] });
     return real(input, init);
   };
   navigator.mediaDevices.getUserMedia = async () => {
@@ -111,8 +111,8 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   // Catalyst: the orbs are 2D canvas, they draw either way; the avatar is the still crystal glyph
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).fill("Что с мачтой?");
-  await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).press("Enter");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
   await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "orb");
   await expect(panel.locator(".fx-orb canvas")).toBeVisible();
   await expect(panel.getByRole("status").filter({ hasText: /./ }).first()).toBeAttached();
@@ -141,8 +141,8 @@ test("«Выключены» leaves only the static forms", async ({ page }) => 
   await expect(page.locator("main > canvas")).toHaveCount(0);
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).fill("Что с мачтой?");
-  await panel.getByRole("textbox", { name: "Спросить о своём кристалле…" }).press("Enter");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
   await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "text");
   await expect(panel.locator(".fx-avatar svg").first()).toBeVisible();
   await expect(panel.locator("canvas")).toHaveCount(0);

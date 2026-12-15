@@ -1268,7 +1268,7 @@ def base(conn: psycopg.Connection) -> dict:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            "SELECT (SELECT count(*) FROM atom) AS atoms, 0 AS entities, "
+            "SELECT (SELECT count(*) FROM atom) AS atoms, "
             "(SELECT count(*) FROM object) AS objects, (SELECT count(*) FROM link WHERE retired_at IS NULL) AS links, "
             "(SELECT count(*) FROM review_item WHERE state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
     review_open = counts.pop("review_open")
