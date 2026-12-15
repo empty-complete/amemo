@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VoiceRing } from "voice-ring";
-import { barValue, drawFrame, type Geometry, Lane, laneCount, stillLanes } from "../spectrum";
 import { stillVoice } from "../effects";
+import { barValue, drawFrame, type Geometry, Lane, laneCount, stillLanes } from "../spectrum";
 import type { VoiceLevel } from "../voiceLevel";
 
 export interface SceneProps {
@@ -176,7 +176,9 @@ export default function DictationSceneLive(p: SceneProps) {
           />
         )}
       </button>
-      <p className="fx-scene__text" style={{ top: geo.height - geo.foot }}>{p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}</p>
+      <p className="fx-scene__text" style={{ top: geo.height - geo.foot }}>
+        {p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}
+      </p>
     </div>
   );
 }

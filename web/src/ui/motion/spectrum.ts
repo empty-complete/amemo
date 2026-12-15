@@ -104,7 +104,7 @@ export function drawFrame(
   // where the pull begins: the louder the voice, the further out it reaches
   const reach = r + (half - r) * (0.28 + 0.5 * pull);
   // the bar height left free at the core's edge: the bars squeeze into a funnel
-  const throat = r * (1.6 - 0.8 * pull);
+  const throat = r * (2 - 0.5 * pull);
   for (const [side, lane] of [
     [-1, lanes[0]],
     [1, lanes[1]],
@@ -121,11 +121,11 @@ export function drawFrame(
       const dd = r + (d - r) * (1 - 0.62 * pull * e);
       // shorter as they near the core: the funnel, then the squeeze
       const room = throat + (maxH - throat) * (1 - e) ** 1.6;
-      h = Math.min(h, room) * (1 - 0.4 * e * pull);
+      h = Math.min(h, room) * (1 - 0.25 * e * pull);
       // and they fade into it
-      const fade = smooth(r * 1.02, r * (1.35 + 0.5 * pull), dd);
+      const fade = smooth(r * 1.02, r * (1.2 + 0.15 * pull), dd);
       // the middle of a bar is drawn ahead of its ends, toward the core; never past the core's edge
-      const bend = Math.max(0, Math.min(e * e * pull * (h * 0.7 + 6), dd - r));
+      const bend = Math.max(0, Math.min(e * e * pull * h * 0.8, dd - r)); // dots stay dots
       const x = cx + side * dd;
       const ends = smooth(0, 36, Math.min(x, width - x)); // soft at the card's edges
       const lit = 1 + 0.6 * e * pull; // a little brighter just before the core takes them
@@ -147,11 +147,11 @@ export function drawFrame(
   ctx.fillStyle = foot;
   ctx.fillRect(0, height - g.foot - 10, width, g.foot + 10);
   if (g.mic) {
-    const m = ctx.createRadialGradient(g.mic.x, g.mic.y, 16, g.mic.x, g.mic.y, 34);
+    const m = ctx.createRadialGradient(g.mic.x, g.mic.y, 22, g.mic.x, g.mic.y, 44);
     m.addColorStop(0, "rgba(0,0,0,1)");
     m.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = m;
-    ctx.fillRect(g.mic.x - 34, g.mic.y - 34, 68, 68);
+    ctx.fillRect(g.mic.x - 44, g.mic.y - 44, 88, 88);
   }
   ctx.globalCompositeOperation = "source-over";
 
