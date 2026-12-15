@@ -1,0 +1,11 @@
+{
+  "_comment": "Запасной список моделей Claude Code: показывается, только когда сам клиент не отдал список (старый claude без ответа на initialize). Источник — таблица псевдонимов и уровней усилия в документации Claude Code. Обновлять по этой странице.",
+  "source": "https://code.claude.com/docs/en/model-config",
+  "checked": "2026-12-14",
+  "claude": [
+    {"id": "claude-fable-5-2", "label": "Fable 5.2", "aliases": ["fable"], "efforts": ["low", "medium", "high", "xhigh", "max"]},
+    {"id": "claude-opus-5-5", "label": "Opus 5.5", "aliases": ["opus", "default"], "efforts": ["low", "medium", "high", "xhigh", "max"]},
+    {"id": "claude-sonnet-5-5", "label": "Sonnet 5.5", "aliases": ["sonnet"], "efforts": ["low", "medium", "high", "xhigh", "max"]},
+    {"id": "claude-haiku-5-5", "label": "Haiku 5.5", "aliases": ["haiku"], "efforts": ["low", "medium", "high", "xhigh", "max"]}
+  ]
+}

@@ -179,12 +179,11 @@ test("длинное дерево прокручивается между шап
       contentType: "application/json",
     });
   }
-  await expect(nav.getByRole("button", { name: "Свернуть «Астралит»" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: /^Астралит \d+$/ })).toHaveCount(0);
   await resources.click();
-  await expect(nav.getByRole("button", { name: "Свернуть «Астралит»" })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  // «Астралит» holds nothing: it is shown inside «Ресурсы» and cannot be expanded
+  await expect(nav.getByRole("link", { name: /^Астралит \d+$/ })).toBeVisible();
+  await expect(nav.getByRole("button", { name: /«Астралит»$/ })).toHaveCount(0);
 });
 
 test("в низком узком окне профиль закреплён при прокрутке папок и разделов", async ({ page }, testInfo) => {
@@ -217,16 +216,13 @@ test("в низком узком окне профиль закреплён пр
     return scroll;
   };
   expect((await snapshot("initial")).top).toBe(0);
-  const last = nav.getByRole("button", { name: "Раскрыть «Папка 60»", exact: true });
+  // the folders hold nothing: each is a row without an expand control
+  const last = nav.getByRole("link", { name: "Папка 60 0", exact: true });
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport({ ratio: 1 });
   const end = await snapshot("end");
   expect(end.top).toBeGreaterThan(0);
-  await last.click();
-  await expect(nav.getByRole("button", { name: "Свернуть «Папка 60»" })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
+  await expect(nav.getByRole("button", { name: "Раскрыть «Папка 60»", exact: true })).toHaveCount(0);
   // A short window may not fit every section at once: each one is still reached by scrolling the column.
   await changes.scrollIntoViewIfNeeded();
   // fractional row heights may leave a sub-pixel sliver under the scroll edge

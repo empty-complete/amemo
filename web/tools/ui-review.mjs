@@ -151,6 +151,152 @@ const probe = (page) =>
   });
 
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
+/** Открыть «Настройки → Катализ» и дождаться провайдеров. */
+async function openKeeper(page) {
+  await open(page, "/ui/");
+  await openSettings(page);
+  await page
+    .locator(".setview__sec")
+    .filter({ hasText: t("keeper.title") })
+    .first()
+    .click();
+  await page.locator(".keeper-set .kprov").first().waitFor();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(600);
+}
+
+/** Подмена провайдеров, моделей и выбора Катализа (в CI клиентов нет): по контракту AgentProviders,
+ * ProviderModels и ChatAgents. failPut — PUT /chat/agents отвечает «агент не вошёл»; linker — выбранная модель. */
+async function keeperMocks(page, { failPut = false, linker = null } = {}) {
+  const system = (active = true) => ({ id: "system", kind: "system", label: null, hint: null, active });
+  const row = (id, name, client, account, extra = {}) => ({
+    id,
+    name,
+    client,
+    installed: true,
+    account,
+    accounts: [system()],
+    api_keys: false,
+    login: null,
+    ...extra,
+  });
+  const providers = [
+    row(
+      "claude",
+      "Claude",
+      "claude-code",
+      { state: "signed_in", label: "owner@example.com", plan: "max" },
+      {
+        api_keys: true,
+        login: "claude /login",
+        accounts: [
+          system(false),
+          {
+            id: "01938a4c-0000-7000-8000-0000000000a1",
+            kind: "api_key",
+            label: "Рабочий",
+            hint: "…7f3a",
+            active: true,
+          },
+        ],
+      },
+    ),
+    row(
+      "openai",
+      "OpenAI",
+      "codex",
+      { state: "signed_in", label: null },
+      { api_keys: true, login: "codex login" },
+    ),
+    row("opencode", "OpenCode", "opencode", { state: "signed_in", label: null }),
+    row("antigravity", "Antigravity", "antigravity", { state: "missing", label: null }, { installed: false }),
+  ];
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const m = (id, label, aliases = [], efforts = levels, def = null) => ({
+    id,
+    label,
+    exact: true,
+    aliases,
+    efforts,
+    default_effort: def,
+  });
+  const lists = {
+    claude: [
+      m("claude-opus-5-5", "Opus 5.5", ["default", "opus"]),
+      m("claude-fable-5-2", "Fable 5.2", ["fable"]),
+      m("claude-sonnet-5-5", "Sonnet 5.5", ["sonnet"]),
+      m("claude-haiku-5-5", "Haiku 5.5", ["haiku"]),
+      m("claude-fable-5-1", "Fable 5.1"),
+      m("claude-opus-5", "Opus 5"),
+      m("claude-opus-4-6", "Opus 4.6", [], ["low", "medium", "high", "max"]),
+      m("claude-haiku-4-5-20251001", "Haiku 4.5", [], []),
+    ],
+    openai: [
+      m("gpt-6.2-sol", "GPT-6.2-Sol", [], [...levels, "ultra"], "low"),
+      m("gpt-6-luna", "GPT-6-Luna", [], levels, "medium"),
+    ],
+    opencode: [m("openai/gpt-6.2-sol", "openai/gpt-6.2-sol", [], [])],
+  };
+  const json = (body, status = 200, type = "application/json") => ({
+    status,
+    contentType: type,
+    body: JSON.stringify(body),
+  });
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/providers"),
+    (route) => route.fulfill(json({ providers })),
+  );
+  await page.route(
+    (url) => /\/api\/v1\/chat\/providers\/[^/]+\/models$/.test(url.pathname),
+    (route) => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-2);
+      const p = providers.find((x) => x.id === id);
+      return route.fulfill(
+        json({
+          provider: id,
+          client: p?.client ?? id,
+          source: "cli",
+          stale: false,
+          checked: null,
+          models: lists[id] ?? [],
+        }),
+      );
+    },
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+    async (route) => {
+      if (route.request().method() === "PUT" && failPut)
+        return route.fulfill(
+          json(
+            {
+              type: "about:blank",
+              title: "Service Unavailable",
+              status: 503,
+              code: "agent_signed_out",
+              detail: "Claude Code is not signed in on the computer where amemo runs.",
+              client_output: "Not logged in · Please run /login",
+              exit_code: 1,
+            },
+            503,
+            "application/problem+json",
+          ),
+        );
+      if (route.request().method() === "GET" && linker) {
+        const res = await route.fetch();
+        const body = await res.json();
+        body.agents = body.agents.map((a) =>
+          a.slot === "linker"
+            ? { ...a, ...linker, connected: true, available: true, reason: null, source: "settings" }
+            : a,
+        );
+        return route.fulfill({ response: res, json: body });
+      }
+      return route.continue();
+    },
+  );
+}
+
 async function shot(page, scene, extra = {}) {
   counter++;
   const file = `${scene}-${theme}-${viewportName}.png`;
@@ -675,149 +821,51 @@ const scenes = {
     await page.waitForTimeout(600);
     await shot(page, "16-scope-search-agents", { select: await box(pick()) });
   },
-  // 17. Хранитель по образцу Orca: карточки провайдеров, добавление ключа, «i», память и фоновая работа
+  // 17. Катализ по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
+  // с аккаунтами строками, поля ключа только после «Добавить аккаунт», память и фоновая работа. В CI клиентов нет,
+  // поэтому список провайдеров и моделей подменяется (форма — по контракту AgentProviders/ProviderModels)
   async "17-keeper-accounts"(page) {
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("keeper.title") })
-      .first()
-      .click();
-    await page.locator(".keeper-set .kprov").first().waitFor();
-    await page.waitForLoadState("networkidle").catch(() => {});
-    await page.waitForTimeout(800);
+    await keeperMocks(page);
+    await openKeeper(page);
     const body = page.locator(".setwin .setview__body");
     const overflow = () =>
       body.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
     await shot(page, "17-keeper-top", { overflow: await overflow() });
     const claude = page.locator(".kprov").filter({ hasText: "Claude" }).first();
     await claude.scrollIntoViewIfNeeded();
-    // ПР-01: строки провайдеров со значками; подсказка у «Добавить аккаунт или ключ» (на компьютере)
-    if (!phone) {
-      await page.mouse.move(10, 10);
-      await claude.getByRole("button", { name: t("keeper.add_account") }).hover();
-      await page.locator(".icontip").waitFor();
-      await shot(page, "17-keeper-provider-rows", { tip: await box(page.locator(".icontip")) });
-      await page.mouse.move(0, 0);
-    } else await shot(page, "17-keeper-provider-rows");
-    // учётные записи — под «Ещё»
-    await claude.getByRole("button", { name: t("keeper.more") }).click();
-    await page.getByRole("menuitem", { name: t("keeper.accounts_show") }).click();
-    await claude.locator(".kprov__list").waitFor();
-    const tip = claude.locator(".kacc .infotip__btn").first();
-    await tip.hover();
-    await claude.locator(".infotip[data-open] .infotip__text").waitFor();
     await page.waitForTimeout(300);
-    const opened = await overflow();
-    await shot(page, "17-keeper-system-info", {
-      tip: await box(claude.locator(".infotip[data-open] .infotip__text")),
-      overflow: opened,
-    });
-    // an open tooltip stays inside the settings body: no horizontal scrolling
-    sameWidth("17-keeper-system-info", "scrollWidth", opened.clientWidth, opened.scrollWidth);
-    await page.mouse.move(0, 0);
-    if (phone) {
-      await claude.getByRole("button", { name: t("keeper.more") }).click();
-      await page.getByRole("menuitem", { name: t("keeper.add_account") }).click();
-    } else await claude.getByRole("button", { name: t("keeper.add_account") }).click();
+    await shot(page, "17-keeper-provider-rows", { overflow: await overflow() });
+    // подсказка у кнопки-значка «Удалить аккаунт»
+    if (!phone) {
+      const remove = claude.getByRole("button", { name: /Удалить аккаунт|Remove the account/ });
+      await remove.hover();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "17-keeper-remove-tip", { tip: await box(page.locator(".icontip")) });
+      await page.mouse.move(0, 0);
+    }
+    await claude.getByRole("button", { name: t("keeper.add_account") }).click();
     await claude.locator(".kprov__add input").first().fill("Рабочий ключ");
     await claude.locator(".kprov__add input[type=password]").fill("sk-ant-review-0000");
     await page.waitForTimeout(300);
-    await shot(page, "17-keeper-add-key", { form: await box(claude.locator(".kprov__add")) });
+    const opened = await overflow();
+    await shot(page, "17-keeper-add-key", {
+      form: await box(claude.locator(".kprov__add")),
+      overflow: opened,
+    });
+    sameWidth("17-keeper-add-key", "scrollWidth", opened.clientWidth, opened.scrollWidth);
     await body.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     await page.waitForTimeout(400);
     await shot(page, "17-keeper-background", { overflow: await overflow() });
   },
-  // 17b. значки провайдеров (свои файлы web/src/assets/providers): строки со всеми провайдерами, открытый выбор
-  // агента со значками и модель, которую служба не смогла запустить (выбор остаётся, рядом причина и «Повторить»).
-  // В CI клиентов нет, поэтому список провайдеров, модели Claude и отказ PUT /chat/agents подменяются
+  // 17b. значки провайдеров, открытый выбор провайдера, открытый список моделей (имя, версия, псевдонимы), усилие и
+  // модель, которую служба не смогла запустить (выбор остаётся, рядом причина и «Повторить»)
   async "17-keeper-marks"(page) {
-    const system = [{ id: "system", kind: "system", label: null, hint: null, active: true }];
-    const row = (id, name, client, account, extra = {}) => ({
-      id,
-      name,
-      client,
-      installed: true,
-      account,
-      accounts: system,
-      api_keys: false,
-      login: null,
-      ...extra,
-    });
-    const providers = [
-      row(
-        "claude",
-        "Claude",
-        "claude-code",
-        { state: "signed_in", label: "owner@example.com", plan: "max" },
-        {
-          api_keys: true,
-          login: "claude /login",
-        },
-      ),
-      row("chatgpt", "ChatGPT", "codex", { state: "signed_in", label: null }, { login: "codex login" }),
-      row("openai", "OpenAI API", "codex-api", { state: "api_key", label: null }, { api_keys: true }),
-      row("opencode", "OpenCode", "opencode", { state: "signed_in", label: null }),
-      row("antigravity", "Antigravity", "antigravity", { state: "unknown", label: null }),
-    ];
-    const json = (body, status = 200, type = "application/json") => ({
-      status,
-      contentType: type,
-      body: JSON.stringify(body),
-    });
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/providers"),
-      (route) => route.fulfill(json({ providers })),
-    );
-    await page.route(
-      (url) => /\/api\/v1\/chat\/providers\/[^/]+\/models$/.test(url.pathname),
-      (route) =>
-        route.fulfill(
-          json({
-            provider: "claude",
-            source: "aliases",
-            models: [
-              { id: "opus", label: "Opus", exact: false },
-              { id: "sonnet", label: "Sonnet", exact: false },
-              { id: "haiku", label: "Haiku", exact: false },
-            ],
-          }),
-        ),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
-      (route) =>
-        route.request().method() === "PUT"
-          ? route.fulfill(
-              json(
-                {
-                  type: "about:blank",
-                  title: "Service Unavailable",
-                  status: 503,
-                  code: "agent_signed_out",
-                  detail: "Claude Code is not signed in on the computer where amemo runs.",
-                  client_output: "Not logged in · Please run /login",
-                  exit_code: 1,
-                },
-                503,
-                "application/problem+json",
-              ),
-            )
-          : route.continue(),
-    );
-    await open(page, "/ui/");
-    await openSettings(page);
-    await page
-      .locator(".setview__sec")
-      .filter({ hasText: t("keeper.title") })
-      .first()
-      .click();
-    await page.locator(".keeper-set .kprov").nth(4).waitFor();
-    await page.waitForTimeout(600);
+    await keeperMocks(page, { failPut: true });
+    await openKeeper(page);
     await page.locator(".kprov").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
     await shot(page, "17-keeper-provider-marks", {
       marks: await page.locator(".kprov .provmark").evaluateAll((els) =>
         els.map((el) => ({
@@ -827,24 +875,41 @@ const scenes = {
         })),
       ),
     });
-    const picker = page.getByRole("button", { name: new RegExp(t("keeper.agent")) });
+    const picker = page.getByRole("button", { name: new RegExp(t("keeper.provider")) }).first();
     await picker.scrollIntoViewIfNeeded();
     await picker.click();
     await page.getByRole("option", { name: "Claude" }).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "17-keeper-agent-select", { list: await box(page.locator(".agentsel__menu")) });
     await page.getByRole("option", { name: "Claude" }).click();
-    const model = page.getByRole("combobox", { name: t("keeper.model") });
-    await model.locator("option[value=opus]").waitFor({ state: "attached" });
-    await model.selectOption("opus");
+    const model = page.getByRole("button", { name: new RegExp(t("keeper.model")) }).first();
+    await model.click();
+    await page.getByRole("option", { name: /Opus 5\.5/ }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-model-list", { list: await box(page.locator(".modelsel__menu")) });
+    await page.getByRole("option", { name: /Opus 5\.5/ }).click();
     const failed = page.locator(".keeper-set__fail");
     await failed.waitFor();
     // the pointer is left where the list was: no tooltip over the reason
     await page.mouse.move(0, 0);
     await page.waitForTimeout(300);
     await shot(page, "17-keeper-model-failed", {
-      chosen: await model.inputValue(),
+      chosen: await model.textContent(),
       failure: await box(failed),
+    });
+  },
+  // 17c. усилие: модель сохранена, у неё есть уровни; поле «Усилие» под моделью и открытый список уровней
+  async "17-keeper-effort"(page) {
+    await keeperMocks(page, { linker: { client: "claude-code", model: "claude-opus-5-5", effort: "high" } });
+    await openKeeper(page);
+    const effort = page.getByRole("combobox", { name: t("keeper.effort") }).first();
+    await effort.waitFor();
+    await effort.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "17-keeper-effort", {
+      value: await effort.inputValue(),
+      options: await effort.locator("option").allTextContents(),
+      row: await box(page.locator(".kcard").first()),
     });
   },
   // 18. страница приглашения сервера команды (/ui/join): код во фрагменте, имя введено, вход, отказ. Служба образца —
