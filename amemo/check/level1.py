@@ -44,7 +44,11 @@ LEVEL = 1
 MODELS = {"atom": model_v1.AtomPayload}
 CODE_FIELD = {"atom": "kind"}       # схема понятий кода записи и столбец её таблицы
 RETIRED = frozenset({"deprecated", "superseded"})
-DISTINCT_REASON_MIN, DISTINCT_REASON_MAX = 3, 500     # знаков в причине «это другая вещь» (distinct_pair)
+DISTINCT_REASON_MIN, DISTINCT_REASON_MAX = 20, 500    # знаков в причине «это другая вещь» (distinct_pair)
+DISTINCT_REASON_WORDS = 4                               # причина — короткое предложение, а не слово (H3 рецензии)
+# заглушки вместо причины: «different», «n/a», текст подсказки отказа и подобное
+PLACEHOLDERS = re.compile(r"<[^>]*>|^\W*(different|another|other|not the same|distinct|n/?a|none|test|abc|xxx|"
+                          r"другой|другая|другое|разные|не то же)\W*$", re.IGNORECASE)
 REDIRECT = "merged_into"      # вид связи, который пишет только объединение записей (amemo/merges.py)
 # величины и уточнения тела — у каждой проверяются жёсткие правила разд. 3.3
 VALUES = {"atom": ("content.values[]", "content.values[].qualifiers[]", "qualifiers[]"), "link": ("qualifiers[]",)}
@@ -92,6 +96,7 @@ class Prepared:
     # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
     distinct_from: list[dict] = field(default_factory=list)
+    distinct_ok: list[dict] = field(default_factory=list)   # те из них, что уровень 4 назвал той же вещью
 
 
 @dataclass
@@ -221,6 +226,9 @@ class _Level1:
         if declared is None:
             return
         where = f"{item.label}: distinct_from"
+        if item.record_id is not None:          # «это другая вещь» — только при создании записи (H3 рецензии)
+            self.schema(where, ["distinct_from"], "distinct_from goes only with a new record, not with an edit")
+            return
         if not isinstance(declared, list):
             self.schema(where, ["distinct_from"], "a list of {ref, reason} is required")
             return
@@ -229,10 +237,12 @@ class _Level1:
             reason = entry.get("reason") if isinstance(entry, dict) else None
             if not isinstance(entry, dict) or set(entry) - {"ref", "reason"} or not isinstance(ref, str) \
                     or not isinstance(reason, str) \
-                    or not DISTINCT_REASON_MIN <= len(reason.strip()) <= DISTINCT_REASON_MAX:
+                    or not DISTINCT_REASON_MIN <= len(reason.strip()) <= DISTINCT_REASON_MAX \
+                    or len(reason.split()) < DISTINCT_REASON_WORDS or PLACEHOLDERS.search(reason.strip()):
                 self.schema(f"{where}[{j}]", ["distinct_from", j],
                             f"an object {{ref, reason}} is required: ref — atm:<UUID or key> or @name of this batch, "
-                            f"reason — {DISTINCT_REASON_MIN} to {DISTINCT_REASON_MAX} characters on how they differ")
+                            f"reason — a sentence of {DISTINCT_REASON_WORDS} words or more ({DISTINCT_REASON_MIN} to "
+                            f"{DISTINCT_REASON_MAX} characters) that says how the two things differ")
                 continue
             item.distinct_from.append({"ref": ref, "reason": reason.strip()})
 

@@ -354,13 +354,13 @@ def _distinct_pairs(conn, plans: list[_Plan], revisions, named: dict[str, str], 
     """Объявления distinct_from пачки — в distinct_pair (план дубликатов, решение 4): пара упорядочена, повтор не
     пишется. @имя пачки разрешается в записанную запись."""
     for p, rev in zip(plans, revisions):
-        for entry in p.item.distinct_from:
+        for entry in p.item.distinct_ok:
             _, other = records.resolve(conn, named.get(entry["ref"], entry["ref"]))
             if other == rev.record_id:
                 continue
             a, b = sorted([rev.record_id, other])
             conn.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, changeset_id, created_at) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (a, b) DO NOTHING",
+                         "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (a, b) WHERE withdrawn_at IS NULL DO NOTHING",
                          (uuid7(), a, b, entry["reason"], agent, cs, at))
 
 

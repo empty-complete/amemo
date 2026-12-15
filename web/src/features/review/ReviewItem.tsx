@@ -250,7 +250,13 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
           </ul>
         </section>
       )}
-      {item.reason === "duplicate" && v.data.pair && <DuplicatePair pair={v.data.pair} record={record} />}
+      {item.reason === "duplicate" && v.data.pair && (
+        <DuplicatePair
+          pair={v.data.pair}
+          record={record}
+          claim={(item.details as { claim?: { id: string; agent: string; reason: string } } | null)?.claim}
+        />
+      )}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
       {item.reason === "source_changed" && <Versions v={v.data} />}
 

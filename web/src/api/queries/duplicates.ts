@@ -89,3 +89,7 @@ export function older(a: string, b: string): string {
 export async function mergeClear(items?: string[]) {
   return data(await api.POST("/duplicates/clear/merge", { body: items ? { items } : {} }));
 }
+
+export async function withdrawDistinct(id: string) {
+  return data(await api.POST("/duplicates/distinct/{id}/withdraw", { params: { path: { id } } }));
+}

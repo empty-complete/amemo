@@ -44,7 +44,8 @@ def candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, exclude
         "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
         "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
         "AND NOT a.id = ANY(%s::uuid[]) "
-        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) "
+        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
+        "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) "
         "ORDER BY a.id LIMIT %s",
         (keys, kind, list(LIVE), crystal, [str(x) for x in exclude], of, of, ROWS_MAX)).fetchall()
     out = []
@@ -63,10 +64,26 @@ def ordered(a, b) -> tuple[uuid.UUID, uuid.UUID]:
     return (x, y) if x < y else (y, x)
 
 
+def distinct_mark(conn: psycopg.Connection, a, b) -> dict | None:
+    """Действующая отметка «это разные» пары: {id, agent, reason, by_person} или None."""
+    lo, hi = ordered(a, b)
+    row = conn.execute("SELECT id, agent, reason FROM distinct_pair WHERE a = %s AND b = %s AND withdrawn_at IS NULL",
+                       (lo, hi)).fetchone()
+    return None if row is None else {"id": str(row[0]), "agent": row[1], "reason": row[2],
+                                     "by_person": row[1].startswith("person:")}
+
+
+def decided_distinct(conn: psycopg.Connection, a, b) -> bool:
+    """Человек решил, что пара — разные вещи (окончательно, пока он сам не снимет отметку)."""
+    mark = distinct_mark(conn, a, b)
+    return mark is not None and mark["by_person"]
+
+
 def distinct(conn: psycopg.Connection, a, b) -> bool:
     """Пара объявлена разными вещами (агентом при записи или человеком в очереди)."""
     lo, hi = ordered(a, b)
-    return conn.execute("SELECT 1 FROM distinct_pair WHERE a = %s AND b = %s", (lo, hi)).fetchone() is not None
+    return conn.execute("SELECT 1 FROM distinct_pair WHERE a = %s AND b = %s AND withdrawn_at IS NULL",
+                        (lo, hi)).fetchone() is not None
 
 
 def team_copy(conn: psycopg.Connection, crystal) -> bool:
@@ -114,8 +131,11 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
         records._ensure_agent(conn, agent)
         last = records._lock_many(conn, [("atom", x), ("atom", y)])
         at = max(records._now(), last)
+        if agent.startswith("person:"):      # решение человека заменяет утверждение модели
+            conn.execute("UPDATE distinct_pair SET withdrawn_at = %s, withdrawn_by = %s WHERE a = %s AND b = %s "
+                         "AND withdrawn_at IS NULL AND agent NOT LIKE 'person:%%'", (at, agent, x, y))
         conn.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s) "
-                     "ON CONFLICT (a, b) DO NOTHING", (uuid7(), x, y, text, agent, at))
+                     "ON CONFLICT (a, b) WHERE withdrawn_at IS NULL DO NOTHING", (uuid7(), x, y, text, agent, at))
         if review_item is not None:
             conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, "
                          "claimed_until = NULL WHERE id = %s AND reason = 'duplicate' AND state = ANY(%s)",
@@ -160,7 +180,8 @@ def pairs(conn: psycopg.Connection) -> list[dict]:
         "AND a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
         "AND (k1.key LIKE 'n:%%' OR a1.kind = ANY(%(people)s)) "
         "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a1.crystal) "
-        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id) "
+        "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id "
+        "  AND d.withdrawn_at IS NULL AND d.agent LIKE 'person:%%') "
         "ORDER BY 1, 2", {"kinds": list(kinds), "live": list(LIVE), "people": people}).fetchall()
     out = []
     for x, y in rows:
@@ -381,6 +402,13 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
         older, newer = pair["older"], pair["newer"]
         if older in gone or newer in gone:
             continue
+        mark = distinct_mark(conn, older, newer)          # здесь — только утверждение модели (H3 рецензии)
+        claim = None
+        if mark is not None:
+            if proposed_before(conn, older, newer):       # человеку пару с утверждением модели предлагают один раз
+                out["skipped"] += 1
+                continue
+            claim = {"id": mark["id"], "agent": mark["agent"], "reason": mark["reason"]}
         if auto and auto_blocker(conn, pair) is None:
             try:
                 done = merges.merge(conn, older, newer, agent=agent, auto=True, rule="same_name")
@@ -396,7 +424,7 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
         with conn.transaction():
             records._ensure_agent(conn, agent)
             records._lock(conn, "atom", newer)
-            item = queue_pair(conn, older, newer, pair["rule"], agent=agent)
+            item = queue_pair(conn, older, newer, pair["rule"], agent=agent, claim=claim)
         if item is None:
             out["skipped"] += 1
         else:
@@ -501,3 +529,41 @@ def merge_clear(conn: psycopg.Connection, *, agent: str, items=None) -> dict:
         out["merged"].append({"id": done["id"], "survivor": done["survivor"], "retired": done["retired"],
                               "item": entry["item"]})
     return out
+
+
+def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
+    """Снять отметку «это разные» (человек): пара снова предлагается. Строка остаётся в истории."""
+    from . import records
+    records._require_autocommit(conn)
+    if not agent.startswith("person:"):
+        raise records.RecordError(f"only a person withdraws a mark that two records differ, not {agent}")
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        row = conn.execute("UPDATE distinct_pair SET withdrawn_at = now(), withdrawn_by = %s WHERE id = %s "
+                           "AND withdrawn_at IS NULL RETURNING a, b", (agent, records.as_uuid(mark_id, "id"))).fetchone()
+    if row is None:
+        raise records.RecordNotFound(f"no live mark {mark_id}")
+    return {"id": str(mark_id), "a": f"atm:{row[0]}", "b": f"atm:{row[1]}"}
+
+
+def marks_of(conn: psycopg.Connection, record_id, *, lang_: str | None = None) -> list[dict]:
+    """Действующие отметки «это разные» записи для её страницы: [{id, other: {ref, label}, reason, agent,
+    by_person}]."""
+    rid = uuid.UUID(str(record_id))
+    rows = conn.execute(
+        "SELECT d.id, CASE WHEN d.a = %(id)s THEN d.b ELSE d.a END, d.reason, d.agent FROM distinct_pair d "
+        "WHERE (d.a = %(id)s OR d.b = %(id)s) AND d.withdrawn_at IS NULL ORDER BY d.created_at", {"id": rid}).fetchall()
+    out = []
+    for mark_id, other, reason, agent in rows:
+        label = conn.execute("SELECT payload->'label' FROM atom_current WHERE atom_id = %s", (other,)).fetchone()
+        out.append({"id": str(mark_id), "other": {"ref": f"atm:{other}", "label": lang.pick(label[0], lang_) if label
+                                                   else None},
+                    "reason": reason, "agent": agent, "by_person": agent.startswith("person:")})
+    return out
+
+
+def proposed_before(conn: psycopg.Connection, a, b) -> bool:
+    """Пару уже предлагали человеку (пункт duplicate этой пары в любом состоянии)."""
+    return conn.execute("SELECT 1 FROM review_item WHERE reason = 'duplicate' AND ((record_id = %s AND "
+                        "details->>'pair' = %s) OR (record_id = %s AND details->>'pair' = %s))",
+                        (a, f"atm:{b}", b, f"atm:{a}")).fetchone() is not None

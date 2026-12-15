@@ -154,6 +154,10 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
     for item in items:
         naming = vocab.naming(conn, item.code) if item.code else "none"
         if naming == "none":
+            if item.distinct_from:
+                report.add(LEVEL, "violation", "schema", f"{item.label}: distinct_from",
+                           f"Does not match the schema: a {item.code} names no thing, so distinct_from does not apply")
+                refused = True
             continue
         home = _home(conn, item, crystal)
         try:
@@ -174,6 +178,13 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
         public = [{k: c[k] for k in ("ref", "label", "rule", "revision")} for c in found]
         said = [c for c in public if c["ref"] in declared]
         open_ = [c for c in public if c["ref"] not in declared]
+        stray = sorted(set(declared) - {c["ref"] for c in public})
+        if stray:                    # объявлять можно только запись, которую проверка назвала той же вещью (H3)
+            report.add(LEVEL, "violation", "schema", f"{item.label}: distinct_from",
+                       "Does not match the schema: " + ", ".join(stray) + " is not a record this proposal would "
+                       "repeat; declare only a record that the check names as the same thing")
+            refused = True
+        item.distinct_ok = [{"ref": c["ref"], "reason": declared[c["ref"]]} for c in said]
         if said:
             report.add(LEVEL, "info", "same_thing", item.label,
                        f"Declared a different {item.code} from " + ", ".join(c["ref"] for c in said) + ".",

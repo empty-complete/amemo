@@ -14,8 +14,10 @@ CREATE TABLE record_name (
 );
 CREATE INDEX record_name_key ON record_name (key);
 
--- 3. «Это другая вещь»: объявление агента при записи (distinct_from) и решение человека в очереди. Пара упорядочена
---    (a < b), строка неизменна: пара больше не предлагается ни проверкой, ни обходом, ни подсказкой.
+-- 3. «Это другая вещь»: объявление модели при создании записи (distinct_from) — её утверждение, и решение человека.
+--    Пара упорядочена (a < b). Действующая отметка одна на пару; человек может её снять (withdrawn_*), строка остаётся.
+--    Утверждение модели не даёт отклонять запись, но человеку пара предлагается один раз; решение человека — окончательно,
+--    пока он сам его не снимет.
 CREATE TABLE distinct_pair (
     id            uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     a             uuid NOT NULL REFERENCES atom (id),
@@ -24,11 +26,26 @@ CREATE TABLE distinct_pair (
     agent         text NOT NULL REFERENCES agent (id),
     changeset_id  uuid REFERENCES changeset (id),
     created_at    timestamptz NOT NULL,
+    withdrawn_at  timestamptz,
+    withdrawn_by  text REFERENCES agent (id),
     CHECK (a < b),
-    UNIQUE (a, b)
+    CHECK ((withdrawn_at IS NULL) = (withdrawn_by IS NULL))
 );
+CREATE UNIQUE INDEX distinct_pair_live ON distinct_pair (a, b) WHERE withdrawn_at IS NULL;
+
+CREATE FUNCTION amemo_distinct_pair_withdraw() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'amemo: отметку «это разные» нельзя удалить — только снять';
+    END IF;
+    IF (to_jsonb(NEW) - 'withdrawn_at' - 'withdrawn_by') IS DISTINCT FROM (to_jsonb(OLD) - 'withdrawn_at' - 'withdrawn_by')
+       OR OLD.withdrawn_at IS NOT NULL OR NEW.withdrawn_at IS NULL THEN
+        RAISE EXCEPTION 'amemo: у отметки «это разные» меняется только отметка снятия, один раз';
+    END IF;
+    RETURN NEW;
+END $$;
 CREATE TRIGGER distinct_pair_immutable BEFORE UPDATE OR DELETE ON distinct_pair
-    FOR EACH ROW EXECUTE FUNCTION amemo_forbid_change();
+    FOR EACH ROW EXECUTE FUNCTION amemo_distinct_pair_withdraw();
 CREATE TRIGGER distinct_pair_no_truncate BEFORE TRUNCATE ON distinct_pair
     FOR EACH STATEMENT EXECUTE FUNCTION amemo_forbid_change();
 

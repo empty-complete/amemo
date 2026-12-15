@@ -2185,6 +2185,8 @@
     "clear_done_few": "Объединены {{count}} пары.",
     "clear_done_many": "Объединено {{count}} пар.",
     "clear_done_other": "Объединено {{count}} пар.",
-    "clear_undo": "Отменить"
+    "clear_undo": "Отменить",
+    "marked_other": "Отмечена как не то же, что",
+    "withdraw": "Снять отметку"
   }
 }

@@ -142,3 +142,73 @@ def test_edit_that_takes_another_name_only_warns(kb, store):
     [issue] = [i for i in done["report"]["issues"] if i["code"] == "same_thing"]
     assert issue["severity"] == "warning" and ref in issue["message"]
     assert records.resolve(kb, ref)
+
+
+# --- H3 рецензии: «это другая вещь» от модели — утверждение при создании, человек его снимает ---
+
+WHY = "Another Palchikovsky: the father, a retired builder."
+
+
+def declare(kb, store, ref, reason=WHY, record_id=None, payload=None):
+    proposal = {"target": "atom", "payload": payload or {**OWNER, "summary_plain": {"ru": "Отец."}},
+                "distinct_from": [{"ref": ref, "reason": reason}]}
+    if record_id:
+        proposal |= {"record_id": str(record_id), "base_revision": 1}
+    return submit(kb, store, MODEL, proposal)
+
+
+def test_h3_an_edit_cannot_mark_two_records_distinct(kb, store):
+    x = submit(kb, store, MODEL, {"kind": "organization", "label": {"ru": "Анкер"}})["records"][0]["record_id"]
+    y = submit(kb, store, MODEL, {"kind": "organization", "label": {"ru": "Анкер X"}})["records"][0]["record_id"]
+    with pytest.raises(api.CheckRejected) as e:
+        declare(kb, store, f"atm:{y}", record_id=x, payload={"kind": "organization", "label": {"ru": "Анкер"}})
+    assert any(i["code"] == "schema" and "distinct_from" in i["path"] for i in e.value.issues)
+    assert not duplicates.distinct(kb, x, y)
+
+
+@pytest.mark.parametrize("reason", ["abc", "different", "<how they differ>", "Not the same person at all"[:12],
+                                    "two different people"])
+def test_h3_a_placeholder_or_a_word_is_not_a_reason(kb, store, reason):
+    ref = first(kb, store)
+    with pytest.raises(api.CheckRejected) as e:
+        declare(kb, store, ref, reason=reason)
+    assert any(i["code"] == "schema" for i in e.value.issues)
+
+
+def test_h3_only_a_record_the_check_names_can_be_declared(kb, store):
+    first(kb, store)
+    other = submit(kb, store, MODEL, {"kind": "person", "label": {"ru": "Иванов Иван"}})["records"][0]["ref"]
+    with pytest.raises(api.CheckRejected) as e:
+        declare(kb, store, other)
+    assert any(i["code"] == "schema" and "is not a record this proposal would repeat" in i["message"]
+               for i in e.value.issues)
+
+
+def test_h3_a_model_claim_is_proposed_to_a_person_once_and_a_person_withdraws_it(kb, store):
+    ref = first(kb, store)
+    new = declare(kb, store, ref)["records"][0]["record_id"]
+    old = ref[4:]
+    mark = duplicates.distinct_mark(kb, old, new)
+    assert mark["agent"] == MODEL and not mark["by_person"]
+    out = duplicates.scan(kb)
+    [q] = out["queued"]
+    details = kb.execute("SELECT details FROM review_item WHERE id = %s", (q["id"],)).fetchone()[0]
+    assert details["claim"]["reason"] == WHY
+    kb.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE id = %s", (q["id"],))
+    assert duplicates.scan(kb)["queued"] == []                          # один раз
+    with pytest.raises(records.RecordError):
+        duplicates.withdraw_distinct(kb, mark["id"], agent=MODEL)
+    duplicates.withdraw_distinct(kb, mark["id"], agent=PERSON)
+    assert not duplicates.distinct(kb, old, new)
+
+
+def test_h3_a_person_decision_is_final_until_that_person_withdraws_it(kb, store):
+    ref = first(kb, store)
+    new = submit(kb, store, PERSON, dict(OWNER))["records"][0]["record_id"]
+    old = ref[4:]
+    duplicates.mark_distinct(kb, old, new, agent=PERSON, reason="Father and son.")
+    assert duplicates.decided_distinct(kb, old, new) and duplicates.scan(kb)["pairs"] == 0
+    mark = duplicates.distinct_mark(kb, old, new)
+    duplicates.withdraw_distinct(kb, mark["id"], agent=PERSON)
+    assert duplicates.scan(kb)["pairs"] == 1
+    assert api.record(kb, ref)["distinct"] == []

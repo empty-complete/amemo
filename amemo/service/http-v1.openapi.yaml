@@ -1207,6 +1207,28 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /duplicates/distinct/{id}/withdraw:
+    post:
+      tags: [write]
+      operationId: withdrawDistinct
+      summary: "Withdraw a mark that two records are different things (a model's claim or a person's decision): the pair is proposed again. Person only"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: Withdrawn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, a, b]
+                properties:
+                  id: { type: string }
+                  a: { type: string }
+                  b: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /merges/preview:
     get:
       tags: [read]
@@ -3023,6 +3045,18 @@ components:
         open_items: { type: array, items: { $ref: "#/components/schemas/ReviewItem" } }
         usefulness: { type: [number, "null"] }
         merge: { $ref: "#/components/schemas/RecordMerges" }
+        distinct:
+          type: array
+          description: "Live marks that this record and another are different things: a model's claim or a person's decision; a person withdraws any"
+          items:
+            type: object
+            required: [id, other, reason, agent, by_person]
+            properties:
+              id: { type: string }
+              other: { $ref: "#/components/schemas/MergeTarget" }
+              reason: { type: string }
+              agent: { type: string }
+              by_person: { type: boolean }
         redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
 
     LinkEnd:

@@ -640,6 +640,8 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         # объединения (спецификация дубликатов): into — с какой записью объединена эта (полоса «Объединена с»),
         # merged — что объединено в неё; undoable — можно ли отменить сейчас
         "merge": merge,
+        # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
+        "distinct": duplicates.marks_of(conn, record_id),
     }
 
 
@@ -1584,6 +1586,12 @@ def duplicates_merge_clear(conn: psycopg.Connection, *, agent: str, items=None) 
     if items is not None and not (isinstance(items, list) and all(isinstance(i, str) for i in items)):
         raise BadRequest("items: a list of review item ids is required")
     return duplicates.merge_clear(conn, agent=agent, items=items)
+
+
+def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
+    """Снять отметку «это разные» (человек): пара снова предлагается."""
+    _merge_person(agent, "withdraws a mark that two records differ")
+    return duplicates.withdraw_distinct(conn, _str(mark_id, "id"), agent=agent)
 
 
 def duplicates_scan(conn: psycopg.Connection, *, agent: str, merge: bool = True) -> dict:

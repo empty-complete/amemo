@@ -29,6 +29,7 @@ import { AgentView } from "./AgentView";
 import { Body, type WikiTarget } from "./Body";
 import { type Content, RecordContent } from "./Content";
 import { type DerivedDialog, DerivedWidget } from "./Derived";
+import { DistinctMarks } from "./DistinctMarks";
 import { recordToDocument } from "./doc";
 import { KindWidget } from "./Kind";
 import { MergeDialog } from "./MergeDialog";
@@ -372,6 +373,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         ) : (
           <>
             <MergedBar merge={view.merge} person={person} />
+            <DistinctMarks marks={view.distinct} person={person} />
             <h1 id="rec-title" className="title">
               {label}
             </h1>

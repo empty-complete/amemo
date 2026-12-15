@@ -7,6 +7,7 @@ import { agentName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { StatusText } from "../../ui/StatusText";
+import { DistinctMark } from "../record/DistinctMarks";
 import { recordPath } from "../records/RecordList";
 import "./duplicate.css";
 
@@ -38,7 +39,9 @@ function Side({ view, keep }: { view: View; keep: boolean }) {
   );
 }
 
-export function DuplicatePair({ pair, record }: { pair: Pair; record: View }) {
+type Claim = { id: string; agent: string; reason: string };
+
+export function DuplicatePair({ pair, record, claim }: { pair: Pair; record: View; claim?: Claim }) {
   const { t } = useTranslation();
   const field = (f: string) => t(`dup.f.${f}`, { defaultValue: f.replaceAll("_", " ") });
   return (
@@ -48,6 +51,18 @@ export function DuplicatePair({ pair, record }: { pair: Pair; record: View }) {
         {t(`dup.rule.${pair.rule}`)}
         {pair.why && <span className="muted"> · {pair.why}</span>}
       </p>
+      {claim && (
+        <DistinctMark
+          person
+          mark={{
+            id: claim.id,
+            agent: claim.agent,
+            reason: claim.reason,
+            by_person: false,
+            other: { ref: pair.other.ref, label: null },
+          }}
+        />
+      )}
       <div className="dpair__cols">
         <Side view={pair.other} keep />
         <Side view={record} keep={false} />

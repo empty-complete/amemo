@@ -931,6 +931,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/duplicates/distinct/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a mark that two records are different things (a model's claim or a person's decision): the pair is proposed again. Person only */
+        post: operations["withdrawDistinct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/merges/preview": {
         parameters: {
             query?: never;
@@ -2691,6 +2708,14 @@ export interface components {
             open_items: components["schemas"]["ReviewItem"][];
             usefulness?: number | null;
             merge?: components["schemas"]["RecordMerges"];
+            /** @description Live marks that this record and another are different things: a model's claim or a person's decision; a person withdraws any */
+            distinct?: {
+                id: string;
+                other: components["schemas"]["MergeTarget"];
+                reason: string;
+                agent: string;
+                by_person: boolean;
+            }[];
             /** @description Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into */
             redirected_from?: string;
         };
@@ -6023,6 +6048,35 @@ export interface operations {
                 };
             };
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawDistinct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        a: string;
+                        b: string;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

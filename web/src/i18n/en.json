@@ -2185,6 +2185,8 @@
     "clear_merge_few": "Merge {{count}} pairs",
     "clear_merge_many": "Merge {{count}} pairs",
     "clear_done_few": "{{count}} pairs merged.",
-    "clear_done_many": "{{count}} pairs merged."
+    "clear_done_many": "{{count}} pairs merged.",
+    "marked_other": "Marked as not the same as",
+    "withdraw": "Withdraw the mark"
   }
 }

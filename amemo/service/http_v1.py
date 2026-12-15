@@ -551,6 +551,11 @@ async def mark_distinct(request: Request) -> JSONResponse:
     return JSONResponse(done, status_code=201)
 
 
+async def withdraw_distinct(request: Request) -> JSONResponse:
+    return JSONResponse(await _call(request, lambda conn: api.withdraw_distinct(
+        conn, request.path_params["id"], agent=request.state.agent)))
+
+
 async def enqueue_review(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.review_enqueue(
@@ -1117,6 +1122,7 @@ ROUTES = [
     Route(f"{API}/changesets/{{id}}/revert", revert_changeset, methods=["POST"]),
     Route(f"{API}/duplicates/candidates", duplicate_candidates, methods=["GET"]),
     Route(f"{API}/duplicates/distinct", mark_distinct, methods=["POST"]),
+    Route(f"{API}/duplicates/distinct/{{id}}/withdraw", withdraw_distinct, methods=["POST"]),
     Route(f"{API}/duplicates/clear", clear_duplicates, methods=["GET"]),
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
