@@ -366,8 +366,8 @@ def _evidence(conn, a, b, pa: dict, pb: dict, *, folder_counts: bool = True) -> 
 def _linked_otherwise(conn, a, b) -> str | None:
     """Прямая связь между записями пары любого вида, кроме same_as и merged_into: кто-то связал их как две разные вещи
     (версии документа — supersedes, однофамильцы — see_also), значит пара не явная и предлагается только по одной
-    (E1 второй перепроверки). Ответ — вид связи."""
-    row = conn.execute("SELECT rel FROM link WHERE retired_at IS NULL AND rel NOT IN ('same_as', 'merged_into') AND "
+    (E1 второй перепроверки). contradicts называет своя проверка (contradiction:contradicts). Ответ — вид связи."""
+    row = conn.execute("SELECT rel FROM link WHERE retired_at IS NULL AND rel NOT IN ('same_as', 'merged_into', 'contradicts') AND "
                        "((src_atom = %s AND dst_atom = %s) OR (src_atom = %s AND dst_atom = %s)) ORDER BY rel LIMIT 1",
                        (a, b, b, a)).fetchone()
     return row[0] if row else None
