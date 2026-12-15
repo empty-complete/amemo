@@ -24,7 +24,7 @@ RETIRED = ("rejected", "deprecated", "superseded")
 NOTE = "Catalyst's recommendation accepted as a group"
 
 # действующая рекомендация пункта: последняя опубликованная на ту же ревизию
-_REC = ("(SELECT v.recommend, v.sure, v.reason, v.decided_at, v.run_id, v.id FROM catalyst_verdict v "
+_REC = ("(SELECT v.recommend, v.sure, v.reason, v.decided_at, v.run_id, v.id, v.place FROM catalyst_verdict v "
         "WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state = 'published' "
         "AND v.revision_id = ri.atom_revision_id ORDER BY v.created_at DESC, v.id DESC LIMIT 1)")
 _ELIGIBLE = (
@@ -32,6 +32,8 @@ _ELIGIBLE = (
     f"CROSS JOIN LATERAL {_REC} rec "
     "WHERE ri.state = 'queued' AND ri.reason <> ALL(%(not_batch)s) AND ar.review_state <> 'pending' "
     "AND a.status <> ALL(%(retired)s) AND rec.sure "
+    # пункты, поставленные проходом Каталиста (его сомнения и опровержения), решает человек по одному
+    "AND ri.created_by <> 'model:keeper' "
     # копия командного кристалла: решения о ней идут через сервер команды, не групповым действием здесь
     "AND NOT EXISTS (SELECT 1 FROM remote tr WHERE tr.crystal = a.crystal) "
     "AND (%(crystal)s::uuid IS NULL OR a.crystal = %(crystal)s) "
@@ -50,10 +52,11 @@ def recommendations(conn, item_ids) -> dict[str, dict]:
     ids = [str(i) for i in item_ids]
     if not ids:
         return {}
-    rows = conn.execute(f"SELECT ri.id, rec.recommend, rec.sure, rec.reason, rec.decided_at FROM review_item ri "
-                        f"CROSS JOIN LATERAL {_REC} rec WHERE ri.id = ANY(%s::uuid[])", (ids,)).fetchall()
-    return {str(r[0]): {"recommend": r[1], "sure": r[2], "reason": r[3],
-                        "at": r[4].isoformat() if r[4] else None} for r in rows}
+    rows = conn.execute(f"SELECT ri.id, rec.recommend, rec.sure, rec.reason, rec.decided_at, rec.place "
+                        f"FROM review_item ri CROSS JOIN LATERAL {_REC} rec WHERE ri.id = ANY(%s::uuid[])",
+                        (ids,)).fetchall()
+    return {str(r[0]): {"recommend": r[1], "sure": r[2], "reason": r[3], "at": r[4].isoformat() if r[4] else None,
+                        "quote": (r[5] or {}).get("quote")} for r in rows}
 
 
 def counts(conn, *, crystal=None, folder=None) -> dict[str, int]:

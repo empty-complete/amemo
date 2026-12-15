@@ -1177,21 +1177,6 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
-  /review/verifications/{id}/undo:
-    post:
-      tags: [review]
-      operationId: undoCatalystRejection
-      summary: "A person restores a record that Catalyst's pass rejected: its previous status, and a doubt item for the person"
-      description: >-
-        Only the person of this service in their own session. 409 stale when the record changed since the rejection.
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "The verification id (ReviewItemView.verification.id)" }
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status, queued], properties: { status: { type: string }, queued: { type: array, items: { type: object } } } } } } }
-        "403": { $ref: "#/components/responses/Problem" }
-        "409": { $ref: "#/components/responses/Problem" }
-        default: { $ref: "#/components/responses/Problem" }
-
   /review/items:
     get:
       tags: [review]
@@ -4061,6 +4046,7 @@ components:
             sure: { type: boolean }
             reason: { type: string }
             at: { type: [string, "null"], format: date-time }
+            quote: { type: [string, "null"], description: "For advice to reject after Catalyst's refutation: the quote of the source place it names" }
 
     ReviewItemView:
       type: object

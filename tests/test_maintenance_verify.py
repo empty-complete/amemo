@@ -111,9 +111,9 @@ def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
                   reason="Файл источника не читается.")
     assert status(kb, ok) == "draft" and item_state(kb, semantic(ok)) == "claimed"     # пока ничего не решено
     counts = finish(kb, p)
-    assert counts == {"verified": 1, "rejected": 1, "to_person": 2, "recommended": 0, "void": 0}
+    assert counts == {"verified": 1, "to_person": 3, "recommended": 0, "void": 0}
     assert (status(kb, ok), status(kb, bad), status(kb, unsure), status(kb, none)) == (
-        "auto_verified", "rejected", "needs_review", "needs_review")
+        "auto_verified", "needs_review", "needs_review", "needs_review")
     row = kb.execute("SELECT agent, run_id, model, place->>'quote', place->>'model_source' FROM verification "
                      "WHERE review_item_id = %s", (semantic(ok),)).fetchone()
     assert row == (KEEPER, p.run_id, "claude-opus-5-5", "w0 = 0,30 кПа", "observed")
@@ -230,7 +230,7 @@ def one_verdict(kb, s, outcome, place):
                       (semantic(s),)).fetchone()
 
 
-@pytest.mark.parametrize("outcome", ["confirmed", "refuted"])
+@pytest.mark.parametrize("outcome", ["confirmed"])
 def test_an_empty_fragment_sends_the_item_to_a_person(kb, store, docs, outcome):
     s = send(kb, store, docs, 1)
     tamper(kb, s, quote=None)
@@ -247,7 +247,7 @@ def test_a_fragment_the_check_did_not_find_sends_the_item_to_a_person(kb, store,
 
 def test_words_not_in_the_fragment_send_the_item_to_a_person(kb, store, docs):
     s = send(kb, store, docs, 1)
-    assert one_verdict(kb, s, "refuted", {"source": 0, "quote": "w0 = 0,38 кПа"}) == (
+    assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": "w0 = 0,38 кПа"}) == (
         "uncertain", "quote_not_in_fragment")
     assert status(kb, s) == "needs_review"
 
@@ -296,25 +296,53 @@ def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, st
 
 # --- M1: отклонение Каталиста — не итоговое решение человека ---
 
-def test_catalysts_rejection_leaves_other_items_open_and_a_person_restores_it(kb, store, docs):
+def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, docs):
+    """N1: Каталист записи не отклоняет. «Опровергнуто» — пункт-сомнение человеку с советом «отклонить» (не уверен,
+    группой не принимается), причиной, местом и цитатой; другие пункты записи остаются открытыми."""
+    from amemo import review_batch
+
     s = send(kb, store, docs, 1)
     calibration = person_item(kb, s, reason="calibration")
     assert one_verdict(kb, s, "refuted", PLACE) == ("refuted", None)
-    assert status(kb, s) == "rejected"
+    assert status(kb, s) == "needs_review"
     assert item_state(kb, calibration) == "queued"
-    got = [str(i["id"]) for i in review.claim(kb, agent="person:ann", reasons=["calibration"], limit=5)]
-    assert got == [calibration]                                # не устарел и при захвате человеком
-    review.release(kb, calibration, agent="person:ann")
-    vid = kb.execute("SELECT id FROM verification WHERE review_item_id = %s", (semantic(s),)).fetchone()[0]
-    with pytest.raises(review.ReviewError) as e:
-        review.undo_model_rejection(kb, vid, agent="model:claude-code")
-    assert e.value.code == "forbidden"
-    out = review.undo_model_rejection(kb, vid, agent="person:ann")
-    assert out["status"] == "draft" == status(kb, s)
-    assert [q["reason"] for q in out["queued"]] == ["semantic_doubt"]
-    with pytest.raises(review.ReviewError) as e:
-        review.undo_model_rejection(kb, vid, agent="person:ann")
-    assert e.value.code == "stale"
+    doubt = kb.execute("SELECT id::text FROM review_item WHERE record_id = %s AND reason = 'semantic_doubt' "
+                       "AND state = 'queued'", (s.records[0]["record_id"],)).fetchone()[0]
+    rec = review_batch.recommendations(kb, [doubt])[doubt]
+    assert (rec["recommend"], rec["sure"], rec["quote"]) == ("reject", False, PLACE["quote"])
+    assert rec["reason"] == "Значение совпадает с источником."
+    assert review_batch.preview(kb)["items"] == []
+    assert "Refuted never changes the record: it sends the item to the owner" in verify.STAGE
+
+
+# --- N1: подтверждение — только по цитате, которая что-то доказывает ---
+
+@pytest.mark.parametrize("quote", ["кПа", "w0", "0,30 кПа"])
+def test_a_short_quote_is_not_a_place(kb, store, docs, quote):
+    s = send(kb, store, docs, 1)
+    assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": quote}) == ("uncertain", "quote_too_short")
+    assert status(kb, s) == "needs_review"
+
+
+def test_the_quote_is_found_after_the_checks_normalisation(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    assert one_verdict(kb, s, "confirmed", {"source": 0, "quote": "ветровой  РАЙОН II: w0"}) == ("confirmed", None)
+
+
+def test_a_number_of_the_record_missing_in_the_place_sends_it_to_a_person(kb, store, docs):
+    wrong = check.submit(kb, store, docs, [Proposal("atom", distinct(5, label={"ru": "Давление района II: 0,38 кПа"}),
+                                                    None)], agent=AUTHOR)
+    assert one_verdict(kb, wrong, "confirmed", PLACE) == ("uncertain", "number_missing")
+
+
+def test_the_numbers_of_the_record_in_the_place_let_it_through(kb, store, docs):
+    right = check.submit(kb, store, docs, [Proposal("atom", distinct(6, label={"ru": "Давление района II: 0,30 кПа"}),
+                                                    None)], agent=AUTHOR)
+    assert one_verdict(kb, right, "confirmed", PLACE) == ("confirmed", None)
+
+
+def test_numbers_are_read_with_their_units():
+    assert verify.numbers("Давление 0,30 кПа, шаг 1500 мм, 12 % и 5") == ["0.30кпа", "1500мм", "12%", "5"]
 
 
 # --- M5: копии командного кристалла Каталисту не выдаются и группой не принимаются ---

@@ -3,7 +3,10 @@
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
 
-export type Rec = { recommend: "accept" | "reject"; sure: boolean; reason: string } | null | undefined;
+export type Rec =
+  | { recommend: "accept" | "reject"; sure: boolean; reason: string; quote?: string | null }
+  | null
+  | undefined;
 
 /** Короткая плашка в строке очереди: значок Каталиста, «принять» или «отклонить»; причина — в подсказке. */
 export function RecChip({ rec }: { rec: Rec }) {
@@ -40,6 +43,11 @@ export function RecPanel({ rec, onTake }: { rec: Rec; onTake?: () => void }) {
         <span className="muted"> · {t(rec.sure ? "review.sure" : "review.unsure")}</span>
       </p>
       <p>{rec.reason}</p>
+      {rec.quote && (
+        <p className="muted">
+          {t("review.rec_quote")}: «{rec.quote}»
+        </p>
+      )}
       {onTake && (
         <button type="button" className="pillbtn" onClick={onTake} aria-keyshortcuts="A">
           {t("review.rec_take")}

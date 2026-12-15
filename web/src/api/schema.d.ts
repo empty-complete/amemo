@@ -925,26 +925,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/review/verifications/{id}/undo": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * A person restores a record that Catalyst's pass rejected: its previous status, and a doubt item for the person
-         * @description Only the person of this service in their own session. 409 stale when the record changed since the rejection.
-         */
-        post: operations["undoCatalystRejection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/review/items": {
         parameters: {
             query?: never;
@@ -3838,6 +3818,8 @@ export interface components {
                 reason: string;
                 /** Format: date-time */
                 at?: string | null;
+                /** @description For advice to reject after Catalyst's refutation: the quote of the source place it names */
+                quote?: string | null;
             } | null;
         };
         ReviewItemView: {
@@ -6798,35 +6780,6 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
-            409: components["responses"]["Problem"];
-            default: components["responses"]["Problem"];
-        };
-    };
-    undoCatalystRejection: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The verification id (ReviewItemView.verification.id) */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        status: string;
-                        queued: Record<string, never>[];
-                    };
-                };
-            };
-            403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

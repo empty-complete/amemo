@@ -516,16 +516,6 @@ async def apply_review_batch(request: Request) -> JSONResponse:
         conn, body.get("items"), agent=request.state.agent, reason=body.get("reason"))))
 
 
-async def undo_catalyst_rejection(request: Request) -> JSONResponse:
-    """Человек возвращает запись, которую отклонил Каталист (review.undo_model_rejection)."""
-    from .. import review
-
-    _person_only(request, "restoring a record Catalyst rejected")
-    agent = request.state.agent
-    return JSONResponse(await _call(request, lambda conn: review.undo_model_rejection(
-        conn, request.path_params["id"], agent=agent)))
-
-
 async def undo_review_batch(request: Request) -> JSONResponse:
     from .. import review_batch
 
@@ -1177,7 +1167,6 @@ ROUTES = [
     Route(f"{API}/review/batch", preview_review_batch, methods=["GET"]),
     Route(f"{API}/review/batch", apply_review_batch, methods=["POST"]),
     Route(f"{API}/review/batch/{{id}}/undo", undo_review_batch, methods=["POST"]),
-    Route(f"{API}/review/verifications/{{id}}/undo", undo_catalyst_rejection, methods=["POST"]),
     Route(f"{API}/review/enqueue", enqueue_review, methods=["POST"]),
     Route(f"{API}/changesets/{{id}}/revert", revert_changeset, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),

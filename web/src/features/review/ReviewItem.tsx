@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
@@ -146,26 +145,6 @@ function Versions({ v }: { v: View }) {
 }
 
 /** Пункт проверки (разд. 5.7): что спрошено, утверждение с источником, замечания, сравнение, версии, вердикт модели. */
-/** Вернуть запись, которую отклонил Каталист: одно действие человека (POST /review/verifications/{id}/undo). */
-function Restore({ id }: { id: string }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const undo = useMutation({
-    mutationFn: async () =>
-      data(await api.POST("/review/verifications/{id}/undo", { params: { path: { id } } })),
-    onSuccess: () => {
-      for (const k of ["review-items", "review-item", "record", "records"])
-        void qc.invalidateQueries({ queryKey: [k] });
-    },
-  });
-  if (undo.isSuccess) return <p role="status">{t("review.restored")}</p>;
-  return (
-    <button type="button" className="pillbtn" disabled={undo.isPending} onClick={() => undo.mutate()}>
-      {t("review.restore")}
-    </button>
-  );
-}
-
 export function ReviewItemPane({
   id,
   onBack,
@@ -271,10 +250,6 @@ export function ReviewItemPane({
           )}
           {place?.unverified && <p className="muted">{t(`review.unverified.${place.unverified}`)}</p>}
           {done.note && <p>{done.note}</p>}
-          {done.agent === KEEPER_AGENT &&
-            done.outcome === "refuted" &&
-            record.status === "rejected" &&
-            done.id && <Restore id={done.id} />}
         </section>
       )}
       {item.reason === "semantic_doubt" && d.verdict && (

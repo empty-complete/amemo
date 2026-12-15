@@ -1158,16 +1158,17 @@
     },
     "batch_accept": "Accept: {{n}}",
     "batch_reject": "Reject: {{n}}",
-    "restore": "Restore the record",
-    "restored": "Restored; the question is in the queue.",
     "unverified": {
       "no_fragment": "Catalyst's verdict was not applied: the source has no fragment the check found.",
       "quote_not_in_fragment": "Catalyst's verdict was not applied: the quoted words are not in the fragment.",
-      "source_changed": "Catalyst's verdict was not applied: the source file changed."
+      "source_changed": "Catalyst's verdict was not applied: the source file changed.",
+      "quote_too_short": "Catalyst's verdict was not applied: the quote is shorter than four words.",
+      "number_missing": "Catalyst's verdict was not applied: a number of the record is not in the source quote."
     },
     "offer": "Catalyst can check drafts against their sources: {{n}}.",
     "offer_info": "Every verdict is shown as Catalyst's and can be undone; on the rest it only advises, you decide.",
-    "offer_on": "Turn on"
+    "offer_on": "Turn on",
+    "rec_quote": "Source place"
   },
   "basepage": {
     "scope": "Entire crystal",

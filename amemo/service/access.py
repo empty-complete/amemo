@@ -100,7 +100,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M,
     # выключено: совет и отклонение Каталиста (на сервере команды Каталиста нет)
     ("GET", f"{V}/review/batch"): OWN, ("POST", f"{V}/review/batch"): OWN,
-    ("POST", f"{V}/review/batch/{{id}}/undo"): OWN, ("POST", f"{V}/review/verifications/{{id}}/undo"): OWN, ("POST", f"{V}/review/enqueue"): M,
+    ("POST", f"{V}/review/batch/{{id}}/undo"): OWN, ("POST", f"{V}/review/enqueue"): M,
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
