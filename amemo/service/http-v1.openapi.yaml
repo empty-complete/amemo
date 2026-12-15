@@ -2911,7 +2911,7 @@ components:
 
     CrystalRemote:
       type: object
-      required: [name, url, role, sync, busy, member, device, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
+      required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
       properties:
         name: { type: string }
         busy: { type: boolean, description: "An exchange with the server runs now (the first one after connecting, exchange now, the background one)" }

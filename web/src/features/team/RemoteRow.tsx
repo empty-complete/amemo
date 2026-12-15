@@ -168,8 +168,8 @@ export function RemoteRow({
           <TeamSection
             place={{ kind: "remote", crystal: crystal.id }}
             teamRole={remote.role as "reader" | "member" | "admin" | null}
-            me={remote.member}
-            device={remote.device}
+            me={remote.member ?? null}
+            device={remote.device ?? null}
           />
         )}
         {leaving && (

@@ -2688,17 +2688,17 @@ export interface components {
         CrystalRemote: {
             name: string;
             /** @description An exchange with the server runs now (the first one after connecting, exchange now, the background one) */
-            busy: boolean;
+            busy?: boolean;
             /**
              * Format: uuid
              * @description The uid of this person on the team server
              */
-            member: string | null;
+            member?: string | null;
             /**
              * Format: uuid
              * @description The id of the token of this device on the team server (not the token)
              */
-            device: string | null;
+            device?: string | null;
             url: string;
             /** @enum {string|null} */
             role: "reader" | "member" | "admin" | null;
