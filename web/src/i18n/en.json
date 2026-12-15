@@ -1815,6 +1815,8 @@
     "h_memory": "Memory",
     "writes": "Catalyst writes its own notes",
     "writes_info": "Catalyst saves its conclusions and agreements with you. It uses them in conversation and in background work. It does not change your notes.",
+    "merges": "Catalyst merges clear duplicates",
+    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review.",
     "h_background": "Background work",
     "background": "Background work",
     "on": "On",

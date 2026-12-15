@@ -100,6 +100,15 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ enabled: v })}
           />
         </Row>
+        {/* дубликаты: явные пары Каталист объединяет сам, только если человек это включил (рецензия PR #197, H1) */}
+        <Row label={t("keeper.merges")} info={t("keeper.merges_info")}>
+          <Switch
+            label={t("keeper.merges")}
+            checked={s.auto_merge ?? false}
+            disabled={!owner || busy}
+            onChange={(v) => act.change.mutate({ auto_merge: v })}
+          />
+        </Row>
         <Row label={t("keeper.schedule")}>
           <span>
             {s.schedule.installed
