@@ -1043,3 +1043,18 @@ def test_the_fetch_deadline_covers_slow_headers():
     with pytest.raises((ValueError, OSError)):
         oauth._fetch(f"http://127.0.0.1:{port}/c.json", limit=4096, timeout=1.0, deadline=1.0)
     assert time.monotonic() - started < 3.0
+
+
+def test_a_replaced_pair_revokes_the_chain_when_it_is_used(svc):
+    """N9: a thief who replays the old refresh token inside the grace window gets a pair, but when the real client
+    then uses the pair it was given, the whole chain is revoked — the thief's pair too."""
+    svc.open_()
+    signed = _sign_in(svc)
+    form = {"grant_type": "refresh_token", "refresh_token": signed["refresh_token"], "client_id": signed["client_id"]}
+    real = _token(svc, **form).json()                   # the real client refreshes
+    stolen = _token(svc, **form)                         # the thief replays the old token at once
+    assert stolen.status_code == 200
+    used = _token(svc, grant_type="refresh_token", refresh_token=real["refresh_token"], client_id=signed["client_id"])
+    assert used.status_code == 400
+    assert _mcp(svc, INIT, stolen.json()["access_token"]).status_code == 401
+    assert svc.get(f"{API}/grants").json()["grants"] == []

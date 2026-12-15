@@ -811,8 +811,13 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
         lost = used > _now() - REFRESH_GRACE and form.get("client_id") == client_id and revoked is None \
             and conn.execute("SELECT 1 FROM oauth_token WHERE parent = %s AND kind = 'refresh' AND used_at IS NULL",
                              (hashed,)).fetchone() is not None
-        if lost:                               # ответ потерялся: прежняя новая пара — долой, выдаётся другая
-            conn.execute("DELETE FROM oauth_token WHERE parent = %s", (hashed,))
+        if lost:                               # ответ потерялся: выдаётся другая пара, прежняя — заменена
+            # заменённая пара не удаляется, а помечается: её обновление — «уже использовано» (предъявят — отзыв всей
+            # цепочки: так видна кража в окне повтора), её доступ — истёк (повтор ревью, N9)
+            conn.execute("UPDATE oauth_token SET used_at = now() WHERE parent = %s AND kind = 'refresh' "
+                         "AND used_at IS NULL", (hashed,))
+            conn.execute("UPDATE oauth_token SET expires_at = least(expires_at, now()) WHERE parent = %s "
+                         "AND kind = 'access'", (hashed,))
             return _issue(conn, grant_id, scope, parent=hashed)
         revoke_grant(conn, grant_id, "refresh_reuse")             # повтор обновления: отзыв всей цепочки
         return OAuthError("invalid_grant", "the refresh token was already used: the access is revoked")
