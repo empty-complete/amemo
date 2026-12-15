@@ -171,27 +171,29 @@ function RecordPick({
         }}
       />
       {open && (
-        <ul className="tw-form__options" id={list} role="listbox" aria-label={search}>
+        <div className="tw-form__options" id={list} role="listbox" aria-label={search}>
           {items.length ? (
             items.map((x, n) => (
-              <li
+              <div
                 key={x.ref}
                 id={`${list}-${n}`}
                 role="option"
+                tabIndex={-1}
                 aria-selected={n === active}
                 data-active={n === active || undefined}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(x)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") pick(x);
+                }}
               >
                 {x.label}
-              </li>
+              </div>
             ))
           ) : (
-            <li className="tw-form__help" role="presentation">
-              {t("teamwork.deviation.nothing_found")}
-            </li>
+            <p className="tw-form__help">{t("teamwork.deviation.nothing_found")}</p>
           )}
-        </ul>
+        </div>
       )}
     </div>
   );

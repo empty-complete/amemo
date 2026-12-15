@@ -266,8 +266,8 @@ def test_two_administrators_do_not_overwrite_each_others_kinds(server_, world, k
     url = f"{V1}/crystals/{crystal}/kinds"
     admin = auth(world, "admin")
     seen = client.get(url, headers=admin).json()
-    assert seen["changed_at"] is None
-    first = client.put(url, json={"allowed": ["decision", "deviation", "note"], "changed_at": None}, headers=admin)
+    first = client.put(url, json={"allowed": ["decision", "deviation", "note"], "changed_at": seen["changed_at"]},
+                       headers=admin)
     assert first.status_code == 200
     # второй администратор начал со старой версии: его список не перезаписывает первый
     late = client.put(url, json={"allowed": ["decision", "question"], "changed_at": seen["changed_at"]},

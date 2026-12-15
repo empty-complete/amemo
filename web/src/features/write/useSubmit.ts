@@ -35,6 +35,7 @@ export function useSubmit() {
       },
     ) => {
       let id = "";
+      const target = body.crystal ?? crystal ?? undefined;
       id = enqueue(
         {
           label: meta.label,
@@ -44,7 +45,7 @@ export function useSubmit() {
           body: {
             ...body,
             links: body.links ?? [],
-            ...((body.crystal ?? crystal) ? { crystal: body.crystal ?? crystal } : {}),
+            ...(target ? { crystal: target } : {}),
           },
           onDone: async (r) => {
             mapBus.retract(id);
