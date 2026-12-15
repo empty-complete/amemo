@@ -404,3 +404,12 @@ def test_claude_desktop_and_the_claude_app_are_not_both_connected_by_one_button(
     plugin_dir(home / ".claude" / "plugins" / "synced" / "y" / "amemo", cowork.PLUGIN_API)
     by = {r.id: r for r in connections.rows(env)}
     assert "desktop_and_app" in by["claude-desktop"].problems and "desktop_and_app" in by["claude-app"].problems
+
+
+def test_a_dry_run_says_would_and_writes_nothing(env, home, capsys):
+    (home / ".cursor").mkdir()
+    assert cli.main(["connect", "cursor", "--dry-run"], env=env) == 0
+    assert "cursor: would connect" in capsys.readouterr().out
+    assert not (home / ".cursor" / "mcp.json").exists()
+    assert cli.main(["connect", "claude-app", "--dry-run"], env=env) == 0
+    assert "would connect" in capsys.readouterr().out and not (home / cowork.FILENAME).exists()

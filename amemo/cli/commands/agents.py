@@ -80,7 +80,7 @@ def run_connect(ctx, args) -> int:
     results = connections.connect_all(ctx.env, state, dry_run=args.dry_run) if args.program == "all" else \
         [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace, state_dir=state)]
     data = {"results": [r.to_json() for r in results], "dry_run": args.dry_run}
-    ctx.emit(data, lambda d: "\n".join(_result_line(r) for r in d["results"]) or "Nothing to connect.")
+    ctx.emit(data, lambda d: "\n".join(_result_line(r, args.dry_run) for r in d["results"]) or "Nothing to connect.")
     return 0 if all(r.ok for r in results) else ENV
 
 
@@ -92,13 +92,15 @@ def _connection_line(row: dict) -> str:
     return f"{row['id']:<15} {row['state']:<14} {', '.join(extra)}".rstrip()
 
 
-def _result_line(result: dict) -> str:
+def _result_line(result: dict, dry_run: bool = False) -> str:
     if not result["ok"]:
         return f"{result['program']}: failed — {result['error']}"
     if result["left"] == "decide":
         return f"{result['program']}: needs your decision — {result['error']}"
     left = {"upload_plugin": " — upload the plugin ZIP in the Claude app: Customize → Plugins → Upload",
             "restart": " — restart the program"}.get(result["left"] or "", "")
+    if dry_run:
+        return f"{result['program']}: {'would connect' if result['changed'] else 'already connected'}{left}"
     return f"{result['program']}: {'connected' if result['changed'] else 'already connected'}{left}"
 
 
