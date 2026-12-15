@@ -361,9 +361,9 @@ def preview(conn: psycopg.Connection, code) -> dict:
         if held is None:                              # участника исключили после приглашения
             raise TeamError(INVALID, code="invitation_invalid")
         role = held[0]
-    from . import __version__
+    # версии amemo сервера здесь нет: держателю кода она не нужна, а знающему её легче целиться в известную ошибку
     return {"crystal": crystal(conn), "role": role, "device": member is not None,
-            "expires_at": expires_at.isoformat(), "format": "amem.sync/1", "version": __version__}
+            "expires_at": expires_at.isoformat(), "format": "amem.sync/1"}
 
 
 def _issuer_may(conn, created_by, role, member) -> bool:

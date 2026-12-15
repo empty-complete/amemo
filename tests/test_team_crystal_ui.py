@@ -29,6 +29,7 @@ def test_preview_names_the_crystal_and_role_and_does_not_spend_the_code(server_,
     assert body["role"] == "reader" and body["device"] is False and body["format"] == "amem.sync/1"
     assert body["crystal"] == team.crystal(kb)
     assert "code" not in json.dumps(body)
+    assert "version" not in body                                     # the server's version is not given away
     # код не потрачен: им по-прежнему можно войти
     assert http.post(f"{V1}/join", json={"code": made["code"], "name": "Gleb"}).status_code == 201
     used = http.post(f"{V1}/join/preview", json={"code": made["code"]})
@@ -446,3 +447,10 @@ def test_only_the_person_of_the_app_resolves_a_divergence(local, two):
     assert _refused(local.post(url, json={"outcome": "refuted"}, headers={**PERSON, "X-Amemo-Agent": "model:x"}))
     local.cookies.clear()
     assert _refused(local.post(url, json={"outcome": "refuted"}, headers=PERSON))
+
+
+def test_preview_and_join_share_one_counter_of_refused_codes(server_, world):
+    http = server_()
+    for _ in range(access.JOIN_ATTEMPTS[0]):
+        assert http.post(f"{V1}/join/preview", json={"code": "0" * 64}).status_code == 403
+    assert http.post(f"{V1}/join", json={"code": "0" * 64, "name": "X"}).status_code == 429

@@ -1956,7 +1956,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** team.preview: what an invitation gives, without spending the code — the crystal, the role (of the member for a device invitation), whether it adds a device, its expiry, the exchange format and the version of the server. The same refusals and the same rate limit as POST /join (403 invitation_invalid, 429) */
+        /** team.preview: what an invitation gives, without spending the code — the crystal, the role (of the member for a device invitation), whether it adds a device, its expiry and the exchange format (not the server's version). The same refusals and the same rate limit as POST /join (403 invitation_invalid, 429) */
         post: operations["previewTeamInvitation"];
         delete?: never;
         options?: never;
@@ -2681,8 +2681,6 @@ export interface components {
             expires_at: string;
             /** @description The exchange format of the server (amem.sync/1) */
             format: string;
-            /** @description The amemo version of the server */
-            version: string;
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */

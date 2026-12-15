@@ -2168,7 +2168,7 @@ paths:
       tags: [team]
       operationId: previewTeamInvitation
       security: [{}]
-      summary: "team.preview: what an invitation gives, without spending the code — the crystal, the role (of the member for a device invitation), whether it adds a device, its expiry, the exchange format and the version of the server. The same refusals and the same rate limit as POST /join (403 invitation_invalid, 429)"
+      summary: "team.preview: what an invitation gives, without spending the code — the crystal, the role (of the member for a device invitation), whether it adds a device, its expiry and the exchange format (not the server's version). The same refusals and the same rate limit as POST /join (403 invitation_invalid, 429)"
       requestBody:
         required: true
         content:
@@ -2889,7 +2889,7 @@ components:
 
     TeamInvitationPreview:
       type: object
-      required: [crystal, role, device, expires_at, format, version]
+      required: [crystal, role, device, expires_at, format]
       properties:
         crystal:
           type: object
@@ -2901,7 +2901,6 @@ components:
         device: { type: boolean, description: "A device invitation: it adds this device to an existing member" }
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
-        version: { type: string, description: "The amemo version of the server" }
 
     RemotePreview:
       type: object
