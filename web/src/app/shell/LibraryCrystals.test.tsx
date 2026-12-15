@@ -69,7 +69,7 @@ test("with one crystal the tree has no crystal level", async () => {
   await renderWithApp(<Library />);
   await link(/^Проекты \d+$/);
   expect(within(nav()).queryByRole("link", { name: /^Основной/ })).toBeNull();
-  expect(within(nav()).getByRole("combobox", { name: "Чьи записи в библиотеке" })).toBeVisible();
+  expect(within(nav()).getByRole("combobox", { name: "Фильтр библиотеки по автору" })).toBeVisible();
 });
 
 test("with three crystals the crystals are the top level and hold their own folders", async () => {
@@ -117,7 +117,7 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   await renderWithApp(<Library />);
   const all = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
   await user.selectOptions(
-    within(nav()).getByRole("combobox", { name: "Чьи записи в библиотеке" }),
+    within(nav()).getByRole("combobox", { name: "Фильтр библиотеки по автору" }),
     "agents",
   );
   await waitFor(async () => {
