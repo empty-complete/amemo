@@ -1,10 +1,11 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setNewNoteFolder } from "../../app/shell/folderTree";
 import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { PropertyView } from "../record/PropertyView";
 import { draftKey, loadDraft } from "./drafts";
@@ -63,12 +64,12 @@ test("successive shortcuts keep both local drafts across remount, independent of
   });
   unmount();
   expect(loadDraft(draftKey("new", null))).toBeNull();
-  await renderWithApp(<TopBar />);
-  await startCapture();
-  await userEvent.click(screen.getByText("Черновики", { exact: true }));
-  expect(screen.getByRole("button", { name: "Вторая мысль" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Первая мысль" }));
-  expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue("Первая мысль");
+  // both are in the drafts list; one continues in the home capture field
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  expect(await draftRow("Вторая мысль")).toBeVisible();
+  cleanup();
+  const { field: reopened } = await continueFromList("Первая мысль");
+  expect(reopened).toHaveValue("Первая мысль");
   expect(db.submits).toBe(0);
 });
 
@@ -90,10 +91,10 @@ test("private spans stay in the local original; only an explicit public copy rea
     Object.values(db.views).some((r) => (r.payload as { body?: { ru?: string } }).body?.ru === " До  после "),
   ).toBe(true);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await startCapture();
-  await userEvent.click(screen.getByText("Черновики", { exact: true }));
-  await userEvent.click(screen.getByRole("button", { name: /^До\s/ }));
-  expect(within(screen.getByRole("dialog")).getByRole("textbox")).toHaveValue(text);
+  // the original stays among the drafts and opens again in the home capture field
+  cleanup();
+  const { field: reopened } = await continueFromList("До после");
+  expect(reopened).toHaveValue(text);
 });
 
 test("failed local storage keeps the field open for retry, including when starting another thought", async () => {
