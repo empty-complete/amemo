@@ -2,8 +2,9 @@
 // «прочитано», «Нет связи», пусто.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { http } from "msw";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
@@ -148,7 +149,7 @@ test("кристалл, чьё «Новое» не загрузилось, на�
   db.crystals.push({ id: TEAM, name: "Объект А", main: false, created_at: "2026-12-14T09:00:00Z" });
   server.use(
     http.get(`/api/v1/crystals/${TEAM}/news`, () =>
-      HttpResponse.json({ code: "needs_connection", detail: "no connection" }, { status: 409 }),
+      problem(409, "Нет связи с сервером команды", "no connection"),
     ),
   );
   teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }] });
