@@ -1881,8 +1881,9 @@ def keeper_lesson(conn: psycopg.Connection, *, principal, text) -> dict:
     """amemo_keeper_lesson: Каталист (запуск прохода любой роли) записывает технический урок в служебную память
     (agents.lessons) — не заметку и не запись кристалла."""
     run = _run(principal)
-    if getattr(run, "role", None) not in ("linker", "reviewer", "verifier"):
-        raise Forbidden("only a run of Catalyst's pass saves its lessons")
+    # запуск проверки читает чужой текст записей и источников больше всех: уроков он не пишет
+    if getattr(run, "role", None) not in ("linker", "reviewer"):
+        raise Forbidden("only a linker or reviewer run of Catalyst's pass saves its lessons")
     from .agents import lessons
 
     return lessons.add(conn, text, run_id=run.run_id)

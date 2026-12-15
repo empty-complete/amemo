@@ -63,3 +63,34 @@ def placeholder(reason: str | None) -> bool:
     """Причина-заглушка: меньше трёх слов или только слова-заглушки и числа."""
     words = re.findall(r"[^\W_]+", reason or "")
     return len(words) < 3 or all(w.lower() in PLACEHOLDER_WORDS or w.isdigit() for w in words)
+
+
+# --- уроки служебной памяти (agents.lessons): техника работы, не текст записей ---
+
+LESSON_MAX = 300
+LESSONS_PER_RUN = 3
+_QUOTES = re.compile(r"[«»\"“”„]")
+LESSON_REFUSALS = {
+    "record_id": "the lesson contains a record id",
+    "escape": "the lesson contains \\n or \\t typed as text",
+    "code": "the lesson contains code or backticks",
+    "quote": "the lesson quotes text; lessons never carry words from records or sources",
+    "too_long": "the lesson is longer than 300 characters",
+}
+LESSON_TAIL = " A lesson is one short sentence of your own about how a tool behaves, never text from a record."
+LESSON_LIMIT = "Refused: at most 3 lessons per run."
+
+
+def lesson_problems(text: str) -> list[str]:
+    """Коды нарушений урока: то же, что у заметок, кроме имён инструментов (урок о них), плюс кавычки — цитаты из
+    записей и источников в урок не попадают — и длина."""
+    out = [code for code, rx in _CHECKS if code in ("record_id", "escape", "code") and rx.search(text or "")]
+    if _QUOTES.search(text or ""):
+        out.append("quote")
+    if len((text or "").strip()) > LESSON_MAX:
+        out.append("too_long")
+    return out
+
+
+def lesson_refusal(codes: list[str]) -> str:
+    return "Refused: " + "; ".join(LESSON_REFUSALS[c] for c in codes) + "." + LESSON_TAIL
