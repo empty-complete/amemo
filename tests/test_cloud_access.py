@@ -1265,7 +1265,8 @@ def test_one_approval_declines_the_others_and_a_closed_window_looks_like_any_ref
     closed window gives the same page as an unknown client."""
     svc.open_()
     client_id = _register(svc)
-    first, second = _authorize(svc, client_id), _authorize(svc, client_id, window=False)
+    _authorize(svc, client_id)
+    second = _authorize(svc, client_id, window=False)
     waiting = svc.get(f"{API}/requests").json()["requests"]
     assert len(waiting) == 2
     assert svc.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve"}).status_code == 200
