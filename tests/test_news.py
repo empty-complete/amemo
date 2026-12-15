@@ -178,6 +178,12 @@ def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
     api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё")}])
     found = api.crystal_news(kb, main, owner=me, agent=me)
     assert refs(found) == [("created", made(other))]
+    # «прочитано» закрыло бы и заметку, которой «важное» не показало: unread_all считает все виды
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("note", "Импорт: заметка Бориса")}])
+    found = api.crystal_news(kb, main, owner=me, agent=me)
+    assert (found["unread"], found["unread_all"]) == (1, 2)
+    assert api.crystal_news(kb, main, owner=me, agent=me, everything=True)["unread_all"] == 2
     assert api.crystal_news(kb, main, owner=me, agent=me)["unread"] == 1          # не двигает
     with pytest.raises(api.Forbidden):
         api.crystal_read(kb, main, owner=me, agent="model:claude-code")

@@ -1481,6 +1481,7 @@ def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
                 raise
             news_cache = cached[0]
             return {"crystal": str(crystal), "all": False, "topic": None, "unread": news_cache.get("unread", 0),
+                    "unread_all": news_cache.get("unread", 0),
                     "events": news_cache.get("events") or [], "cursor": news_cache.get("cursor") or "", "mark": None,
                     "offline": True, "fetched_at": news_cache.get("fetched_at")}
     try:

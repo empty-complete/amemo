@@ -61,3 +61,12 @@ export function markDate(mark: string | null | undefined): string | null {
   if (!mark || /^\d+$/.test(mark)) return null;
   return Number.isNaN(Date.parse(mark)) ? null : mark;
 }
+
+/** Ответ показал всё, что закрыла бы отметка до его cursor (все виды событий, без предела списка). Только тогда
+ * экран двигает отметку: иначе «прочитанными» стали бы события, которых человек не видел. */
+export function shownAll(d: CrystalNews | undefined): boolean {
+  return !!d && !d.offline && !!d.cursor && d.events.length >= (d.unread_all ?? d.unread);
+}
+
+/** Есть что отметить и всё это показано. */
+export const markable = (d: CrystalNews | undefined) => shownAll(d) && (d?.unread_all ?? d?.unread ?? 0) > 0;

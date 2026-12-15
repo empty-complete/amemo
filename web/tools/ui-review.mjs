@@ -2933,6 +2933,7 @@ async function newsMocks(page, { events, offline = false, mark = null }) {
         all: false,
         topic: null,
         unread: mine.length,
+        unread_all: mine.length,
         events: mine,
         cursor: offline ? "" : "42",
         mark,

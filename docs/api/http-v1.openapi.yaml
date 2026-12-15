@@ -697,7 +697,7 @@ paths:
       parameters:
         - { name: all, in: query, required: false, schema: { type: boolean, default: false } }
         - { name: topic, in: query, required: false, schema: { type: string, maxLength: 400 }, description: "Only events whose record matches the text (full-text search)" }
-        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 20 } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalNews" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -3635,6 +3635,7 @@ components:
         all: { type: boolean }
         topic: { type: [string, "null"] }
         unread: { type: integer, description: "Events after the mark (all of them, not only those listed)" }
+        unread_all: { type: integer, description: "Events after the mark of every kind, whatever all says: POST /crystals/{id}/read marks all of them. A screen marks read only when it has shown that many" }
         events: { type: array, items: { $ref: "#/components/schemas/NewsEvent" } }
         cursor: { type: string, description: "Pass it to POST /crystals/{id}/read to mark exactly this answer as read" }
         mark: { type: [string, "null"] }

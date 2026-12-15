@@ -94,3 +94,39 @@ test("«Всё» добавляет заметки", async () => {
   await renderWithApp(<NewsPage all />, "/");
   expect(await screen.findByRole("link", { name: /Замер у окна/ })).toBeInTheDocument();
 });
+
+test("отметка — только когда показано всё: за пределом списка сперва «Показать ещё»", async () => {
+  const user = userEvent.setup();
+  const many = Array.from({ length: 60 }, (_, i) => ({
+    ...EVENTS[0],
+    ref: `atm:d${i}`,
+    label: `Решение ${i}`,
+    at: new Date(Date.now() - i * 1000).toISOString(),
+  }));
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: many });
+  await renderWithApp(<NewsPage />, "/");
+  await screen.findByRole("link", { name: /Решение 0$/ });
+  expect(screen.queryByRole("link", { name: /Решение 59$/ })).not.toBeInTheDocument();
+  const markAll = screen.getByRole("button", { name: "Отметить всё прочитанным" });
+  expect(markAll).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Показать ещё" }));
+  expect(await screen.findByRole("link", { name: /Решение 59$/ })).toBeInTheDocument();
+  await waitFor(() => expect(markAll).toBeEnabled());
+  expect(teamWorkMock.state.reads).toEqual([]);
+});
+
+test("«Важное» не отмечает заметки, которых не показало", async () => {
+  const note = {
+    event: "created",
+    kind: "note",
+    ref: "atm:n1",
+    label: "Замер у окна",
+    by,
+    at: today,
+  } as const;
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }, { ...note }] });
+  await renderWithApp(<NewsPage />, "/");
+  await screen.findByRole("link", { name: /Фасад крепим/ });
+  expect(screen.getByRole("button", { name: "Отметить всё прочитанным" })).toBeDisabled();
+  expect(screen.getByText(/Заметки и другие записи — во «Всё»/)).toBeInTheDocument();
+});

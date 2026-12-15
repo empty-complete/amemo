@@ -51,9 +51,12 @@ const view = (crystal: string) => {
 export const handlersTeamWork = [
   http.get("/api/v1/crystals/:id/news", ({ params, request }) => {
     const id = String(params.id);
-    const all = new URL(request.url).searchParams.get("all") === "true";
+    const url = new URL(request.url);
+    const all = url.searchParams.get("all") === "true";
+    const limit = Number(url.searchParams.get("limit") ?? 20);
     const n = state.news.get(id);
-    const events = (n?.events ?? []).filter(
+    const every = n?.events ?? [];
+    const events = every.filter(
       (e) => all || e.event !== "created" || ["decision", "deviation", "question"].includes(e.kind),
     );
     return HttpResponse.json({
@@ -61,7 +64,8 @@ export const handlersTeamWork = [
       all,
       topic: null,
       unread: events.length,
-      events: events.map((e) => ({ related: null, ...e })),
+      unread_all: n?.offline ? events.length : every.length,
+      events: events.slice(0, limit).map((e) => ({ related: null, ...e })),
       cursor: n?.offline ? "" : "42",
       mark: n?.mark ?? null,
       ...(n?.offline ? { offline: true, fetched_at: "2026-12-14T08:00:00Z" } : {}),

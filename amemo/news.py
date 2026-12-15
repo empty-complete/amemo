@@ -29,7 +29,7 @@ import psycopg
 from . import lang
 
 KINDS = ("decision", "deviation", "question")
-LIMIT_DEFAULT, LIMIT_MAX = 20, 100
+LIMIT_DEFAULT, LIMIT_MAX = 20, 500
 TOPIC_MAX = 400
 SKEW = "1 second"              # запас сверки времени строки status_log с журналом (_touched)
 EVENTS = ("created", "superseded", "divergence", "question_closed")
@@ -160,12 +160,19 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
         now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
         params = {"crystal": crystal, "kinds": list(KINDS), "mark": seq, "last": last, "at": at, "now": now,
                   "topic": topic}
-        found: dict[tuple, tuple] = {}
-        for sql in _queries(mode, topic, everything):
-            for event, atom, kind, uid, agent, when in conn.execute(sql, params).fetchall():
-                if person is not None and uid == person:
-                    continue                              # свои действия (и своих моделей) — не новость
-                found.setdefault((event, atom), (event, atom, kind, uid, agent, when))
+        def gather(every: bool) -> dict[tuple, tuple]:
+            found: dict[tuple, tuple] = {}
+            for sql in _queries(mode, topic, every):
+                for event, atom, kind, uid, agent, when in conn.execute(sql, params).fetchall():
+                    if person is not None and uid == person:
+                        continue                          # свои действия (и своих моделей) — не новость
+                    found.setdefault((event, atom), (event, atom, kind, uid, agent, when))
+            return found
+
+        found = gather(everything)
+        # отметка одна на все события: «прочитано» до cursor закрывает и то, чего этот ответ не показал (заметки при
+        # «важном», события за limit). unread_all — сколько закрыла бы отметка; экран отмечает, только показав всё
+        unread_all = len(found) if everything else len(gather(True))
         rows = sorted(found.values(), key=lambda r: (r[5], str(r[1])), reverse=True)
         shown = rows[:limit]
         related = _related(conn, crystal, shown)
@@ -181,7 +188,8 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
                         if (event, atom) in related else None)}
            for event, atom, kind, uid, agent, when in shown]
     cursor = str(last) if mode == "log" else now.isoformat()
-    return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": len(rows), "events": out,
+    return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": len(rows), "unread_all": unread_all,
+            "events": out,
             "cursor": cursor, "mark": str(seq) if mode == "log" else (None if at == NEVER else at.isoformat())}
 
 

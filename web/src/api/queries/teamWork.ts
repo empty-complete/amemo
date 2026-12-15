@@ -8,15 +8,19 @@ export type CrystalNews = components["schemas"]["CrystalNews"];
 export type NewsEvent = components["schemas"]["NewsEvent"];
 export type CrystalKinds = components["schemas"]["CrystalKinds"];
 
+/** Событий «Нового» за один запрос; «Показать ещё» добавляет столько же, до NEWS_MAX (предел службы). */
+export const NEWS_PAGE = 50;
+export const NEWS_MAX = 500;
+
 export const tw = {
   /** «Новое» одного кристалла: важное (решения, отклонения, вопросы) или всё. Чтение отметку не двигает. */
-  news: (crystal: string, all: boolean) =>
+  news: (crystal: string, all: boolean, limit = NEWS_PAGE) =>
     queryOptions({
-      queryKey: ["news", crystal, all],
+      queryKey: ["news", crystal, all, limit],
       queryFn: async () =>
         data(
           await api.GET("/crystals/{id}/news", {
-            params: { path: { id: crystal }, query: { all, limit: 50 } },
+            params: { path: { id: crystal }, query: { all, limit } },
           }),
         ),
       staleTime: 15_000,

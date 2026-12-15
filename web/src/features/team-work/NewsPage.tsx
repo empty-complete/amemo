@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import { markRead, tw } from "../../api/queries/teamWork";
+import { markRead, NEWS_MAX, NEWS_PAGE, tw } from "../../api/queries/teamWork";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { agentName, formatDate, formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
@@ -20,6 +20,7 @@ import { useCrystal } from "../crystals/choice";
 import { kindLabel, recordPath } from "../records/RecordList";
 import {
   eventKind,
+  markable,
   markDate,
   mergeNews,
   type NewsRow,
@@ -102,8 +103,9 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const qc = useQueryClient();
   const { id, crystals, labels } = useCrystal();
   const shown = useMemo(() => (id ? crystals.filter((c) => c.id === id) : crystals), [id, crystals]);
+  const [limit, setLimit] = useState(NEWS_PAGE);
   const answers = useQueries({
-    queries: shown.map((c) => tw.news(c.id, all)),
+    queries: shown.map((c) => tw.news(c.id, all, limit)),
   });
   const rows = useMemo(
     () => mergeNews(answers.map((a, i) => ({ crystal: shown[i]?.id ?? "", data: a.data }))),
@@ -128,7 +130,7 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const mark = async (refetch: boolean) => {
     const jobs = answers
       .map((a, i) => ({ crystal: shown[i]?.id, data: a.data }))
-      .filter((x) => x.crystal && x.data && !x.data.offline && x.data.cursor && x.data.unread > 0)
+      .filter((x) => x.crystal && markable(x.data))
       .filter((x) => refetch || !marked.current.has(`${x.crystal}|${x.data?.cursor}`));
     for (const x of jobs) marked.current.add(`${x.crystal}|${x.data?.cursor}`);
     try {
@@ -159,6 +161,11 @@ export function NewsPage({ all = false }: { all?: boolean }) {
     };
   }, [rows.length]);
 
+  // отметка — только по кристаллам, где показано всё, что она закроет
+  const canMark = answers.some((a) => markable(a.data));
+  const more = limit < NEWS_MAX && answers.some((a) => a.data && a.data.events.length < a.data.unread);
+  const hiddenRest =
+    !all && answers.some((a) => a.data && (a.data.unread_all ?? a.data.unread) > a.data.unread);
   const lastMark = answers
     .map((a) => markDate(a.data?.mark))
     .filter((x): x is string => !!x)
@@ -176,7 +183,7 @@ export function NewsPage({ all = false }: { all?: boolean }) {
         <IconButton
           icon="checks"
           label={t("teamwork.news.mark_all")}
-          isDisabled={!rows.length || offline}
+          isDisabled={!canMark}
           onPress={() => void mark(true)}
         />
       </div>
@@ -249,6 +256,16 @@ export function NewsPage({ all = false }: { all?: boolean }) {
               </ol>
             </section>
           ))}
+          {more && (
+            <Button
+              variant="secondary"
+              className="tw-news__more"
+              onPress={() => setLimit((n) => Math.min(NEWS_MAX, n + NEWS_PAGE))}
+            >
+              {t("teamwork.news.more")}
+            </Button>
+          )}
+          {hiddenRest && <p className="tw-news__hint">{t("teamwork.news.hidden_rest")}</p>}
           <div ref={end} className="tw-news__end" aria-hidden="true" />
         </>
       )}

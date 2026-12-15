@@ -3312,6 +3312,8 @@ export interface components {
             topic: string | null;
             /** @description Events after the mark (all of them, not only those listed) */
             unread: number;
+            /** @description Events after the mark of every kind, whatever all says: POST /crystals/{id}/read marks all of them. A screen marks read only when it has shown that many */
+            unread_all?: number;
             events: components["schemas"]["NewsEvent"][];
             /** @description Pass it to POST /crystals/{id}/read to mark exactly this answer as read */
             cursor: string;
