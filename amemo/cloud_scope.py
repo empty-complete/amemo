@@ -25,12 +25,10 @@ from dataclasses import dataclass
 import psycopg
 
 from . import crystals as crystals_
-from . import records
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _UUID = re.compile(UUID, re.IGNORECASE)
 _REF_UUID = re.compile(rf"\b(?:atm|ent):({UUID})", re.IGNORECASE)
-_REF_ANY = re.compile(r"\b(?:atm|ent):[^\s\"'<>,;)\]]+")
 
 
 class OutsideGrant(PermissionError):
@@ -82,39 +80,40 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
 
 
 def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -> None:
-    """Аргументы облачного вызова: только выданные кристаллы и записи (OutsideGrant иначе)."""
+    """Аргументы облачного вызова. Записи сюда не проверяются: их разрешение под visibility.using уже не видит
+    чужого. Здесь — кристалл: невыданный и несуществующий отвечают одинаково («нет такого кристалла»); у
+    amemo_submit без кристалла основной должен быть выдан."""
+    from .service import problems
+
     arguments = arguments if isinstance(arguments, dict) else {}
     crystal = arguments.get("crystal")
     if crystal not in (None, ""):
         try:
             chosen = uuid.UUID(str(crystal))
         except ValueError:
-            raise OutsideGrant(f"crystal {crystal!r} is not a crystal this chat may use") from None
+            chosen = None
         if chosen not in scope.crystals:
-            raise OutsideGrant("this chat has no access to that crystal")
-    elif tool == "amemo_submit":
-        main = crystals_.main_id(conn)
-        if main not in scope.crystals:
-            raise OutsideGrant("name the crystal: this chat may write only to "
+            raise problems.Problem(404, "not_found", "no such crystal")
+    elif tool == "amemo_submit" and crystals_.main_id(conn) not in scope.crystals:
+        raise problems.Problem(400, "bad_request", "name the crystal: this chat may write only to "
                                + ", ".join(sorted(str(c) for c in scope.crystals)))
-    refs: set[str] = set()
-    for text in _strings(arguments):
-        for match in _REF_ANY.finditer(text):
-            try:
-                _, record_id = records.resolve(conn, match.group(0).rstrip("."))
-            except Exception:                       # noqa: BLE001 — нет записи: ответит сам инструмент
-                continue
-            refs.add(str(record_id))
-    bad = outside(conn, scope, _ids(arguments) | refs)
-    if bad:
-        raise OutsideGrant("this chat has no access to a record or crystal named in the request")
+
+
+def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:
+    """Роли графа считаются по всем кристаллам: облачному чату — только если ему выданы все действующие."""
+    from .service import problems
+
+    active = {uuid.UUID(str(c["id"])) for c in crystals_.listing(conn)}
+    if not active <= scope.crystals:
+        raise problems.Problem(403, "off_for_cloud", "graph roles are computed over every crystal: they are "
+                               "available only to a chat that may read every crystal")
 
 
 _WHOLE = re.compile(rf"(?:(?:atm|ent):)?({UUID})", re.IGNORECASE)
 HIDDEN = "hidden"
 
 
-def clean(conn: psycopg.Connection, scope: Scope, data):
+def clean(conn: psycopg.Connection, scope: Scope, data, *, strict: bool = False):
     """Ответ без чужого. Строка, которая сама есть ссылка или UUID чужого, делает свой элемент списка (или ключ
     словаря) чужим — он убирается снизу вверх; упоминание чужого внутри текста заменяется на «hidden». Если чужое
     имя осталось там, где убрать нечего, — OutsideGrant (ответ не отдаётся)."""
@@ -123,6 +122,8 @@ def clean(conn: psycopg.Connection, scope: Scope, data):
         return data
 
     def whole_bad(text: str) -> bool:
+        if strict:                                 # ошибки: любое упоминание чужого — вся строка чужая
+            return any(m.group(0).lower() in bad for m in _UUID.finditer(text))
         match = _WHOLE.fullmatch(text.strip())
         return match is not None and match.group(1).lower() in bad
 
@@ -141,7 +142,10 @@ def clean(conn: psycopg.Connection, scope: Scope, data):
                     kept.append(item)
             return kept
         if isinstance(value, dict):
-            return {key: walk(item) for key, item in value.items() if not (isinstance(key, str) and whole_bad(key))}
+            kept = {key: walk(item) for key, item in value.items() if not (isinstance(key, str) and whole_bad(key))}
+            if strict:                             # ошибки: значение-строка с чужим убирается вместе с ключом
+                kept = {key: item for key, item in kept.items() if not (isinstance(item, str) and whole_bad(item))}
+            return kept
         if isinstance(value, str) and not whole_bad(value):
             return redact(value)
         return value

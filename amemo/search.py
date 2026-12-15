@@ -332,6 +332,9 @@ def _crystal_condition(crystal, conditions: list[str], params: dict) -> None:
     if crystal is not None:
         params["crystal"] = crystal
         conditions.append("rec.crystal = %(crystal)s")
+    from . import visibility
+    if visibility.current() is not None:          # облачный вызов: только выданные кристаллы, без скрытых
+        conditions.append(visibility.sql("rec"))
 
 
 def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, target=None,

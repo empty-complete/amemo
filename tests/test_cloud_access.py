@@ -651,10 +651,17 @@ def test_a_grant_sees_only_its_crystals_and_no_private_records(svc, kb):
     assert not got.get("isError"), got
     text = json.dumps(got["structuredContent"])
     assert theirs.split(":")[1] not in text and "atm:hidden" in text
-    assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [theirs]})) == "outside_grant"
-    assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [secret]})) == "outside_grant"
-    assert _refused(_tool(svc, token, sid, "amemo_timeline", {"ref": theirs})) == "outside_grant"
-    assert _refused(_tool(svc, token, sid, "amemo_search", {"query": "violet", "crystal": team})) == "outside_grant"
+    nowhere = "atm:0190a000-0000-7000-8000-00000000abcd"           # a record that does not exist at all
+    for hidden in (theirs, secret):
+        for tool, args in (("amemo_get", {"refs": [hidden]}), ("amemo_timeline", {"ref": hidden})):
+            seen = _tool(svc, token, sid, tool, args)
+            absent = _tool(svc, token, sid, tool, {k: ([nowhere] if isinstance(v, list) else nowhere)
+                                                   for k, v in args.items()})
+            assert seen["isError"] and json.dumps(seen).replace(hidden, nowhere) == json.dumps(absent), tool
+    absent_crystal = _tool(svc, token, sid, "amemo_search", {"query": "violet",
+                                                              "crystal": "0190a000-0000-7000-8000-00000000abcd"})
+    assert _tool(svc, token, sid, "amemo_search", {"query": "violet", "crystal": team})["structuredContent"] == \
+        absent_crystal["structuredContent"]
     news = _tool(svc, token, sid, "amemo_news", {})
     assert team not in json.dumps(news)
     assert svc.get(f"{API}/grants").json()["grants"][0]["crystals"] == [str(_main(kb))]
@@ -674,9 +681,9 @@ def test_a_grant_with_two_crystals_sees_both_and_writes_only_where_allowed(svc, 
     assert theirs in {item["ref"] for item in found["structuredContent"]["items"]}
     proposal = [{"target": "atom", "payload": {"kind": "note", "label": {"en": "cloud note"},
                                                "body": {"en": "cloud note"}, "basis": "author"}}]
-    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal})) == "outside_grant"
+    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal})) == "bad_request"
     assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal, "crystal": other})) == \
-        "outside_grant"
+        "not_found"
     bad = svc.post(f"{API}/requests/x", json={"decision": "approve", "confirm": "AAA-AAA", "crystals": ["nope"]})
     assert bad.status_code in (400, 404)
 
@@ -810,3 +817,37 @@ def test_one_client_cannot_fill_the_waiting_list(svc):
     assert fourth.status_code == 400 and "location" not in fourth.headers
     assert _authorize(svc, _register(svc, uris=("https://chatgpt.com/connector_platform_oauth_redirect",)),
                       redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect").status_code == 200
+
+
+
+def test_text_refs_resolve_only_inside_the_grant_and_move_writes_nothing_outside(svc, kb):
+    """N1: a text that names a hidden record answers exactly like a text that names nothing, before any tool runs;
+    amemo_move by the title of a team record writes nothing."""
+    from amemo import crystals, folders
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    hidden = _note(kb, "Bob salary zulu", crystal=team)
+    _note(kb, "Bob salary yankee", crystal=team)                       # two hidden matches: no «ambiguous» either
+    private = _note(kb, "Carol bonus xray", scope={"visibility": "private"})
+    folders.create(kb, "Inbox", agent="person:ann")
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+
+    def same_as_nothing(tool, key, text, nothing):
+        seen = json.dumps(_tool(svc, token, sid, tool, {key: text}))
+        absent = json.dumps(_tool(svc, token, sid, tool, {key: nothing}))
+        assert seen.replace(text, nothing) == absent, (tool, text, seen)
+
+    for text in ("Bob salary zulu", "Bob salary", "Carol bonus xray"):
+        for tool in ("amemo_timeline", "amemo_card"):
+            same_as_nothing(tool, "ref", text, "Nobody wrote this qqq")
+    similar = _tool(svc, token, sid, "amemo_similar", {"ref": "Bob salary zulu"})
+    assert similar["isError"]                                          # no seed: the hidden record is not there
+    moved = _tool(svc, token, sid, "amemo_move", {"ref": "Bob salary zulu", "folder": "Inbox"})
+    assert moved["isError"]
+    for ref in (hidden, private):
+        assert kb.execute("SELECT count(*) FROM folder_log WHERE record_id = %s",
+                          (ref.split(":")[1],)).fetchone()[0] == 0
+

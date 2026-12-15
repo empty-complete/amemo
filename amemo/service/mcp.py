@@ -288,31 +288,35 @@ def _team_refusal(name: str, context):
     return access.tool_refusal(name, state["team"], model=model)
 
 
-GRAPH_TOTALS = ("totals",)       # итоги графа считаются по всем кристаллам: облачному чату они не отдаются
-
-
 def _scoped(conn, scope, ctx, work, caller):
-    """Облачный вызов: аргументы — только выданные кристаллы и записи, ответ — без чужого (amemo.cloud_scope);
-    кандидаты неоднозначного текста — тоже. Нельзя отфильтровать — отказ 403 outside_grant."""
-    from .. import cloud_scope
+    """Облачный вызов. На всё время вызова — visibility.using(кристаллы выдачи): разрешение ссылок и текста, поиск,
+    похожие и кандидаты проверки видят только выданные кристаллы без скрытых записей, поэтому запись вне выдачи
+    ведёт себя как несуществующая (тот же «нет записи», то же число находок) — ещё до инструмента. Ответ проходит
+    cloud_scope.clean как второй рубеж; ошибка — тоже, строго: сообщение, которое называет чужое, заменяется
+    общим (_cleaned_problem)."""
+    from .. import cloud_scope, visibility
 
     params = ctx.request_context.params or {}
-    name = params.get("name") if isinstance(params, dict) else getattr(params, "name", None)
+    name = (params.get("name") if isinstance(params, dict) else getattr(params, "name", None)) or ""
     arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
-    try:
-        cloud_scope.check_inputs(conn, scope, name or "", arguments or {})
+    with visibility.using(scope.crystals):
         try:
-            result = work(conn, caller)
-        except api.Ambiguous as e:
-            e.candidates = cloud_scope.clean(conn, scope, e.candidates)
-            if not e.candidates:
-                raise api.Missing("no record with this text in the crystals this chat may read") from None
+            cloud_scope.check_inputs(conn, scope, name, arguments or {})
+            if name in GRAPH_TOOLS:
+                cloud_scope.require_every_crystal(conn, scope)
+            try:
+                result = work(conn, caller)
+            except api.Ambiguous as e:
+                e.candidates = cloud_scope.clean(conn, scope, e.candidates, strict=True)
+                raise
+            return cloud_scope.clean(conn, scope, result)
+        except api.Ambiguous:
             raise
-        if isinstance(result, dict) and (name or "").startswith("amemo_graph_"):
-            result = {key: (None if key in GRAPH_TOTALS else value) for key, value in result.items()}
-        return cloud_scope.clean(conn, scope, result)
-    except cloud_scope.OutsideGrant as e:
-        raise _Refused(403, "outside_grant", str(e)) from None
+        except cloud_scope.OutsideGrant:
+            raise problems.Problem(404, "not_found", "no such record") from None
+
+
+GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})
 
 
 def _cloud_defaults(name: str, arguments, context):

@@ -309,10 +309,13 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     follow_merge — ключ или id объединённой записи ведёт на остающуюся (merged_into, amemo/merges.py): так
     разрешаются ссылки новых тел и концы новых связей; страница записи и её история зовут без него."""
     _, record_id, key = parse_ref(ref)
+    from . import visibility
+
+    seen = visibility.sql("atom")             # облачный вызов: запись вне выдачи — как будто её нет
     if record_id is not None:
-        row = conn.execute("SELECT id FROM atom WHERE id = %s", (record_id,)).fetchone()
+        row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {seen}", (record_id,)).fetchone()
     else:
-        row = conn.execute(f"SELECT id FROM atom WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+        row = conn.execute(f"SELECT id FROM atom WHERE key = %s AND {seen} ORDER BY crystal = %s IS TRUE DESC, "
                            f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
                            (key, crystal)).fetchone()
     if row is None:
