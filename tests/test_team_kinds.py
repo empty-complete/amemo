@@ -245,6 +245,26 @@ def test_only_an_administrator_reads_and_sets_the_kinds(server_, world, kb):
     assert state["format"] == "amem.sync/1" and state["kinds"]["allowed"] == body["allowed"]
 
 
+def test_two_administrators_do_not_overwrite_each_others_kinds(server_, world, kb):
+    from test_team_service import auth
+    client = server_()
+    crystal = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    url = f"{V1}/crystals/{crystal}/kinds"
+    admin = auth(world, "admin")
+    seen = client.get(url, headers=admin).json()
+    assert seen["changed_at"] is None
+    first = client.put(url, json={"allowed": ["decision", "deviation", "note"], "changed_at": None}, headers=admin)
+    assert first.status_code == 200
+    # второй администратор начал со старой версии: его список не перезаписывает первый
+    late = client.put(url, json={"allowed": ["decision", "question"], "changed_at": seen["changed_at"]},
+                      headers=admin)
+    assert late.status_code == 409 and late.json()["code"] == "kinds_changed"
+    assert client.get(url, headers=admin).json()["allowed"] == ["decision", "deviation", "note"]
+    again = client.put(url, json={"allowed": ["decision", "question"], "changed_at": first.json()["changed_at"]},
+                       headers=admin)
+    assert again.status_code == 200 and again.json()["allowed"] == ["decision", "question"]
+
+
 def test_a_member_device_cannot_change_the_kinds_of_the_team_crystal(two):
     a = two["a"]
     with pytest.raises(sync.SyncError) as e:

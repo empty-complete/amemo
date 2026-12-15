@@ -2601,7 +2601,8 @@
       "cancel": "Cancel",
       "close": "Close",
       "failed": "The list is not saved. {{why}}",
-      "last_one": "Keep at least one kind."
+      "last_one": "Keep at least one kind.",
+      "changed": "Another administrator changed the list. Check the new list and try again."
     }
   }
 }

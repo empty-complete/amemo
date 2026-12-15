@@ -681,10 +681,12 @@ paths:
               properties:
                 allowed: { type: array, items: { type: string }, minItems: 1, maxItems: 200 }
                 personal: { type: array, items: { type: string }, maxItems: 200 }
+                changed_at: { type: [string, "null"], format: date-time, description: "The changed_at of the list this change starts from (GET answer; null — the default list). Another version now — 409 kinds_changed, so two administrators do not overwrite each other. Without it the list is written as is" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalKinds" } } } }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/news:

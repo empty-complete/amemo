@@ -750,7 +750,7 @@ async def put_crystal_kinds(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_kinds_set(
         conn, request.path_params["id"], allowed=body.get("allowed"), personal=body.get("personal"),
-        agent=request.state.agent)))
+        agent=request.state.agent, changed_at=body.get("changed_at"), versioned="changed_at" in body)))
 
 
 def get_crystal_news(request: Request) -> JSONResponse:

@@ -83,3 +83,13 @@ test("«Записать отклонение» — только когда в �
   expect(mayDeviate({ ...base, kind: "deviation" })).toBe(false);
   expect(mayDeviate({ ...base, live: false })).toBe(false);
 });
+
+test("выключение одного вида: список службы с её версией, вид, неизвестный устройству, остаётся", async () => {
+  const user = userEvent.setup();
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "inspection", "note"], team: true });
+  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
+  const list = await screen.findByRole("list", { name: "Виды записей" });
+  await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
+  await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
+  expect(teamWorkMock.state.puts[0]).toMatchObject({ allowed: ["decision", "inspection"], changed_at: null });
+});

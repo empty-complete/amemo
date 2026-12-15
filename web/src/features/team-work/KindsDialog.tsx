@@ -9,7 +9,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import { setKinds, tw } from "../../api/queries/teamWork";
+import { setKinds, toggledKinds, tw } from "../../api/queries/teamWork";
 import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -56,7 +56,8 @@ export function KindsDialog({
   const counts = (kinds.data?.counts ?? {}) as Record<string, number>;
 
   const save = async (code: string, on: boolean) => {
-    const next = on ? [...allowed, code] : [...allowed].filter((x) => x !== code);
+    if (!kinds.data) return;
+    const next = toggledKinds(kinds.data, codes, code, on);
     if (!next.length) {
       setFailure(t("teamwork.kinds.last_one"));
       return;
@@ -64,13 +65,14 @@ export function KindsDialog({
     setBusy(true);
     setFailure("");
     try {
-      const saved = await setKinds(
-        crystal.id,
-        codes.filter((c) => next.includes(c)),
-      );
+      const saved = await setKinds(crystal.id, next, kinds.data.changed_at);
       qc.setQueryData(tw.kinds(crystal.id).queryKey, saved);
     } catch (e) {
-      setFailure(t("teamwork.kinds.failed", { why: errorText(e, t("region.offline")) }));
+      // другой администратор изменил список: перечитать и сказать, а не перезаписать
+      if ((e as { code?: string } | null)?.code === "kinds_changed") {
+        setFailure(t("teamwork.kinds.changed"));
+        void kinds.refetch();
+      } else setFailure(t("teamwork.kinds.failed", { why: errorText(e, t("region.offline")) }));
     } finally {
       setBusy(false);
     }

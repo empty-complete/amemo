@@ -6308,6 +6308,11 @@ export interface operations {
                 "application/json": {
                     allowed: string[];
                     personal?: string[];
+                    /**
+                     * Format: date-time
+                     * @description The changed_at of the list this change starts from (GET answer; null — the default list). Another version now — 409 kinds_changed, so two administrators do not overwrite each other. Without it the list is written as is
+                     */
+                    changed_at?: string | null;
                 };
             };
         };
@@ -6323,6 +6328,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

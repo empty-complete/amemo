@@ -40,6 +40,15 @@ class KindsError(ValueError):
     code = "bad_request"
 
 
+class KindsChanged(ValueError):
+    """Список изменили после того, как его прочитал тот, кто меняет (другой администратор): 409 kinds_changed."""
+
+    code = "kinds_changed"
+
+
+UNSET = object()      # store без версии: прежние вызовы (CLI, MCP) пишут список, не сверяя его
+
+
 @dataclass(frozen=True)
 class Rules:
     allowed: tuple[str, ...] | None          # None — по виду не ограничено
@@ -118,8 +127,18 @@ def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[s
     return codes
 
 
-def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, *, agent: str | None) -> dict:
-    """Задать список кристалла (права — у вызывающего). personal всегда содержит DEFAULT_PERSONAL."""
+def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, *, agent: str | None,
+          changed_at=UNSET) -> dict:
+    """Задать список кристалла (права — у вызывающего). personal всегда содержит DEFAULT_PERSONAL. changed_at —
+    версия, которую видел меняющий (changed_at ответа GET; null — список по умолчанию): другая — KindsChanged, и
+    два администратора не перезаписывают друг друга."""
+    if changed_at is not UNSET:
+        row = conn.execute("SELECT changed_at FROM crystal_kinds WHERE crystal = %s FOR UPDATE",
+                           (crystal,)).fetchone()
+        current = row[0].isoformat() if row and row[0] else None
+        if (changed_at or None) != current:
+            raise KindsChanged("the kinds of this crystal changed after you read them; read them again "
+                               "(GET /crystals/{id}/kinds) and repeat the change")
     allowed = _codes(conn, allowed, "allowed", empty=False)
     personal = list(dict.fromkeys([*DEFAULT_PERSONAL, *_codes(conn, personal or [], "personal", empty=True)]))
     conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at, changed_by) "
@@ -150,10 +169,17 @@ def from_state(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> None:
     if not all(isinstance(v, str) and 0 < len(v) <= 64 for v in [*allowed, *personal]):
         return
     allowed, personal = allowed[:KINDS_MAX], list(dict.fromkeys([*DEFAULT_PERSONAL, *personal[:KINDS_MAX]]))
-    conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at) VALUES (%s, %s, %s, now()) "
+    # версия списка — та же, что на сервере: правка с устройства сверяется с ней (store, changed_at)
+    try:
+        at = datetime.fromisoformat(str(kinds.get("changed_at"))) if kinds.get("changed_at") else None
+    except ValueError:
+        at = None
+    conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at) "
+                 "VALUES (%s, %s, %s, coalesce(%s, now())) "
                  "ON CONFLICT (crystal) DO UPDATE SET allowed = EXCLUDED.allowed, personal = EXCLUDED.personal, "
                  "changed_at = EXCLUDED.changed_at WHERE crystal_kinds.allowed IS DISTINCT FROM EXCLUDED.allowed "
-                 "OR crystal_kinds.personal IS DISTINCT FROM EXCLUDED.personal", (crystal, allowed, personal))
+                 "OR crystal_kinds.personal IS DISTINCT FROM EXCLUDED.personal "
+                 "OR crystal_kinds.changed_at IS DISTINCT FROM EXCLUDED.changed_at", (crystal, allowed, personal, at))
 
 
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,

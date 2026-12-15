@@ -1740,7 +1740,8 @@ def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
     return team_kinds.view(conn, crystal)
 
 
-def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str) -> dict:
+def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str,
+                      changed_at=None, versioned: bool = False) -> dict:
     """Задать разрешённые и личные виды кристалла (только человек; на сервере команды — администратор, его таблица
     прав). У подключённой копии список меняет сервер: запрос уходит туда от владельца токена, копия берёт ответ сразу
     (обмен принесёт то же). personal всегда содержит личные виды по умолчанию."""
@@ -1754,14 +1755,18 @@ def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
     if remote is not None:
-        body = {"allowed": allowed, **({"personal": personal} if personal is not None else {})}
+        body = {"allowed": allowed, **({"personal": personal} if personal is not None else {}),
+                **({"changed_at": changed_at} if versioned else {})}
         result = sync.forward(conn, remote, "PUT", f"/api/v1/crystals/{crystal}/kinds", body, agent=agent)
         team_kinds.from_state(conn, crystal, result)
         return team_kinds.view(conn, crystal)
     try:
-        return team_kinds.store(conn, crystal, allowed, personal, agent=agent)
+        return team_kinds.store(conn, crystal, allowed, personal, agent=agent,
+                                **({"changed_at": changed_at} if versioned else {}))
     except team_kinds.KindsError as e:
         raise BadRequest(str(e)) from None
+    except team_kinds.KindsChanged as e:
+        raise Conflict(str(e), code=e.code) from None
 
 
 def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:

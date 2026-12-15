@@ -17,7 +17,7 @@ const state = {
   reads: [] as { crystal: string; up_to?: string }[],
   kinds: new Map<string, { allowed: string[] | null; team?: boolean }>(),
   counts: {} as Record<string, number>,
-  puts: [] as { crystal: string; allowed: string[] }[],
+  puts: [] as { crystal: string; allowed: string[]; changed_at?: string | null }[],
 };
 
 export const teamWorkMock = {
@@ -79,9 +79,9 @@ export const handlersTeamWork = [
   }),
   http.get("/api/v1/crystals/:id/kinds", ({ params }) => HttpResponse.json(view(String(params.id)))),
   http.put("/api/v1/crystals/:id/kinds", async ({ params, request }) => {
-    const body = (await request.json()) as { allowed: string[] };
+    const body = (await request.json()) as { allowed: string[]; changed_at?: string | null };
     const id = String(params.id);
-    state.puts.push({ crystal: id, allowed: body.allowed });
+    state.puts.push({ crystal: id, allowed: body.allowed, changed_at: body.changed_at });
     state.kinds.set(id, { allowed: body.allowed, team: state.kinds.get(id)?.team });
     return HttpResponse.json(view(id));
   }),

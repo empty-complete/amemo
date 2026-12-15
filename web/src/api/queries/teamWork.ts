@@ -46,9 +46,20 @@ export async function markRead(crystal: string, cursor: string) {
   );
 }
 
-/** Задать разрешённые виды кристалла. */
-export async function setKinds(crystal: string, allowed: string[]) {
+/** Задать разрешённые виды кристалла от версии changedAt (changed_at прочитанного списка): список изменили после
+ * чтения — 409 kinds_changed. */
+export async function setKinds(crystal: string, allowed: string[], changedAt: string | null) {
   return data(
-    await api.PUT("/crystals/{id}/kinds", { params: { path: { id: crystal } }, body: { allowed } }),
+    await api.PUT("/crystals/{id}/kinds", {
+      params: { path: { id: crystal } },
+      body: { allowed, changed_at: changedAt },
+    }),
   );
+}
+
+/** Новый список: из списка службы (не из словаря этого устройства — там могут быть не все виды сервера) меняется
+ * только code. Без списка кристалл принимает всё: тогда основа — все известные здесь виды. */
+export function toggledKinds(kinds: CrystalKinds, known: string[], code: string, on: boolean): string[] {
+  const base = kinds.restricted ? (kinds.allowed ?? []) : known;
+  return on ? [...new Set([...base, code])] : base.filter((c) => c !== code);
 }
