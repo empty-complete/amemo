@@ -364,7 +364,13 @@ then a reading of each function that holds one. Classes:
 | `api._current_about` 512, `api._ancestors` 682, `profile._atoms_about` 55, `profile._parents` 209 | about targets, parents | O |
 | `search._enrich` 644, `search._current_embedding` 508, `authorship.origins` 174, `origin_persons` 186 | labels, snippets, seed vector, authorship of records already found by V channels | R |
 | `search.object_scope` 294, `_scope_conditions` 309 | the `about` filter of a search | O — the results still come from V channels |
-| `news._touched` 61, `_topic` 69, `_queries` 78–89, `events` 144 | news of a granted crystal (one granted crystal is injected; others are dropped by clean) | O — private records of a granted crystal are dropped by clean |
+| `mcp.amemo_news` targets | which crystals news reads | **V** — for a cloud caller the targets are the grant's crystals, never `crystal_list` (NEW-9) |
+| `news._queries` 78–92, `events` 144 | events and the unread count of a granted crystal | **V** — every query carries `visibility.sql` for the event's record (and for the deciding record of `question_closed`), so private events neither show nor count (NEW-9) |
+| `api.crystal_news` → `sync.forward` | the news of a connected team crystal, asked from its server | R — only for a granted crystal (NEW-9); a crystal outside the grant is never asked |
+| `api._catch_up` → `sync.pull`, `apply_batch` | after a forwarded edit of a team record, the pending batches of that team crystal are pulled and applied | W — the team's own data written by the exchange; nothing reaches the answer except through clean |
+| `check/level1` retired path → `records.merged_into` (`level1.py:274-283`) | merge target of a visible edited record | O (error) — the issue text that names a hidden target is removed by the strict error filter |
+| `cloud_scope.vocab` — `SELECT DISTINCT kind FROM atom WHERE crystal = ANY(...)` | kinds the granted crystals use | R — counts kinds of every record in the granted crystals, private ones too: a kind used only by a private record stays listed (cosmetic) |
+| `cloud_scope.keep_hidden` — `SELECT payload FROM atom_current WHERE atom_id = %s` | current payload of a visible edited record | R — restores the hidden entries of its reference lists, or refuses the edit (NEW-8); the restored ids are allowed for the rest of that call only (`visibility.keep`) |
 | `check/level1.stored_links` 603, `check/level3.about_target` 106, `stored` 151 | links and about of an edited record; about targets | O (errors are strictly cleaned); about refs go through `resolve` (V) |
 | `records._plan_link` 689, `_active_link` 745 | crystals and existing link of two ends | R — both ends came from `resolve_ref` → `resolve` (V) |
 | `records._check_closed` 478, 490 | team-crystal check of body refs | R — hidden and missing get the same refusal |
