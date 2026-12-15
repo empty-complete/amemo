@@ -77,7 +77,10 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               <p id="connwiz-text">{t("connections.wizard.connect")}</p>
               <ul className="connwiz__marks" aria-label={t("connections.found")}>
                 {found.map((p) => {
-                  const ready = !programs.some((x) => x.id === p.id) && !decide.some((x) => x.id === p.id);
+                  const ready =
+                    (p.state === "connected" || p.state === "never_called") &&
+                    !programs.some((x) => x.id === p.id) &&
+                    !decide.some((x) => x.id === p.id);
                   return (
                     <li key={p.id} className="connwiz__mark" data-ready={ready}>
                       <ProviderMark id={markOf(p.id)} size={20} />
@@ -89,6 +92,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                         </span>
                       ) : decide.some((x) => x.id === p.id) ? (
                         <span className="connwiz__note muted">{t("connections.wizard.decide")}</span>
+                      ) : p.state === "manual_entry" ? (
+                        <span className="connwiz__note muted">{t("connections.wizard.by_hand")}</span>
                       ) : (
                         p.state === "broken" && (
                           <span className="connwiz__note muted">{t("connections.wizard.will_fix")}</span>

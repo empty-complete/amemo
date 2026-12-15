@@ -1096,7 +1096,14 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     (url) => url.pathname.endsWith("/api/v1/connections/connect"),
     (route) => {
       const results = state.programs
-        .filter((r) => r.kind === "agent" && r.installed && r.state !== "connected" && !r.conflict)
+        // as the service does: only rows with something a press can do (connect, fix, plugin file)
+        .filter(
+          (r) =>
+            r.kind === "agent" &&
+            r.installed &&
+            !r.conflict &&
+            r.actions.some((a) => a === "connect" || a === "fix" || a === "plugin_zip"),
+        )
         .map((r) => ({
           program: r.id,
           ok: true,

@@ -231,3 +231,35 @@ test("сбой проверки доступа из облака не отмеч
   expect(marked).toBe(false);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("мастер не называет подключённой программу, которой нужна запись вручную", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  const row: ConnectionRow = {
+    id: "cursor",
+    name: "Cursor",
+    kind: "agent",
+    installed: true,
+    state: "not_connected",
+    way: null,
+    problems: [],
+    detail: null,
+    plugin_version: null,
+    plugin_api: null,
+    amemo_version: "1",
+    last_seen: null,
+    actions: ["connect"],
+    reason: null,
+    conflict: null,
+    paste: null,
+  };
+  resetConnections({
+    programs: [
+      row,
+      { ...row, id: "kimi", name: "Kimi Code", state: "manual_entry", actions: [], paste: "{}" },
+    ],
+  });
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  const kimi = (await screen.findByText("Kimi Code")).closest("li") as HTMLElement;
+  expect(within(kimi).getByText("добавьте запись сами")).toBeInTheDocument();
+  expect(within(kimi).queryByText("уже подключена")).toBeNull();
+});

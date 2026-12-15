@@ -2588,7 +2588,8 @@
       "done_none": "Nothing was changed. You can connect programs later in Settings → Connections.",
       "already": "already connected",
       "will_fix": "settings will be fixed",
-      "decide": "needs your decision"
+      "decide": "needs your decision",
+      "by_hand": "add the entry yourself"
     },
     "replace": {
       "title": "Replace the amemo entry in {{name}}?",
