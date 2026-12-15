@@ -148,6 +148,22 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                 # the plugin channel step checks that the tag descends from plugin-stable
+      - name: Plugin channel — move plugin-stable to this release (fast-forward only), before any upload
+        # Claude Code installs the amemo plugin from the marketplace at the ref plugin-stable and updates it from
+        # there (amemo/agents/connections.py, MARKETPLACE_REF). Only this job moves it, and only forward, so a push
+        # to main never reaches the installed plugins before a release. Every release is still an alpha, so the ref
+        # moves on every release tag for now. A tag that does not descend from plugin-stable stops the release here,
+        # before its files are uploaded.
+        run: |
+          if git fetch -q origin plugin-stable 2>/dev/null; then
+            git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA" || {
+              echo "::error::$GITHUB_REF_NAME does not descend from plugin-stable: the plugin channel cannot move forward"
+              exit 1
+            }
+          fi
+          git push origin "$GITHUB_SHA:refs/heads/plugin-stable"
       - uses: actions/download-artifact@v4
         with:
           name: dist

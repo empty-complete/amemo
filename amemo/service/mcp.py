@@ -33,6 +33,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -55,9 +56,9 @@ from starlette.types import Receive, Scope, Send
 from .. import __version__, api, crystals, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
-from ..agents import hook_tool
+from ..agents import hook_tool, seen
 from ..ids import uuid7
-from . import mcp_explorer, problems
+from . import mcp_explorer, mcp_skills, problems
 
 log = logging.getLogger("amemo.service")
 
@@ -80,6 +81,8 @@ INSTRUCTIONS = (
     "(пакет проходит автопроверку). / amemo is a crystal: a knowledge base of sourced atoms — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
+INSTRUCTIONS += (" How-to skills: skill://amemo-answer/SKILL.md (answer with sources), skill://amemo-remember/SKILL.md "
+                 "(save findings).")
 INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
                  "that helped in the summary.")
 HINTS = {
@@ -155,6 +158,30 @@ class Runtime:
         """Текст «amemo обновлён — перезапустите агента», если код на диске уже новый, иначе None. Служба (/mcp)
         перезапускается сама, поэтому по умолчанию — None."""
         return None
+
+    # --- журнал «Подключений» (amemo/agents/seen.py) ---
+
+    def call_agent(self, ctx: Context) -> str | None:
+        """Агент вызова для журнала; None — не отмечать (прогон обслуживания, сервер команды)."""
+        return None
+
+    def probe(self, ctx: Context) -> bool:
+        """Вызов — проверка «Подключений» (connections.check), а не обращение программы."""
+        return False
+
+    def plugin_api(self, ctx: Context) -> int | None:
+        return None
+
+    def note_call(self, ctx: Context) -> None:
+        """Отметить обращение программы: агент и имя клиента MCP (clientInfo.name — так Claude Code и приложение Claude
+        с одним плагином различаются). Проверка «Подключений» не отмечается. Ошибка журнала молчит."""
+        try:
+            agent = self.call_agent(ctx)
+            if agent is None or self.probe(ctx):
+                return
+            seen.record(self.settings.state, agent, self.plugin_api(ctx), client=_client_name(ctx))
+        except Exception:  # noqa: BLE001 — журнал — справка, а не условие работы
+            log.debug("connections log: the call was not noted", exc_info=True)
 
     def finish(self) -> None:
         """Завершить процесс после текущего ответа (amemo mcp после обновления)."""
@@ -300,7 +327,8 @@ def build(runtime: Runtime) -> MCPServer:
     """Сервер MCP с инструментами amemo_* над runtime."""
     with _quiet_root_logger():
         server = _Server("amemo", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING",
-                         warn_on_duplicate_tools=True)
+                         warn_on_duplicate_tools=True, extensions=[mcp_skills.Skills()])
+    mcp_skills.add_prompts(server)          # команды плагина — подсказки сервера (тонкий плагин)
 
     async def call(ctx: Context, work: Callable, *, write: bool = False, where: str | None = None,
                    lang: str | None = None) -> CallToolResult:
@@ -310,6 +338,7 @@ def build(runtime: Runtime) -> MCPServer:
         ответа."""
         notice = runtime.updated()
         result = await answer(ctx, work, write=write, where=where, lang=lang)
+        runtime.note_call(ctx)
         if notice is not None:
             result.content.append(TextContent(type="text", text=f"{UPDATED}: {notice}"))
             runtime.finish()
@@ -925,6 +954,13 @@ def _principal(state: dict, agent: str) -> str:
     return _digest(f"token:{state['token']}" if state.get("token") else "local", agent)
 
 
+def _client_name(ctx) -> str | None:
+    """clientInfo.name клиента MCP (initialize или _meta запроса); нет — None."""
+    params = getattr(getattr(ctx, "session", None), "client_params", None)
+    name = getattr(getattr(params, "client_info", None), "name", None)
+    return name if isinstance(name, str) and name else None
+
+
 class ServiceRuntime(Runtime):
     """Инструменты /mcp: пул, хранилище и provider службы; кто вызывает — из scope запроса (session.Guard и
     HttpMcp), задача — на сессию SDK, у клиента без сессии — на вход и агента до IDLE_CUT тишины."""
@@ -988,6 +1024,37 @@ class ServiceRuntime(Runtime):
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
         return Caller(agent, can_write, self.open_label(principal, touch=touch), issued_to=self.issued_to(principal),
                       run_principal=run, owner=owner)
+
+
+def _scope_state(ctx) -> tuple[dict, Any]:
+    request = ctx.request_context.request
+    return (getattr(request, "scope", {}).get("state") or {}), request
+
+
+class _ServiceLog:
+    """Журнал «Подключений» для /mcp: агент из scope, X-Amemo-Probe — проверка, X-Amemo-Plugin — обвязка плагина."""
+
+    @staticmethod
+    def call_agent(ctx) -> str | None:
+        state, _ = _scope_state(ctx)
+        if state.get("team") is not None or state.get("run_principal") is not None:
+            return None
+        return state.get("mcp_agent")
+
+    @staticmethod
+    def probe(ctx) -> bool:
+        _, request = _scope_state(ctx)
+        return request.headers.get(seen.PROBE_HEADER) is not None
+
+    @staticmethod
+    def plugin_api(ctx) -> int | None:
+        _, request = _scope_state(ctx)
+        return seen.plugin_api(request.headers.get(seen.PLUGIN_HEADER))
+
+
+ServiceRuntime.call_agent = staticmethod(_ServiceLog.call_agent)
+ServiceRuntime.probe = staticmethod(_ServiceLog.probe)
+ServiceRuntime.plugin_api = staticmethod(_ServiceLog.plugin_api)
 
 
 # Host, Origin и Sec-Fetch-Site проверил session.Guard (без учёта регистра, со своими сообщениями problem+json);
@@ -1097,6 +1164,7 @@ class StdioRuntime(Runtime):
         self.new_version: str | None = None
         self.next_version_check = time.monotonic() + VERSION_EVERY
         self.done: anyio.Event | None = None      # serve_stdio: событие «пора завершаться»
+        self.probing = os.environ.get(seen.PROBE_ENV) == "1"   # запущен проверкой «Подключений»: не обращение
         self.exiting = False
 
     def connection(self):
@@ -1134,6 +1202,12 @@ class StdioRuntime(Runtime):
                     self._provider = None
                 self._chosen = True
         return self._provider
+
+    def call_agent(self, ctx: Context) -> str | None:
+        return None if self.run_credential else self.agent
+
+    def probe(self, ctx: Context) -> bool:
+        return self.probing
 
     def caller(self, ctx: Context) -> Caller:
         if not self.run_credential:

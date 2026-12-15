@@ -2503,5 +2503,105 @@
     },
     "unfinished": "The connection is not finished: the crystal is not set up here. Nothing was sent.",
     "finish": "Finish"
+  },
+  "connections": {
+    "title": "Connections",
+    "connect_all": "Connect all",
+    "wizard_open": "Open the wizard",
+    "found": "Programs on this computer",
+    "none_found": "amemo found no programs that it can connect.",
+    "missing": "Not found ({{count}})",
+    "cloud": "Cloud chats",
+    "last_seen": "Last call",
+    "versions": "plugin {{plugin}} · amemo {{amemo}}",
+    "upload_self": "amemo cannot put the plugin into your Claude account. Upload the file yourself: Customize → Plugins → Upload.",
+    "done": "Connected.",
+    "already": "Already connected.",
+    "failed": "Did not connect: {{detail}}",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "copy_failed": "Cannot copy. Select the text and copy it.",
+    "state": {
+      "connected": "Connected.",
+      "not_connected": "Not connected.",
+      "old_version": "The plugin is old. Update it.",
+      "never_called": "Set up. No calls yet.",
+      "broken": "The program settings are damaged.",
+      "not_installed": "Not found on this computer.",
+      "unavailable": "Cannot connect.",
+      "manual_entry": "The settings file has comments: amemo does not edit it."
+    },
+    "reason": {
+      "needs_cloud": "Needs access from the cloud.",
+      "no_mcp": "Cannot connect yet."
+    },
+    "problem": {
+      "several_plugins": "Your Claude account has more than one amemo plugin. Remove the old ones: Customize → Plugins.",
+      "plugin_and_direct": "The plugin and the direct installation are both set. «Fix» removes the direct one.",
+      "two_servers": "The settings have two amemo entries. «Fix» keeps one.",
+      "other_marketplace": "The amemo marketplace in Claude Code's settings points at another source. amemo keeps it.",
+      "desktop_and_app": "Claude Desktop and the Claude app are one program, and amemo is connected to it twice. Remove one way."
+    },
+    "way": {
+      "plugin": "Plugin",
+      "direct": "Direct installation",
+      "command": "Command",
+      "address": "Address",
+      "upload": "Plugin in your account"
+    },
+    "action": {
+      "connect": "Connect",
+      "fix": "Fix",
+      "update_plugin": "Update the plugin",
+      "plugin_zip": "Make the plugin file",
+      "check": "Check",
+      "switch_plugin": "Switch to the plugin"
+    },
+    "check": {
+      "ok": "Works.",
+      "service_down": "The amemo service is not running.",
+      "not_configured": "The program is not set up.",
+      "old_version": "The plugin is old.",
+      "failed": "Error: {{detail}}"
+    },
+    "left": {
+      "upload_plugin": "One step is left: upload the plugin in the Claude app. Customize → Plugins → Upload.",
+      "restart": "Restart the program.",
+      "decide": "{{name}}: the settings have two amemo entries. Choose in Settings → Connections.",
+      "one_app": "Claude Desktop and the Claude app are one program: amemo connects it once, through the plugin."
+    },
+    "wizard": {
+      "title": "Connect amemo",
+      "connect": "amemo found these programs. Connect them to amemo?",
+      "cloud": "Open amemo to cloud chats? The address comes from the Tailscale service. You need its free account.",
+      "cloud_needs_sign_in": "Sign in to Tailscale in the browser. Then come back here.",
+      "cloud_needs_approval": "Approve the address in the browser. Then come back here.",
+      "cloud_on": "Cloud chats can reach amemo. Paste this address into Claude or ChatGPT.",
+      "cloud_not_yet": "Access from the cloud is not available yet.",
+      "open_needs_sign_in": "Sign in",
+      "open_needs_approval": "Approve",
+      "accept": "Accept",
+      "skip": "Skip",
+      "next": "Next",
+      "close": "Close",
+      "done": "Done. These programs use amemo now.",
+      "done_none": "Nothing was changed. You can connect programs later in Settings → Connections.",
+      "already": "already connected",
+      "will_fix": "settings will be fixed",
+      "decide": "needs your decision",
+      "by_hand": "add the entry yourself",
+      "will_connect": "will be connected"
+    },
+    "replace": {
+      "title": "Replace the amemo entry in {{name}}?",
+      "text": "The program's settings already hold your own amemo entry. amemo replaces it with its own and keeps a dated copy of the file.",
+      "theirs": "In the settings now:",
+      "ours": "amemo writes:",
+      "cancel": "Cancel",
+      "do": "Replace"
+    },
+    "paste_hint": "Add this entry to mcpServers yourself:",
+    "no_autostart": "amemo does not start with Windows. Until amemo runs, the programs cannot reach it.",
+    "switch_note": "The plugin updates itself. It has no hint before the conversation is compacted, and installing it needs access to GitHub."
   }
 }

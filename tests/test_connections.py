@@ -1,0 +1,504 @@
+"""Экран «Подключения» и «Подключить всё» (amemo/agents/connections.py, amemo/service/http_connections.py) и журнал
+обращений (amemo/agents/seen.py). Спецификация 2026-12-15: части 1 и 2, мастер.
+
+Всё — на временном HOME; программы — заглушки в PATH; настоящие Claude, Codex и прочие не запускаются.
+"""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from amemo import cli
+from amemo.agents import connections, cowork, install, seen
+
+V1 = "/api/v1"
+PERSON = {"Sec-Fetch-Site": "same-origin"}
+
+CLAUDE = """#!{python}
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\\n")
+if args[:3] == ["plugin", "list", "--json"]:
+    print(os.environ.get("STUB_PLUGINS", "[]"))
+sys.exit(int(os.environ.get("STUB_EXIT", "0")) if args[:1] == ["plugin"] and args[1:2] != ["list"] else 0)
+"""
+
+SERVER = """import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    if msg["method"] == "initialize":
+        result = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "amemo", "version": "x"}}
+    else:
+        result = {"content": [{"type": "text", "text": "{}"}], "isError": sys.argv[1] == "fail"}
+    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+"""
+
+
+@pytest.fixture(autouse=True)
+def release_ref(monkeypatch):
+    """No network in tests: the plugin's release branch exists unless a test says otherwise."""
+    state = {"exists": True}
+    monkeypatch.setattr(connections, "release_ref", lambda: state["exists"])
+    return state
+
+
+@pytest.fixture
+def home(tmp_path):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def env(home, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "amemo"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    seen.forget()
+    return {"HOME": str(home), "USERPROFILE": str(home), "PATH": str(bin_dir), "STUB_LOG": str(tmp_path / "stub.log")}
+
+
+@pytest.fixture
+def claude(env):
+    connections.forget_plugins()
+    path = Path(env["PATH"]) / "claude"
+    path.write_text(CLAUDE.format(python=sys.executable), encoding="utf-8")
+    path.chmod(0o755)
+    log = Path(env["STUB_LOG"])
+    return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def by_id(rows) -> dict:
+    return {r.id: r for r in rows}
+
+
+def plugin_dir(root: Path, api: int | None, version: str = "0.1.0a18") -> Path:
+    (root / ".claude-plugin").mkdir(parents=True)
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "amemo", "version": version}))
+    headers = {"X-Amemo-Agent": "model:cowork", **({"X-Amemo-Plugin": str(api)} if api else {})}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"amemo": {"type": "http", "url": "http://x/mcp",
+                                                                         "headers": headers}}}))
+    return root
+
+
+# --- строки ---
+
+def test_empty_machine_lists_every_program_folded_and_cloud_chats_with_reasons(env):
+    rows = by_id(connections.rows(env))
+    assert set(rows) == {p.id for p in connections.PROGRAMS}
+    for program in connections.AUTO:
+        assert rows[program].installed is False and rows[program].state == "not_installed"
+    assert rows["chatgpt"].state == "unavailable" and rows["chatgpt"].reason == "needs_cloud"
+    assert rows["gigachat"].reason == "no_mcp" and rows["kimi-chat"].reason == "no_mcp"
+    assert all(r.state in connections.STATES for r in rows.values())
+
+
+def test_found_program_goes_from_not_connected_to_never_called_to_connected(env, home, tmp_path):
+    (home / ".codex").mkdir()
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert (row.installed, row.state, row.actions) == (True, "not_connected", ["connect"])
+    result = connections.connect("codex", env)
+    assert result.ok and result.changed
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.state == "never_called" and row.way == "command" and row.actions == ["check"]
+    state = tmp_path / "state"
+    assert seen.record(state, "model:codex")
+    row, = [r for r in connections.rows(env, state) if r.id == "codex"]
+    assert row.state == "connected" and row.last_seen
+
+
+def test_codex_duplicate_is_never_replaced_by_one_button_only_by_an_explicit_replace(env, home):
+    (home / ".codex").mkdir()
+    install.install("codex", env)
+    config = home / ".codex" / "config.toml"
+    config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
+    before = config.read_text()
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert "two_servers" in row.problems and row.state == "broken" and "fix" in row.actions
+    assert 'command = "old"' in row.conflict["theirs"] and "startup_timeout_sec" in row.conflict["ours"]
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert results["codex"].left == "decide" and not results["codex"].ok
+    assert not connections.connect("codex", env).ok                 # no replace: refused
+    assert config.read_text() == before
+    assert connections.connect("codex", env, replace=True).ok        # the row's «Fix» after the confirmation
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.problems == [] and row.conflict is None and row.state == "never_called"
+    copies = list((home / ".codex").glob("config.toml.amemo-2*"))
+    assert len(copies) == 1 and copies[0].read_text() == before      # a dated copy of what was replaced
+
+
+def test_codex_single_hand_written_table_is_the_persons_connection(env, home):
+    (home / ".codex").mkdir()
+    config = home / ".codex" / "config.toml"
+    mine = '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:team"]\nenv = { AMEMO_DSN = "x" }\n'
+    config.write_text(mine, encoding="utf-8")
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.way == "manual" and row.problems == [] and row.conflict is None
+    assert "connect" not in row.actions and "fix" not in row.actions
+    assert all(r.program != "codex" for r in connections.connect_all(env))
+    assert config.read_text() == mine
+
+
+def test_http_replace_is_only_for_one_program(app):
+    bad = app.post(f"{V1}/connections/connect", json={"program": "all", "replace": True}, headers=PERSON)
+    assert bad.status_code == 400
+    bad = app.post(f"{V1}/connections/connect", json={"program": "codex", "replace": "yes"}, headers=PERSON)
+    assert bad.status_code == 400
+
+
+def test_account_plugins_several_and_old_are_named(env, home):
+    synced = home / ".claude" / "plugins" / "synced" / "01abc"
+    plugin_dir(synced / "amemo", None, "0.1.0a11")
+    plugin_dir(synced / "amemo~g2", None)
+    plugin_dir(synced / "amemo~g3", cowork.PLUGIN_API)
+    (synced / "other").mkdir()
+    assert len(connections.account_plugins(env)) == 3
+    row = connections.row(connections.BY_ID["claude-app"], env)
+    assert row.installed and row.state == "old_version" and "several_plugins" in row.problems
+    assert "plugin_zip" in row.actions and row.way == "upload" and row.plugin_api == cowork.PLUGIN_API
+    assert connections.check("claude-app", env).reason == "old_version"
+
+
+def test_claude_code_plugin_and_direct_install_at_once(env, home, claude):
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])}
+    install.install("claude-code", env)                     # a direct installation as well
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert row.way == "plugin" and "plugin_and_direct" in row.problems and "fix" in row.actions
+    assert row.state == "never_called"
+
+
+def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the_direct_install(env, home, claude):
+    install.install("claude-code", env)
+    settings = home / ".claude" / "settings.json"
+    data = json.loads(settings.read_text())
+    data["model"] = "opus"
+    settings.write_text(json.dumps(data))
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    listed = json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])
+    stub = Path(env["PATH"]) / "claude"                     # the list shows the plugin once it is installed
+    stub.write_text(stub.read_text().replace(
+        'print(os.environ.get("STUB_PLUGINS", "[]"))',
+        'print(os.environ.get("STUB_PLUGINS", "[]") if not any("install" in json.loads(l) for l in '
+        f'open(os.environ["STUB_LOG"]).read().splitlines()) else {listed!r})'))
+    result = connections.connect("claude-code", env)
+    assert result.ok, result.error
+    calls = claude()
+    assert ["plugin", "marketplace", "add", "empty-complete/amemo#plugin-stable", "--scope", "user"] in calls
+    assert ["plugin", "install", "amemo@amemo", "--scope", "user"] in calls
+    after = json.loads(settings.read_text())
+    assert after["model"] == "opus"
+    assert after["extraKnownMarketplaces"]["amemo"] == {
+        "source": {"source": "github", "repo": "empty-complete/amemo", "ref": "plugin-stable"}, "autoUpdate": True}
+    assert "hooks" not in after or not any(install.is_our_hook(h) for groups in after["hooks"].values()
+                                           for g in groups for h in g.get("hooks", []))
+
+
+def test_a_failed_plugin_install_leaves_no_marketplace_and_falls_back_to_the_direct_install(env, home, claude):
+    result = connections.connect("claude-code", {**env, "STUB_EXIT": "1"})
+    assert result.ok and any("direct installation" in n for n in result.notes)
+    settings = json.loads((home / ".claude" / "settings.json").read_text())
+    assert "extraKnownMarketplaces" not in settings
+    assert install.inspect("claude-code", env) is not None
+
+
+def test_connect_all_connects_every_found_program_once_and_builds_the_account_zip(env, home):
+    for folder in (".codex", ".cursor", ".gemini"):
+        (home / folder).mkdir()
+    synced = home / ".claude" / "plugins" / "synced" / "x"
+    plugin_dir(synced / "amemo", None)
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert {"codex", "cursor", "gemini", "claude-code", "claude-app"} <= set(results)
+    assert all(r.ok for r in results.values()), results
+    assert results["claude-app"].left == "upload_plugin" and (home / cowork.FILENAME).exists()
+    again = {r.program for r in connections.connect_all(env)}
+    assert not again & {"codex", "cursor", "gemini"}
+
+
+def test_cloud_programs_cannot_be_connected(env):
+    assert not connections.connect("gigachat", env).ok
+    assert connections.check("chatgpt", env).reason == "not_configured"
+
+
+# --- проверка ---
+
+def test_check_runs_the_programs_own_command(env, home, tmp_path):
+    script = tmp_path / "server.py"
+    script.write_text(SERVER)
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    for mode, reason in (("ok", "ok"), ("fail", "failed")):
+        path.write_text(json.dumps({"mcpServers": {"amemo": {"command": sys.executable, "args": [str(script), mode]}}}))
+        # Cursor itself gets an address from amemo; a command entry is read the same way
+        assert connections.check("cursor", env).reason == reason
+    path.write_text(json.dumps({"mcpServers": {"amemo": {"command": str(tmp_path / "nowhere")}}}))
+    assert connections.check("cursor", env).reason == "not_configured"
+    path.write_text(json.dumps({"mcpServers": {}}))
+    assert connections.check("cursor", env).reason == "not_configured"
+
+
+def test_check_by_address_tells_that_the_service_is_down(env):
+    install.install("gemini", {**env, "AMEMO_URL": "http://127.0.0.1:9"})
+    result = connections.check("gemini", env)
+    assert result.reason == "service_down" and not result.ok
+
+
+# --- журнал обращений и мастер ---
+
+def test_seen_record_is_throttled_and_keeps_no_request_data(tmp_path):
+    seen.forget()
+    ticks = iter([0.0, 10.0, 100.0])
+    assert seen.record(tmp_path, "model:codex", clock=lambda: next(ticks))
+    assert not seen.record(tmp_path, "model:codex", clock=lambda: next(ticks))
+    assert seen.record(tmp_path, "model:codex", 2, clock=lambda: next(ticks))
+    assert not seen.record(tmp_path, "person:ann")
+    data = seen.read(tmp_path)
+    assert set(data) == {"model:codex"} and data["model:codex"]["plugin"] == 2 and data["model:codex"]["at"]
+    assert seen.plugin_api("2") == 2 and seen.plugin_api("x") is None and seen.plugin_api(None) is None
+    (tmp_path / seen.FILENAME).write_text("{broken")
+    assert seen.read(tmp_path) == {}
+
+
+def test_wizard_opens_once(tmp_path):
+    assert connections.wizard_due(tmp_path)
+    connections.wizard_done(tmp_path, {"connect": "accepted", "cloud": "skipped", "x": "maybe"})
+    assert not connections.wizard_due(tmp_path)
+    saved = json.loads((tmp_path / connections.WIZARD_FILE).read_text())
+    assert saved["steps"] == {"connect": "accepted", "cloud": "skipped"}
+    (tmp_path / connections.WIZARD_FILE).write_text(json.dumps({"wizard": 0}))
+    assert connections.wizard_due(tmp_path)                 # a newer wizard opens once more
+
+    connections.wizard_done(tmp_path, {})                   # nothing to offer: seen quietly for this amemo
+    assert not connections.wizard_due(tmp_path)
+    saved = json.loads((tmp_path / connections.WIZARD_FILE).read_text())
+    assert saved["quiet"] is True
+    saved["amemo"] = "0.0.1"                                 # after an amemo update it is offered once more
+    (tmp_path / connections.WIZARD_FILE).write_text(json.dumps(saved))
+    assert connections.wizard_due(tmp_path)
+
+
+# --- CLI ---
+
+def test_cli_lists_connects_and_checks(env, home, capsys):
+    (home / ".cursor").mkdir()
+    assert cli.main(["connect", "--json"], env=env) == 0
+    rows = {r["id"]: r for r in json.loads(capsys.readouterr().out)["programs"]}
+    assert rows["cursor"]["state"] == "not_connected"
+    assert cli.main(["connect", "cursor"], env=env) == 0
+    assert "cursor: connected" in capsys.readouterr().out
+    assert cli.main(["connect", "cursor", "--check", "--json"], env={**env, "AMEMO_URL": "http://127.0.0.1:9"}) != 0
+    assert cli.main(["connect", "nothing"], env=env) == 2
+
+
+# --- HTTP ---
+
+@pytest.fixture
+def app(serve, pg, docs, tmp_path, env, monkeypatch):
+    monkeypatch.setattr(connections, "environment", lambda: dict(env))
+    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get(f"{V1}/session", headers=PERSON)               # the person's cookie
+    return client
+
+
+def test_http_lists_and_connects_for_the_person_only(app, home):
+    from contract import check as contract_check
+
+    (home / ".cursor").mkdir()
+    listed = contract_check(app.get(f"{V1}/connections", headers=PERSON), "/connections", "get")
+    assert listed["wizard_due"] is True
+    assert {r["id"]: r for r in listed["programs"]}["cursor"]["state"] == "not_connected"
+    done = contract_check(app.post(f"{V1}/connections/connect", json={"program": "all"}, headers=PERSON),
+                          "/connections/connect", "post")
+    assert [r["program"] for r in done["results"] if r["program"] == "cursor"] == ["cursor"]
+    assert {r["id"]: r for r in done["programs"]}["cursor"]["state"] == "never_called"
+    checked = contract_check(app.post(f"{V1}/connections/check", json={"program": "cursor"}, headers=PERSON),
+                             "/connections/check", "post")
+    assert checked["reason"] in ("ok", "service_down", "failed")
+    wizard = app.post(f"{V1}/connections/wizard", json={"steps": {"connect": "accepted"}}, headers=PERSON)
+    assert wizard.json() == {"wizard_due": False}
+    assert app.get(f"{V1}/connections", headers=PERSON).json()["wizard_due"] is False
+    bad = app.post(f"{V1}/connections/connect", json={"program": "nothing"}, headers=PERSON)
+    assert bad.status_code == 400
+
+
+def test_http_refuses_a_model_and_an_agent_header(app):
+    with_agent = app.post(f"{V1}/connections/connect", json={"program": "all"},
+                          headers={**PERSON, "X-Amemo-Agent": "model:helper"})
+    assert with_agent.status_code == 403 and with_agent.json()["code"] == "person_required"
+    app.cookies.clear()
+    assert app.get(f"{V1}/connections").status_code == 403
+    refused = app.post(f"{V1}/connections/check", json={"program": "codex"})
+    assert refused.status_code == 403 and refused.json()["code"] == "person_required"
+
+
+def test_one_plugin_in_claude_code_and_in_the_claude_app_has_separate_last_calls(env, tmp_path):
+    seen.forget()
+    assert seen.record(tmp_path, "model:cowork", 2, client="claude-code")
+    log = seen.read(tmp_path)
+    code = connections._last_seen(connections.BY_ID["claude-code"], log)
+    app = connections._last_seen(connections.BY_ID["claude-app"], log)
+    assert code[0] and code[1] == 2 and app == (None, None)
+    assert seen.record(tmp_path, "model:cowork", 2, client="claude-ai")
+    assert connections._last_seen(connections.BY_ID["claude-app"], seen.read(tmp_path))[0]
+
+
+def test_check_tells_the_server_that_it_is_a_probe(env, home, tmp_path):
+    script = tmp_path / "server.py"
+    marker = tmp_path / "probe.txt"
+    script.write_text(SERVER.replace("import json, sys", f"import json, os, sys\nopen({str(marker)!r}, 'w')"
+                                     f".write(os.environ.get('AMEMO_PROBE', ''))"))
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"mcpServers": {"amemo": {"command": sys.executable, "args": [str(script), "ok"]}}}))
+    assert connections.check("cursor", env).reason == "ok"
+    assert marker.read_text() == "1"
+
+
+def test_marketplace_keeps_the_persons_auto_update_and_foreign_source():
+    off = {"extraKnownMarketplaces": {"amemo": {"source": {"source": "github", "repo": "empty-complete/amemo"},
+                                                "autoUpdate": False}}}
+    entry = connections.marketplace_settings(off)["extraKnownMarketplaces"]["amemo"]
+    assert entry["autoUpdate"] is False and entry["source"]["ref"] == "plugin-stable"
+    dev = {"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory", "path": "/src/amemo"}}}}
+    assert connections.marketplace_settings(dev) == dev
+    assert connections.other_marketplace(dev) == {"source": "directory", "path": "/src/amemo"}
+
+
+def test_a_foreign_amemo_marketplace_is_shown_on_the_claude_code_row(env, home):
+    (home / ".claude").mkdir()
+    (home / ".claude" / "settings.json").write_text(json.dumps(
+        {"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory", "path": "/src/amemo"}}}}))
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert "other_marketplace" in row.problems and "/src/amemo" in row.detail
+
+
+def test_autostart_is_unknown_outside_windows_and_listed(env, monkeypatch):
+    monkeypatch.setattr(connections.os, "name", "posix")
+    assert connections.autostart() is None
+    monkeypatch.setattr(connections, "autostart", lambda: False)
+    assert connections.summary(env)["autostart"] is False
+
+
+def test_a_kimi_command_alone_is_not_kimi_code(env, tmp_path):
+    fake = Path(env["PATH"]) / "kimi"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    assert not connections.row(connections.BY_ID["kimi"], env).installed
+
+
+def test_a_working_direct_claude_code_install_is_not_switched_by_connect_all(env, home):
+    install.install("claude-code", env)
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert row.way == "direct" and "switch_plugin" in row.actions and "connect" not in row.actions
+    assert all(r.program != "claude-code" for r in connections.connect_all(env))
+
+
+def test_claude_desktop_and_the_claude_app_are_not_both_connected_by_one_button(env, home, monkeypatch):
+    from amemo.agents import platforms
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    config = platforms.desktop_config(env, "darwin")
+    config.parent.mkdir(parents=True)
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "x" / "amemo", None)      # an old account plugin
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert results["claude-desktop"].left == "decide" and not config.exists()
+    assert results["claude-app"].ok
+    install.install("claude-desktop", env)                  # both set up by hand
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "y" / "amemo", cowork.PLUGIN_API)
+    by = {r.id: r for r in connections.rows(env)}
+    assert "desktop_and_app" in by["claude-desktop"].problems and "desktop_and_app" in by["claude-app"].problems
+
+
+def test_a_dry_run_says_would_and_writes_nothing(env, home, capsys):
+    (home / ".cursor").mkdir()
+    assert cli.main(["connect", "cursor", "--dry-run"], env=env) == 0
+    assert "cursor: would connect" in capsys.readouterr().out
+    assert not (home / ".cursor" / "mcp.json").exists()
+    assert not list(home.rglob("connections.lock"))            # a dry run leaves no lock file either
+    assert cli.main(["connect", "claude-app", "--dry-run"], env=env) == 0
+    assert "would connect" in capsys.readouterr().out and not (home / cowork.FILENAME).exists()
+
+
+def test_the_claude_code_plugin_list_is_read_once_a_minute(env, claude):
+    connections.forget_plugins()
+    connections.claude_plugins(env)
+    connections.claude_plugins(env)
+    assert [c for c in claude() if c[:2] == ["plugin", "list"]] == [["plugin", "list", "--json"]]
+    connections.forget_plugins()
+    connections.claude_plugins(env)
+    assert len([c for c in claude() if c[:2] == ["plugin", "list"]]) == 2
+
+
+def test_without_the_release_branch_there_is_no_switch_and_no_plugin_attempt(env, home, claude, release_ref):
+    release_ref["exists"] = False
+    install.install("claude-code", env)
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert "switch_plugin" not in row.actions
+    install.uninstall("claude-code", env)
+    result = connections.connect("claude-code", env)
+    assert result.ok and any("does not exist yet" in n for n in result.notes)
+    assert not [c for c in claude() if c[:2] in (["plugin", "marketplace"], ["plugin", "install"])]
+
+
+def test_an_entry_for_our_repo_without_a_ref_is_updated_before_the_plugin_is_added(env, home, claude):
+    (home / ".claude").mkdir()
+    settings = home / ".claude" / "settings.json"
+    settings.write_text(json.dumps({"extraKnownMarketplaces": {"amemo": {
+        "source": {"source": "github", "repo": "empty-complete/amemo"}, "autoUpdate": False}}}))
+    connections.connect("claude-code", {**env, "STUB_EXIT": "1"})
+    entry = json.loads(settings.read_text())["extraKnownMarketplaces"]["amemo"]
+    assert entry["source"]["ref"] == "plugin-stable" and entry["autoUpdate"] is False
+
+
+def test_the_release_branch_answer_is_kept_for_an_hour(monkeypatch):
+    monkeypatch.undo()                                     # drop the autouse stub: test the real check
+    calls = []
+
+    class Answer:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake(request, timeout):
+        calls.append((request.full_url, timeout))
+        return Answer()
+
+    monkeypatch.setattr(connections.urllib.request, "urlopen", fake)
+    monkeypatch.setattr(connections, "_REF", {})
+    assert connections.release_ref() is True and connections.release_ref() is True
+    assert len(calls) == 1 and calls[0][0].endswith("/git/ref/heads/plugin-stable") and calls[0][1] <= 5
+
+
+def test_a_replace_goes_only_while_the_file_holds_the_text_that_was_shown(env, home):
+    (home / ".codex").mkdir()
+    install.install("codex", env)
+    config = home / ".codex" / "config.toml"
+    config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
+    shown = connections.row(connections.BY_ID["codex"], env).conflict["hash"]
+    config.write_text(config.read_text().replace('"old"', '"edited meanwhile"'), encoding="utf-8")
+    before = config.read_text()
+    result = connections.connect("codex", env, replace=True, shown=shown)
+    assert not result.ok and "changed after you looked" in result.error and config.read_text() == before
+    fresh = connections.row(connections.BY_ID["codex"], env).conflict["hash"]
+    assert connections.connect("codex", env, replace=True, shown=fresh).ok
+
+
+def test_http_replace_needs_the_shown_hash(app):
+    bad = app.post(f"{V1}/connections/connect", json={"program": "codex", "replace": True}, headers=PERSON)
+    assert bad.status_code == 400 and "shown" in bad.json()["detail"]
+
+
+def test_kimi_code_is_found_in_kimi_code_home(env, tmp_path):
+    folder = tmp_path / "kimi-home"
+    folder.mkdir()
+    assert connections.row(connections.BY_ID["kimi"], {**env, "KIMI_CODE_HOME": str(folder)}).installed

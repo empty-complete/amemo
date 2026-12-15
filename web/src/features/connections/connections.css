@@ -1,0 +1,181 @@
+/* «Настройки → Подключения» и мастер подключения (спецификация 2026-12-15). Цвета — токены темы: обе темы. */
+.conn {
+  display: grid;
+  gap: var(--s-sm);
+}
+.conn__top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.conn__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* the group heading sits right on its first row: the grid gap and the row padding already part them */
+.conn__sub {
+  margin: var(--s-xs) 0 calc(-1 * var(--s-sm));
+}
+.conn__list > li + li {
+  border-top: 1px solid var(--separator);
+}
+.conn__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-sm);
+  padding: var(--s-sm) 0;
+}
+.conn__main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.conn__name {
+  color: var(--foreground);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.conn__state,
+.conn__problem,
+.conn__check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2xs);
+  margin: 0;
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.conn__state svg,
+.conn__problem svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.conn__state[data-tone="ok"] {
+  color: var(--success);
+}
+.conn__state[data-tone="wait"] {
+  color: var(--warning);
+}
+.conn__state[data-tone="bad"] {
+  color: var(--danger);
+}
+.conn__state[data-tone="quiet"] {
+  color: var(--muted);
+}
+.conn__problem {
+  color: var(--ink-2);
+}
+.conn__problem svg {
+  color: var(--warning);
+}
+.conn__check[data-ok="true"] {
+  color: var(--success);
+}
+.conn__check[data-ok="false"] {
+  color: var(--danger);
+}
+.conn__meta,
+.conn__detail {
+  margin: 0;
+  font-size: var(--t-meta);
+  overflow-wrap: anywhere;
+}
+.conn__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--t-meta);
+}
+.conn__act {
+  flex-shrink: 0;
+}
+.conn__foldbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  padding: var(--s-2xs) 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-meta);
+  cursor: pointer;
+}
+.conn__foldbtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (max-width: 40rem) {
+  .conn__row {
+    flex-wrap: wrap;
+  }
+  .conn__act {
+    margin-left: calc(32px + var(--s-sm));
+  }
+}
+
+.modal.connwiz {
+  width: min(480px, calc(100% - 2 * var(--s-lg)));
+}
+.connwiz__marks {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connwiz__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.connwiz__mark[data-dim="true"] {
+  opacity: 0.6;
+}
+.connwiz__will {
+  color: var(--success);
+}
+.connwiz__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--t-meta);
+}
+.connwiz__url {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.connwiz__url code {
+  overflow-wrap: anywhere;
+}
+.connwiz__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  padding-top: var(--s-2xs);
+}
+@media (max-width: 40rem) {
+  .connwiz__actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+.conn__pre {
+  max-height: 10rem;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--surface-2, var(--background));
+  font-size: var(--t-meta);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

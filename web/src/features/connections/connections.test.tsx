@@ -1,0 +1,281 @@
+import { useQuery } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { q } from "../../api/queries";
+import { resetConnections } from "../../mocks/connections";
+import session from "../../mocks/fixtures/session.json";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { ConnectionsSection } from "./ConnectionsSection";
+import { ConnectionWizard } from "./ConnectionWizard";
+import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
+import { ConnectionWizardGate } from "./WizardGate";
+
+afterEach(() => resetConnections());
+
+/** The shell loads the session elsewhere; the gate only reads it. */
+function WithSession() {
+  useQuery(q.session());
+  return <ConnectionWizardGate />;
+}
+
+test("строка на программу: состояние одной фразой, особые случаи словами, одно действие", async () => {
+  await renderWithApp(<ConnectionsSection />);
+  const list = await screen.findByRole("list", { name: "Программы на этом компьютере" });
+  const rows = within(list).getAllByRole("listitem");
+  const [code, app, codex] = rows as [HTMLElement, HTMLElement, HTMLElement];
+  expect(rows.map((r) => within(r).getByText(/^(Claude|Codex|Cursor)/).textContent)).toEqual([
+    "Claude Code",
+    "Claude",
+    "Codex",
+    "Cursor",
+  ]);
+  expect(within(code).getByText("Подключена.")).toBeInTheDocument();
+  expect(within(code).getByRole("button", { name: "Проверить" })).toBeInTheDocument();
+  expect(within(app).getByText(/несколько плагинов amemo/)).toBeInTheDocument();
+  expect(within(app).getByText(/не может загрузить плагин в аккаунт/)).toBeInTheDocument();
+  expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
+  expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("Пока не подключается.")).toBeInTheDocument();
+  expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();
+});
+
+test("«Подключить всё» подключает найденные и называет оставшийся шаг", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionsSection />);
+  await user.click(await screen.findByRole("button", { name: "Подключить всё" }));
+  await waitFor(() => expect(screen.getAllByText("Подключена.").length).toBeGreaterThan(1));
+  expect(screen.getByText(/Остался один шаг: загрузите плагин/)).toBeInTheDocument();
+});
+
+test("мастер: один «Принять» на все программы, затем итог; без доступа из облака шага нет", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  const user = userEvent.setup();
+  const closed = vi.fn();
+  await renderWithApp(<ConnectionWizard onClose={closed} />);
+  expect(await screen.findByText("amemo нашёл эти программы. Подключить их к amemo?")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Принять" }));
+  expect(await screen.findByText("Готово. Эти программы теперь работают с amemo.")).toBeInTheDocument();
+  expect(screen.getByText(/Остался один шаг/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(closed).toHaveBeenCalled();
+});
+
+test("мастер: доступ из облака — шаг с проверкой возможности; «пока нет адреса» — не ошибка", async () => {
+  server.use(
+    // /cloud-access belongs to the feat/cloud-access contract, not to this one yet: plain text skips the mock check
+    http.get(
+      "/api/v1/cloud-access",
+      () =>
+        new HttpResponse(
+          JSON.stringify({
+            enabled: false,
+            state: "error",
+            address: null,
+            connector_url: null,
+            action_url: null,
+            detail: "no public address yet",
+            grants: 0,
+          }),
+          { headers: { "content-type": "text/plain" } },
+        ),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  expect(await screen.findByText("Доступ из облака пока недоступен.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  expect(await screen.findByRole("button", { name: "Закрыть" })).toBeInTheDocument();
+});
+
+test("мастер сам открывается только человеку локального приложения и только когда служба просит", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  resetConnections({ wizard_due: true });
+  await renderWithApp(<WithSession />);
+  expect(await screen.findByRole("dialog", { name: "Подключение amemo" })).toBeInTheDocument();
+});
+
+test("без local мастер не открывается", async () => {
+  resetConnections({ wizard_due: true });
+  await renderWithApp(<WithSession />);
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("знаки, главное действие и список для мастера", () => {
+  expect(markOf("claude-desktop")).toBe("claude");
+  expect(markOf("codex")).toBe("openai");
+  const row: ConnectionRow = {
+    id: "x",
+    name: "X",
+    kind: "agent",
+    installed: true,
+    state: "not_connected",
+    way: null,
+    problems: [],
+    detail: null,
+    plugin_version: null,
+    plugin_api: null,
+    amemo_version: "1",
+    last_seen: null,
+    actions: ["connect", "check"],
+    reason: null,
+    conflict: null,
+    paste: null,
+  };
+  expect(mainAction({ ...row, actions: ["connect", "check"] })).toBe("connect");
+  expect(mainAction({ ...row, actions: ["check", "fix"] })).toBe("fix");
+  expect(toConnect([row, { ...row, id: "y", installed: false }]).map((r) => r.id)).toEqual(["x"]);
+});
+
+test("нечего подключать — кнопки «Подключить всё» нет", async () => {
+  resetConnections({ programs: [] });
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("amemo не нашёл программ, которые можно подключить.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
+});
+
+test("мастер не открывается, когда шагов нет, и отмечается как увиденный", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  resetConnections({ wizard_due: true, programs: [] });
+  let marked = false;
+  server.use(
+    http.post("/api/v1/connections/wizard", () => {
+      marked = true;
+      return HttpResponse.json({ wizard_due: false });
+    }),
+  );
+  await renderWithApp(<WithSession />);
+  await waitFor(() => expect(marked).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("своё описание amemo заменяется только по «Исправить» строки после показа обоих текстов", async () => {
+  const user = userEvent.setup();
+  const bodies: unknown[] = [];
+  const seen = async ({ request }: { request: Request }) => {
+    if (request.url.endsWith("/connections/connect")) bodies.push(await request.clone().json());
+  };
+  server.events.on("request:start", seen);
+  await renderWithApp(<ConnectionsSection />);
+  await user.click(await screen.findByRole("button", { name: "Подключить всё" }));
+  await waitFor(() => expect(bodies).toEqual([{ program: "all" }]));
+  const list = screen.getByRole("list", { name: "Программы на этом компьютере" });
+  const codex = within(list).getByText("Codex").closest("li") as HTMLElement;
+  expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
+  await user.click(within(codex).getByRole("button", { name: "Исправить" }));
+  const dialog = await screen.findByRole("dialog", { name: "Заменить описание amemo в Codex?" });
+  expect(within(dialog).getByText(/old/)).toBeInTheDocument();
+  expect(bodies).toHaveLength(1);
+  await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
+  await waitFor(() =>
+    expect(bodies).toContainEqual({ program: "codex", replace: true, shown: "sha256:shown" }),
+  );
+  server.events.removeListener("request:start", seen);
+});
+
+test("amemo не запускается вместе с системой — одна фраза; не знаем — молчим", async () => {
+  resetConnections({ autostart: false });
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText(/не запускается вместе с Windows/)).toBeInTheDocument();
+});
+
+test("мастер, открытый вручную, ждёт проверку доступа из облака: быстрое нажатие не пропускает шаг", async () => {
+  let answer: (r: Response) => void = () => {};
+  server.use(
+    http.get(
+      "/api/v1/cloud-access",
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    ),
+  );
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  expect(await screen.findByRole("button", { name: "Пропустить" })).toBeDisabled();
+  answer(
+    new HttpResponse(
+      JSON.stringify({
+        enabled: false,
+        state: "off",
+        address: null,
+        connector_url: null,
+        action_url: null,
+        detail: null,
+        grants: 0,
+      }),
+      { headers: { "content-type": "text/plain" } },
+    ) as unknown as Response,
+  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Пропустить" })).toBeEnabled());
+  await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
+  expect(await screen.findByText(/Открыть amemo облачным чатам/)).toBeInTheDocument();
+});
+
+test("сбой проверки доступа из облака не отмечает мастер увиденным", async () => {
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.get("/api/v1/cloud-access", () => new HttpResponse("boom", { status: 500 })),
+  );
+  resetConnections({ wizard_due: true, programs: [] });
+  let marked = false;
+  server.use(
+    http.post("/api/v1/connections/wizard", () => {
+      marked = true;
+      return HttpResponse.json({ wizard_due: false });
+    }),
+  );
+  await renderWithApp(<WithSession />);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(marked).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("мастер не называет подключённой программу, которой нужна запись вручную", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  const row: ConnectionRow = {
+    id: "cursor",
+    name: "Cursor",
+    kind: "agent",
+    installed: true,
+    state: "not_connected",
+    way: null,
+    problems: [],
+    detail: null,
+    plugin_version: null,
+    plugin_api: null,
+    amemo_version: "1",
+    last_seen: null,
+    actions: ["connect"],
+    reason: null,
+    conflict: null,
+    paste: null,
+  };
+  resetConnections({
+    programs: [
+      row,
+      { ...row, id: "kimi", name: "Kimi Code", state: "manual_entry", actions: [], paste: "{}" },
+    ],
+  });
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  const kimi = (await screen.findByText("Kimi Code")).closest("li") as HTMLElement;
+  expect(within(kimi).getByText("добавьте запись сами")).toBeInTheDocument();
+  expect(within(kimi).queryByText("уже подключена")).toBeNull();
+});
+
+test("мастер: то, что подключит «Принять», идёт первым с пометкой, остальное — приглушено", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  const list = await screen.findByRole("list", { name: "Программы на этом компьютере" });
+  const items = within(list).getAllByRole("listitem");
+  const first = items[0] as HTMLElement;
+  expect(within(first).getByText("будет подключена")).toBeInTheDocument();
+  expect(first).toHaveAttribute("data-dim", "false");
+  const code = items.find((li) => li.textContent?.includes("Claude Code")) as HTMLElement;
+  expect(code).toHaveAttribute("data-dim", "true");
+  const order = items.map((li) => li.getAttribute("data-dim"));
+  expect(order).toEqual([...order].sort());
+});
