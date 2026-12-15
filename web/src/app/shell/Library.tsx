@@ -696,7 +696,11 @@ export function Library() {
       </Link>
       <DraftsEntry />
       <div className="library__author">
-        <ScopeSelect value={authorChoice} onChange={(v) => setAuthorChoice(v === "ai" ? "all" : v)} />
+        <ScopeSelect
+          label={t("library.author")}
+          value={authorChoice}
+          onChange={(v) => setAuthorChoice(v === "ai" ? "all" : v)}
+        />
       </div>
       {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
           заметка, папка, импорт; перетаскивание сюда — в корень */}

@@ -1342,7 +1342,7 @@ const scenes = {
     await shot(page, "40-library-crystals", { crystals: await branch.count() });
     await page
       .locator("#sidebar")
-      .getByRole("combobox", { name: t("search.scope") })
+      .getByRole("combobox", { name: t("library.author") })
       .selectOption("agents");
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(600);
