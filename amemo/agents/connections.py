@@ -7,7 +7,8 @@
 Состояния (STATES): connected — подключена; not_connected — найдена, не подключена; old_version — подключена
 плагином старой обвязки; never_called — настроена, но ни разу не обращалась; broken — настройки программы не читаются;
 not_installed — программы на машине нет; unavailable — подключить нельзя (облачный чат без доступа из облака или
-программа без MCP), с причиной.
+программа без MCP), с причиной; manual_entry — файл настроек с комментариями: amemo его не правит, paste — запись,
+которую человек вставит сам.
 
 Особые случаи (problems): several_plugins — в аккаунте Claude несколько плагинов amemo; plugin_and_direct — плагин и
 прямая установка сразу; two_servers — в config.toml Codex второе описание amemo вне блока.
@@ -38,7 +39,8 @@ from .. import __version__
 from ..portable import home as home_
 from . import cowork, install, platforms, seen
 
-STATES = ("connected", "not_connected", "old_version", "never_called", "broken", "not_installed", "unavailable")
+STATES = ("connected", "not_connected", "old_version", "never_called", "broken", "manual_entry", "not_installed",
+          "unavailable")
 CHECK_TIMEOUT = 30.0                 # с на initialize и поиск
 CLI_TIMEOUT = 120                    # с на `claude plugin …` (клонирует каталог)
 
@@ -90,6 +92,7 @@ class Row:
     actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | check
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
+    paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -218,6 +221,18 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     except platforms.Unclear as e:              # amemo cannot tell which file the program reads: it writes nothing
         out.state, out.detail = "broken", str(e)
         return out
+    lay = platforms.layout(agent, env)
+    if lay.servers_json is not None:
+        try:
+            install._load_json(lay.servers_json, install._read(lay.servers_json))
+        except install.ManualEntry as e:        # a file with comments: the person adds the entry by hand
+            command, _ = install.amemo_command(env)
+            entry = install.server_entry(lay.server_form, command, lay.model, env)
+            out.state, out.detail = "manual_entry", str(e)
+            out.paste = '"amemo": ' + json.dumps(entry, ensure_ascii=False, indent=2)
+            return out
+        except install.InstallError:
+            pass                                # inspect names it below
     try:
         found = install.inspect(agent, env)
     except (OSError, install.InstallError) as e:

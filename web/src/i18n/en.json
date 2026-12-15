@@ -2528,7 +2528,8 @@
       "never_called": "Set up. No calls yet.",
       "broken": "The program settings are damaged.",
       "not_installed": "Not found on this computer.",
-      "unavailable": "Cannot connect."
+      "unavailable": "Cannot connect.",
+      "manual_entry": "The settings file has comments: amemo does not edit it."
     },
     "reason": {
       "needs_cloud": "Needs access from the cloud.",
@@ -2592,6 +2593,7 @@
       "ours": "amemo writes:",
       "cancel": "Cancel",
       "do": "Replace"
-    }
+    },
+    "paste_hint": "Add this entry to mcpServers yourself:"
   }
 }

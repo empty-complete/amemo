@@ -279,3 +279,42 @@ def test_json_programs_update_their_own_entry_and_remove_only_it(home, env):
     assert read_json(path)["mcpServers"]["amemo"]["httpUrl"] == "http://127.0.0.1:8767/mcp"
     install.uninstall("gemini", env)
     assert not path.exists()
+
+
+# --- оформление файла: отступ, концы строк, порядок ключей; повторы и комментарии ---
+
+def test_json_write_keeps_indent_line_endings_and_key_order(home, env):
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    original = ('{\r\n\t"zeta": 1,\r\n\t"alpha": "\\u0436",\r\n\t"mcpServers": {\r\n\t\t"x": {\r\n'
+                '\t\t\t"url": "u"\r\n\t\t}\r\n\t}\r\n}\r\n')
+    path.write_bytes(original.encode("utf-8"))
+    install.install("cursor", env)
+    text = path.read_bytes().decode("utf-8")
+    assert "\r\n" in text and "\n\t\"zeta\"" in text.replace("\r", "") and text.endswith("}\r\n")
+    assert list(json.loads(text)) == ["zeta", "alpha", "mcpServers"]
+    install.uninstall("cursor", env)
+    assert path.read_bytes().decode("utf-8") == original
+
+
+def test_json_with_a_duplicate_key_is_refused(home, env):
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    path.write_text('{"mcpServers": {}, "mcpServers": {"x": {}}}', encoding="utf-8")
+    with pytest.raises(install.InstallError, match="occurs twice"):
+        install.install("cursor", env)
+
+
+def test_json_with_comments_is_left_to_the_person_with_the_entry_to_paste(home, env):
+    from amemo.agents import connections
+
+    path = home / ".gemini" / "settings.json"
+    path.parent.mkdir()
+    text = '{\n  // my theme\n  "theme": "dark"\n}\n'
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(install.ManualEntry):
+        install.install("gemini", env)
+    assert path.read_text(encoding="utf-8") == text
+    row = connections.row(connections.BY_ID["gemini"], env)
+    assert row.state == "manual_entry" and row.actions == [] and '"httpUrl"' in row.paste
+    assert all(r.program != "gemini" for r in connections.connect_all(env))

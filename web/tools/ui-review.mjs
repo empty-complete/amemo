@@ -958,6 +958,7 @@ function connectionRows() {
     reason: null,
     way: null,
     conflict: null,
+    paste: null,
   };
   const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   return [
@@ -1024,7 +1025,18 @@ function connectionRows() {
       actions: ["check"],
     },
     { ...base, id: "gemini", name: "Gemini CLI", kind: "agent", installed: false, state: "not_installed" },
-    { ...base, id: "kimi", name: "Kimi Code", kind: "agent", installed: false, state: "not_installed" },
+    {
+      ...base,
+      id: "kimi",
+      name: "Kimi Code",
+      kind: "agent",
+      installed: true,
+      state: "manual_entry",
+      detail: "mcp.json: the file has comments — amemo does not edit it; add the amemo entry by hand",
+      paste:
+        '"amemo": {\n  "url": "http://127.0.0.1:8767/mcp",\n  "headers": {\n    "X-Amemo-Agent": "model:kimi"\n  }\n}',
+    },
+    { ...base, id: "opencode", name: "OpenCode", kind: "agent", installed: false, state: "not_installed" },
     {
       ...base,
       id: "chatgpt",

@@ -10,6 +10,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useCopy } from "../../ui/useCopy";
 import {
   type ConnectionCheck,
   type ConnectionResult,
@@ -30,6 +31,7 @@ const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "q
   not_connected: ["dash", "quiet"],
   old_version: ["warn", "bad"],
   broken: ["cross", "bad"],
+  manual_entry: ["pencil", "wait"],
   not_installed: ["dash", "quiet"],
   unavailable: ["lock", "quiet"],
 };
@@ -97,6 +99,7 @@ function ProgramRow({
           </p>
         ))}
         {row.state === "broken" && row.detail && <p className="conn__detail muted">{row.detail}</p>}
+        {row.state === "manual_entry" && row.paste && <PasteEntry text={row.paste} />}
         {action === "plugin_zip" && <p className="conn__meta muted">{t("connections.upload_self")}</p>}
         {check && (
           <p className="conn__check" role="status" data-ok={check.ok}>
@@ -134,6 +137,27 @@ function ProgramRow({
         </Button>
       )}
     </li>
+  );
+}
+
+/** A settings file with comments: amemo does not edit it; the entry to add by hand, with a copy button. */
+function PasteEntry({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const { copy, message } = useCopy(t("connections.copy_failed"));
+  return (
+    <div className="conn__paste">
+      <p className="conn__meta muted">{t("connections.paste_hint")}</p>
+      <pre className="conn__pre">{text}</pre>
+      <div className="conn__top">
+        <Button size="sm" variant="outline" onPress={() => void copy(text, t("connections.copied"))}>
+          <Icon name="copy" />
+          {t("connections.copy")}
+        </Button>
+        <span aria-live="polite" className="muted">
+          {message}
+        </span>
+      </div>
+    </div>
   );
 }
 

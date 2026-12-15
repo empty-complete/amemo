@@ -124,6 +124,7 @@ test("знаки, главное действие и список для мас�
     actions: ["connect", "check"],
     reason: null,
     conflict: null,
+    paste: null,
   };
   expect(mainAction({ ...row, actions: ["connect", "check"] })).toBe("connect");
   expect(mainAction({ ...row, actions: ["check", "fix"] })).toBe("fix");

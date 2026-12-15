@@ -3339,13 +3339,13 @@ components:
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
     ConnectionRow:
       type: object
-      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict]
+      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste]
       properties:
         id: { type: string }
         name: { type: string }
         kind: { type: string, enum: [agent, cloud] }
         installed: { type: boolean }
-        state: { type: string, enum: [connected, not_connected, old_version, never_called, broken, not_installed, unavailable] }
+        state: { type: string, enum: [connected, not_connected, old_version, never_called, broken, manual_entry, not_installed, unavailable] }
         way: { type: [string, "null"], enum: [plugin, direct, command, address, upload, manual, null] }
         problems: { type: array, items: { type: string, enum: [several_plugins, plugin_and_direct, two_servers] } }
         detail: { type: [string, "null"] }
@@ -3355,6 +3355,7 @@ components:
         last_seen: { type: [string, "null"] }
         actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, check] } }
         reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
+        paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
         conflict:
           description: "two descriptions of amemo: the person's and amemo's, shown before a replace"
           oneOf:

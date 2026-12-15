@@ -2989,7 +2989,7 @@ export interface components {
             kind: "agent" | "cloud";
             installed: boolean;
             /** @enum {string} */
-            state: "connected" | "not_connected" | "old_version" | "never_called" | "broken" | "not_installed" | "unavailable";
+            state: "connected" | "not_connected" | "old_version" | "never_called" | "broken" | "manual_entry" | "not_installed" | "unavailable";
             /** @enum {string|null} */
             way: "plugin" | "direct" | "command" | "address" | "upload" | "manual" | null;
             problems: ("several_plugins" | "plugin_and_direct" | "two_servers")[];
@@ -3001,6 +3001,8 @@ export interface components {
             actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "check")[];
             /** @enum {string|null} */
             reason: "needs_cloud" | "no_mcp" | null;
+            /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
+            paste: string | null;
             /** @description two descriptions of amemo: the person's and amemo's, shown before a replace */
             conflict: null | {
                 theirs: string;

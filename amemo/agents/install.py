@@ -243,21 +243,74 @@ def _read(path: Path) -> str | None:
     return text
 
 
+class ManualEntry(InstallError):
+    """Файл с комментариями (JSONC): amemo его не правит — человек вставляет запись сам (paste — её текст)."""
+
+    def __init__(self, message: str, paste: str = "") -> None:
+        super().__init__(message)
+        self.paste = paste
+
+
+def _no_duplicates(pairs):
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise _Duplicate(key)
+        seen[key] = value
+    return seen
+
+
+class _Duplicate(ValueError):
+    pass
+
+
+_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+
+
+def _without_comments(text: str) -> str:
+    return _COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+
+
 def _load_json(path: Path, text: str | None) -> dict:
+    """Объект JSON файла. Повторяющийся ключ — отказ (молча оставить последний значило бы потерять первый); файл с
+    комментариями — ManualEntry: amemo его не правит."""
     if text is None or not text.strip():
         return {}
     try:
-        data = json.loads(text)
+        data = json.loads(text, object_pairs_hook=_no_duplicates)
+    except _Duplicate as e:
+        raise InstallError(f"{path}: the key {e.args[0]!r} occurs twice — keep one, the installer does not touch "
+                           f"the file") from None
     except json.JSONDecodeError as e:
-        raise InstallError(f"{path}: not JSON (line {e.lineno}, {e.msg}) — fix the file, the installer does "
-                           f"not touch it") from None
+        try:
+            json.loads(_without_comments(text))
+        except ValueError:
+            raise InstallError(f"{path}: not JSON (line {e.lineno}, {e.msg}) — fix the file, the installer does "
+                               f"not touch it") from None
+        raise ManualEntry(f"{path}: the file has comments — amemo does not edit it; add the amemo entry by hand") \
+            from None
     if not isinstance(data, dict):
         raise InstallError(f"{path}: a JSON object at the top level is required")
     return data
 
 
-def _dump_json(data: dict) -> str:
-    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+def _dump_json(data: dict, like: str | None = None) -> str:
+    """JSON в оформлении файла like: его отступ (пробелы или табуляция, сколько их), концы строк (CRLF или LF),
+    разделитель после двоеточия и перевод строки в конце; порядок ключей — как в данных (json сохраняет порядок
+    файла). Нового файла — отступ 2, LF."""
+    if not like or not like.strip():
+        return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    nl = "\r\n" if "\r\n" in like else "\n"
+    found = re.search(r"\n([ \t]+)\S", like)
+    compact = "\n" not in like.strip()
+    indent = None if compact else (found.group(1) if found else 2)
+    colon = ": " if re.search(r'"\s*:\s', like) or not compact else ":"
+    comma = ", " if compact and re.search(r",\s", like) else ","
+    ascii_only = not re.search(r"[^\x00-\x7f]", like) and "\\u" in like
+    text = json.dumps(data, ensure_ascii=ascii_only, indent=indent, separators=(comma, colon))
+    if nl != "\n":
+        text = text.replace("\n", nl)
+    return text + (nl if like.endswith(("\n", "\r\n")) else "")
 
 
 def _backup_path(path: Path) -> Path:
@@ -640,7 +693,8 @@ def skill_text(name: str) -> str:
 def _json_change(path: Path, edit, mode: int, *, removing: bool, seed: Path | None = None) -> Change | None:
     """seed — файла path нет: правка начинается с содержимого seed (сам seed не меняется)."""
     before = _read(path)
-    data = _load_json(path, before) if seed is None else _load_json(seed, _read(seed))
+    like = before if seed is None else _read(seed)
+    data = _load_json(path, before) if seed is None else _load_json(seed, like)
     after = edit(data)
     if after == data and before is not None:
         return None
@@ -649,7 +703,7 @@ def _json_change(path: Path, edit, mode: int, *, removing: bool, seed: Path | No
             return None
         if not after and _created_by_us(path):
             return Change(path, before, None, mode)
-    return Change(path, before, _dump_json(after), mode)
+    return Change(path, before, _dump_json(after, like), mode)
 
 
 def _text_change(path: Path, after: str | None, before: str | None, mode: int, *, removing: bool) -> Change | None:
