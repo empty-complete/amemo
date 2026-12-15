@@ -366,6 +366,19 @@ def _parses(path: Path, text: str) -> bool:
     return True
 
 
+def _undo(done: list[Change]) -> None:
+    """Вернуть файлы, уже записанные этим прогоном, в обратном порядке: прежний текст или отсутствие файла."""
+    for change in reversed(done):
+        try:
+            if change.before is None:
+                Path(os.path.realpath(change.path)).unlink(missing_ok=True)
+                _prune(change.path.parent)
+            else:
+                write_atomic(change.path, change.before, change.mode)
+        except OSError:
+            continue                      # the copy .amemo-backup next to the file still holds the earlier text
+
+
 def stamped_copy(path: Path) -> Path:
     """Копия <файл>.amemo-ГГГГММДД-ЧЧММСС рядом с целью — перед заменой того, что человек написал сам (первая копия
     .amemo-backup может быть старше его правки)."""
@@ -903,8 +916,14 @@ def apply(report: Report, env: Mapping[str, str]) -> Report:
         stamped_copy(path)
     for path in report.backups:
         backup(path)
-    for change in report.changes:
-        _apply(change)
+    done: list[Change] = []
+    try:
+        for change in report.changes:
+            _apply(change)
+            done.append(change)
+    except BaseException:
+        _undo(done)                       # all or nothing: the files written in this run come back
+        raise
     if report.remove:
         empty = _empty_folders(report, env)
         if empty:

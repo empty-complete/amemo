@@ -349,3 +349,23 @@ def test_connects_wait_for_each_other(home, env, tmp_path):
         order.append("held")
     worker.join(10)
     assert order == ["held", True]
+
+
+def test_a_failed_multi_file_install_restores_the_files_already_written(home, env, monkeypatch):
+    codex = home / ".codex"
+    codex.mkdir()
+    (codex / "config.toml").write_text('model = "o4"\n', encoding="utf-8")
+    (codex / "AGENTS.md").write_text("# Mine\n", encoding="utf-8")
+    real = install.write_atomic
+
+    def flaky(path, text, mode=0o644):
+        if Path(path).name == "AGENTS.md":
+            raise PermissionError("locked by another program")
+        return real(path, text, mode)
+
+    monkeypatch.setattr(install, "write_atomic", flaky)
+    with pytest.raises(PermissionError):
+        install.install("codex", env)
+    assert (codex / "config.toml").read_text(encoding="utf-8") == 'model = "o4"\n'
+    assert (codex / "AGENTS.md").read_text(encoding="utf-8") == "# Mine\n"
+    assert not (codex / "hooks.json").exists()
