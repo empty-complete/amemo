@@ -35,6 +35,10 @@ LATER_4D: frozenset[tuple[str, str]] = frozenset()       # часть 4d сде�
 OUTSIDE = frozenset({
     ("/api/v1/openapi.json", "get"), ("/health", "get"), ("/mcp", "post"), ("/mcp", "get"), ("/mcp", "delete"),
     ("/", "get"), ("/ui", "get"), ("/ui/{path}", "get"), ("/join", "get"),
+    # вход OAuth облачных чатов (http_cloud): документы и точки OAuth по RFC, не контракт v1
+    ("/.well-known/oauth-protected-resource", "get"), ("/.well-known/oauth-protected-resource/mcp", "get"),
+    ("/.well-known/oauth-authorization-server", "get"), ("/oauth/instance", "get"), ("/oauth/register", "post"),
+    ("/oauth/authorize", "get"), ("/oauth/authorize/wait", "get"), ("/oauth/authorize/wait", "post"), ("/oauth/token", "post"), ("/oauth/revoke", "post"),
 })
 
 

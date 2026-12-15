@@ -309,10 +309,13 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     follow_merge — ключ или id объединённой записи ведёт на остающуюся (merged_into, amemo/merges.py): так
     разрешаются ссылки новых тел и концы новых связей; страница записи и её история зовут без него."""
     _, record_id, key = parse_ref(ref)
+    from . import visibility
+
+    seen = visibility.sql("atom")             # облачный вызов: запись вне выдачи — как будто её нет
     if record_id is not None:
-        row = conn.execute("SELECT id FROM atom WHERE id = %s", (record_id,)).fetchone()
+        row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {seen}", (record_id,)).fetchone()
     else:
-        row = conn.execute(f"SELECT id FROM atom WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+        row = conn.execute(f"SELECT id FROM atom WHERE key = %s AND {seen} ORDER BY crystal = %s IS TRUE DESC, "
                            f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
                            (key, crystal)).fetchone()
     if row is None:
@@ -772,8 +775,11 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
         if not new:
             record_id = as_uuid(item.record_id, f"items[{i}].record_id")
             label = ref or f"{PREFIX[item.target]}:{record_id}"
-            if conn.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is None:
-                if not keep_ids:
+            from . import visibility
+            # облачный вызов: правка записи вне выдачи — как правка несуществующей (visibility, повтор ревью NEW-1)
+            if conn.execute(f"SELECT 1 FROM atom WHERE id = %s AND {visibility.sql('atom')}",
+                            (record_id,)).fetchone() is None:
+                if not keep_ids or visibility.current() is not None:
                     raise RecordError(f"{label}: no such record")
                 _check_new_id(conn, item.target, record_id, label)
                 new = True

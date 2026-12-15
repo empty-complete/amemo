@@ -123,8 +123,11 @@ def _run(ctx, args, *, remove: bool) -> int:
 
     if args.dry_run:                          # a dry run writes nothing, not even the lock file
         return _install(ctx, args, remove=remove)
+    # the Windows app's start-up `install claude-code --unless-synced` waits for a running connect, however long:
+    # failing there would leave Claude Code without amemo until the next start
+    wait = float("inf") if getattr(args, "unless_synced", False) else None
     try:
-        with connections.connect_lock(ctx.env, ctx.settings.state):
+        with connections.connect_lock(ctx.env, ctx.settings.state, wait=wait):
             return _install(ctx, args, remove=remove)
     except connections.Busy as e:
         raise CliError(str(e), exit=ENV, code="install_busy") from None

@@ -57,7 +57,7 @@ SELECT d.record_id, c.payload
   JOIN {t}_current c ON c.{t}_id = a.id
  WHERE q.query IS NOT NULL AND d.target = '{t}' AND a.{code} = %(code)s
    AND a.status = ANY(%(statuses)s) AND a.id IS DISTINCT FROM %(self)s
-   AND d.search_vector @@ q.query
+   AND d.search_vector @@ q.query AND {vis}
  ORDER BY ts_rank_cd(d.search_vector, q.query) DESC, d.record_id LIMIT {limit}
 """
 
@@ -226,7 +226,9 @@ def _text_rows(conn, item: Prepared) -> list[tuple]:
     words = " ".join(_names(item.payload, item.target))
     if not words:
         return []
-    sql = _TEXT_SQL.format(t=item.target, code=CODE_FIELD[item.target], limit=CANDIDATES)
+    from .. import visibility
+    sql = _TEXT_SQL.format(t=item.target, code=CODE_FIELD[item.target], limit=CANDIDATES,
+                           vis=visibility.sql("a"))
     return conn.execute(sql, {"label": words, "code": item.code, "statuses": list(LIVE),
                               "self": item.record_id}).fetchall()
 

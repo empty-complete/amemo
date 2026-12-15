@@ -80,6 +80,7 @@ ENV = {
     "lang": "AMEMO_LANG", "auto_update": "AMEMO_AUTO_UPDATE",
     "pg_bin": "AMEMO_PG_BIN", "pg_data": "AMEMO_PG_DATA",
     "public_url": "AMEMO_PUBLIC_URL", "trusted_proxies": "AMEMO_TRUSTED_PROXIES",
+    "cloud_port": "AMEMO_CLOUD_PORT",
 }
 BOOLEAN = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
 
@@ -114,6 +115,9 @@ class Settings:
     pg_data: Path | None = None     # каталог своего кластера PostgreSQL (amemo setup); None — база чужая
     public_url: str | None = None   # внешний адрес службы (сервер команды): https://host[:port], без «/» в конце
     trusted_proxies: tuple[str, ...] = ()   # адреса и сети обратного прокси (X-Forwarded-For — только от них)
+    # облачный порт (доступ из облачных чатов, amemo/oauth.py): только 127.0.0.1, туда смотрит туннель; всё, что
+    # пришло на него, — облачный запрос (session.Guard). None — не слушается (AMEMO_CLOUD_PORT=off)
+    cloud_port: int | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +188,7 @@ def load(env: Mapping[str, str] | None = None, **explicit) -> Settings:
         pg_data=path("pg_data"),
         public_url=_public_url(raw.get("public_url")),
         trusted_proxies=_proxies(raw.get("trusted_proxies")),
+        cloud_port=_cloud_port(raw.get("cloud_port"), _port(raw.get("port"))),
     )
 
 
@@ -311,6 +316,19 @@ def _config(env: Mapping[str, str], home: Path) -> tuple[Path | None, dict]:
 
 def _is_off(entry) -> bool:
     return entry is not None and isinstance(entry[0], str) and entry[0].strip().lower() == QUERY_LOG_OFF
+
+
+def _cloud_port(entry, port: int) -> int | None:
+    """Облачный порт: по умолчанию следующий за портом службы; off — не слушать; совпасть с портом службы нельзя."""
+    if entry is None:
+        return port + 1 if port < 65535 else None
+    value, where, _ = entry
+    if isinstance(value, str) and value.strip().lower() == "off":
+        return None
+    cloud = _port(entry)
+    if cloud == port:
+        raise SettingsError(f"{where}: the cloud port must differ from the service port {port}")
+    return cloud
 
 
 def _port(entry) -> int:

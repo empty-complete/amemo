@@ -72,7 +72,10 @@ def _topic(topic: str | None) -> str:
 
 def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
     """SQL событий: (событие, id записи, вид, uid автора, агент автора, время, порядок)."""
-    where_topic = _topic(topic)
+    from . import visibility
+
+    # облачный вызов: события скрытых записей не попадают ни в список, ни в число (повтор ревью NEW-9)
+    where_topic = _topic(topic) + f" AND {visibility.sql('a')}"
     kinds = "" if everything else " AND a.kind = ANY(%(kinds)s)"
     return [
         "SELECT 'created', a.id, a.kind, cs.person, cs.agent, r.recorded_at FROM atom_revision r "
@@ -89,7 +92,8 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
         "SELECT 'question_closed', a.id, a.kind, cs.person, cs.agent, l.created_at FROM link l "
         "JOIN atom a ON a.id = l.dst_atom JOIN atom d ON d.id = l.src_atom JOIN changeset cs ON cs.id = l.changeset_id "
         "WHERE l.rel = 'answers' AND l.retired_at IS NULL AND a.kind = 'question' AND d.kind = 'decision' "
-        f"AND a.crystal = %(crystal)s AND {_since(mode, 'l.id', 'l.created_at')}{where_topic}",
+        f"AND a.crystal = %(crystal)s AND {_since(mode, 'l.id', 'l.created_at')}{where_topic} "
+        f"AND {visibility.sql('d')}",
     ]
 
 

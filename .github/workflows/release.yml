@@ -89,9 +89,29 @@ jobs:
           path: dist/
           retention-days: 30
 
+  # the plugin channel (plugin-stable) only moves forward: a tag that does not descend from it stops the release here,
+  # before PyPI or GitHub publish anything (the move itself is in github-release)
+  plugin-channel:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The tag descends from plugin-stable
+        run: |
+          if git fetch -q origin plugin-stable 2>/dev/null; then
+            git merge-base --is-ancestor FETCH_HEAD "$GITHUB_SHA" || {
+              echo "::error::$GITHUB_REF_NAME does not descend from plugin-stable: nothing is published"
+              exit 1
+            }
+          fi
+
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, plugin-channel]
     runs-on: ubuntu-latest
     environment:
       name: pypi                       # Trusted Publishing на PyPI доверяет release.yml в этом окружении; только метки v*

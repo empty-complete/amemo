@@ -17,7 +17,7 @@ from amemo.agents import install, platforms
 def no_network(monkeypatch):
     from amemo.agents import connections
 
-    monkeypatch.setattr(connections, "release_ref", lambda: True)
+    monkeypatch.setattr(connections, "release_ref", lambda fresh=False: True)
 
 
 @pytest.fixture
@@ -462,3 +462,51 @@ def test_the_connect_lock_has_a_time_limit_and_install_takes_it(home, env, tmp_p
         assert "try again" in capsys.readouterr().err
     assert not (home / ".cursor" / "mcp.json").exists()
     assert cli.main(["install", "cursor"], env={**env, "AMEMO_STATE": str(state)}) == 0
+
+
+def test_jsonc_with_a_comma_then_a_comment_before_the_brace_is_a_manual_entry(home, env):
+    path = home / ".gemini" / "settings.json"
+    path.parent.mkdir()
+    path.write_text('{\n  "theme": "dark", // mine\n  "list": [1, /* last */],\n}\n', encoding="utf-8")
+    with pytest.raises(install.ManualEntry):
+        install.install("gemini", env)
+
+
+def test_desktop_uninstall_removes_a_seeded_copy_that_amemo_later_edited(home, env, monkeypatch):
+    """An earlier build seeded the private copy from the plain file and a later install edited it (so it has a
+    backup): its backup holds amemo's entry and otherwise the plain file, so the copy is amemo's and goes."""
+    win, plain, msix = _store(home, env, monkeypatch)
+    ours = install.server_entry("stdio", install.amemo_command(win)[0], "claude-desktop", win)
+    plain.parent.mkdir(parents=True)
+    plain.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}}}), encoding="utf-8")
+    msix.parent.mkdir(parents=True)
+    seeded = {"mcpServers": {"fs": {"command": "fs"}, "amemo": {**ours, "command": "old-amemo"}}}
+    msix.with_name(msix.name + install.BACKUP).write_text(json.dumps(seeded), encoding="utf-8")
+    msix.write_text(json.dumps({"mcpServers": {"fs": {"command": "fs"}, "amemo": ours}}), encoding="utf-8")
+    install.uninstall("claude-desktop", win)
+    assert not msix.exists() and read_json(plain) == {"mcpServers": {"fs": {"command": "fs"}}}
+
+
+def test_the_start_up_install_waits_for_a_running_connect(home, env, tmp_path, monkeypatch):
+    import threading
+    import time
+
+    from amemo.agents import connections
+
+    state = tmp_path / "state"
+    monkeypatch.setattr(connections, "LOCK_WAIT", 0.3)       # a plain install would give up after 0.3 s
+    taken, release = threading.Event(), threading.Event()
+
+    def long_connect():
+        with connections.connect_lock(env, state):
+            taken.set()
+            release.wait(5)
+
+    holder = threading.Thread(target=long_connect)
+    holder.start()
+    taken.wait(5)
+    threading.Timer(1.0, release.set).start()
+    started = time.monotonic()
+    code = cli.main(["install", "claude-code", "--unless-synced"], env={**env, "AMEMO_STATE": str(state)})
+    holder.join(5)
+    assert code == 0 and time.monotonic() - started >= 0.9

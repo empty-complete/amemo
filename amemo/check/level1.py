@@ -256,7 +256,10 @@ class _Level1:
             self.schema(f"{item.label}: record_id", ["record_id"], str(e))
             return
         t = item.target
-        row = self.conn.execute(f"SELECT status FROM {t} WHERE id = %s", (item.record_id,)).fetchone()
+        from .. import visibility
+        # облачный вызов: запись вне выдачи — «нет такой записи», как несуществующая (повтор ревью NEW-1)
+        seen = visibility.sql(t) if t == "atom" else "TRUE"
+        row = self.conn.execute(f"SELECT status FROM {t} WHERE id = %s AND {seen}", (item.record_id,)).fetchone()
         if row is None:
             ref = f"{PREFIX[t]}:{item.record_id}"
             self.add("violation", "ref_unknown", f"{item.label}: record_id", f"{ref}: no such record", ref=ref)

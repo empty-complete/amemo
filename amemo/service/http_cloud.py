@@ -1,0 +1,569 @@
+"""Доступ из облачных чатов по HTTP (план 2026-12-15-amemo-cloud-access): адреса OAuth для облачного клиента и
+управление доступом для человека в приложении.
+
+Облачная сторона (только облачный запрос — session.Guard решил это по сокету облачного порта и положил
+request.state.cloud_request; иначе 404): описание ресурса и сервера авторизации по известным адресам, регистрация
+клиента, вход со страницей ожидания, точка токенов, отзыв, метка службы для проверки адреса.
+
+Сторона приложения (/api/v1/cloud-access…, только с этой машины): состояние по договорённому с мастером
+«Подключения» виду (status_body), включение и выключение, адрес и его проверка, ожидающие запросы входа и их
+решение, выданный доступ и его отзыв. Всё, что меняет доступ, — только человек (session.person_only).
+
+Секреты не попадают ни в журнал, ни в текст ошибки: токены и код ходят только в теле POST и в заголовке Location.
+"""
+from __future__ import annotations
+
+import html
+import logging
+import urllib.parse
+
+import anyio
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from .. import lang, oauth
+from . import access, problems, session
+
+API = "/api/v1/cloud-access"
+PRM = "/.well-known/oauth-protected-resource"
+PRM_MCP = f"{PRM}/mcp"
+ASM = "/.well-known/oauth-authorization-server"
+AUTHORIZE, WAIT, TOKEN, REGISTER, REVOKE, INSTANCE = ("/oauth/authorize", "/oauth/authorize/wait", "/oauth/token",
+                                                      "/oauth/register", "/oauth/revoke", "/oauth/instance")
+FORM_LIMIT = 16 * 1024
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+PAGE_HEADERS = {**NO_STORE, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'", "X-Frame-Options": "DENY",
+                "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
+
+# облачный запрос достаёт только до этих маршрутов (и /mcp с токеном); корзина — ограничение частоты (session.Guard)
+CLOUD_ROUTES: dict[tuple[str, str], str] = {
+    ("GET", PRM): "meta", ("GET", PRM_MCP): "meta", ("GET", ASM): "meta", ("GET", INSTANCE): "meta",
+    ("POST", REGISTER): "register", ("GET", AUTHORIZE): "authorize", ("GET", WAIT): "wait",
+    ("POST", TOKEN): "token", ("POST", REVOKE): "revoke", ("POST", WAIT): "wait",
+    ("POST", session.MCP): "mcp", ("GET", session.MCP): "mcp", ("DELETE", session.MCP): "mcp",
+}
+FORM_ROUTES = frozenset({TOKEN, REVOKE, WAIT})          # тело application/x-www-form-urlencoded (RFC 6749)
+
+
+# --- облачная сторона ---
+
+def _cloud(request: Request) -> oauth.Cloud:
+    """Настройка для облачного запроса; запрос не облачный или доступ выключен — 404, как будто адреса нет."""
+    cloud = getattr(request.app.state, "cloud", None)
+    if not getattr(request.state, "cloud_request", False) or cloud is None or not cloud.serving:
+        raise problems.Problem(404, "not_found", "no such address")
+    return cloud
+
+
+async def _db(request: Request, work):
+    def run():
+        with request.app.state.pool.connection() as conn:
+            return work(conn)
+    return await anyio.to_thread.run_sync(run)
+
+
+def resource_metadata(cloud: oauth.Cloud) -> dict:
+    return {"resource": cloud.resource, "authorization_servers": [cloud.issuer], "scopes_supported": list(oauth.SCOPES),
+            "bearer_methods_supported": ["header"], "resource_name": "amemo"}
+
+
+async def protected_resource(request: Request) -> JSONResponse:
+    return JSONResponse(resource_metadata(_cloud(request)))
+
+
+async def authorization_server(request: Request) -> JSONResponse:
+    cloud = _cloud(request)
+    base = cloud.issuer
+    return JSONResponse({
+        "issuer": base, "authorization_endpoint": base + AUTHORIZE, "token_endpoint": base + TOKEN,
+        "registration_endpoint": base + REGISTER, "revocation_endpoint": base + REVOKE,
+        "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
+        "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
+        "revocation_endpoint_auth_methods_supported": ["none"],
+        "scopes_supported": [*oauth.SCOPES, oauth.OFFLINE], "client_id_metadata_document_supported": True,
+        "authorization_response_iss_parameter_supported": True})
+
+
+async def instance(request: Request) -> JSONResponse:
+    """Метка этой службы: по ней приложение проверяет, что по публичному адресу отвечает именно она."""
+    return JSONResponse({"instance": _cloud(request).instance}, headers=NO_STORE)
+
+
+def _oauth_error(e: oauth.OAuthError) -> JSONResponse:
+    return JSONResponse({"error": e.error, "error_description": e.description}, status_code=e.status,
+                        headers=NO_STORE)
+
+
+async def register(request: Request) -> JSONResponse:
+    _cloud(request)
+    from .http_v1 import _body
+    body = await _body(request)
+    uris = body.get("redirect_uris")
+    first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
+    # порог — только по адресу возврата. Общего потолка нет: его выбирал бы чужой поток регистраций, и ответ
+    # выдавал бы, открыто ли окно «Подключить чат». Число строк держит чистка: клиент без запроса входа и без
+    # доступа удаляется через CLIENT_TTL (oauth.prune, раз в CLOUD_SWEEP) (повтор ревью NEW-7)
+    refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
+    if refused is not None:
+        return refused
+    try:
+        made = await _db(request, lambda conn: oauth.register(conn, body))
+    except oauth.OAuthError as e:
+        return _oauth_error(e)
+    return JSONResponse(made, status_code=201, headers=NO_STORE)
+
+
+def _single(pairs: list[tuple[str, str]]) -> dict | None:
+    """Параметры запроса OAuth: повтор параметра — ошибка (RFC 6749, 3.1)."""
+    out: dict[str, str] = {}
+    for key, value in pairs:
+        if key in out:
+            return None
+        out[key] = value
+    return out
+
+
+async def authorize(request: Request) -> Response:
+    cloud = _cloud(request)
+    language = _lang(request)
+    params = _single(request.query_params.multi_items())
+    if params is None:
+        return _page(language, "error", detail=TEXT[language]["repeated"], status=400)
+    client_id = params.get("client_id")
+    refused = limited(request, "authorize", client_id)
+    if refused is not None:
+        return refused
+    try:
+        # документ клиента (CIMD) читается вне соединения с базой: медленный чужой сервер не держит пул службы
+        found = await _db(request, lambda conn: (oauth.room(conn), oauth.known_client(conn, client_id))[1])
+        if found is None and isinstance(client_id, str) and oauth.is_cimd(client_id) and len(client_id) <= 512:
+            try:
+                document = await anyio.to_thread.run_sync(oauth.fetch_client, client_id)
+            except oauth.Busy as e:
+                return _page(language, "error", detail=str(e), status=503)
+            if document is not None:
+                found = await _db(request, lambda conn: oauth.store_client(conn, client_id, document))
+        started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud, found=found))
+    except oauth.NoRedirect:
+        # закрытое окно, незнакомый клиент, чужой адрес возврата — одна страница: снаружи не узнать, открыто ли
+        # окно «Подключить чат» (повтор ревью NEW-6)
+        return _page(language, "refused", status=400)
+    except oauth.RedirectError as e:
+        return RedirectResponse(oauth.redirect(e.redirect_uri, {"error": e.error, "error_description": e.description,
+                                                                "state": e.state, "iss": cloud.issuer}),
+                                status_code=303, headers=NO_STORE)
+    return _page(language, "waiting", client=started["client_name"],
+                 refresh=f"{WAIT}?request={urllib.parse.quote(started['handle'])}")
+
+
+async def wait(request: Request) -> Response:
+    cloud = _cloud(request)
+    language = _lang(request)
+    handle = request.query_params.get("request")
+    refused = limited(request, "wait", oauth.digest(handle) if isinstance(handle, str) else "-")
+    if refused is not None:
+        return refused
+    found = await _db(request, lambda conn: oauth.wait(conn, handle, cloud))
+    if found["state"] == "redirect":
+        return RedirectResponse(found["location"], status_code=303, headers=NO_STORE)
+    if found["state"] == "waiting":
+        return _page(language, "waiting", client=found["client_name"],
+                     refresh=f"{WAIT}?request={urllib.parse.quote(handle)}")
+    if found["state"] == "code":
+        return _page(language, "code", client=found["client_name"], handle=handle)
+    return _page(language, found["state"], status=200 if found["state"] == "done" else 410)
+
+
+async def wait_code(request: Request) -> Response:
+    """Код из приложения, введённый на странице входа: верный — дальше к клиенту (GET этой страницы выдаёт код
+    OAuth), неверный — та же форма с числом оставшихся попыток."""
+    _cloud(request)
+    language = _lang(request)
+    form = await _form(request)
+    handle = (form or {}).get("request")
+    refused = limited(request, "wait", oauth.digest(handle) if isinstance(handle, str) else "-")
+    if refused is not None:
+        return refused
+    done = await _db(request, lambda conn: oauth.confirm(conn, handle, (form or {}).get("code")))
+    if done["state"] in ("granted", "denied"):
+        return RedirectResponse(f"{WAIT}?request={urllib.parse.quote(handle)}", status_code=303, headers=NO_STORE)
+    if done["state"] == "retry":
+        return _page(language, "code", handle=handle, detail=TEXT[language]["code_wrong"].format(left=done["left"]),
+                     status=400)
+    return _page(language, "unknown", status=410)
+
+
+async def _form(request: Request) -> dict | None:
+    media = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media != "application/x-www-form-urlencoded":
+        raise problems.Problem(415, "unsupported_media_type", "application/x-www-form-urlencoded is required")
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > FORM_LIMIT:
+            raise problems.Problem(413, "too_large", "the form is too large")
+    try:
+        pairs = urllib.parse.parse_qsl(raw.decode("ascii"), keep_blank_values=True, strict_parsing=False)
+    except UnicodeDecodeError:
+        return None
+    return _single(pairs)
+
+
+async def token(request: Request) -> JSONResponse:
+    cloud = _cloud(request)
+    form = await _form(request)
+    if form is None:
+        return _oauth_error(oauth.OAuthError("invalid_request", "a parameter is repeated or not ASCII"))
+    # считаются только отказы: client_id документа клиента — открытый адрес, и чужие удачные запросы не должны
+    # отнимать у настоящего клиента его обновления (повтор ревью, N6)
+    # отказы — по client_id и адресу источника за туннелем, если он известен (client_id документа клиента —
+    # открытый адрес); живое обновление или код порог не останавливает никогда (повтор ревью NEW-3)
+    client_id = form.get("client_id") if isinstance(form.get("client_id"), str) and form.get("client_id") else "-"
+    key = f"{client_id[:400]}|{_source(request)}"
+    limiter = request.app.state.cloud_limits["token"]
+    wait = limiter.blocked(key)
+    if wait is not None and await _db(request, lambda conn: oauth.live_secret(conn, form)):
+        wait = None
+    if wait is not None:
+        return problems.response(429, "too_many_requests", f"too many failed token requests from this client: try "
+                                 f"again in {wait} s", headers={"Retry-After": str(wait)})
+    try:
+        issued = await _db(request, lambda conn: oauth.token(conn, form, cloud))
+    except oauth.OAuthError as e:
+        limiter.hit(key)
+        return _oauth_error(e)
+    return JSONResponse(issued, headers=NO_STORE)
+
+
+async def revoke(request: Request) -> Response:
+    _cloud(request)
+    form = await _form(request)
+    if form is None:
+        return _oauth_error(oauth.OAuthError("invalid_request", "a parameter is repeated or not ASCII"))
+    await _db(request, lambda conn: oauth.revoke_token(conn, form.get("token")))
+    return Response(status_code=200, headers=NO_STORE)
+
+
+def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
+    """WWW-Authenticate ответа 401 у /mcp: где описание ресурса и какой объём просить (MCP: SHOULD scope)."""
+    parts = ['Bearer realm="amemo"']
+    if invalid:
+        parts.append('error="invalid_token"')
+    if cloud is not None and cloud.public_url:
+        parts.append(f'resource_metadata="{cloud.public_url}{PRM_MCP}"')
+    parts.append(f'scope="{oauth.READ}"')
+    return ", ".join(parts)
+
+
+# --- страницы входа ---
+
+TEXT = {
+    "ru": {"title": "Вход в amemo", "waiting": "Подтвердите вход в приложении amemo на своём компьютере.",
+           "client": "Программа", "code": "Код из приложения amemo", "enter": "Войти",
+           "code_prompt": "Введите код, который показало приложение amemo на вашем компьютере.",
+           "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
+           "window": "Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
+           "refused": "Вход не начат. Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
+           "keep": "Не закрывайте эту страницу. Она обновится сама.",
+           "done": "Вход завершён. Эту страницу можно закрыть.", "expired": "Время вышло. Начните вход снова.",
+           "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
+           "repeated": "Параметр запроса повторяется."},
+    "en": {"title": "Sign in to amemo", "waiting": "Approve the sign-in in the amemo app on your computer.",
+           "client": "Program", "code": "Code from the amemo app", "enter": "Sign in",
+           "code_prompt": "Type the code the amemo app on your computer shows.",
+           "code_wrong": "The code is wrong. Tries left: {left}.",
+           "window": "Open amemo on your computer, press «Connect a chat» and start the sign-in again.",
+           "refused": "The sign-in did not start. Open amemo on your computer, press «Connect a chat» and start the "
+                      "sign-in again.",
+           "keep": "Keep this page open. It updates itself.",
+           "done": "Sign-in is complete. You can close this page.", "expired": "Time is up. Start the sign-in again.",
+           "unknown": "The sign-in request is not found. Start again.", "error": "Sign-in is not possible.",
+           "repeated": "A request parameter is repeated."},
+}
+
+
+def _lang(request: Request) -> str:
+    chosen = lang.from_header(request.headers.get("accept-language"))
+    return chosen if chosen in TEXT else "ru"
+
+
+def _page(language: str, kind: str, *, client: str | None = None, handle: str | None = None,
+          refresh: str | None = None, detail: str | None = None, status: int = 200) -> HTMLResponse:
+    t = TEXT[language]
+    e = html.escape
+    body = [f"<h1>{e(t['title'])}</h1>"]
+    if kind == "waiting":
+        body += [f"<p>{e(t['waiting'])}</p>", f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
+                 f"<p class=muted>{e(t['keep'])}</p>"]
+    elif kind == "code":
+        body += [f"<p>{e(t['code_prompt'])}</p>"]
+        if detail:
+            body.append(f"<p class=warn>{e(detail)}</p>")
+        body.append(f'<form method="post" action="{WAIT}"><input type="hidden" name="request" value="{e(handle or "")}">'
+                    f'<label for=code>{e(t["code"])}</label><input id=code name=code class=code autocomplete=off '
+                    f'inputmode=text maxlength=9 required autofocus><button type=submit>{e(t["enter"])}</button></form>')
+    else:
+        body.append(f"<p>{e(t.get(kind, t['error']))}</p>")
+        if detail:
+            body.append(f"<p class=muted>{e(detail)}</p>")
+    meta = f'<meta http-equiv="refresh" content="3;url={e(refresh)}">' if refresh else ""
+    page = (f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">{meta}<title>{e(t["title"])}</title>'
+            "<style>:root{color-scheme:light dark;--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff}"
+            "@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#eceae4;--muted:#a3a19a;--card:#1f1f1d}}"
+            "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}"
+            "main{max-width:28rem;margin:10vh auto;padding:24px 16px;background:var(--card);border-radius:16px}"
+            "h1{font-size:1.25rem;margin:0 0 12px}dt{color:var(--muted);font-size:.875rem}dd{margin:0 0 12px}"
+            ".code{font:600 1.5rem/1.2 ui-monospace,monospace;letter-spacing:.1em}.muted{color:var(--muted)}"
+            "form{display:flex;flex-direction:column;gap:12px}input.code{width:10ch;padding:8px}"
+            "button{padding:10px;border-radius:10px;border:0;background:var(--fg);color:var(--bg);font:inherit}"
+            ".warn{color:#c0392b}"
+            f"</style></head><body><main>{''.join(body)}</main></body></html>")
+    return HTMLResponse(page, status_code=status, headers=PAGE_HEADERS)
+
+
+# --- сторона приложения ---
+
+def _utcnow():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
+def available(request: Request) -> oauth.Cloud:
+    """Доступ из облака есть только у личной службы на этой машине; иначе 404 (мастер прячет шаг). Облачному
+    запросу эти адреса не отвечают никогда."""
+    cloud = getattr(request.app.state, "cloud", None)
+    if cloud is None or getattr(request.state, "cloud_request", False):
+        raise problems.Problem(404, "not_found", "cloud access is not available on this service")
+    return cloud
+
+
+def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
+    """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
+    error. Пока адрес задаёт человек, needs_sign_in и needs_approval не встречаются (их даст помощник Tailscale)."""
+    listener = getattr(request.app.state, "cloud_listener", None)
+    listening = listener.listening if listener is not None else None
+    address = cloud.public_url
+    body = {"enabled": cloud.enabled, "state": "off", "address": address,
+            "connector_url": cloud.resource if address else None, "action_url": None, "detail": None,
+            "grants": grants,
+            "window_until": cloud.window_until.isoformat() if cloud.window_until and cloud.window_until > _utcnow()
+            else None}
+    if not cloud.enabled:
+        return body
+    if listening is False:
+        body.update(state="error", detail=f"the cloud port {request.app.state.settings.cloud_port} is busy: "
+                                          "free it and restart amemo")
+    elif address is None:
+        body.update(state="error", detail="no public address yet")
+    elif cloud.check_ok:
+        body.update(state="on")
+    elif cloud.check_ok is None:
+        body.update(state="error", detail="the address is not checked yet")
+    else:
+        body.update(state="error", detail="the address does not answer as this amemo")
+    return body
+
+
+async def _status(request: Request, work=None) -> JSONResponse:
+    """Изменить настройку (work(conn) → Cloud) и ответить состоянием; кэш настройки службы — сразу новый."""
+    def run():
+        with request.app.state.pool.connection() as conn:
+            cloud = work(conn) if work is not None else oauth.state(conn)
+            return cloud, len(oauth.grants(conn))
+    cloud, grants = await anyio.to_thread.run_sync(run)
+    request.app.state.cloud = cloud
+    return JSONResponse(status_body(request, cloud, grants), headers=NO_STORE)
+
+
+async def _checked(request: Request) -> JSONResponse:
+    """Проверить адрес (запрос наружу — без соединения пула) и записать итог."""
+    cloud = request.app.state.cloud
+    if cloud.enabled and cloud.public_url:
+        ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
+        return await _status(request, lambda conn: oauth.record_check(conn, ok))
+    return await _status(request)
+
+
+async def get_status(request: Request) -> JSONResponse:
+    available(request)
+    return await _status(request)
+
+
+async def start(request: Request) -> JSONResponse:
+    available(request)
+    session.person_only(request, "opening amemo to cloud chats")
+    await _status(request, lambda conn: oauth.configure(conn, enabled=True))
+    listener = getattr(request.app.state, "cloud_listener", None)
+    if listener is not None:
+        await listener.ensure()
+    return await _checked(request)
+
+
+async def stop(request: Request) -> JSONResponse:
+    available(request)
+    session.person_only(request, "closing amemo to cloud chats")
+    # облачный порт остаётся занятым этой службой до её остановки и отвечает 404: туннель человека может ещё вести
+    # на него, и занять порт чужой программе (второй службе, серверу разработки) нельзя (ревью P3)
+    return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
+
+
+async def set_address(request: Request) -> JSONResponse:
+    available(request)
+    session.person_only(request, "changing the public address of amemo")
+    from .http_v1 import _body
+    body = await _body(request)
+    value = body.get("address")
+    if value is not None and not isinstance(value, str):
+        raise problems.Problem(400, "bad_request", "address: a string or null")
+    try:
+        await _status(request, lambda conn: oauth.configure(conn, address=value or None,
+                                                            clear_address=not value))
+    except oauth.CloudError as e:
+        raise problems.Problem(400, "bad_address", str(e)) from None
+    return await _checked(request)
+
+
+async def open_window(request: Request) -> JSONResponse:
+    """«Подключить чат»: WINDOW минут входы чатов попадают в список ожидания; первое одобрение окно закрывает."""
+    available(request)
+    session.person_only(request, "letting a chat start a sign-in")
+    return await _status(request, oauth.open_window)
+
+
+async def check(request: Request) -> JSONResponse:
+    available(request)
+    session.person_only(request, "checking the public address of amemo")
+    return await _checked(request)
+
+
+async def list_requests(request: Request) -> JSONResponse:
+    available(request)
+    def both(conn):
+        return {"requests": oauth.waiting(conn), "crystals": oauth.crystal_choices(conn)}
+    return JSONResponse(await _db(request, both), headers=NO_STORE)
+
+
+async def decide(request: Request) -> JSONResponse:
+    available(request)
+    session.person_only(request, "letting a cloud chat in")
+    from .http_v1 import _body
+    body = await _body(request)
+    decision = body.get("decision")
+    write = body.get("write", False)
+    chosen = body.get("crystals")
+    if decision not in ("approve", "deny") or not isinstance(write, bool) \
+            or (chosen is not None and not isinstance(chosen, list)):
+        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; crystals: a "
+                               "list of crystal ids")
+    try:
+        done = await _db(request, lambda conn: oauth.decide(conn, request.path_params["id"],
+                                                            approve=decision == "approve", write=write,
+                                                            crystals=chosen))
+    except oauth.TooOld as e:
+        raise problems.Problem(409, "too_old", str(e)) from None
+    except ValueError as e:
+        raise problems.Problem(400, "bad_crystals", str(e)) from None
+    except LookupError as e:
+        raise problems.Problem(404, "not_found", str(e)) from None
+    return JSONResponse(done)
+
+
+async def list_grants(request: Request) -> JSONResponse:
+    available(request)
+    return JSONResponse({"grants": await _db(request, oauth.grants)}, headers=NO_STORE)
+
+
+async def revoke_grant(request: Request) -> Response:
+    available(request)
+    session.person_only(request, "revoking the access of a cloud chat")
+    raw = request.path_params["id"]
+    import uuid
+    try:
+        grant = uuid.UUID(raw)
+    except ValueError:
+        raise problems.Problem(404, "not_found", "no such access") from None
+    if not await _db(request, lambda conn: oauth.revoke_grant(conn, grant, "person")):
+        raise problems.Problem(404, "not_found", "no such access")
+    return Response(status_code=204)
+
+
+class RedactOAuthQuery(logging.Filter):
+    """Журнал обращений uvicorn пишет путь с запросом: у адресов OAuth запрос (ручка страницы ожидания, state)
+    в журнал не попадает — только путь."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/oauth/"):
+            record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+        return True
+
+
+def redact_access_log() -> None:
+    """Поставить RedactOAuthQuery на журнал обращений uvicorn (один раз на процесс)."""
+    logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactOAuthQuery) for f in logger.filters):
+        logger.addFilter(RedactOAuthQuery())
+
+
+GLOBAL_BUCKETS = frozenset({"meta", "revoke"})     # общий порог на маршрут; прочие — по клиенту (limited)
+
+
+def limits() -> dict[str, access.Limiter]:
+    """Частота облачных запросов. За туннелем все приходят с 127.0.0.1, поэтому ключ — не адрес: у регистрации —
+    адрес возврата, у входа и токенов — client_id, у страницы ожидания — её ручка; flood — общий потолок от потока."""
+    return {"flood": access.Limiter(1200, 60.0), "meta": access.Limiter(120, 60.0),
+            "revoke": access.Limiter(60, 60.0), "register": access.Limiter(10, 600.0),
+
+            "authorize": access.Limiter(30, 60.0), "wait": access.Limiter(60, 60.0),
+            "token": access.Limiter(60, 60.0), "bearer_fail": access.Limiter(30, 300.0)}
+
+
+def _source(request: Request) -> str:
+    """Адрес клиента за туннелем, если туннель его назвал (CF-Connecting-IP, X-Real-IP, последний в
+    X-Forwarded-For); иначе «-». Только для ключа порога: доступ по нему не решается."""
+    headers = request.headers
+    for name in ("cf-connecting-ip", "x-real-ip"):
+        if headers.get(name):
+            return headers[name].strip()[:64]
+    forwarded = headers.get("x-forwarded-for")
+    return forwarded.split(",")[-1].strip()[:64] if forwarded else "-"
+
+
+def limited(request: Request, bucket: str, key) -> Response | None:
+    """Порог bucket по ключу клиента: превышен — ответ 429, иначе None (попытка засчитана)."""
+    limiter = request.app.state.cloud_limits[bucket]
+    name = key if isinstance(key, str) and key else "-"
+    name = name[:512]
+    wait = limiter.blocked(name)
+    if wait is not None:
+        return problems.response(429, "too_many_requests", f"too many requests from this client: try again in "
+                                 f"{wait} s", headers={"Retry-After": str(wait)})
+    limiter.hit(name)
+    return None
+
+
+ROUTES = [
+    Route(PRM, protected_resource, methods=["GET"]),
+    Route(PRM_MCP, protected_resource, methods=["GET"]),
+    Route(ASM, authorization_server, methods=["GET"]),
+    Route(INSTANCE, instance, methods=["GET"]),
+    Route(REGISTER, register, methods=["POST"]),
+    Route(AUTHORIZE, authorize, methods=["GET"]),
+    Route(WAIT, wait, methods=["GET"]),
+    Route(WAIT, wait_code, methods=["POST"]),
+    Route(TOKEN, token, methods=["POST"]),
+    Route(REVOKE, revoke, methods=["POST"]),
+    Route(API, get_status, methods=["GET"]),
+    Route(f"{API}/start", start, methods=["POST"]),
+    Route(f"{API}/stop", stop, methods=["POST"]),
+    Route(f"{API}/address", set_address, methods=["PUT"]),
+    Route(f"{API}/check", check, methods=["POST"]),
+    Route(f"{API}/window", open_window, methods=["POST"]),
+    Route(f"{API}/requests", list_requests, methods=["GET"]),
+    Route(f"{API}/requests/{{id}}", decide, methods=["POST"]),
+    Route(f"{API}/grants", list_grants, methods=["GET"]),
+    Route(f"{API}/grants/{{id}}", revoke_grant, methods=["DELETE"]),
+]

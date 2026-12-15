@@ -268,12 +268,15 @@ class _Duplicate(ValueError):
     pass
 
 
-# строки JSON (их не трогаем), комментарии // и /* */ и запятая перед } или ] — то, что допускает JSONC
-_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])', re.S)
+# строки JSON (их не трогаем) и комментарии // и /* */; затем запятая перед } или ] — то, что допускает JSONC.
+# Два прохода: запятая перед комментарием («1, // x» и «}») видна, только когда комментария уже нет
+_COMMENT = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.S)
+_TRAILING = re.compile(r'"(?:\\.|[^"\\])*"|,(?=\s*[}\]])', re.S)
 
 
 def _without_comments(text: str) -> str:
-    return _COMMENT.sub(lambda m: m.group(0) if m.group(0).startswith('"') else "", text)
+    keep = lambda m: m.group(0) if m.group(0).startswith('"') else ""     # noqa: E731
+    return _TRAILING.sub(keep, _COMMENT.sub(keep, text))
 
 
 def _load_json(path: Path, text: str | None) -> dict:
@@ -915,7 +918,7 @@ def _desktop_removal(env: Mapping[str, str], dry_run: bool) -> Report:
         if current is not None and not ours_entry(current, "stdio", "claude-desktop", env):
             report.warnings.append(f"{path}: the amemo entry there is not the one amemo writes; it was left in place")
             continue
-        if path == msix and _shadow_of(path, plain):
+        if path == msix and _shadow_of(path, plain, env):
             report.changes.append(Change(path, _read(path), None, 0o600))
             report.notes.append(f"{path}: the private copy amemo created is removed; the app reads {plain} again")
             continue
@@ -930,15 +933,24 @@ def _desktop_removal(env: Mapping[str, str], dry_run: bool) -> Report:
     return report
 
 
-def _shadow_of(msix: Path, plain: Path | None) -> bool:
-    """Личную копию MSIX создал amemo, и без записи amemo она совпадает с обычным файлом."""
-    if plain is None or not plain.exists() or not _created_by_us(msix):
+def _shadow_of(msix: Path, plain: Path | None, env: Mapping[str, str] | None = None) -> bool:
+    """Личную копию MSIX создал amemo, и без записи amemo она совпадает с обычным файлом. Создал — значит, рядом нет
+    .amemo-backup (до amemo копии не было) или копия .amemo-backup сама — копия, которую amemo начал с обычного файла
+    (сборка до 7bf95ab): в ней запись amemo, а без неё — то же, что в обычном файле."""
+    if plain is None or not plain.exists():
         return False
     try:
-        mine, theirs = drop_mcp(_load_json(msix, _read(msix))), drop_mcp(_load_json(plain, _read(plain)))
+        theirs = drop_mcp(_load_json(plain, _read(plain)))
+        if drop_mcp(_load_json(msix, _read(msix))) != theirs:
+            return False
+        if _created_by_us(msix):
+            return True
+        copy = _backup_path(Path(os.path.realpath(msix)))
+        earlier = _load_json(copy, _read(copy))
     except InstallError:
         return False
-    return mine == theirs
+    entry = (earlier.get("mcpServers") or {}).get(SERVER)
+    return ours_entry(entry, "stdio", "claude-desktop", env) and drop_mcp(earlier) == theirs
 
 
 def apply(report: Report, env: Mapping[str, str]) -> Report:

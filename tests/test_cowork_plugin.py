@@ -209,10 +209,10 @@ def test_release_moves_the_plugin_channel_first_and_only_forward():
 
     root = Path(__file__).resolve().parent.parent
     jobs = yaml.safe_load((root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))["jobs"]
-    job = next(j for j in jobs.values()
-               if any("plugin-stable" in str(step.get("run", "")) for step in j.get("steps", [])))
+    job = next(j for j in jobs.values()            # the job that moves the channel (the check job only reads it)
+               if any("refs/heads/plugin-stable" in str(step.get("run", "")) for step in j.get("steps", [])))
     names = [step.get("name") or step.get("uses", "") for step in job["steps"]]
-    channel = next(i for i, step in enumerate(job["steps"]) if "plugin-stable" in str(step.get("run", "")))
+    channel = next(i for i, step in enumerate(job["steps"]) if "refs/heads/plugin-stable" in str(step.get("run", "")))
     uploads = [i for i, step in enumerate(job["steps"]) if "gh release" in str(step.get("run", ""))
                or "download-artifact" in str(step.get("uses", ""))]
     assert uploads and channel < min(uploads), names
@@ -226,3 +226,17 @@ def test_the_plan_names_the_release_branch_of_the_marketplace():
     plan = (root / "docs" / "superpowers" / "plans" / "2026-12-15-amemo-connections.md").read_text(encoding="utf-8")
     assert f"marketplace add {cowork.MARKETPLACE_REPO}#{cowork.MARKETPLACE_REF}" in plan
     assert f"marketplace add {cowork.MARKETPLACE_REPO}`" not in plan and "autoUpdate = true" not in plan
+
+
+def test_a_tag_off_the_plugin_channel_stops_the_release_before_pypi():
+    """The descent check runs in its own job, and PyPI publish needs it: a bad tag publishes nothing."""
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    jobs = yaml.safe_load((root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))["jobs"]
+    check = jobs["plugin-channel"]
+    script = " ".join(str(step.get("run", "")) for step in check["steps"])
+    assert "merge-base --is-ancestor" in script and "git push" not in script
+    assert check["steps"][0]["with"]["fetch-depth"] == 0
+    needs = jobs["publish"]["needs"]
+    assert "plugin-channel" in (needs if isinstance(needs, list) else [needs])
