@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, диалоги командного кристалла)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, диалоги командного кристалла; 495 kB с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении)",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -27,7 +27,7 @@
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js"
     ],
-    "limit": "485 kB",
+    "limit": "495 kB",
     "gzip": true
   },
   {
