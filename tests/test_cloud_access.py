@@ -291,7 +291,8 @@ def test_code_reuse_after_success_revokes_the_tokens(svc):
     assert _mcp(svc, INIT, signed["access_token"]).status_code == 401
 
 
-def test_refresh_rotates_and_reuse_revokes_the_chain(svc):
+def test_refresh_rotates_and_reuse_revokes_the_chain(svc, monkeypatch):
+    monkeypatch.setattr(oauth, "REFRESH_GRACE", oauth.timedelta(0))    # no retry window: any replay is theft
     svc.open_()
     signed = _sign_in(svc)
     fresh = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
@@ -718,3 +719,24 @@ def test_refresh_needs_the_client_id(svc):
     named = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
                    client_id=signed["client_id"])
     assert named.status_code == 200, named.text                    # the refused try did not spend the token
+
+
+
+def test_a_refresh_retried_in_the_grace_window_replaces_the_lost_pair(svc):
+    """P3: a client that lost the refresh answer and retries at once gets a new pair; the lost pair stops working.
+    A replay after the new refresh token was used is still theft and revokes the chain."""
+    svc.open_()
+    signed = _sign_in(svc)
+    form = {"grant_type": "refresh_token", "refresh_token": signed["refresh_token"], "client_id": signed["client_id"]}
+    lost = _token(svc, **form).json()
+    retried = _token(svc, **form)
+    assert retried.status_code == 200, retried.text
+    again = retried.json()
+    assert _mcp(svc, INIT, lost["access_token"]).status_code == 401
+    assert _mcp(svc, INIT, again["access_token"]).status_code == 200
+    used = _token(svc, grant_type="refresh_token", refresh_token=again["refresh_token"],
+                  client_id=signed["client_id"])
+    assert used.status_code == 200
+    theft = _token(svc, **form)                         # the successor was used: this is a replay, not a retry
+    assert theft.status_code == 400
+    assert _mcp(svc, INIT, used.json()["access_token"]).status_code == 401

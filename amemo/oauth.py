@@ -42,6 +42,9 @@ REQUEST_TTL = timedelta(minutes=10)
 CIMD_TTL = timedelta(hours=24)
 MAX_WAITING = 20                  # ожидающих решения запросов входа одновременно: больше — отказ
 LAST_USED_EVERY = timedelta(minutes=1)
+# повтор того же обновления в этом окне — клиент не получил ответ (сеть): выдаётся новая пара вместо потерянной, если
+# её ещё не использовали; иначе повтор — отзыв всей цепочки
+REFRESH_GRACE = timedelta(seconds=30)
 ACCESS_PREFIX, REFRESH_PREFIX, CODE_PREFIX, HANDLE_PREFIX, CLIENT_PREFIX = "amo_", "amor_", "amoc_", "amow_", "amcl_"
 CONFIRM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"     # без 0/O и 1/I
 LOOPBACK_REDIRECT_HOSTS = frozenset({"127.0.0.1", "localhost", "[::1]"})
@@ -643,13 +646,13 @@ def _decide_step(conn, rid, *, approve, write, confirm, chosen=None):
 
 # --- токены ---
 
-def _issue(conn: psycopg.Connection, grant_id: uuid.UUID, scope: str) -> dict:
+def _issue(conn: psycopg.Connection, grant_id: uuid.UUID, scope: str, parent: str | None = None) -> dict:
     access = ACCESS_PREFIX + secrets.token_urlsafe(32)
     refresh = REFRESH_PREFIX + secrets.token_urlsafe(32)
     now = _now()
-    conn.execute("INSERT INTO oauth_token (hash, grant_id, kind, expires_at) VALUES (%s, %s, 'access', %s), "
-                 "(%s, %s, 'refresh', %s)", (digest(access), grant_id, now + ACCESS_TTL, digest(refresh), grant_id,
-                                             now + REFRESH_TTL))
+    conn.execute("INSERT INTO oauth_token (hash, grant_id, kind, expires_at, parent) VALUES (%s, %s, 'access', %s, "
+                 "%s), (%s, %s, 'refresh', %s, %s)", (digest(access), grant_id, now + ACCESS_TTL, parent,
+                                                      digest(refresh), grant_id, now + REFRESH_TTL, parent))
     return {"access_token": access, "token_type": "Bearer", "expires_in": int(ACCESS_TTL.total_seconds()),
             "refresh_token": refresh, "scope": scope}
 
@@ -737,8 +740,14 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
     if row is None:
         return OAuthError("invalid_grant", "the refresh token is not valid")
     grant_id, expires, used, client_id, scope, revoked, resource = row
-    if used is not None:                       # повтор обновления: отзыв всей цепочки
-        revoke_grant(conn, grant_id, "refresh_reuse")
+    if used is not None:
+        lost = used > _now() - REFRESH_GRACE and form.get("client_id") == client_id and revoked is None \
+            and conn.execute("SELECT 1 FROM oauth_token WHERE parent = %s AND kind = 'refresh' AND used_at IS NULL",
+                             (hashed,)).fetchone() is not None
+        if lost:                               # ответ потерялся: прежняя новая пара — долой, выдаётся другая
+            conn.execute("DELETE FROM oauth_token WHERE parent = %s", (hashed,))
+            return _issue(conn, grant_id, scope, parent=hashed)
+        revoke_grant(conn, grant_id, "refresh_reuse")             # повтор обновления: отзыв всей цепочки
         return OAuthError("invalid_grant", "the refresh token was already used: the access is revoked")
     if form.get("client_id") != client_id:          # OAuth 2.1, 4.3: a public client always names itself
         return OAuthError("invalid_grant", "client_id is required and must be the client the token was issued to")
@@ -752,7 +761,7 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
         return OAuthError("invalid_scope", "the refresh cannot widen the access")
     conn.execute("DELETE FROM oauth_token WHERE grant_id = %s AND kind = 'access' AND expires_at <= now()",
                  (grant_id,))
-    return _issue(conn, grant_id, scope)
+    return _issue(conn, grant_id, scope, parent=hashed)
 
 
 def revoke_token(conn: psycopg.Connection, value) -> None:

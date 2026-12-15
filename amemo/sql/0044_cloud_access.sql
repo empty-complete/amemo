@@ -70,6 +70,8 @@ CREATE TABLE oauth_token (
     kind text NOT NULL CHECK (kind IN ('access', 'refresh')),
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,
-    used_at timestamptz
+    used_at timestamptz,
+    parent text                         -- sha256 обновления, которым выдан токен (повтор в окне REFRESH_GRACE)
 );
 CREATE INDEX oauth_token_grant ON oauth_token (grant_id);
+CREATE INDEX oauth_token_parent ON oauth_token (parent) WHERE parent IS NOT NULL;
