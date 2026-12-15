@@ -1943,6 +1943,15 @@ const scenes = {
   ...fxScenes("off"),
 };
 
+/** Снимок по рамке элемента, без ожидания «устойчивости»: неподвижный кадр кристалла стоит, а проверка Playwright
+ * на телефоне иногда так и не дожидается его. */
+async function clipShot(page, locator, file) {
+  await locator.scrollIntoViewIfNeeded();
+  const b = await locator.boundingBox();
+  if (!b) throw new Error(`нет рамки для ${file}`);
+  await page.screenshot({ path: join(out, file), clip: b });
+}
+
 /** Сцена 45 в своём браузере с WebGL2 (см. выше). */
 async function crystalScene(page) {
   const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
@@ -1974,12 +1983,10 @@ async function crystalScene(page) {
       await page.setViewportSize(size);
       console.log("45-crystal-grid");
       // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути
-      await page
-        .getByTestId("crystal-pass")
-        .screenshot({ path: join(out, `45-crystal-pass-${theme}-${viewportName}.png`) });
+      await clipShot(page, page.getByTestId("crystal-pass"), `45-crystal-pass-${theme}-${viewportName}.png`);
       console.log("45-crystal-pass");
     }
-    await spot.screenshot({ path: join(out, `45-crystal-spot-${state}-${theme}-${viewportName}.png`) });
+    await clipShot(page, spot, `45-crystal-spot-${state}-${theme}-${viewportName}.png`);
     console.log(`45-crystal-spot-${state}`);
   }
   await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
