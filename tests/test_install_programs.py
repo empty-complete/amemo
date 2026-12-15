@@ -277,8 +277,8 @@ def test_json_programs_update_their_own_entry_and_remove_only_it(home, env):
     install.install("gemini", env)                       # amemo's own entry: updated without --replace
     path = home / ".gemini" / "settings.json"
     assert read_json(path)["mcpServers"]["amemo"]["httpUrl"] == "http://127.0.0.1:8767/mcp"
-    install.uninstall("gemini", env)
-    assert not path.exists()
+    install.uninstall("gemini", env)                      # the file existed before the second install: it stays
+    assert "amemo" not in read_json(path).get("mcpServers", {})
 
 
 # --- оформление файла: отступ, концы строк, порядок ключей; повторы и комментарии ---
