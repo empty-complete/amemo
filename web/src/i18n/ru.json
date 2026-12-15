@@ -2539,7 +2539,8 @@
       "several_plugins": "В аккаунте Claude несколько плагинов amemo. Удалите старые: Customize → Plugins.",
       "plugin_and_direct": "Стоят и плагин, и прямая установка. «Исправить» уберёт прямую.",
       "two_servers": "В настройках два описания amemo. «Исправить» оставит одно.",
-      "other_marketplace": "Каталог amemo в настройках Claude Code указывает на другой источник. amemo его не меняет."
+      "other_marketplace": "Каталог amemo в настройках Claude Code указывает на другой источник. amemo его не меняет.",
+      "desktop_and_app": "Claude Desktop и приложение Claude — одна программа, и amemo подключён к ней дважды. Уберите один способ."
     },
     "way": {
       "plugin": "Плагин",
@@ -2566,7 +2567,8 @@
     "left": {
       "upload_plugin": "Остался один шаг: загрузите плагин в приложении Claude. Customize → Plugins → Upload.",
       "restart": "Перезапустите программу.",
-      "decide": "{{name}}: в настройках два описания amemo. Выберите в Настройки → Подключения."
+      "decide": "{{name}}: в настройках два описания amemo. Выберите в Настройки → Подключения.",
+      "one_app": "Claude Desktop и приложение Claude — одна программа: amemo подключает её один раз, через плагин."
     },
     "wizard": {
       "title": "Подключение amemo",

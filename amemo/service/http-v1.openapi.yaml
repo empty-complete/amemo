@@ -3349,7 +3349,7 @@ components:
         installed: { type: boolean }
         state: { type: string, enum: [connected, not_connected, old_version, never_called, broken, manual_entry, not_installed, unavailable] }
         way: { type: [string, "null"], enum: [plugin, direct, command, address, upload, manual, null] }
-        problems: { type: array, items: { type: string, enum: [several_plugins, plugin_and_direct, two_servers, other_marketplace] } }
+        problems: { type: array, items: { type: string, enum: [several_plugins, plugin_and_direct, two_servers, other_marketplace, desktop_and_app] } }
         detail: { type: [string, "null"] }
         plugin_version: { type: [string, "null"] }
         plugin_api: { type: [integer, "null"] }

@@ -2539,7 +2539,8 @@
       "several_plugins": "Your Claude account has more than one amemo plugin. Remove the old ones: Customize → Plugins.",
       "plugin_and_direct": "The plugin and the direct installation are both set. «Fix» removes the direct one.",
       "two_servers": "The settings have two amemo entries. «Fix» keeps one.",
-      "other_marketplace": "The amemo marketplace in Claude Code's settings points at another source. amemo keeps it."
+      "other_marketplace": "The amemo marketplace in Claude Code's settings points at another source. amemo keeps it.",
+      "desktop_and_app": "Claude Desktop and the Claude app are one program, and amemo is connected to it twice. Remove one way."
     },
     "way": {
       "plugin": "Plugin",
@@ -2566,7 +2567,8 @@
     "left": {
       "upload_plugin": "One step is left: upload the plugin in the Claude app. Customize → Plugins → Upload.",
       "restart": "Restart the program.",
-      "decide": "{{name}}: the settings have two amemo entries. Choose in Settings → Connections."
+      "decide": "{{name}}: the settings have two amemo entries. Choose in Settings → Connections.",
+      "one_app": "Claude Desktop and the Claude app are one program: amemo connects it once, through the plugin."
     },
     "wizard": {
       "title": "Connect amemo",

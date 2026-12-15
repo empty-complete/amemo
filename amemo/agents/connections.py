@@ -208,7 +208,16 @@ def _last_seen(program: Program, log: dict[str, dict]) -> tuple[str | None, int 
 
 def rows(env: Mapping[str, str], state_dir: Path | None = None) -> list[Row]:
     log = seen.read(state_dir) if state_dir is not None else {}
-    return [row(program, env, log) for program in PROGRAMS]
+    out = [row(program, env, log) for program in PROGRAMS]
+    by = {r.id: r for r in out}
+    desktop, app = by.get("claude-desktop"), by.get("claude-app")
+    # Claude Desktop and the Claude app are one application on macOS and Windows: a config amemo and an account
+    # plugin amemo give the same chat two amemo servers
+    if desktop and app and desktop.way in ("command", "manual") and desktop.state not in ("not_connected", "broken") \
+            and app.plugin_version is not None:
+        for r in (desktop, app):
+            r.problems.append("desktop_and_app")
+    return out
 
 
 def row(program: Program, env: Mapping[str, str], log: dict[str, dict] | None = None) -> Row:
@@ -562,9 +571,19 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
         return _connect_all(env, state_dir, dry_run=dry_run)
 
 
+ONE_APP = "Claude Desktop and the Claude app are one program: amemo connects it once, through the plugin"
+
+
 def _connect_all(env: Mapping[str, str], state_dir: Path | None, *, dry_run: bool) -> list[Result]:
     results = []
-    for current in rows(env, state_dir):
+    current_rows = rows(env, state_dir)
+    by = {r.id: r for r in current_rows}
+    app = by.get("claude-app")
+    app_plugin = app is not None and app.installed and (app.plugin_version is not None or "plugin_zip" in app.actions)
+    for current in current_rows:
+        if current.id == "claude-desktop" and app_plugin and current.installed and "connect" in current.actions:
+            results.append(Result(current.id, False, left="decide", error=ONE_APP))   # never both by one button
+            continue
         if not current.installed or current.kind == "cloud":
             continue
         if current.conflict is not None:          # the person's own description: never replaced by one button

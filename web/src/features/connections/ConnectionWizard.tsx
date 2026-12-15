@@ -212,6 +212,14 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   <span>{t(`connections.left.${r.left}`)}</span>
                 </p>
               ))}
+              {results
+                .filter((r) => r.left === "decide" && r.program === "claude-desktop")
+                .map((r) => (
+                  <p key={r.program} className="conn__problem">
+                    <Icon name="info" size={13} />
+                    <span>{t("connections.left.one_app")}</span>
+                  </p>
+                ))}
               {decide.map((r) => (
                 <p key={r.id} className="conn__problem">
                   <Icon name="warn" size={13} />

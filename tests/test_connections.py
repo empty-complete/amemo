@@ -388,3 +388,19 @@ def test_a_working_direct_claude_code_install_is_not_switched_by_connect_all(env
     row = connections.row(connections.BY_ID["claude-code"], env)
     assert row.way == "direct" and "switch_plugin" in row.actions and "connect" not in row.actions
     assert all(r.program != "claude-code" for r in connections.connect_all(env))
+
+
+def test_claude_desktop_and_the_claude_app_are_not_both_connected_by_one_button(env, home, monkeypatch):
+    from amemo.agents import platforms
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    config = platforms.desktop_config(env, "darwin")
+    config.parent.mkdir(parents=True)
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "x" / "amemo", None)      # an old account plugin
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert results["claude-desktop"].left == "decide" and not config.exists()
+    assert results["claude-app"].ok
+    install.install("claude-desktop", env)                  # both set up by hand
+    plugin_dir(home / ".claude" / "plugins" / "synced" / "y" / "amemo", cowork.PLUGIN_API)
+    by = {r.id: r for r in connections.rows(env)}
+    assert "desktop_and_app" in by["claude-desktop"].problems and "desktop_and_app" in by["claude-app"].problems
