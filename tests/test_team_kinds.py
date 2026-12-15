@@ -430,3 +430,28 @@ def test_a_long_batch_with_a_deviation_is_accepted_on_push(two):
     assert server.execute("SELECT status FROM atom WHERE id = %s", (uuid.UUID(original[4:]),)).fetchone() == \
         ("superseded",)
     assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+
+
+# --- правила без теста из проверки PR #185 ---
+
+def test_a_deviation_never_supersedes_a_record_of_another_crystal(kb, store, docs):
+    original = ref(write(kb, store, docs, decision("В основном кристалле")))
+    other = api.crystal_create(kb, "Проект", agent=PERSON)["id"]
+    write(kb, store, docs, deviation(original), links=supersedes(original), crystal=other)
+    assert status(kb, original) == "verified"
+
+
+def test_a_model_cannot_accept_a_deviation_over_http(server_, world, kb):
+    from test_team_service import auth
+    client = server_()
+    original = client.post(f"{V1}/submit", json=server_batch(decision()), headers=auth(world, "member")).json()
+    target = original["records"][0]["ref"]
+    made = client.post(f"{V1}/submit", json=server_batch(deviation(target, basis="assumed")) | {
+        "links": supersedes(target)}, headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"})).json()
+    assert made["records"][0]["status"] == "needs_review", made
+    item = kb.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'high_risk'",
+                      (uuid.UUID(str(made["records"][0]["record_id"])),)).fetchone()[0]
+    refused = client.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed", "confidence": 0.99},
+                          headers=auth(world, "admin", **{"X-Amemo-Agent": "model:boss"}))
+    assert refused.status_code == 403, refused.json()
+    assert status(kb, target) == "verified"
