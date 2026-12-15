@@ -67,8 +67,8 @@ export function providerOfAgent(agent: string | null | undefined): string | null
   if (!agent?.startsWith("model:")) return null;
   const name = agent.slice("model:".length).toLowerCase();
   if (name.startsWith("claude")) return "claude";
-  if (name.startsWith("codex-api") || name.startsWith("openai")) return "openai";
-  if (name.startsWith("codex") || name.startsWith("chatgpt") || /^(gpt-|o[0-9])/.test(name)) return "chatgpt";
+  // один провайдер на компанию: Codex по входу и по ключу API — это OpenAI
+  if (/^(codex|openai|chatgpt|gpt-|o[0-9])/.test(name)) return "openai";
   if (name.startsWith("opencode")) return "opencode";
   if (name.startsWith("antigravity") || name === "agy") return "antigravity";
   return null;
