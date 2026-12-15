@@ -587,6 +587,12 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
   });
   const [query, setQuery] = useState("");
   const strip = useStrip(current);
+  const body = useRef<HTMLDivElement>(null);
+  // a new section starts at its top: the scroll of the previous one would hide its first rows under the strip
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown section changes
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [current, mine]);
   const minePage = mine && !query && current === "kinds";
   const shown = useMemo(() => {
     const s = query.trim().toLowerCase();
@@ -630,7 +636,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           ))}
         </ul>
       </nav>
-      <div className="setview__body">
+      <div className="setview__body" ref={body}>
         {!shown.length && <p className="muted">{t("settings.nothing")}</p>}
         {minePage && (
           <section className="settings__group setpage" aria-labelledby={titleId ?? "set-mine"}>
