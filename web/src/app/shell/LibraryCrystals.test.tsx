@@ -11,7 +11,8 @@ const WORK = "0193b7c2-0000-7000-8000-00000000c001";
 const TEAM = "0193b7c2-0000-7000-8000-00000000c002";
 const STATION = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
 
-const nav = () => screen.getByRole("region", { name: "Библиотека" });
+// the newest library: a navigation mounts the next page's column while the previous one leaves
+const nav = () => screen.getAllByRole("region", { name: "Библиотека" }).at(-1) as HTMLElement;
 const link = (name: RegExp) => within(nav()).findByRole("link", { name });
 
 /** One note of Catalyst's own, without a folder, like the notes it writes. */
@@ -37,7 +38,22 @@ function threeCrystals() {
       name: "Команда",
       main: false,
       created_at: "2026-12-02T10:00:00Z",
-      remote: { state: "offline" },
+      remote: {
+        name: "team",
+        url: "https://team.example",
+        role: "member",
+        sync: true,
+        state: "offline",
+        error: null,
+        unsent: 0,
+        rejected: 0,
+        diverged: 0,
+        parked: 0,
+        parked_reasons: [],
+        incomplete: 0,
+        lost: 0,
+        synced_at: null,
+      },
     },
   );
   db.placement[STATION] = WORK;

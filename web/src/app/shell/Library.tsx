@@ -562,7 +562,12 @@ function CrystalBranch({
           <Icon name="crystal" />
           <span title={c.name}>
             {c.name}
-            {state && <SyncMark state={state} />}
+            {state && (
+              <>
+                {" "}
+                <SyncMark state={state} />
+              </>
+            )}
           </span>{" "}
           <span className="n">{tree.data?.total ?? ""}</span>
         </Link>

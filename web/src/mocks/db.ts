@@ -73,7 +73,7 @@ function fresh() {
       created_at: string;
       retired?: boolean;
       /** A team crystal connected on this device: its exchange (GET /crystals). */
-      remote?: { state: string | null } | null;
+      remote?: Record<string, unknown> | null;
     }[],
     placement: {} as Record<string, string>,
   };
