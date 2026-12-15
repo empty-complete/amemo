@@ -123,8 +123,18 @@ async def authorize(request: Request) -> Response:
     params = _single(request.query_params.multi_items())
     if params is None:
         return _page(language, "error", detail=TEXT[language]["repeated"], status=400)
+    client_id = params.get("client_id")
     try:
-        started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud))
+        # документ клиента (CIMD) читается вне соединения с базой: медленный чужой сервер не держит пул службы
+        found = await _db(request, lambda conn: (oauth.room(conn), oauth.known_client(conn, client_id))[1])
+        if found is None and isinstance(client_id, str) and oauth.is_cimd(client_id) and len(client_id) <= 512:
+            try:
+                document = await anyio.to_thread.run_sync(oauth.fetch_client, client_id)
+            except oauth.Busy as e:
+                return _page(language, "error", detail=str(e), status=503)
+            if document is not None:
+                found = await _db(request, lambda conn: oauth.store_client(conn, client_id, document))
+        started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud, found=found))
     except oauth.NoRedirect as e:
         return _page(language, "error", detail=e.description, status=400)
     except oauth.RedirectError as e:

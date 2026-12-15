@@ -19,6 +19,8 @@ import json
 import re
 import secrets
 import socket
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -191,7 +193,7 @@ def check_address(cloud: Cloud, *, opener=None) -> tuple[bool, str]:
         return False, "no public address yet"
     url = f"{cloud.public_url}/oauth/instance"
     try:
-        body = _fetch(url, limit=4096, timeout=CHECK_TIMEOUT, opener=opener)
+        body = _fetch(url, limit=4096, timeout=CHECK_TIMEOUT, opener=opener, deadline=CHECK_TIMEOUT)
     except (OSError, ValueError) as e:
         return False, f"the address does not answer: {_short(e)}"
     try:
@@ -257,23 +259,19 @@ def is_cimd(client_id: str) -> bool:
     return client_id.startswith("https://")
 
 
-def client(conn: psycopg.Connection, client_id, *, fetch=None) -> Client | None:
-    """Клиент по client_id: зарегистрированный — из базы; https-адрес — документ метаданных клиента (CIMD) из
-    кэша не старше CIMD_TTL или свежий (fetch_cimd). Неверный или недоступный — None."""
+def known_client(conn: psycopg.Connection, client_id) -> Client | None:
+    """Клиент из базы: зарегистрированный или документ метаданных (CIMD) из кэша не старше CIMD_TTL; иначе None
+    (тогда https-адрес читают fetch_client — вне соединения с базой — и store_client)."""
     if not isinstance(client_id, str) or not 8 <= len(client_id) <= 512:
         return None
     row = conn.execute("SELECT id, kind, name, redirect_uris, fetched_at FROM oauth_client WHERE id = %s",
                        (client_id,)).fetchone()
     if row is not None and (row[1] == "dcr" or row[4] is not None and row[4] > _now() - CIMD_TTL):
         return Client(row[0], row[1], row[2], tuple(row[3]))
-    if not is_cimd(client_id):
-        return None
-    try:
-        document = (fetch or fetch_cimd)(client_id)
-    except (OSError, ValueError):
-        return None
-    if document is None:
-        return None
+    return None
+
+
+def store_client(conn: psycopg.Connection, client_id: str, document: tuple[str, tuple[str, ...]]) -> Client:
     name, uris = document
     conn.execute("INSERT INTO oauth_client (id, kind, name, redirect_uris, fetched_at) VALUES (%s, 'cimd', %s, %s, "
                  "now()) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, redirect_uris = EXCLUDED.redirect_uris, "
@@ -281,16 +279,56 @@ def client(conn: psycopg.Connection, client_id, *, fetch=None) -> Client | None:
     return Client(client_id, "cimd", name, tuple(uris))
 
 
+FETCH_DEADLINE = 8.0             # с на весь запрос документа клиента: медленный сервер не держит поток дольше
+FETCH_PARALLEL = 2               # документов клиентов читается одновременно; сверх — сразу отказ «занято»
+FAILED_FOR = 300.0               # с: неудачный адрес документа не читается снова (отрицательный кэш)
+_fetching = threading.BoundedSemaphore(FETCH_PARALLEL)
+_failed: dict[str, float] = {}
+_failed_lock = threading.Lock()
+
+
+class Busy(Exception):
+    """Уже читается FETCH_PARALLEL документов клиентов: этот запрос входа — позже."""
+
+
+def fetch_client(url: str, *, fetch=None) -> tuple[str, tuple[str, ...]] | None:
+    """Документ метаданных клиента вне соединения с базой: не больше FETCH_PARALLEL одновременно (иначе Busy),
+    неудачный адрес — None ещё FAILED_FOR секунд, не читаясь заново."""
+    now = time.monotonic()
+    with _failed_lock:
+        until = _failed.get(url)
+        if until is not None and until > now:
+            return None
+        for stale in [k for k, v in _failed.items() if v <= now][:256]:
+            del _failed[stale]
+    if not _fetching.acquire(blocking=False):
+        raise Busy("client documents are being read: try again in a moment")
+    try:
+        try:
+            document = (fetch or fetch_cimd)(url)
+        except (OSError, ValueError):
+            document = None
+    finally:
+        _fetching.release()
+    if document is None:
+        with _failed_lock:
+            if len(_failed) < 4096:
+                _failed[url] = time.monotonic() + FAILED_FOR
+    return document
+
+
 def fetch_cimd(url: str, *, opener=None) -> tuple[str, tuple[str, ...]] | None:
     """Документ метаданных клиента: https, порт 443, путь не пустой; каждый адрес имени — глобальный (не сеть
-    этой машины); без перенаправлений; не больше CIMD_LIMIT. client_id документа равен адресу (MCP: MUST)."""
+    этой машины); без перенаправлений; не больше CIMD_LIMIT и не дольше FETCH_DEADLINE на весь запрос. client_id
+    документа равен адресу (MCP: MUST)."""
     parts = urllib.parse.urlsplit(url)
     if parts.scheme != "https" or parts.username or parts.password or parts.fragment or parts.path in ("", "/") \
             or parts.port not in (None, 443) or not parts.hostname:
         return None
     if not _public_host(parts.hostname):
         return None
-    document = json.loads(_fetch(url, limit=CIMD_LIMIT, timeout=FETCH_TIMEOUT, opener=opener))
+    document = json.loads(_fetch(url, limit=CIMD_LIMIT, timeout=FETCH_TIMEOUT, opener=opener,
+                                 deadline=FETCH_DEADLINE))
     if not isinstance(document, dict) or document.get("client_id") != url:
         return None
     uris = document.get("redirect_uris")
@@ -317,16 +355,29 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _fetch(url: str, *, limit: int, timeout: float, opener=None) -> bytes:
+def _fetch(url: str, *, limit: int, timeout: float, opener=None, deadline: float | None = None) -> bytes:
+    """Тело ответа 200 не больше limit байт; timeout — на одно действие сокета, deadline — на весь запрос: тело
+    читается кусками read1 (не дольше одного приёма), и время сверяется между ними."""
+    started = time.monotonic()
+    budget = deadline if deadline is not None else timeout * 4
     opener = opener or urllib.request.build_opener(_NoRedirects)
     request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "amemo"})
-    with opener.open(request, timeout=timeout) as response:
+    with opener.open(request, timeout=min(timeout, budget)) as response:
         if response.status != 200:
             raise ValueError(f"HTTP {response.status}")
-        body = response.read(limit + 1)
-    if len(body) > limit:
-        raise ValueError("the answer is too large")
-    return body
+        chunks, size = [], 0
+        while True:
+            if time.monotonic() - started > budget:
+                raise ValueError("the answer is too slow")
+            read = getattr(response, "read1", None) or response.read
+            chunk = read(8192)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > limit:
+                raise ValueError("the answer is too large")
+    return b"".join(chunks)
 
 
 def _short(e: BaseException) -> str:
@@ -351,12 +402,22 @@ def scope_of(text) -> str:
     return f"{READ} {WRITE}" if WRITE in words else READ
 
 
-def authorize(conn: psycopg.Connection, params, cloud: Cloud, *, fetch=None) -> dict:
-    """Начать вход: проверить клиента и адрес возврата (иначе NoRedirect — страница без перехода), затем остальное
-    (иначе RedirectError — переход с ошибкой). Создаёт запрос, ждущий решения человека; ответ — ручка страницы
-    ожидания (секрет, в базе — хэш), код сверки и имя клиента."""
+def room(conn: psycopg.Connection) -> None:
+    """Есть ли место для нового запроса входа — до того, как читать документ клиента (NoRedirect, если нет)."""
+    waiting_now = conn.execute("SELECT count(*) FROM oauth_request WHERE decision IS NULL AND expires_at > now()"
+                               ).fetchone()[0]
+    if waiting_now >= MAX_WAITING:
+        raise NoRedirect("temporarily_unavailable", "too many sign-ins wait for the person: try again later")
+
+
+def authorize(conn: psycopg.Connection, params, cloud: Cloud, *, found: Client | None = None) -> dict:
+    """Начать вход: проверить клиента (found — уже прочитанный документ CIMD, иначе из базы) и адрес возврата
+    (иначе NoRedirect — страница без перехода), затем остальное (иначе RedirectError — переход с ошибкой). Создаёт
+    запрос, ждущий решения человека; ответ — ручка страницы ожидания (секрет, в базе — хэш), код сверки и имя
+    клиента. Документ клиента здесь не читается: это делает fetch_client вне соединения с базой."""
     get = (lambda key: params.get(key)) if hasattr(params, "get") else (lambda key: None)
-    found = client(conn, get("client_id"), fetch=fetch)
+    room(conn)
+    found = found or known_client(conn, get("client_id"))
     if found is None:
         raise NoRedirect("invalid_client", "the client is unknown or its metadata document cannot be read")
     redirect_uri = get("redirect_uri")
@@ -379,10 +440,6 @@ def authorize(conn: psycopg.Connection, params, cloud: Cloud, *, fetch=None) -> 
     resource = get("resource")
     if resource is not None and not resource_ok(resource, cloud):
         raise fail("invalid_target", "resource names another server")
-    waiting = conn.execute("SELECT count(*) FROM oauth_request WHERE decision IS NULL AND expires_at > now()"
-                           ).fetchone()[0]
-    if waiting >= MAX_WAITING:
-        raise fail("temporarily_unavailable", "too many sign-ins wait for the person: try again later")
     handle = HANDLE_PREFIX + secrets.token_urlsafe(32)
     confirm = "".join(secrets.choice(CONFIRM_ALPHABET) for _ in range(6))
     confirm = f"{confirm[:3]}-{confirm[3:]}"

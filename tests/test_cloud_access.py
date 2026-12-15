@@ -501,3 +501,55 @@ def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
         assert conn.execute("SELECT revoked_why FROM oauth_grant").fetchone()[0] == "restored"
         assert oauth.authenticate(conn, granted["access_token"], oauth.state(conn)) is None
     assert report["quiesced"]["oauth_grant"] == 1 and report["quiesced"]["cloud_access"] == 1
+
+
+def test_client_document_fetch_is_bounded(monkeypatch):
+    """P2-2: a slow or hostile client document never holds the service: total deadline, two at a time, failures
+    cached, and the waiting cap is checked before any fetch."""
+    import time
+
+    calls = []
+
+    def failing(url):
+        calls.append(url)
+        return None
+
+    url = "https://slow.example/client.json"
+    assert oauth.fetch_client(url, fetch=failing) is None
+    assert oauth.fetch_client(url, fetch=failing) is None
+    assert calls == [url]                                          # the second try is answered from the cache
+    assert oauth._fetching.acquire(blocking=False) and oauth._fetching.acquire(blocking=False)
+    try:
+        with pytest.raises(oauth.Busy):
+            oauth.fetch_client("https://other.example/client.json", fetch=failing)
+    finally:
+        oauth._fetching.release()
+        oauth._fetching.release()
+
+    class Trickle:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read1(self, n):
+            time.sleep(0.02)
+            return b"x"
+
+    class Opener:
+        def open(self, request, timeout):
+            return Trickle()
+
+    with pytest.raises(ValueError, match="slow"):
+        oauth._fetch("https://x.example/c.json", limit=1 << 20, timeout=1, opener=Opener(), deadline=0.1)
+
+
+def test_waiting_cap_is_checked_before_reading_a_client_document(svc, monkeypatch):
+    svc.open_()
+    monkeypatch.setattr(oauth, "MAX_WAITING", 0)
+    monkeypatch.setattr(oauth, "fetch_cimd", lambda url: pytest.fail("fetched while the queue was full"))
+    page = _authorize(svc, "https://chatgpt.com/oauth/client.json")
+    assert page.status_code == 400 and "location" not in page.headers
