@@ -1,0 +1,98 @@
+/* Части записей командного набора на странице записи и полоса над записью или списком. Этот файл грузится со
+   страницей записи (основной кусок), поэтому — только переменные темы, без токенов оболочки (они в team-work.css,
+   ленивые куски «Нового», формы отклонения и видов записей). */
+/* полоса над списком или над записью */
+.tw-band {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.tw-band > svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.tw-band--warn > svg {
+  color: var(--warning, var(--danger));
+}
+.tw-band__sub {
+  display: block;
+  color: var(--muted);
+}
+.tw-band a {
+  color: inherit;
+  font-weight: 500;
+}
+
+/* --- части записи: отклонение, решение, вопрос --- */
+.tw-parts {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.tw-part {
+  display: grid;
+  gap: 4px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--surface-secondary);
+}
+.tw-part__name {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tw-part__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tw-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--default);
+  font-size: var(--t-label);
+}
+.tw-state[data-state="open"] > svg {
+  color: var(--warning, var(--accent));
+}
+.tw-state[data-state="closed"] > svg {
+  color: var(--success, var(--accent));
+}
+.note--superseded .title,
+.note--superseded .body,
+.note--superseded .tw-parts {
+  opacity: 0.6;
+}
+.tw-chain {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tw-chain li {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: 8px;
+  font-size: var(--t-label);
+}
+.tw-chain li[aria-current="true"] {
+  font-weight: 500;
+}
+.tw-chain__meta {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
