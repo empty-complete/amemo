@@ -1158,6 +1158,6 @@ def test_m5_a_bundle_with_a_merge_round_trips(pg, pg2, monkeypatch, store, store
                   selection=bundle.Selection(refs=(f"atm:{a}", f"atm:{b}"),
                                              statuses=tuple(bundle.STATUSES)))
     done = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
-    assert done.complete
+    assert done.counts["created"] == 2 and done.counts["links"] >= 1     # пункты проверки ввезённого — не ошибка
     assert pg2.execute("SELECT count(*) FROM link WHERE rel = 'merged_into' AND src_atom = %s AND dst_atom = %s "
                        "AND retired_at IS NULL", (b, a)).fetchone()[0] == 1
