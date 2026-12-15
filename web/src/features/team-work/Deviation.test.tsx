@@ -1,11 +1,12 @@
 // Отклонение (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): неполная форма не запоминается, пакет
 // полной формы, страница отклонения тремя частями, черновик модели, заменённая запись с цепочкой, вопрос.
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { RecordParts, ReplacementChain, SupersededBar } from "./RecordParts";
 
@@ -183,4 +184,37 @@ test("вопрос: «Открыт» или «Закрыт решением»", 
   await renderWithApp(<RecordParts view={closed} />, "/");
   expect(await screen.findByText("Закрыт решением:")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Шаг — 600 мм" })).toBeInTheDocument();
+});
+
+test("отклонение пишется в кристалл «было», а не в выбранный переключателем", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const TEAM = "0193b7c2-0000-7000-8000-0000000000d1";
+  const sent: { crystal?: string; links?: unknown[] }[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      params.ref === "atm:team-was"
+        ? HttpResponse.json(
+            view({
+              ref: "atm:team-was",
+              crystal: { id: TEAM, name: "Объект А" },
+              payload: { kind: "decision", label: { ru: "Анкер М10" } },
+            }),
+          )
+        : undefined,
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.json()) as { crystal?: string });
+      return HttpResponse.json({ changeset_id: "c", complete: true, records: [], queued: [], report: {} });
+    }),
+  );
+  await renderWithApp(<DeviationForm was="atm:team-was" />, "/new");
+  await screen.findByText("Анкер М10");
+  await user.type(screen.getByLabelText("Не прошло"), "Не держит.");
+  await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
+  await user.click(screen.getByRole("button", { name: "Запомнить" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.crystal).toBe(TEAM);
+  vi.useRealTimers();
 });

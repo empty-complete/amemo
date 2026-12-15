@@ -15,7 +15,13 @@ export function useSubmit() {
   const { id: crystal } = useCrystal();
   return useCallback(
     (
-      body: { proposals: Proposal[]; links?: LinkProposal[]; reason?: string },
+      body: {
+        proposals: Proposal[];
+        links?: LinkProposal[];
+        reason?: string;
+        /** Кристалл пачки, когда он задан записью (отклонение — в кристалле «было»), а не переключателем. */
+        crystal?: string;
+      },
       meta: {
         label: string;
         what: string;
@@ -35,7 +41,11 @@ export function useSubmit() {
           what: meta.what,
           kind: meta.kind,
           about: meta.about,
-          body: { ...body, links: body.links ?? [], ...(crystal ? { crystal } : {}) },
+          body: {
+            ...body,
+            links: body.links ?? [],
+            ...((body.crystal ?? crystal) ? { crystal: body.crystal ?? crystal } : {}),
+          },
           onDone: async (r) => {
             mapBus.retract(id);
             // новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем

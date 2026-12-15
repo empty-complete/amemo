@@ -54,7 +54,9 @@ export function missing(v: DeviationInput): "was" | "failed" | "decided" | "abou
 export function deviationBatch(
   v: DeviationInput,
   lang: string,
-): { proposals: Proposal[]; links: LinkProposal[] } {
+  /** Кристалл записи «было»: отклонение пишется туда же, иначе сервер откажет (cross_crystal). */
+  crystal?: string | null,
+): { proposals: Proposal[]; links: LinkProposal[]; crystal?: string } {
   const text = (s: string): LangString => typedString(s.trim(), lang);
   const wasRef = v.was?.ref ?? WAS;
   const about = v.about?.ref ?? wasRef;
@@ -88,7 +90,11 @@ export function deviationBatch(
       },
     });
   }
-  return { proposals, links: [{ rel: "supersedes", src: SELF, dst: wasRef }] };
+  return {
+    proposals,
+    links: [{ rel: "supersedes", src: SELF, dst: wasRef }],
+    ...(v.was && crystal ? { crystal } : {}),
+  };
 }
 
 function RecordPick({
@@ -223,13 +229,17 @@ export function DeviationForm({ was: wasRef }: { was?: string }) {
     }));
   }, [source.data, lang]);
   const set = (patch: Partial<DeviationInput>) => setV((x) => ({ ...x, ...patch }));
+  // кристалл «было»: отклонение пишется в него, а не в выбранный переключателем
+  const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was });
+  const wasCrystal = wasRecord.data?.crystal?.id ?? null;
+  const waiting = !!v.was && !wasRecord.data;
   const title = labelEdited ? v.label : firstSentence(v.decided);
   const lack = missing({ ...v, label: title });
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
   const save = () => {
     setTried(true);
-    if (lack) return;
-    const batch = deviationBatch({ ...v, label: title }, lang);
+    if (lack || waiting) return;
+    const batch = deviationBatch({ ...v, label: title }, lang, wasCrystal);
     setIssues([]);
     submit(batch, {
       label: title,
