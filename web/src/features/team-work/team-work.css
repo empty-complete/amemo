@@ -357,3 +357,15 @@
   color: var(--muted);
   font-size: var(--t-label);
 }
+.tw-form__options [role="option"] {
+  padding: var(--am-space-8);
+  border-radius: var(--am-radius-8);
+  cursor: pointer;
+}
+.tw-form__options [role="option"]:is(:hover, [data-active]) {
+  background: var(--am-surface-container-highest);
+}
+.tw-form__save[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

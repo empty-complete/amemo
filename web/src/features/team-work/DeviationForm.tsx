@@ -99,60 +99,96 @@ export function deviationBatch(
   };
 }
 
+/** Выбор записи: поле поиска с выпадающим списком (combobox: стрелки, Enter, Esc). Выбранная запись — output с тем
+ * же id: подпись поля остаётся на ней. */
 function RecordPick({
   id,
   value,
   onChange,
   search,
   invalid,
+  describedBy,
 }: {
   id: string;
   value: Picked;
   onChange: (p: Picked) => void;
   search: string;
   invalid?: boolean;
+  describedBy?: string;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
+  const [active, setActive] = useState(0);
   const found = useQuery({ ...q.pick("atom", text.trim()), enabled: text.trim().length > 1 });
   if (value)
     return (
       <div className="tw-form__picked">
-        <span className="tw-form__chip" id={id}>
+        <output className="tw-form__chip" id={id} aria-describedby={describedBy}>
           {value.label || value.ref}
           <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
-        </span>
+        </output>
       </div>
     );
   const items = found.data?.items ?? [];
+  const open = text.trim().length > 1 && found.isSuccess;
+  const list = `${id}-list`;
+  const pick = (x: { ref: string; label: string }) => {
+    onChange({ ref: x.ref, label: x.label });
+    setText("");
+  };
   return (
     <div className="tw-form__field">
       <input
         id={id}
         className="fld"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open && items.length > 0}
+        aria-controls={list}
+        aria-activedescendant={open && items[active] ? `${list}-${active}` : undefined}
+        aria-describedby={describedBy}
         placeholder={search}
         aria-invalid={invalid || undefined}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (!open || !items.length) return;
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const step = e.key === "ArrowDown" ? 1 : -1;
+            setActive((n) => (n + step + items.length) % items.length);
+          } else if (e.key === "Enter" && items[active]) {
+            e.preventDefault();
+            pick(items[active]);
+          } else if (e.key === "Escape") {
+            e.stopPropagation();
+            setText("");
+          }
+        }}
       />
-      {text.trim().length > 1 && found.isSuccess && (
-        <ul className="tw-form__options" aria-label={search}>
+      {open && (
+        <ul className="tw-form__options" id={list} role="listbox" aria-label={search}>
           {items.length ? (
-            items.map((x) => (
-              <li key={x.ref}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange({ ref: x.ref, label: x.label });
-                    setText("");
-                  }}
-                >
-                  {x.label}
-                </button>
+            items.map((x, n) => (
+              <li
+                key={x.ref}
+                id={`${list}-${n}`}
+                role="option"
+                aria-selected={n === active}
+                data-active={n === active || undefined}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pick(x)}
+              >
+                {x.label}
               </li>
             ))
           ) : (
-            <li className="tw-form__help">{t("teamwork.deviation.nothing_found")}</li>
+            <li className="tw-form__help" role="presentation">
+              {t("teamwork.deviation.nothing_found")}
+            </li>
           )}
         </ul>
       )}
@@ -333,8 +369,11 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
               onChange={(p) => set({ was: p, ...(p && !v.about ? { about: p } : {}) })}
               search={t("teamwork.deviation.was_search")}
               invalid={bad("was")}
+              describedBy={`${id("was")}-help`}
             />
-            <span className="tw-form__help">{t("teamwork.deviation.was_help")}</span>
+            <span className="tw-form__help" id={`${id("was")}-help`}>
+              {t("teamwork.deviation.was_help")}
+            </span>
           </>
         )}
         {!wasRef && noteAllowed && (
@@ -379,8 +418,11 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
           onChange={(p) => set({ about: p })}
           search={t("teamwork.deviation.about_search")}
           invalid={bad("about")}
+          describedBy={`${id("about")}-help`}
         />
-        <span className="tw-form__help">{t("teamwork.deviation.about_help")}</span>
+        <span className="tw-form__help" id={`${id("about")}-help`}>
+          {t("teamwork.deviation.about_help")}
+        </span>
       </div>
       <div className="tw-form__field">
         <label htmlFor={id("label")}>{t("teamwork.deviation.label")}</label>
@@ -400,17 +442,21 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
         </span>
       </div>
       <div className="tw-form__foot">
-        <Button type="submit" isDisabled={!!lack} aria-describedby={lack ? id("lack") : undefined}>
+        {/* недоступна, но в порядке Tab: с клавиатуры слышно, чего не хватает (aria-describedby и живая строка) */}
+        <Button
+          type="submit"
+          className="tw-form__save"
+          aria-disabled={lack ? true : undefined}
+          aria-describedby={lack ? id("lack") : undefined}
+        >
           {t("teamwork.deviation.save")}
         </Button>
         <Button variant="ghost" onPress={back}>
           {t("teamwork.deviation.cancel")}
         </Button>
-        {lack && (
-          <span className="tw-form__missing" id={id("lack")}>
-            {t(`teamwork.deviation.missing.${lack}`)}
-          </span>
-        )}
+        <span className="tw-form__missing" id={id("lack")} role="status" aria-live="polite">
+          {lack ? t(`teamwork.deviation.missing.${lack}`) : ""}
+        </span>
       </div>
     </form>
   );

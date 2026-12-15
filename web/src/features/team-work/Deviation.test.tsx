@@ -43,7 +43,7 @@ test("форма: пока нет частей, «Запомнить» недо�
   const user = userEvent.setup();
   await renderWithApp(<DeviationForm />, "/new");
   const save = await screen.findByRole("button", { name: "Запомнить" });
-  expect(save).toBeDisabled();
+  expect(save).toHaveAttribute("aria-disabled", "true");
   expect(screen.getByText("Укажите, что было.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вписать текстом" }));
   await user.type(screen.getByLabelText("Было"), "Анкер М10 по проекту");
@@ -51,7 +51,7 @@ test("форма: пока нет частей, «Запомнить» недо�
   await user.type(screen.getByLabelText("Не прошло"), "М10 не держит газобетон.");
   expect(screen.getByText("Напишите, что решили.")).toBeInTheDocument();
   await user.type(screen.getByLabelText("Решили"), "Поставили М12 с химической капсулой. Проверили.");
-  expect(save).toBeEnabled();
+  expect(save).not.toHaveAttribute("aria-disabled");
   expect(screen.getByLabelText("Название")).toHaveValue("Поставили М12 с химической капсулой");
 });
 
@@ -306,4 +306,34 @@ test("два быстрых «Запомнить» ставят в очеред�
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(sent).toBe(1);
   vi.useRealTimers();
+});
+
+test("доступность формы: поиск записи — combobox со стрелками, подпись остаётся на выбранной, «Запомнить» в Tab", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/suggest", () =>
+      HttpResponse.json([
+        { ref: "atm:a1", target: "atom", kind_or_class: "decision", label: "Анкер М10" },
+        { ref: "atm:a2", target: "atom", kind_or_class: "decision", label: "Анкер М12" },
+      ]),
+    ),
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      HttpResponse.json(
+        view({ ref: String(params.ref), payload: { kind: "decision", label: { ru: "Анкер" } } }),
+      ),
+    ),
+  );
+  await renderWithApp(<DeviationForm />, "/new");
+  const was = await screen.findByRole("combobox", { name: "Было" });
+  expect(was).toHaveAccessibleDescription("Запись или документ. Можно вписать текстом.");
+  await user.type(was, "Анкер");
+  expect(await screen.findByRole("listbox")).toBeInTheDocument();
+  expect(was).toHaveAttribute("aria-expanded", "true");
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(screen.getByLabelText("Было")).toHaveTextContent("Анкер М12");
+  const save = screen.getByRole("button", { name: "Запомнить" });
+  save.focus();
+  expect(save).toHaveFocus();
+  expect(save).toHaveAccessibleDescription("Напишите, что не прошло.");
+  expect(within(screen.getByRole("form")).getByRole("status")).toHaveTextContent("Напишите, что не прошло.");
 });
