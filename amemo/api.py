@@ -548,9 +548,10 @@ def helpful(conn: psycopg.Connection, retrieval_id, refs, *, agent: str, activit
 
 # --- папки и списки ---
 
-def folder_tree(conn: psycopg.Connection) -> dict:
-    """FolderTree: реестр папок со счётчиками по вложенности."""
-    return folders.tree(conn)
+def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: str | None = None) -> dict:
+    """FolderTree: реестр папок со счётчиками по вложенности; crystal — дерево одного кристалла, author — счётчики
+    по исходному автору relative to owner (amemo.authorship), keeper — заметки Каталиста отдельно."""
+    return folders.tree(conn, crystal=_crystal(conn, crystal), author=_author(author), owner=owner)
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
@@ -1268,7 +1269,7 @@ def base(conn: psycopg.Connection) -> dict:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            "SELECT (SELECT count(*) FROM atom) AS atoms, 0 AS entities, "
+            "SELECT (SELECT count(*) FROM atom) AS atoms, "
             "(SELECT count(*) FROM object) AS objects, (SELECT count(*) FROM link WHERE retired_at IS NULL) AS links, "
             "(SELECT count(*) FROM review_item WHERE state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
     review_open = counts.pop("review_open")

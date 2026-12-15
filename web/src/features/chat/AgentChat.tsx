@@ -1,262 +1,311 @@
+// Панель Каталиста: заголовок (знак, имя, модель, значки «новый чат», «чаты», «вопросы», «закрыть»), переписка
+// открытого чата, подсказки «что спросить» и поле вопроса. Чаты, вопросы и слова — в той же панели вместо переписки.
+import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
-import { Icon } from "../../ui/icons";
-import { reasonBase, useMaintenanceActions } from "../maintenance/api";
+import { IconButton } from "../../ui/IconButton";
+import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
+import { RecordCards } from "../../ui/RecordCard";
+import { useCopy } from "../../ui/useCopy";
+import { reasonBase } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
+import { Answer } from "./Answer";
 import {
   type Agent,
-  clientName,
   historyParams,
-  type KeeperTask,
   keeperOf,
   profileOf,
   type Turn,
   useConnections,
+  useStarters,
+  useThreads,
 } from "./api";
+import { Composer, type ComposerHandle } from "./Composer";
 import { GroupingProposal } from "./GroupingProposal";
+import { langOf, starter, type Task } from "./glossary";
+import { PassButton, PassStatus } from "./Pass";
+import { Questions } from "./Questions";
+import { citedAll, listed } from "./render";
+import { StatsCard } from "./Stats";
+import { CatalystAvatar, WaitingIndicator } from "./slots";
+import { Threads } from "./Threads";
 import "./chat.css";
 
-function Exchange({ turn, agent, onApplied }: { turn: Turn; agent: Agent; onApplied: (turn: Turn) => void }) {
+type Ask = { id: string; text: string; task: Task; thread: string | null };
+type History = { thread: unknown; turns: Turn[] };
+
+/** Записи ответа карточками: процитированные списком; без цитат вовсе — все источники. Одиночная ссылка внутри
+ * предложения — плашка в тексте (render.ts), карточкой она не повторяется. */
+function cardsOf(turn: Turn) {
+  const all = citedAll(turn.answer);
+  const picked = (all.length ? listed(turn.answer) : turn.sources.map((_, i) => i)).flatMap((i) =>
+    turn.sources[i] ? [turn.sources[i]] : [],
+  );
+  return picked.map((s) => ({ ref: s.ref, summary: { label: s.label, snippet: s.snippet } }));
+}
+
+function Exchange({
+  turn,
+  agent,
+  onApplied,
+  onRetry,
+  canRetry,
+}: {
+  turn: Turn;
+  agent: Agent;
+  onApplied: (turn: Turn) => void;
+  onRetry: () => void;
+  canRetry: boolean;
+}) {
   const { t, i18n } = useTranslation();
+  const { copy, message } = useCopy(t("chat.copy_failed"));
+  const cards = useMemo(() => cardsOf(turn), [turn]);
   return (
     <li className="chat-turn">
-      <p className="chat-turn__question">{turn.question}</p>
-      <p className="chat-turn__answer">{turn.answer}</p>
-      {turn.statistics && (
-        <dl className="keeper-counts" aria-label={t("chat.statistics")}>
-          {Object.entries(turn.statistics).map(([field, count]) => (
-            <div key={field}>
-              <dt>{t(`chat.counts.${field}`)}</dt>
-              <dd>{count.toLocaleString(i18n.language)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      {turn.sources.length > 0 && (
-        <ol className="chat-sources" aria-label={t("chat.sources")}>
-          {turn.sources.map((s) => (
-            <li key={s.ref}>
-              <Link to="/atom/$ref" params={{ ref: s.ref }} search={{ view: "human" }}>
-                {s.label}
-              </Link>
-            </li>
-          ))}
-        </ol>
-      )}
-      {turn.grouping && (
-        <GroupingProposal
-          turn={turn}
-          group={turn.grouping}
-          slot={agent.slot}
-          profile={profileOf(agent)}
-          onApplied={onApplied}
-        />
-      )}
+      <p className="chat-q">{turn.question}</p>
+      <div className="chat-a">
+        <CatalystAvatar size="message" />
+        <div className="chat-a__body">
+          <Answer text={turn.answer} sources={turn.sources} />
+          {turn.statistics && <StatsCard stats={turn.statistics} />}
+          <RecordCards items={cards} label={t("chat.cards")} />
+          {turn.grouping && (
+            <GroupingProposal
+              turn={turn}
+              group={turn.grouping}
+              slot={agent.slot}
+              profile={profileOf(agent)}
+              onApplied={onApplied}
+            />
+          )}
+          <div className="chat-actions">
+            <IconButton
+              icon="copy"
+              label={t("chat.copy")}
+              placement="top"
+              onPress={() => void copy(turn.answer, t("chat.copied"))}
+            />
+            <IconButton
+              icon="refresh"
+              label={t("chat.retry")}
+              placement="top"
+              isDisabled={!canRetry}
+              onPress={onRetry}
+            />
+            <span className="chat-actions__note" aria-live="polite">
+              {message}
+            </span>
+          </div>
+        </div>
+      </div>
     </li>
   );
 }
 
-function Thread({
+function Chips({
+  label,
+  items,
+  onPick,
+}: {
+  label: string;
+  items: { key: string; text: string; task: Task }[];
+  onPick: (text: string, task: Task) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <ul className="chat-chips" aria-label={label}>
+      {items.map((item) => (
+        <li key={item.key}>
+          <button type="button" className="chat-chip" onClick={() => onPick(item.text, item.task)}>
+            {item.text}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Conversation({
   agent,
   scope,
+  thread,
+  onThread,
+  threadsKey,
   passBlocked,
+  stage,
+  text,
+  setText,
 }: {
   agent: Agent;
   scope: (string | number | undefined)[];
+  thread: string | null;
+  onThread: (id: string) => void;
+  threadsKey: unknown[];
   passBlocked: boolean;
+  stage: string | null;
+  text: string;
+  setText: (text: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lang = langOf(i18n.language);
   const profile = profileOf(agent);
-  const key = ["owner-chat", ...scope, agent.slot, profile];
-  const params = historyParams(agent.slot, profile);
+  const keyOf = (id: string) => ["owner-chat", ...scope, agent.slot, id];
   const qc = useQueryClient();
-  const { run } = useMaintenanceActions();
   const log = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState("");
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [last, setLast] = useState<{ id: string; text: string; task: KeeperTask } | null>(null);
+  const composer = useRef<ComposerHandle>(null);
+  const [last, setLast] = useState<Ask | null>(null);
   const history = useQuery({
-    queryKey: key,
-    queryFn: async () => data(await api.GET("/chat/conversations/{slot}", { params })),
+    queryKey: keyOf(thread ?? "new"),
+    queryFn: async () =>
+      thread
+        ? data(
+            await api.GET("/chat/conversations/{slot}", {
+              params: historyParams(agent.slot, profile, thread),
+            }),
+          )
+        : { thread: null, turns: [] },
     retry: false,
   });
+  const turns = history.data?.turns ?? [];
   const send = useMutation({
     mutationKey: ["keeper-work", ...scope],
-    mutationFn: async ({ id, text: message, task }: { id: string; text: string; task: KeeperTask }) =>
+    mutationFn: async (ask: Ask) =>
       data(
         await api.POST("/chat/conversations/{slot}", {
           params: { path: { slot: agent.slot } },
-          body: { client_key: id, profile, message, task },
+          body: {
+            client_key: ask.id,
+            profile,
+            message: ask.text,
+            task: ask.task,
+            ...(ask.thread ? { thread: ask.thread } : {}),
+          },
         }),
       ),
     onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
-    onSuccess: (turn, variables) => {
-      qc.setQueryData<{ turns: Turn[] }>(key, (old) => ({
+    onSuccess: (turn, ask) => {
+      qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
+        thread: null,
+        ...old,
         turns: [...(old?.turns ?? []).filter((row) => row.id !== turn.id), turn].slice(-40),
       }));
-      if (variables.task === "ask") setText("");
+      void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);
+      if (!ask.thread) onThread(turn.thread);
     },
   });
-  const clear = useMutation({
-    mutationFn: async () => data(await api.DELETE("/chat/conversations/{slot}", { params })),
-    onSuccess: (h) => {
-      qc.setQueryData(key, h);
-      setConfirmClear(false);
-      setLast(null);
-      send.reset();
-    },
-  });
-  const onApplied = (updated: Turn) =>
-    qc.setQueryData<{ turns: Turn[] }>(key, (old) =>
-      old ? { turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
-    );
-  const blocked = send.isPending || clear.isPending || !agent.available || !history.data;
-  const submit = (task: KeeperTask = "ask") => {
-    const message = task === "ask" ? text : t(`chat.prompt.${task}`);
-    if (!message.trim() || blocked) return;
-    const value =
-      last?.text === message && last.task === task ? last : { id: crypto.randomUUID(), text: message, task };
-    setLast(value);
-    send.mutate(value);
-  };
-  const n = history.data?.turns.length ?? 0;
+  // ошибка одного чата не видна в другом
+  const reset = send.reset;
   useEffect(() => {
-    if (log.current && (n || send.isPending)) log.current.scrollTop = log.current.scrollHeight;
+    if (thread !== send.variables?.thread && !send.isPending) reset();
+  }, [thread, reset, send.variables?.thread, send.isPending]);
+  const busy = send.isPending || !agent.available || !history.data;
+  const submit = (message: string, task: Task = "ask") => {
+    if (!message.trim() || busy) return;
+    const value: Ask =
+      last?.text === message && last.task === task && last.thread === thread
+        ? last
+        : { id: crypto.randomUUID(), text: message, task, thread };
+    setLast(value);
+    if (task === "ask" && message === text) setText("");
+    send.mutate(value);
+    composer.current?.focus();
+  };
+  const onApplied = (updated: Turn) =>
+    qc.setQueryData<History>(keyOf(updated.thread), (old) =>
+      old ? { ...old, turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
+    );
+  // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
+  const failed = send.isError && last && last.thread === thread ? last : null;
+  const empty = !turns.length && !send.isPending && !failed;
+  const starters = useStarters(scope, empty && !!history.data);
+  const n = turns.length;
+  // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
+  useEffect(() => {
+    const el = log.current;
+    if (!el || !(n || send.isPending)) return;
+    const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
+    el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
-  const error = send.error ?? clear.error ?? history.error ?? run.error;
+  const error = send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
+  const lastTurn = turns.at(-1);
+  const followups =
+    !send.isPending && !send.error && lastTurn
+      ? lastTurn.followups.map((q, i) => ({ key: `${lastTurn.id}-${i}`, text: q, task: "ask" as const }))
+      : [];
+  const firsts = (starters.data?.starters ?? []).flatMap((id) => {
+    const s = starter(id, lang);
+    return s ? [{ key: id, ...s }] : [];
+  });
   return (
     <>
       <div className="chat-log" ref={log} role="log" aria-label={t("chat.conversation")} aria-live="polite">
         {history.isPending && <p role="status">{t("chat.loading")}</p>}
+        {empty && history.data && (
+          <div className="chat-start">
+            <p className="chat-greeting">{t("chat.greeting")}</p>
+            <Chips label={t("chat.suggestions")} items={firsts} onPick={submit} />
+            <PassButton disabled={!agent.available || passBlocked} />
+          </div>
+        )}
         <ol className="chat-turns">
-          {history.data?.turns.map((turn) => (
-            <Exchange key={turn.id} turn={turn} agent={agent} onApplied={onApplied} />
+          {turns.map((turn) => (
+            <Exchange
+              key={turn.id}
+              turn={turn}
+              agent={agent}
+              onApplied={onApplied}
+              canRetry={!busy}
+              onRetry={() => submit(turn.question, turn.task)}
+            />
           ))}
         </ol>
         {send.isPending && (
-          <>
-            <p className="chat-turn__question">{send.variables.text}</p>
-            <p role="status">{t("chat.thinking")}</p>
-          </>
+          <div className="chat-turn">
+            <p className="chat-q">{send.variables.text}</p>
+            <WaitingIndicator stage={stage} />
+          </div>
         )}
+        {failed && (
+          <div className="chat-turn">
+            <p className="chat-q">{failed.text}</p>
+          </div>
+        )}
+        {!send.isPending && <Chips label={t("chat.followups")} items={followups} onPick={submit} />}
       </div>
       {error && (
-        <p className="chat-error" role="alert">
-          {code
-            ? t(`chat.errors.${code}`, { defaultValue: errorText(error, t("chat.offline")) })
-            : errorText(error, t("chat.offline"))}
-        </p>
-      )}
-      {!agent.available && (
-        <p role="status">
-          {t(`maintenance.reason.${reasonBase(agent.reason ?? "")}`, { defaultValue: t("chat.offline") })}{" "}
-          <button type="button" className="chat-link" onClick={() => settingsWindow.open("keeper")}>
-            {t("keeper.settings_link")}
-          </button>
-        </p>
-      )}
-      <fieldset className="keeper-tools" aria-label={t("chat.tasks")}>
-        <button type="button" disabled={blocked} onClick={() => submit("statistics")}>
-          {t("chat.statistics")}
-        </button>
-        <button type="button" disabled={blocked} onClick={() => submit("organize")}>
-          {t("chat.organize")}
-        </button>
-        <button
-          type="button"
-          disabled={blocked || passBlocked || run.isPending}
-          title={t("chat.passHelp")}
-          onClick={() =>
-            run.mutate(undefined, {
-              onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
-            })
-          }
-        >
-          {t("chat.runPass")}
-        </button>
-      </fieldset>
-      {(run.isSuccess || passBlocked || run.isError) && (
-        <p className="keeper-run-info">
-          {run.isSuccess && t("chat.passRequested")}{" "}
-          <button type="button" className="chat-link" onClick={() => settingsWindow.open("keeper")}>
-            {t("keeper.settings_link")}
-          </button>
-        </p>
-      )}
-      <form
-        className="chat-compose"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <textarea
-          className="fld"
-          aria-label={t("chat.question")}
-          placeholder={t("chat.question")}
-          value={text}
-          maxLength={4000}
-          disabled={send.isPending}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing &&
-              e.nativeEvent.keyCode !== 229
-            ) {
-              e.preventDefault();
-              submit();
-            }
-          }}
-        />
-        <button
-          className="pillbtn"
-          type="submit"
-          disabled={!text.trim() || !agent.available || !history.data || send.isPending || clear.isPending}
-          aria-label={t("chat.send")}
-        >
-          <Icon name="sendUp" />
-        </button>
-      </form>
-      {n > 0 && (
-        <div className="chat-clear">
-          {confirmClear ? (
-            <>
-              <span>{t("chat.confirmClear")}</span>
-              <button
-                className="chat-link"
-                type="button"
-                disabled={clear.isPending}
-                onClick={() => clear.mutate()}
-              >
-                {t("chat.clear")}
-              </button>
-              <button className="chat-link" type="button" onClick={() => setConfirmClear(false)}>
-                {t("chat.cancel")}
-              </button>
-            </>
-          ) : (
-            <button
-              className="chat-link"
-              type="button"
-              disabled={send.isPending}
-              onClick={() => setConfirmClear(true)}
-            >
-              {t("chat.clear")}
+        <div className="chat-error" role="alert">
+          <p>
+            {code
+              ? t(`chat.errors.${code}`, { defaultValue: errorText(error, t("chat.offline")) })
+              : errorText(error, t("chat.offline"))}
+          </p>
+          {send.error && last && (
+            <button type="button" className="chat-textbtn" onClick={() => send.mutate(last)}>
+              {t("chat.retry_send")}
             </button>
           )}
         </div>
       )}
+      {!agent.available && (
+        <p className="chat-note" role="status">
+          {t(`maintenance.reason.${reasonBase(agent.reason ?? "")}`, { defaultValue: t("chat.offline") })}{" "}
+          <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
+            {t("keeper.settings_link")}
+          </button>
+        </p>
+      )}
+      <PassStatus />
+      <Composer ref={composer} value={text} onChange={setText} onSend={() => submit(text)} canSend={!busy} />
     </>
   );
 }
+
+type View = "chat" | "threads" | "questions";
 
 export function AgentChat({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
@@ -267,50 +316,133 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
       heading.current?.focus({ preventScroll: true });
   }, []);
   const selected = keeperOf(query.data);
+  const [view, setView] = useState<View>("chat");
+  // undefined — ещё не выбран: открывается последний чат; null — новый чат
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  const [text, setText] = useState("");
+  const threads = useThreads("linker", scope, !!selected && owner);
+  const list = threads.query.data?.threads ?? [];
+  const current = open === undefined ? (list[0]?.id ?? null) : open;
+  const ready = !!selected && (open !== undefined || !threads.query.isPending);
+  const effort = (selected as { effort?: string | null } | undefined)?.effort;
+  const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
+  const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));
   return (
-    <section className="agent-chat" aria-label={t("chat.title")}>
+    <section
+      className="agent-chat"
+      aria-label={t("chat.title")}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && view !== "chat") {
+          e.stopPropagation();
+          setView("chat");
+        }
+      }}
+    >
       <header className="chat-header">
-        <h2 ref={heading} tabIndex={-1}>
-          {t("chat.title")}
-        </h2>
-        {onClose && (
-          <button type="button" className="chat-link" onClick={onClose} aria-label={t("chat.close")}>
-            <Icon name="cross" />
-          </button>
-        )}
+        <CatalystAvatar size="header" />
+        <div className="chat-header__name">
+          <h2 ref={heading} tabIndex={-1}>
+            {t("chat.title")}
+          </h2>
+          {selected && (
+            <p className="chat-model">
+              {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
+              <span>{[selected.model, effort].filter(Boolean).join(" · ")}</span>
+            </p>
+          )}
+        </div>
+        <div className="chat-header__tools">
+          {selected && (
+            <>
+              <IconButton
+                icon="compose"
+                label={t("chat.new")}
+                onPress={() => {
+                  setOpen(null);
+                  setView("chat");
+                }}
+              />
+              <IconButton
+                icon="history"
+                label={t("chat.threads")}
+                aria-pressed={view === "threads"}
+                onPress={() => toggle("threads")}
+              />
+            </>
+          )}
+          <IconButton
+            icon="help"
+            label={t("chat.help")}
+            aria-pressed={view === "questions"}
+            onPress={() => toggle("questions")}
+          />
+          {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
+        </div>
       </header>
-      {session.isPending ? (
+      {view !== "chat" && (
+        <div className="chat-subhead">
+          <IconButton icon="back" label={t("chat.back")} onPress={() => setView("chat")} />
+          <h3>{view === "threads" ? t("chat.threads") : t("chat.help")}</h3>
+        </div>
+      )}
+      {view === "questions" ? (
+        <div className="chat-log">
+          <Questions />
+        </div>
+      ) : session.isPending ? (
         <p role="status">{t("chat.loading")}</p>
       ) : session.isError ? (
         <p role="alert">{errorText(session.error, t("chat.offline"))}</p>
       ) : !owner ? (
-        <p>{t("chat.owner")}</p>
+        <p className="chat-note">{t("chat.owner")}</p>
       ) : query.error ? (
-        <p role="alert">{errorText(query.error, t("chat.offline"))}</p>
-      ) : selected ? (
-        <>
-          <p className="keeper-profile">
-            {clientName(selected.client)} · {selected.model}
-          </p>
-          <Thread
-            key={JSON.stringify([...scope, selected.slot, profileOf(selected)])}
-            agent={selected}
-            passBlocked={
-              !!query.data?.paused ||
-              query.data?.activity?.state === "organizing" ||
-              query.data?.activity?.state === "reviewing"
-            }
-            scope={scope}
+        <div className="chat-error" role="alert">
+          <p>{errorText(query.error, t("chat.offline"))}</p>
+          <button type="button" className="chat-textbtn" onClick={() => void query.refetch()}>
+            {t("chat.retry_send")}
+          </button>
+        </div>
+      ) : selected && view === "threads" ? (
+        <div className="chat-log">
+          <Threads
+            slot={selected.slot}
+            threads={list}
+            listKey={threads.key}
+            open={current}
+            onOpen={(id) => {
+              setOpen(id);
+              setView("chat");
+            }}
+            onDeleted={(id) => {
+              if (id === current) setOpen(null);
+            }}
           />
-        </>
-      ) : query.isPending ? (
+        </div>
+      ) : selected && ready ? (
+        <Conversation
+          key={JSON.stringify([...scope, selected.slot, profileOf(selected)])}
+          agent={selected}
+          thread={current}
+          onThread={setOpen}
+          threadsKey={threads.key}
+          passBlocked={
+            !!query.data?.paused ||
+            query.data?.activity?.state === "organizing" ||
+            query.data?.activity?.state === "reviewing"
+          }
+          stage={query.data?.activity?.state ?? null}
+          scope={scope}
+          text={text}
+          setText={setText}
+        />
+      ) : query.isPending || selected ? (
         <p role="status">{t("chat.loading")}</p>
       ) : (
         <div className="chat-empty">
           <p>{t("chat.empty")}</p>
-          <button className="pillbtn" type="button" onClick={() => settingsWindow.open("keeper")}>
+          <Button variant="secondary" size="sm" onPress={() => settingsWindow.open("keeper")}>
             {t("chat.connect")}
-          </button>
+          </Button>
         </div>
       )}
     </section>

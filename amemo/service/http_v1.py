@@ -182,7 +182,8 @@ async def thought_suggestions(request: Request) -> JSONResponse:
 
 def get_folders(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.folder_tree(conn))
+        return JSONResponse(api.folder_tree(conn, crystal=_q(request, "crystal"), author=_q(request, "author"),
+                                            owner=_owner(request)))
 
 
 def list_records(request: Request) -> JSONResponse:

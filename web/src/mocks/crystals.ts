@@ -36,7 +36,7 @@ const view = (c: (typeof db.crystals)[number]) => ({
   main: c.main,
   atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id).length,
   created_at: c.created_at,
-  remote: c.remote ?? null,
+  ...(c.remote !== undefined ? { remote: c.remote } : {}),
 });
 const taken = (name: string, but?: string) =>
   active().find((c) => c.id !== but && c.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase());
