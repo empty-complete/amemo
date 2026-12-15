@@ -54,9 +54,14 @@ function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crys
         <Icon name={icon} />
       </span>
       <span className="tw-news__body">
-        <Link className="tw-news__title" {...recordPath(row.ref)} onClick={open}>
+        <Link
+          className="tw-news__title"
+          {...recordPath(row.ref)}
+          aria-label={`${what} · ${row.label || row.ref}`}
+          onClick={open}
+        >
           <span className="tw-news__what">{what}</span>
-          <span> · </span>
+          <span aria-hidden="true"> · </span>
           <span className="tw-news__label">{row.label || row.ref}</span>
         </Link>
         {second && row.related && (
