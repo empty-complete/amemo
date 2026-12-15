@@ -285,6 +285,32 @@ def _check_pair(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
                          code="merge_in_team_copy")
 
 
+def _open_items(conn, a: uuid.UUID, b: uuid.UUID) -> list[dict]:
+    """Открытые пункты очереди обеих записей и пункты duplicate, где одна из них — пара: что объединение может
+    закрыть."""
+    rows = conn.execute("SELECT id, record_id, reason, details, changeset_id, created_by FROM review_item "
+                        "WHERE state IN ('queued', 'claimed') AND (record_id = ANY(%(ids)s::uuid[]) OR "
+                        "(reason = 'duplicate' AND details->>'pair' = ANY(%(refs)s)))",
+                        {"ids": [str(a), str(b)], "refs": [f"atm:{a}", f"atm:{b}"]}).fetchall()
+    return [{"id": str(r[0]), "record_id": str(r[1]), "reason": r[2], "details": r[3],
+             "changeset_id": str(r[4]) if r[4] else None, "created_by": r[5]} for r in rows]
+
+
+def _reopen(conn, items: list[dict], at) -> int:
+    """Вернуть в очередь закрытые объединением пункты: новые пункты той же причины и с теми же сведениями на
+    текущей ревизии записи (закрытый пункт не открывается — таблица это запрещает)."""
+    count = 0
+    for i in items:
+        cur = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (i["record_id"],)).fetchone()
+        if cur is None:
+            continue
+        made = review.insert_item(conn, "atom", uuid.UUID(i["record_id"]), cur[0], i["reason"],
+                                  changeset_id=uuid.UUID(i["changeset_id"]) if i["changeset_id"] else None,
+                                  details=i["details"] or {}, agent=i["created_by"], at=at)
+        count += made is not None
+    return count
+
+
 def _check_model_merge(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
     """Объединение моделью (C1 рецензии): только уже проверенные записи (verified или auto_verified), ни у одной нет
     открытого пункта очереди любой причины и ревизии, ждущей решения; иначе пара только предлагается человеку."""
@@ -409,19 +435,24 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
         moved = _move_links(conn, a, b, cs, at)
         _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
+        open_before = _open_items(conn, a, b)
         if not auto:                          # модель пункты очереди не закрывает и не решает
             _close_items(conn, a, b, review_item, at)
         merge_id = uuid7()
-        conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
-                     "survivor_after, retired_status, survivor_status, moved, auto, rule, agent, created_at) "
-                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0], rev.n, rows[b][3], rows[a][3], Jsonb(moved),
-                      auto, rule, agent, at))
         for record_id in (a, b):
             records._refresh(conn, "atom", record_id)
             search.refresh_record(conn, "atom", record_id)
             if not auto:
                 review.close_stale(conn, "atom", record_id, at=at)
+        # пункты, которые объединение закрыло, — для отмены (M3 рецензии); пункт, из которого объединили, тоже
+        still = {r[0] for r in conn.execute("SELECT id FROM review_item WHERE id = ANY(%s::uuid[]) "
+                                            "AND state IN ('queued', 'claimed')", ([i["id"] for i in open_before],))}
+        closed = [i for i in open_before if uuid.UUID(i["id"]) not in still]
+        conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
+                     "survivor_after, retired_status, survivor_status, moved, closed_items, auto, rule, agent, "
+                     "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0], rev.n, rows[b][3], rows[a][3], Jsonb(moved),
+                      Jsonb(closed), auto, rule, agent, at))
     return {"id": str(merge_id), "changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}",
             "revision": rev.n, "moved": moved, "auto": auto}
 
@@ -518,7 +549,9 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             search.refresh_record(conn, "atom", record_id)
             review.close_stale(conn, "atom", record_id, at=at)
             records._hide_outdated_links(conn, "atom", record_id)
-    return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored}
+        reopened = _reopen(conn, m["closed_items"], at)
+    return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored,
+            "items": reopened}
 
 
 def _of_copy(conn, rid: uuid.UUID) -> dict:

@@ -63,6 +63,7 @@ CREATE TABLE record_merge (
     retired_status   text NOT NULL,
     survivor_status  text NOT NULL,           -- статус остающейся до объединения: отмена его возвращает
     moved            jsonb NOT NULL CHECK (jsonb_typeof(moved) = 'array'),
+    closed_items     jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(closed_items) = 'array'),  -- отмена их вернёт
     auto             boolean NOT NULL,
     rule             text NOT NULL CHECK (rule IN ('same_name', 'other_name', 'initials', 'meaning', 'chosen')),
     agent            text NOT NULL REFERENCES agent (id),

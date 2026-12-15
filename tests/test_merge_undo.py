@@ -76,3 +76,22 @@ def test_same_pair_merges_again_after_undo(kb):
     merges.undo(kb, first["id"], agent=PERSON)
     second = merges.merge(kb, a, b, agent=PERSON)
     assert second["id"] != first["id"] and status(kb, b) == "superseded"
+
+
+def test_m3_undo_brings_back_the_review_items_the_merge_closed(kb):
+    from amemo import review
+    a, b = owner_pair(kb)
+    rev_b = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (b,)).fetchone()[0]
+    kb.execute("INSERT INTO agent (id) VALUES ('model:cowork') ON CONFLICT DO NOTHING")
+    now = kb.execute("SELECT now()").fetchone()[0]
+    review.insert_item(kb, "atom", b, rev_b, "semantic", changeset_id=None, details={}, agent="model:cowork", at=now)
+    dup = review.insert_item(kb, "atom", b, rev_b, "duplicate", changeset_id=None,
+                             details={"pair": f"atm:{a}", "rule": "same_name"}, agent="model:cowork", at=now)
+    done = merges.merge(kb, a, b, agent=PERSON, review_item=dup["id"])
+    assert kb.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND state IN ('queued', 'claimed')",
+                      (b,)).fetchone()[0] == 0
+    undone = merges.undo(kb, done["id"], agent=PERSON)
+    assert undone["items"] == 2
+    reasons = sorted(r for (r,) in kb.execute("SELECT reason FROM review_item WHERE record_id = %s "
+                                              "AND state IN ('queued', 'claimed')", (b,)))
+    assert reasons == ["duplicate", "semantic"]

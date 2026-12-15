@@ -1226,6 +1226,7 @@ paths:
                   survivor: { type: string }
                   retired: { type: string }
                   links: { type: integer }
+                  items: { type: integer }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
@@ -1323,6 +1324,7 @@ paths:
                   survivor: { type: string }
                   retired: { type: string }
                   links: { type: integer, description: "Links of the other record written again" }
+                  items: { type: integer, description: "Review items the merge had closed, queued again" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }

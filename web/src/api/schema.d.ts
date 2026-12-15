@@ -6090,6 +6090,7 @@ export interface operations {
                         survivor: string;
                         retired: string;
                         links: number;
+                        items?: number;
                     };
                 };
             };
@@ -6223,6 +6224,8 @@ export interface operations {
                         retired: string;
                         /** @description Links of the other record written again */
                         links: number;
+                        /** @description Review items the merge had closed, queued again */
+                        items?: number;
                     };
                 };
             };
