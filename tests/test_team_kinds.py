@@ -469,3 +469,37 @@ def test_a_model_cannot_accept_a_deviation_over_http(server_, world, kb):
                           headers=auth(world, "admin", **{"X-Amemo-Agent": "model:boss"}))
     assert refused.status_code == 403, refused.json()
     assert status(kb, target) == "verified"
+
+
+# --- N3: отклонение без сети к решению, которое тоже ещё не отправлено ---
+
+def test_an_offline_deviation_of_an_offline_decision_is_accepted(two):
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    original = ref(a.write(decision("Анкер М10 — без сети")))
+    made = a.write(deviation(original), links=supersedes(original))
+    a.transport.cut = False
+    a.exchange()
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+    assert server.execute("SELECT status FROM atom WHERE id = %s",
+                          (uuid.UUID(original[4:]),)).fetchone() == ("superseded",)
+    assert server.execute("SELECT status FROM atom WHERE id = %s",
+                          (uuid.UUID(str(made["records"][0]["record_id"])),)).fetchone() == ("verified",)
+
+
+def test_a_unit_that_depends_on_a_rejected_one_is_not_sent_and_says_why(two):
+    a, server = two["a"], two["server"]
+    crystal = server.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    server.execute("UPDATE crystal_kinds SET allowed = %s WHERE crystal = %s", (list(team_kinds.DEFAULT_ALLOWED),
+                                                                                crystal))
+    a.transport.cut = True
+    target = ref(a.write(node("Узел, который сервер не примет")))
+    made = a.write(deviation(target), links=supersedes(target))
+    a.transport.cut = False
+    a.transport.rewrite = _without_kinds              # список видов устройства не меняется — отказывает сервер
+    a.exchange()
+    deviation_id = uuid.UUID(str(made["records"][0]["record_id"]))
+    state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
+                                   (deviation_id,)).fetchone()
+    assert state == "unsent" and reason["issues"][0]["code"] == "depends_on_rejected", reason
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (deviation_id,)).fetchone() is None

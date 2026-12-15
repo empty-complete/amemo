@@ -1023,19 +1023,25 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
         known = {r[0] for r in conn.execute(
             "SELECT ref FROM sync_known WHERE confirmed AND ref = ANY(%s)",
             ([end for pair in ends.values() for end in pair],)).fetchall()}
-        for (agent, cs), u in items.items():          # пределы сервера: длинный пакет — несколько единиц
+        groups = []
+        for (agent, cs), u in items.items():
+            groups.append(((agent, cs), u, [{"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
+                                              "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": []}
+                                             for i in range(0, len(u["records"]), PUSH_RECORDS)]))
+        # записи всех новых единиц этого вызова и ещё не принятых прежних: связь к такой записи едет со своим
+        # началом — единица её конца уходит раньше (_in_reference_order, прежние — по порядку очереди), а если её
+        # отклонят, зависящая не уходит (push)
+        queued_elsewhere = {atom for _, _, parts in groups for part in parts for atom in part["records"]} | set(open_of)
+        for (agent, cs), u, parts in groups:          # пределы сервера: длинный пакет — несколько единиц
             # связь — в ту единицу, где её начало, если и конец там же или уже известен серверу: сервер проверяет её
             # вместе с записью (обязательная связь шаблона — supersedes отклонения, план 2026-12-14-amemo-team-work),
             # а связь с концом в другой единице не отклоняет записи этой. Остальные связи — своими единицами
-            parts = [{"agent": agent, "changeset": cs, "records": u["records"][i:i + PUSH_RECORDS],
-                      "revisions": u["revisions"][i:i + PUSH_RECORDS], "links": []}
-                     for i in range(0, len(u["records"]), PUSH_RECORDS)]
             home = {atom: n for n, part in enumerate(parts) for atom in part["records"]}
             rest = []
             for link in u["links"]:
                 src, dst = ends.get(link, (None, None))
                 n = home.get(src)
-                if n is not None and (home.get(dst) == n or dst in known) and len(parts[n]["links"]) < PUSH_LINKS:
+                if n is not None and (dst in known or dst in queued_elsewhere) and len(parts[n]["links"]) < PUSH_LINKS:
                     parts[n]["links"].append(link)
                 else:
                     rest.append(link)
@@ -1051,8 +1057,9 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             if unit_id in used or conn.execute("SELECT 1 FROM sync_outbox WHERE id = %s", (unit_id,)).fetchone():
                 unit_id = uuid7()
             used.add(unit_id)
-            conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state) "
-                         "VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent')",
+            # created_at — свой момент у каждой: push идёт по нему, и порядок зависимостей сохраняется
+            conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state, "
+                         "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent', clock_timestamp())",
                          (unit_id, remote.id, u["changeset"], u["agent"], u["records"], u["revisions"], u["links"]))
     return len(new)
 
@@ -1175,7 +1182,20 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     rows = conn.execute("SELECT id, agent, records, revisions, links FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
     sent = accepted = rejected = 0
+    # записи отклонённых единиц, которые больше нигде не ждут отправки: единица, что на них ссылается, не уходит
+    blocked = {r[0] for r in conn.execute(
+        "SELECT DISTINCT r FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %(id)s AND o.state = 'rejected' "
+        "AND NOT EXISTS (SELECT 1 FROM sync_outbox n WHERE n.remote = %(id)s AND r = ANY(n.records) "
+        "AND n.state IN ('unsent', 'sent', 'accepted')) AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r "
+        "AND k.confirmed)", {"id": remote.id}).fetchall()}
     for unit_id, agent, recs, revs, links in rows:
+        waits = _depends_on(conn, recs, revs, links) & blocked
+        if waits:
+            conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s", (Jsonb(_local_report(
+                "depends_on_rejected", "not sent: it refers to a record the server refused (" +
+                ", ".join(f"atm:{r}" for r in sorted(waits, key=str)[:5]) + "); fix that record and send it again")),
+                unit_id))
+            continue
         known = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE ref = ANY(%s) AND confirmed",
                                             (list(recs) + list(revs) + list(links),)).fetchall()}
         if known >= set(recs) | set(revs) | set(links):
@@ -1233,7 +1253,19 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                 else:
                     rejected += 1
                     _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
+                    blocked |= set(recs)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _depends_on(conn, recs, revs, links) -> set:
+    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий."""
+    own = set(recs)
+    out = set()
+    for src, dst in conn.execute("SELECT src_atom, dst_atom FROM link WHERE id = ANY(%s)", (list(links),)).fetchall():
+        out |= {src, dst}
+    for refs in _refs_of(conn, list(revs)).values():
+        out |= set(refs)
+    return out - own
 
 
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
