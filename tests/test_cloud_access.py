@@ -446,3 +446,16 @@ def test_access_log_drops_the_oauth_query():
                               ("127.0.0.1:1", "GET", "/api/v1/search?q=x", "1.1", 200), None)
     http_cloud.RedactOAuthQuery().filter(other)
     assert "q=x" in other.getMessage()
+
+
+def test_proxy_headers_are_never_local_even_with_cloud_access_off(svc):
+    """P2-1: a tunnel pointed at the main port must not be trusted as this machine while cloud access is off."""
+    for headers in ({"X-Forwarded-For": "127.0.0.1"}, {"Forwarded": "for=127.0.0.1"}, {"Tailscale-Funnel-Request": "?1"},
+                    {"CF-Connecting-IP": "1.2.3.4"}):
+        answer = svc.post("/mcp", content=json.dumps(INIT), headers={**MCP_HEADERS, **headers})
+        assert answer.status_code == 403 and answer.json()["code"] == "forwarded_request", headers
+        assert svc.get(f"{V1}/search", params={"q": "x"}, headers=headers).status_code == 403
+    svc.human()
+    svc.put(f"{API}/address", json={"address": PUBLIC})          # the address is known, the access stays off
+    assert svc.get(f"{V1}/search", params={"q": "x"}, headers={"Host": "amemo.example.ts.net"}).status_code == 403
+    assert svc.post("/mcp", content=json.dumps(INIT), headers=MCP_HEADERS).status_code == 200     # this machine

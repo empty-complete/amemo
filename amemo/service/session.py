@@ -40,8 +40,9 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 Доступ из облачных чатов (план 2026-12-15-amemo-cloud-access, amemo/oauth.py): облачный запрос — пришедший на
 облачный порт (Settings.cloud_port, слушается только на 127.0.0.1; туннель смотрит туда), что служба узнаёт по
 локальному сокету соединения (scope["server"], его ставит uvicorn по getsockname), а не по заголовку. При включённом
-доступе облачным считается и запрос на основной порт с заголовками посредника (Forwarded, X-Forwarded-*, …) или с
-публичным именем в Host: заголовок может сделать запрос только строже, но никогда — «своим». Облачный запрос не
+личной службе запрос на основной порт с заголовками посредника (Forwarded, X-Forwarded-*, …) или с публичным именем
+в Host — не «свой» при любом состоянии доступа: включён — облачный, выключен — 403 forwarded_request. Заголовок
+может сделать запрос только строже, но никогда — «своим». Облачный запрос не
 получает cookie человека и не считается человеком; он достаёт только до адресов OAuth (http_cloud.CLOUD_ROUTES) и до
 /mcp с токеном доступа; остальное — 404, как и всё, пока доступ выключен. Частота — по маршруту (за туннелем все
 приходят с 127.0.0.1).
@@ -289,22 +290,14 @@ class Guard:
         return None
 
     def _is_cloud(self, scope: Scope, app_state) -> bool:
-        """Облачный ли запрос: пришёл на облачный порт (сокет, не заголовок); при включённом доступе — ещё и с
-        заголовками посредника или публичным именем в Host на основном порту."""
+        """Облачный ли запрос: пришёл на облачный порт (сокет, не заголовок) или — у личной службы, при любом
+        состоянии доступа — пришёл через посредника (forwarded): такой запрос никогда не «свой»."""
         server = scope.get("server")
         if self.cloud_port is not None and server is not None and len(server) > 1 and server[1] == self.cloud_port:
             return True
-        cloud = getattr(app_state, "cloud", None)
-        if cloud is None or not cloud.enabled:
-            return False
-        headers = Headers(scope=scope)
-        if any(name in headers for name in FORWARD_HEADERS) \
-                or any(key.decode("latin-1").lower().startswith(FORWARD_PREFIXES) for key, _ in scope["headers"]):
-            return True
-        public = urlsplit(cloud.public_url).hostname if cloud.public_url else None
-        return public is not None and hostname(headers.get("host", "")) == public
+        return forwarded(scope, getattr(app_state, "cloud", None)) is not None
 
-    async def _cloud(self, scope: Scope, app_state):
+    async def _cloud(self, scope: Scope, app_state):    async def _cloud(self, scope: Scope, app_state):
         """Облачный запрос: доступ включён, Host и Origin — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
         частота по маршруту; у /mcp — токен доступа OAuth (oauth.authenticate при каждом запросе). Ответ-отказ или
         None (агент запроса — модель выданного доступа)."""
@@ -317,6 +310,15 @@ class Guard:
         state.update(run_principal=None, team=None, role=None, cookie_person=False, cloud_request=True, cloud=None,
                      agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None, owner=None)
         cloud = getattr(app_state, "cloud", None)
+        server = scope.get("server")
+        on_cloud_port = self.cloud_port is not None and server is not None and len(server) > 1 \
+            and server[1] == self.cloud_port
+        if not on_cloud_port and (cloud is None or not cloud.serving):
+            via = forwarded(scope, cloud)
+            return problems.response(403, "forwarded_request", f"this request came through a proxy or tunnel ({via}): "
+                                     "amemo answers it only as a cloud chat, and cloud access is off. If a browser "
+                                     "extension or a proxy adds this header to requests to this computer, turn it "
+                                     "off for 127.0.0.1")
         if cloud is None or not cloud.serving:
             return problems.response(404, "not_found", "no such address")
         host = headers.get("host")
@@ -460,6 +462,24 @@ def _refused(app, address: str, key) -> None:
                               detail={"route": f"{key[0]} {key[1]}", **detail})
     except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
         pass
+
+
+def forwarded(scope: Scope, cloud) -> str | None:
+    """Пришёл ли запрос личной службы через посредника: заголовок посредника (Forwarded, X-Forwarded-*, Tailscale-*,
+    CF-Connecting-IP, …) или публичное имя службы в Host. Ответ — что выдало посредника, иначе None. Только у личной
+    службы (cloud не None): сервер команды и общая служба стоят за своим прокси законно. Заголовок делает запрос
+    только строже — «своим» его не делает ничто, кроме сокета и отсутствия посредника."""
+    if cloud is None:
+        return None
+    for key, _ in scope["headers"]:
+        name = key.decode("latin-1").lower()
+        if name in FORWARD_HEADERS or name.startswith(FORWARD_PREFIXES):
+            return name
+    if cloud.public_url:
+        public = urlsplit(cloud.public_url).hostname
+        if hostname(Headers(scope=scope).get("host", "")) == public:
+            return "the public host name"
+    return None
 
 
 def _cloud_principal(app, secret: str, cloud):
