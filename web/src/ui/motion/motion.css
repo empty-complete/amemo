@@ -1,0 +1,154 @@
+/* Effects: each sits over its anchor without taking space, so nothing moves when it appears. */
+/* «off»: the ordinary recording indicator under the microphone */
+.fx-voice {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.fx-meter {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 13px);
+  width: 16px;
+  height: 2px;
+  translate: -50% 0;
+  border-radius: 1px;
+  background: color-mix(in oklab, var(--foreground) 16%, transparent);
+  overflow: hidden;
+}
+.fx-meter__bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--foreground);
+  transform: scaleX(0.08);
+  transform-origin: left center;
+}
+
+.fx-orb {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.fx-orb canvas {
+  display: block;
+}
+.fx-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+}
+.fx-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--foreground);
+}
+.fx-dots i:nth-child(2) {
+  opacity: 0.55;
+}
+.fx-dots i:nth-child(3) {
+  opacity: 0.25;
+}
+
+/* Catalyst's avatar: the crystal glyph, still, in the text colour */
+.fx-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--foreground);
+  width: var(--fx-avatar, 24px);
+  height: var(--fx-avatar, 24px);
+}
+
+/* Catalyst's waiting mark in the chat panel: its avatar and the orb, centred on one line */
+.fx-reply--waiting {
+  align-items: center;
+  margin-block: 0.7rem;
+}
+.fx-reply--waiting > .fx-avatar {
+  margin: 0;
+}
+.fx-thinking {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+/* The dictation scene: over the capture card, which keeps its size; its content fades, the microphone stays */
+.thought-composer {
+  position: relative;
+}
+.thought-composer > * {
+  transition: opacity 0.28s ease;
+}
+.thought-composer[data-scene] > :not(.fx-scene, .quick__foot),
+.thought-composer[data-scene] .quick__foot > :not(.capture-tools),
+.thought-composer[data-scene] .capture-tools > :not(.dictation),
+.thought-composer[data-scene] .dictation > :not(.dictation__micwrap) {
+  opacity: 0;
+  pointer-events: none;
+}
+.thought-composer[data-scene] .dictation__cancel {
+  visibility: hidden;
+}
+.thought-composer[data-scene] .dictation__micwrap {
+  z-index: 2;
+}
+.thought-composer[data-scene] .dictation__mic[aria-pressed="true"] {
+  background: transparent;
+}
+.fx-scene {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  overflow: hidden;
+  background: var(--surface);
+  animation: fx-scene-in 0.32s ease both;
+}
+@keyframes fx-scene-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-scene {
+    animation: none;
+  }
+}
+.fx-scene__canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+.fx-scene__ring {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.fx-scene__ring canvas {
+  display: block;
+}
+.fx-scene__text {
+  position: absolute;
+  left: 84px;
+  right: 84px;
+  bottom: 6px;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-2, var(--foreground));
+  font-size: var(--t-label);
+  line-height: 18px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
