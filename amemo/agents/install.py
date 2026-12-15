@@ -754,6 +754,8 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
         project = Path(project).expanduser().absolute()
         if not project.is_dir():
             raise InstallError(f"--project {project}: no such folder")
+    if agent == "claude-desktop" and remove and project is None:
+        return _desktop_removal(env, dry_run)
     try:
         lay: Layout = platforms.layout(agent, env, project)
     except ValueError as e:
@@ -888,6 +890,25 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
             report.notes.append(f"{change.path}: backup before editing: {copy}")
         elif remove and copy.exists():
             report.notes.append(f"{copy}: kept the pre-installation backup. Remove it when you no longer need it.")
+    return report
+
+
+def _desktop_removal(env: Mapping[str, str], dry_run: bool) -> Report:
+    """Удаление из Claude Desktop — из обоих файлов, обычного и копии MSIX: после перехода с установщика .exe на
+    приложение из Store запись amemo могла остаться в обычном файле. Убирается только запись, которую пишет amemo."""
+    report = Report("claude-desktop", platforms.DESKTOP_FORMAT, None, dry_run, remove=True)
+    for path in platforms.desktop_configs(env):
+        if path is None or not path.exists():
+            continue
+        current = (_load_json(path, _read(path)).get("mcpServers") or {}).get(SERVER)
+        if current is None:
+            continue
+        if not ours_entry(current, "stdio", "claude-desktop"):
+            report.warnings.append(f"{path}: the amemo entry there is not the one amemo writes; it was left in place")
+            continue
+        change = _json_change(path, drop_mcp, 0o600, removing=True)
+        if change is not None:
+            report.changes.append(change)
     return report
 
 

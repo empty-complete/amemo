@@ -369,3 +369,14 @@ def test_a_failed_multi_file_install_restores_the_files_already_written(home, en
     assert (codex / "config.toml").read_text(encoding="utf-8") == 'model = "o4"\n'
     assert (codex / "AGENTS.md").read_text(encoding="utf-8") == "# Mine\n"
     assert not (codex / "hooks.json").exists()
+
+
+def test_desktop_uninstall_cleans_both_the_plain_file_and_the_msix_copy(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    ours = install.server_entry("stdio", install.amemo_command(win)[0], "claude-desktop", win)
+    for path in (plain, msix):
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"mcpServers": {"amemo": ours, "fs": {"command": "fs"}}}), encoding="utf-8")
+    install.uninstall("claude-desktop", win)
+    assert read_json(plain)["mcpServers"] == {"fs": {"command": "fs"}}
+    assert read_json(msix)["mcpServers"] == {"fs": {"command": "fs"}}
