@@ -34,17 +34,17 @@ AUTHORIZE, WAIT, TOKEN, REGISTER, REVOKE, INSTANCE = ("/oauth/authorize", "/oaut
 FORM_LIMIT = 16 * 1024
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 PAGE_HEADERS = {**NO_STORE, "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; "
-                "frame-ancestors 'none'; base-uri 'none'; form-action 'none'", "X-Frame-Options": "DENY",
+                "frame-ancestors 'none'; base-uri 'none'; form-action 'self'", "X-Frame-Options": "DENY",
                 "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
 
 # облачный запрос достаёт только до этих маршрутов (и /mcp с токеном); корзина — ограничение частоты (session.Guard)
 CLOUD_ROUTES: dict[tuple[str, str], str] = {
     ("GET", PRM): "meta", ("GET", PRM_MCP): "meta", ("GET", ASM): "meta", ("GET", INSTANCE): "meta",
     ("POST", REGISTER): "register", ("GET", AUTHORIZE): "authorize", ("GET", WAIT): "wait",
-    ("POST", TOKEN): "token", ("POST", REVOKE): "revoke",
+    ("POST", TOKEN): "token", ("POST", REVOKE): "revoke", ("POST", WAIT): "wait",
     ("POST", session.MCP): "mcp", ("GET", session.MCP): "mcp", ("DELETE", session.MCP): "mcp",
 }
-FORM_ROUTES = frozenset({TOKEN, REVOKE})          # тело application/x-www-form-urlencoded (RFC 6749)
+FORM_ROUTES = frozenset({TOKEN, REVOKE, WAIT})          # тело application/x-www-form-urlencoded (RFC 6749)
 
 
 # --- облачная сторона ---
@@ -145,6 +145,8 @@ async def authorize(request: Request) -> Response:
             if document is not None:
                 found = await _db(request, lambda conn: oauth.store_client(conn, client_id, document))
         started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud, found=found))
+    except oauth.WindowClosed:
+        return _page(language, "window", status=403)
     except oauth.NoRedirect as e:
         return _page(language, "error", detail=e.description, status=400)
     except oauth.RedirectError as e:
@@ -166,9 +168,30 @@ async def wait(request: Request) -> Response:
     if found["state"] == "redirect":
         return RedirectResponse(found["location"], status_code=303, headers=NO_STORE)
     if found["state"] == "waiting":
-        return _page(language, "waiting", confirm=found["confirm"], client=found["client_name"],
+        return _page(language, "waiting", client=found["client_name"],
                      refresh=f"{WAIT}?request={urllib.parse.quote(handle)}")
+    if found["state"] == "code":
+        return _page(language, "code", client=found["client_name"], handle=handle)
     return _page(language, found["state"], status=200 if found["state"] == "done" else 410)
+
+
+async def wait_code(request: Request) -> Response:
+    """Код из приложения, введённый на странице входа: верный — дальше к клиенту (GET этой страницы выдаёт код
+    OAuth), неверный — та же форма с числом оставшихся попыток."""
+    _cloud(request)
+    language = _lang(request)
+    form = await _form(request)
+    handle = (form or {}).get("request")
+    refused = limited(request, "wait", oauth.digest(handle) if isinstance(handle, str) else "-")
+    if refused is not None:
+        return refused
+    done = await _db(request, lambda conn: oauth.confirm(conn, handle, (form or {}).get("code")))
+    if done["state"] in ("granted", "denied"):
+        return RedirectResponse(f"{WAIT}?request={urllib.parse.quote(handle)}", status_code=303, headers=NO_STORE)
+    if done["state"] == "retry":
+        return _page(language, "code", handle=handle, detail=TEXT[language]["code_wrong"].format(left=done["left"]),
+                     status=400)
+    return _page(language, "unknown", status=410)
 
 
 async def _form(request: Request) -> dict | None:
@@ -232,13 +255,19 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 
 TEXT = {
     "ru": {"title": "Вход в amemo", "waiting": "Подтвердите вход в приложении amemo на своём компьютере.",
-           "client": "Программа", "code": "Код сверки", "compare": "Введите этот код в приложении amemo.",
+           "client": "Программа", "code": "Код из приложения amemo", "enter": "Войти",
+           "code_prompt": "Введите код, который показало приложение amemo на вашем компьютере.",
+           "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
+           "window": "Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "done": "Вход завершён. Эту страницу можно закрыть.", "expired": "Время вышло. Начните вход снова.",
            "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
     "en": {"title": "Sign in to amemo", "waiting": "Approve the sign-in in the amemo app on your computer.",
-           "client": "Program", "code": "Check code", "compare": "Type this code in the amemo app.",
+           "client": "Program", "code": "Code from the amemo app", "enter": "Sign in",
+           "code_prompt": "Type the code the amemo app on your computer shows.",
+           "code_wrong": "The code is wrong. Tries left: {left}.",
+           "window": "Open amemo on your computer, press «Connect a chat» and start the sign-in again.",
            "keep": "Keep this page open. It updates itself.",
            "done": "Sign-in is complete. You can close this page.", "expired": "Time is up. Start the sign-in again.",
            "unknown": "The sign-in request is not found. Start again.", "error": "Sign-in is not possible.",
@@ -251,15 +280,21 @@ def _lang(request: Request) -> str:
     return chosen if chosen in TEXT else "ru"
 
 
-def _page(language: str, kind: str, *, confirm: str | None = None, client: str | None = None,
+def _page(language: str, kind: str, *, client: str | None = None, handle: str | None = None,
           refresh: str | None = None, detail: str | None = None, status: int = 200) -> HTMLResponse:
     t = TEXT[language]
     e = html.escape
     body = [f"<h1>{e(t['title'])}</h1>"]
     if kind == "waiting":
-        body += [f"<p>{e(t['waiting'])}</p>", f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd>",
-                 f"<dt>{e(t['code'])}</dt><dd class=code>{e(confirm or '')}</dd></dl>",
-                 f"<p>{e(t['compare'])}</p>", f"<p class=muted>{e(t['keep'])}</p>"]
+        body += [f"<p>{e(t['waiting'])}</p>", f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
+                 f"<p class=muted>{e(t['keep'])}</p>"]
+    elif kind == "code":
+        body += [f"<p>{e(t['code_prompt'])}</p>"]
+        if detail:
+            body.append(f"<p class=warn>{e(detail)}</p>")
+        body.append(f'<form method="post" action="{WAIT}"><input type="hidden" name="request" value="{e(handle or "")}">'
+                    f'<label for=code>{e(t["code"])}</label><input id=code name=code class=code autocomplete=off '
+                    f'inputmode=text maxlength=9 required autofocus><button type=submit>{e(t["enter"])}</button></form>')
     else:
         body.append(f"<p>{e(t.get(kind, t['error']))}</p>")
         if detail:
@@ -272,12 +307,20 @@ def _page(language: str, kind: str, *, confirm: str | None = None, client: str |
             "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}"
             "main{max-width:28rem;margin:10vh auto;padding:24px 16px;background:var(--card);border-radius:16px}"
             "h1{font-size:1.25rem;margin:0 0 12px}dt{color:var(--muted);font-size:.875rem}dd{margin:0 0 12px}"
-            ".code{font:600 1.75rem/1.2 ui-monospace,monospace;letter-spacing:.1em}.muted{color:var(--muted)}"
+            ".code{font:600 1.5rem/1.2 ui-monospace,monospace;letter-spacing:.1em}.muted{color:var(--muted)}"
+            "form{display:flex;flex-direction:column;gap:12px}input.code{width:10ch;padding:8px}"
+            "button{padding:10px;border-radius:10px;border:0;background:var(--fg);color:var(--bg);font:inherit}"
+            ".warn{color:#c0392b}"
             f"</style></head><body><main>{''.join(body)}</main></body></html>")
     return HTMLResponse(page, status_code=status, headers=PAGE_HEADERS)
 
 
 # --- сторона приложения ---
+
+def _utcnow():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
 
 def available(request: Request) -> oauth.Cloud:
     """Доступ из облака есть только у личной службы на этой машине; иначе 404 (мастер прячет шаг). Облачному
@@ -296,7 +339,9 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
     address = cloud.public_url
     body = {"enabled": cloud.enabled, "state": "off", "address": address,
             "connector_url": cloud.resource if address else None, "action_url": None, "detail": None,
-            "grants": grants}
+            "grants": grants,
+            "window_until": cloud.window_until.isoformat() if cloud.window_until and cloud.window_until > _utcnow()
+            else None}
     if not cloud.enabled:
         return body
     if listening is False:
@@ -372,6 +417,13 @@ async def set_address(request: Request) -> JSONResponse:
     return await _checked(request)
 
 
+async def open_window(request: Request) -> JSONResponse:
+    """«Подключить чат»: WINDOW минут входы чатов попадают в список ожидания; первое одобрение окно закрывает."""
+    available(request)
+    session.person_only(request, "letting a chat start a sign-in")
+    return await _status(request, oauth.open_window)
+
+
 async def check(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "checking the public address of amemo")
@@ -392,19 +444,17 @@ async def decide(request: Request) -> JSONResponse:
     body = await _body(request)
     decision = body.get("decision")
     write = body.get("write", False)
-    confirm = body.get("confirm")
     chosen = body.get("crystals")
     if decision not in ("approve", "deny") or not isinstance(write, bool) \
-            or (confirm is not None and not isinstance(confirm, str)) \
             or (chosen is not None and not isinstance(chosen, list)):
-        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; confirm: the "
-                               "code from the sign-in page")
+        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; crystals: a "
+                               "list of crystal ids")
     try:
         done = await _db(request, lambda conn: oauth.decide(conn, request.path_params["id"],
                                                             approve=decision == "approve", write=write,
-                                                            confirm=confirm, crystals=chosen))
-    except oauth.ConfirmError as e:
-        raise problems.Problem(403, "confirm_mismatch", str(e), tries_left=e.left) from None
+                                                            crystals=chosen))
+    except oauth.TooOld as e:
+        raise problems.Problem(409, "too_old", str(e)) from None
     except ValueError as e:
         raise problems.Problem(400, "bad_crystals", str(e)) from None
     except LookupError as e:
@@ -483,6 +533,7 @@ ROUTES = [
     Route(REGISTER, register, methods=["POST"]),
     Route(AUTHORIZE, authorize, methods=["GET"]),
     Route(WAIT, wait, methods=["GET"]),
+    Route(WAIT, wait_code, methods=["POST"]),
     Route(TOKEN, token, methods=["POST"]),
     Route(REVOKE, revoke, methods=["POST"]),
     Route(API, get_status, methods=["GET"]),
@@ -490,6 +541,7 @@ ROUTES = [
     Route(f"{API}/stop", stop, methods=["POST"]),
     Route(f"{API}/address", set_address, methods=["PUT"]),
     Route(f"{API}/check", check, methods=["POST"]),
+    Route(f"{API}/window", open_window, methods=["POST"]),
     Route(f"{API}/requests", list_requests, methods=["GET"]),
     Route(f"{API}/requests/{{id}}", decide, methods=["POST"]),
     Route(f"{API}/grants", list_grants, methods=["GET"]),

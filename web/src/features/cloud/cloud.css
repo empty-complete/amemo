@@ -139,3 +139,7 @@
 .cloud-item__team {
   font-size: var(--t-meta);
 }
+.cloud-item__secret {
+  flex-basis: 100%;
+  margin: 0;
+}

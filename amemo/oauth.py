@@ -91,6 +91,7 @@ class Cloud:
     instance: str
     checked_at: datetime | None = None
     check_ok: bool | None = None
+    window_until: datetime | None = None
 
     @property
     def issuer(self) -> str | None:
@@ -136,11 +137,12 @@ def _now() -> datetime:
 
 def state(conn: psycopg.Connection) -> Cloud:
     """Настройка доступа из облака; строки нет — создаётся выключенной, с новой меткой службы."""
-    row = conn.execute("SELECT enabled, public_url, instance, checked_at, check_ok FROM cloud_access").fetchone()
+    columns = "enabled, public_url, instance, checked_at, check_ok, window_until"
+    row = conn.execute(f"SELECT {columns} FROM cloud_access").fetchone()
     if row is None:
         conn.execute("INSERT INTO cloud_access (instance) VALUES (%s) ON CONFLICT (id) DO NOTHING",
                      (secrets.token_urlsafe(24),))
-        row = conn.execute("SELECT enabled, public_url, instance, checked_at, check_ok FROM cloud_access").fetchone()
+        row = conn.execute(f"SELECT {columns} FROM cloud_access").fetchone()
     return Cloud(*row)
 
 
@@ -461,8 +463,31 @@ def scope_of(text) -> str:
     return f"{READ} {WRITE}" if WRITE in words else READ
 
 
+WINDOW = timedelta(minutes=10)    # окно «Подключить чат»
+APPROVE_WITHIN = timedelta(minutes=2)   # пустить можно только свежий запрос: старый мог начать не человек
+
+
+class WindowClosed(NoRedirect):
+    """Запрос входа пришёл, когда окно «Подключить чат» закрыто."""
+
+
+def open_window(conn: psycopg.Connection) -> Cloud:
+    """Человек нажал «Подключить чат»: входы принимаются WINDOW минут или до первого одобрения."""
+    conn.execute("UPDATE cloud_access SET window_until = now() + %s", (WINDOW,))
+    return state(conn)
+
+
+def close_window(conn: psycopg.Connection) -> None:
+    conn.execute("UPDATE cloud_access SET window_until = NULL")
+
+
 def room(conn: psycopg.Connection) -> None:
-    """Есть ли место для нового запроса входа — до того, как читать документ клиента (NoRedirect, если нет)."""
+    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): окно
+    «Подключить чат» открыто человеком в приложении и в списке ожидания есть место."""
+    open_until = conn.execute("SELECT window_until FROM cloud_access").fetchone()
+    if open_until is None or open_until[0] is None or open_until[0] <= _now():
+        raise WindowClosed("window_closed", "open amemo on your computer and press «Connect a chat», then sign in "
+                           "again")
     waiting_now = conn.execute("SELECT count(*) FROM oauth_request WHERE decision IS NULL AND expires_at > now()"
                                ).fetchone()[0]
     if waiting_now >= MAX_WAITING:
@@ -537,16 +562,17 @@ def wait(conn: psycopg.Connection, handle, cloud: Cloud) -> dict:
     if not isinstance(handle, str) or not handle.startswith(HANDLE_PREFIX) or len(handle) > 128:
         return {"state": "unknown"}
     row = conn.execute(
-        "SELECT r.id, r.confirm, c.name, r.redirect_uri, r.state, r.decision, r.code_hash, r.expires_at "
+        "SELECT r.id, r.approved_at, c.name, r.redirect_uri, r.state, r.decision, r.code_hash, r.expires_at "
         "FROM oauth_request r JOIN oauth_client c ON c.id = r.client WHERE r.handle_hash = %s",
         (digest(handle),)).fetchone()
     if row is None:
         return {"state": "unknown"}
-    request_id, confirm, name, uri, state_, decision, code_hash, expires = row
+    request_id, approved_at, name, uri, state_, decision, code_hash, expires = row
     if decision is None:
         if expires <= _now():
             return {"state": "expired"}
-        return {"state": "waiting", "confirm": confirm, "client_name": name}
+        # одобрен в приложении — страница просит код из приложения; иначе ждёт
+        return {"state": "code" if approved_at is not None else "waiting", "client_name": name}
     if decision == "denied":
         return {"state": "redirect", "location": redirect(uri, {"error": "access_denied", "error_description":
                                                                  "the person declined", "state": state_,
@@ -599,10 +625,10 @@ def _host(uri: str) -> str:
 
 
 def waiting(conn: psycopg.Connection) -> list[dict]:
-    """Запросы входа, ждущие решения человека, — для приложения. Кода сверки здесь нет: его видно только на
-    странице входа, и человек вводит его сам."""
+    """Запросы входа, ждущие решения человека, — для приложения: с возрастом запроса (пустить можно только свежий)
+    и отметкой approved — одобрен, ждёт кода на странице входа. Кода здесь нет: его отдаёт только decide."""
     rows = conn.execute(
-        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.scope, r.created_at, r.expires_at "
+        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.scope, r.created_at, r.expires_at, r.approved_at "
         "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
         "WHERE r.decision IS NULL AND r.expires_at > now() ORDER BY r.created_at").fetchall()
     out = []
@@ -612,7 +638,9 @@ def waiting(conn: psycopg.Connection) -> list[dict]:
                     "known": host in KNOWN_HOSTS, "name_unverified": name_unverified(r[1], host),
                     "client_host": urllib.parse.urlsplit(r[3]).hostname if r[2] == "cimd" else None,
                     "write_requested": WRITE in r[5].split(),
-                    "created_at": r[6].isoformat(), "expires_at": r[7].isoformat()})
+                    "created_at": r[6].isoformat(), "expires_at": r[7].isoformat(),
+                    "age_seconds": max(int((_now() - r[6]).total_seconds()), 0),
+                    "approved": r[8] is not None})
     return out
 
 
@@ -623,17 +651,17 @@ def _same_code(typed, confirm: str) -> bool:
     return secrets.compare_digest(clean.encode(), confirm.replace("-", "").encode())
 
 
-def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False, confirm=None,
-           crystals=None) -> dict:
-    """Решение человека по запросу входа. Одобрение — только с кодом сверки со страницы входа (confirm): так
-    одобряется именно тот вход, который человек начал сам; CONFIRM_TRIES неверных вводов отклоняют запрос.
-    Доступ — только чтение или чтение и запись (запись — только если её просил клиент и её выбрал человек)."""
+def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False, crystals=None) -> dict:
+    """Решение человека в приложении. Отказ — сразу. «Пустить» — только свежий запрос (APPROVE_WITHIN): выбор
+    (объём и кристаллы) запоминается, окно «Подключить чат» закрывается, а ответ несёт код сверки — приложение
+    показывает его человеку («никому не сообщайте»), и человек вводит его на странице входа (confirm). Доступ
+    появляется только после верного кода на той странице, что держит ручку запроса."""
     try:
         rid = request_id if isinstance(request_id, uuid.UUID) else uuid.UUID(str(request_id))
     except ValueError:
         raise LookupError("no such sign-in request") from None
     with conn.transaction():
-        outcome = _decide_step(conn, rid, approve=approve, write=write, confirm=confirm, chosen=crystals)
+        outcome = _decide_step(conn, rid, approve=approve, write=write, chosen=crystals)
     if isinstance(outcome, Exception):
         raise outcome
     return outcome
@@ -676,39 +704,65 @@ def granted_crystals(conn: psycopg.Connection, chosen) -> list[uuid.UUID]:
     return out
 
 
-def _decide_step(conn, rid, *, approve, write, confirm, chosen=None):
+class TooOld(LookupError):
+    """Запрос старше APPROVE_WITHIN: его не пускают — пусть чат начнёт вход снова."""
+
+
+def _decide_step(conn, rid, *, approve, write, chosen=None):
     row = conn.execute(
-        "SELECT r.client, c.name, r.scope, r.resource, r.confirm, r.confirm_tries, r.redirect_uri "
-        "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
+        "SELECT r.scope, r.confirm, r.created_at, r.approved_at FROM oauth_request r "
         "WHERE r.id = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r", (rid,)).fetchone()
     if row is None:
         return LookupError("the sign-in request is gone: it was decided or it expired")
-    client_id, name, scope, resource, code, tries, uri = row
+    scope, code, created, approved_at = row
     if not approve:
         conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE id = %s", (rid,))
         return {"id": str(rid), "decision": "denied"}
-    if not _same_code(confirm, code):
-        tries += 1
-        if tries >= CONFIRM_TRIES:
-            conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now(), confirm_tries = %s "
-                         "WHERE id = %s", (tries, rid))
-        else:
-            conn.execute("UPDATE oauth_request SET confirm_tries = %s WHERE id = %s", (tries, rid))
-        return ConfirmError(max(CONFIRM_TRIES - tries, 0))
+    if approved_at is None and created < _now() - APPROVE_WITHIN:
+        return TooOld("the sign-in request is older than 2 minutes: start the sign-in in the chat again")
     granted = f"{READ} {WRITE}" if write and WRITE in scope.split() else READ
     try:
         crystal_ids = granted_crystals(conn, chosen)
     except (ValueError, LookupError) as e:
         return ValueError(str(e))
-    grant_id = uuid7()
-    host = _host(uri)
-    conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, resource) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                 (grant_id, client_id, name, host, agent_for(host, grant_id), granted, crystal_ids, resource))
-    conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
-                 (grant_id, rid))
-    return {"id": str(rid), "decision": "approved", "grant": str(grant_id), "scope": granted,
+    conn.execute("UPDATE oauth_request SET approved_at = now(), approved_scope = %s, approved_crystals = %s "
+                 "WHERE id = %s", (granted, crystal_ids, rid))
+    close_window(conn)
+    return {"id": str(rid), "decision": "approved", "confirm": code, "scope": granted,
             "crystals": [str(c) for c in crystal_ids]}
+
+
+def confirm(conn: psycopg.Connection, handle, typed) -> dict:
+    """Код из приложения, введённый на странице входа (ручка handle). Верный — выдача доступа (её агент, объём и
+    кристаллы — из одобрения); неверный — попытка, CONFIRM_TRIES — отказ запросу. Ответ: {"state": granted |
+    retry | denied | unknown, "left": …}."""
+    if not isinstance(handle, str) or not handle.startswith(HANDLE_PREFIX) or len(handle) > 128:
+        return {"state": "unknown"}
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT r.id, r.client, c.name, r.resource, r.confirm, r.confirm_tries, r.redirect_uri, r.approved_at, "
+            "r.approved_scope, r.approved_crystals FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
+            "WHERE r.handle_hash = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r",
+            (digest(handle),)).fetchone()
+        if row is None or row[7] is None:
+            return {"state": "unknown"}
+        rid, client_id, name, resource, code, tries, uri, _, scope, crystal_ids = row
+        if not _same_code(typed, code):
+            tries += 1
+            if tries >= CONFIRM_TRIES:
+                conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now(), confirm_tries = %s "
+                             "WHERE id = %s", (tries, rid))
+                return {"state": "denied", "left": 0}
+            conn.execute("UPDATE oauth_request SET confirm_tries = %s WHERE id = %s", (tries, rid))
+            return {"state": "retry", "left": CONFIRM_TRIES - tries}
+        grant_id = uuid7()
+        host = _host(uri)
+        conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, resource) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                     (grant_id, client_id, name, host, agent_for(host, grant_id), scope, crystal_ids, resource))
+        conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
+                     (grant_id, rid))
+    return {"state": "granted", "grant": str(grant_id)}
 
 
 # --- токены ---

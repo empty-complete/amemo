@@ -3141,6 +3141,15 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /cloud-access/window:
+    post:
+      tags: [cloud]
+      operationId: openCloudConnectWindow
+      summary: "«Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page asks the person to press the button. Only the person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /cloud-access/check:
     post:
       tags: [cloud]
@@ -3182,7 +3191,7 @@ paths:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approval needs confirm — the code the person reads on the chat's sign-in page (the app never shows it); a wrong code is 403 confirm_mismatch with tries_left, and after 5 wrong codes the request is declined. write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -3195,7 +3204,6 @@ paths:
               properties:
                 decision: { type: string, enum: [approve, deny] }
                 write: { type: boolean }
-                confirm: { type: string, description: "The code from the sign-in page, XXX-XXX; required to approve" }
                 crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals" }
       responses:
         "200":
@@ -3208,7 +3216,7 @@ paths:
                 properties:
                   id: { type: string }
                   decision: { type: string, enum: [approved, denied] }
-                  grant: { type: string }
+                  confirm: { type: string, description: "On approve: the code to type on the sign-in page" }
                   scope: { type: string }
                   crystals: { type: array, items: { type: string } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3297,7 +3305,7 @@ components:
   schemas:
     CloudAccess:
       type: object
-      required: [enabled, state, address, connector_url, action_url, detail, grants]
+      required: [enabled, state, address, connector_url, action_url, detail, grants, window_until]
       properties:
         enabled: { type: boolean }
         state: { type: string, enum: ["off", starting, needs_sign_in, needs_approval, "on", error] }
@@ -3306,9 +3314,10 @@ components:
         action_url: { type: [string, "null"], description: "A page to open in the browser (needs_sign_in, needs_approval)" }
         detail: { type: [string, "null"] }
         grants: { type: integer, description: "Cloud chats with access" }
+        window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
     CloudSignIn:
       type: object
-      required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at]
+      required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]
       properties:
         id: { type: string }
         redirect_host: { type: string, description: "Where the code goes after approval: the identity of the client" }
@@ -3319,6 +3328,8 @@ components:
         write_requested: { type: boolean }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
+        age_seconds: { type: integer, description: "Only a request younger than 120 s can be approved" }
+        approved: { type: boolean, description: "Approved in the app; waits for its code on the sign-in page" }
     CloudGrant:
       type: object
       required: [id, client_name, redirect_host, known, name_unverified, agent, write, crystals, created_at, last_used_at]

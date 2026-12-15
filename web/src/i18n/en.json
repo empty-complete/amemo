@@ -2542,9 +2542,16 @@
     "calls_itself": "Calls itself “{{name}}”",
     "unverified": "name not verified",
     "unknown_host": "unknown address",
-    "code_prompt": "The code from the sign-in page in the chat",
     "crystals_prompt": "Crystals the chat can see",
     "team_crystal": "Team crystal: it holds other people's records.",
-    "off_tunnel": "Off. If your tunnel still leads to this computer, stop it: amemo holds the port while it runs, but after it exits another program can take the port."
+    "off_tunnel": "Off. If your tunnel still leads to this computer, stop it: amemo holds the port while it runs, but after it exits another program can take the port.",
+    "connect": "Connect a chat",
+    "window_hint": "Press it, then start the sign-in in the chat. Without it the chat cannot connect.",
+    "window_open": "Open until {{time}}. Start the sign-in in the chat.",
+    "age": "started {{seconds}} s ago",
+    "too_old": "The request is older than 2 minutes. Start the sign-in in the chat again.",
+    "type_code": "Type this code on the sign-in page in the chat.",
+    "code_label": "Code for the sign-in page",
+    "never_share": "Never give this code to anyone."
   }
 }

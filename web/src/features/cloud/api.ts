@@ -34,19 +34,19 @@ export const cloudGrants = queryOptions({
 export const startCloud = async () => data(await api.POST("/cloud-access/start"));
 export const stopCloud = async () => data(await api.POST("/cloud-access/stop"));
 export const checkCloud = async () => data(await api.POST("/cloud-access/check"));
+export const openCloudWindow = async () => data(await api.POST("/cloud-access/window"));
 export const setCloudAddress = async (address: string | null) =>
   data(await api.PUT("/cloud-access/address", { body: { address } }));
 export const decideSignIn = async (
   id: string,
   decision: "approve" | "deny",
   write: boolean,
-  confirm: string,
   crystals: string[],
 ) =>
   data(
     await api.POST("/cloud-access/requests/{id}", {
       params: { path: { id } },
-      body: { decision, write, ...(decision === "approve" ? { confirm, crystals } : {}) },
+      body: { decision, write, ...(decision === "approve" ? { crystals } : {}) },
     }),
   );
 export async function revokeGrant(id: string): Promise<void> {

@@ -10,6 +10,7 @@ CREATE TABLE cloud_access (
     instance text NOT NULL CHECK (instance ~ '^[A-Za-z0-9_-]{16,64}$'),
     checked_at timestamptz,
     check_ok boolean,
+    window_until timestamptz,          -- окно «Подключить чат»: входы принимаются только пока оно открыто
     changed_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -55,6 +56,9 @@ CREATE TABLE oauth_request (
     created_at timestamptz NOT NULL DEFAULT now(),
     expires_at timestamptz NOT NULL,
     decision text CHECK (decision IN ('approved', 'denied')),
+    approved_at timestamptz,           -- человек нажал «Пустить» в приложении; код ещё не введён на странице входа
+    approved_scope text CHECK (approved_scope IN ('amemo.read', 'amemo.read amemo.write')),
+    approved_crystals uuid[],
     decided_at timestamptz,
     grant_id uuid REFERENCES oauth_grant (id) ON DELETE CASCADE,
     code_hash text UNIQUE,

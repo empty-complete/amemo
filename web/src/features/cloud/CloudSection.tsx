@@ -20,6 +20,7 @@ import {
   cloudGrants,
   cloudSignIns,
   decideSignIn,
+  openCloudWindow,
   revokeGrant,
   setCloudAddress,
   startCloud,
@@ -67,6 +68,7 @@ export function CloudSection() {
       {s.enabled && (
         <>
           <StateLine s={s} />
+          <ConnectWindow s={s} person={person} onDone={put} />
           <Address s={s} person={person} onDone={put} />
           {s.connector_url && <Connector url={s.connector_url} />}
           <p className="muted cloud-set__note">{t("cloud.while_on")}</p>
@@ -201,20 +203,36 @@ function SignIns({
 }
 
 /** Одна просьба о входе: кто это — по адресу возврата; пустить можно, только введя код со страницы входа. */
+const FRESH = 120; // с: пустить можно только свежий запрос (служба отвечает 409 too_old на старый)
+
+/** Одна просьба о входе: кто это — по адресу возврата; «Пустить» показывает код, который человек вводит на
+ * странице входа в чате. Сам код никому не сообщают. */
 function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCrystal[]; person: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const codeId = useId();
-  const [code, setCode] = useState("");
   // по умолчанию — только основной кристалл; остальные человек отмечает сам
   const [chosen, setChosen] = useState<string[]>(() => crystals.filter((c) => c.main).map((c) => c.id));
+  const [code, setCode] = useState<string | null>(null);
   const decide = useMutation({
     mutationFn: (v: { decision: "approve" | "deny"; write: boolean }) =>
-      decideSignIn(r.id, v.decision, v.write, code, chosen),
+      decideSignIn(r.id, v.decision, v.write, chosen),
+    onSuccess: (done) => setCode(done.confirm ?? null),
     onSettled: () => client.invalidateQueries({ queryKey: ["cloud-access"] }),
   });
-  const ready = code.replace(/[\s-]/g, "").length === 6 && chosen.length > 0;
   const busy = !person || decide.isPending;
+  const stale = r.age_seconds > FRESH && !r.approved;
+  if (code)
+    return (
+      <li className="cloud-item cloud-item--ask">
+        <span className="cloud-item__main">
+          <span className="cloud-item__title">{r.redirect_host}</span>
+          <small className="muted">{t("cloud.type_code")}</small>
+        </span>
+        <span className="sr-only">{t("cloud.code_label")}</span>
+        <strong className="cloud-item__code">{code}</strong>
+        <p className="cloud-item__warn cloud-item__secret">{t("cloud.never_share")}</p>
+      </li>
+    );
   return (
     <li className="cloud-item cloud-item--ask">
       <span className="cloud-item__main">
@@ -225,7 +243,7 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
         <small className="muted">
           {t("cloud.calls_itself", { name: r.client_name })}
           {r.name_unverified && <strong className="cloud-item__warn"> {t("cloud.unverified")}</strong>}
-          {!r.known && ` · ${t("cloud.unknown_host")}`}
+          {!r.known && ` · ${t("cloud.unknown_host")}`} · {t("cloud.age", { seconds: r.age_seconds })}
         </small>
       </span>
       <fieldset className="cloud-item__crystals">
@@ -247,24 +265,11 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
           </label>
         ))}
       </fieldset>
-      <label htmlFor={codeId} className="cloud-item__code-label">
-        {t("cloud.code_prompt")}
-      </label>
-      <input
-        id={codeId}
-        className="fld cloud-item__code-input"
-        autoComplete="off"
-        spellCheck={false}
-        maxLength={9}
-        placeholder="XXX-XXX"
-        value={code}
-        disabled={busy}
-        onChange={(e) => setCode(e.target.value.toUpperCase())}
-      />
+      {stale && <p className="muted">{t("cloud.too_old")}</p>}
       <span className="cloud-item__acts">
         <Button
           size="sm"
-          isDisabled={busy || !ready}
+          isDisabled={busy || stale || chosen.length === 0}
           onPress={() => decide.mutate({ decision: "approve", write: false })}
         >
           {t("cloud.allow_read")}
@@ -273,7 +278,7 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
           <Button
             size="sm"
             variant="ghost"
-            isDisabled={busy || !ready}
+            isDisabled={busy || stale || chosen.length === 0}
             onPress={() => decide.mutate({ decision: "approve", write: true })}
           >
             {t("cloud.allow_write")}
@@ -288,6 +293,44 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
       </span>
       {decide.error && <p role="alert">{errorText(decide.error, t("cloud.offline"))}</p>}
     </li>
+  );
+}
+
+/** «Подключить чат»: окно на 10 минут, в которое вход из чата попадает в список; первое «Пустить» его закрывает. */
+function ConnectWindow({
+  s,
+  person,
+  onDone,
+}: {
+  s: CloudAccess;
+  person: boolean;
+  onDone: (s: CloudAccess) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const open = useMutation({ mutationFn: openCloudWindow, onSuccess: onDone });
+  const until = s.window_until ? new Date(s.window_until) : null;
+  return (
+    <div className="cloud-set__row">
+      <span>
+        <span className="cloud-set__name">{t("cloud.connect")}</span>
+        <small className="muted">
+          {until
+            ? t("cloud.window_open", {
+                time: until.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" }),
+              })
+            : t("cloud.window_hint")}
+        </small>
+      </span>
+      <Button
+        size="sm"
+        isDisabled={!person || open.isPending}
+        isPending={open.isPending}
+        onPress={() => open.mutate()}
+      >
+        <Icon name="plus" />
+        {t("cloud.connect")}
+      </Button>
+    </div>
   );
 }
 

@@ -38,7 +38,7 @@ OUTSIDE = frozenset({
     # вход OAuth облачных чатов (http_cloud): документы и точки OAuth по RFC, не контракт v1
     ("/.well-known/oauth-protected-resource", "get"), ("/.well-known/oauth-protected-resource/mcp", "get"),
     ("/.well-known/oauth-authorization-server", "get"), ("/oauth/instance", "get"), ("/oauth/register", "post"),
-    ("/oauth/authorize", "get"), ("/oauth/authorize/wait", "get"), ("/oauth/token", "post"), ("/oauth/revoke", "post"),
+    ("/oauth/authorize", "get"), ("/oauth/authorize/wait", "get"), ("/oauth/authorize/wait", "post"), ("/oauth/token", "post"), ("/oauth/revoke", "post"),
 })
 
 

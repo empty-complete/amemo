@@ -55,7 +55,10 @@ def _register(client, uris=(CALLBACK,), name="Claude") -> str:
     return made.json()["client_id"]
 
 
-def _authorize(client, client_id, *, scope="amemo.read", redirect_uri=CALLBACK, **extra):
+def _authorize(client, client_id, *, scope="amemo.read", redirect_uri=CALLBACK, window=True, **extra):
+    """The chat's browser opens the sign-in page; first the person presses «Connect a chat» in the app (window)."""
+    if window:
+        assert client.post(f"{API}/window").status_code == 200
     params = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
               "code_challenge": CHALLENGE, "code_challenge_method": "S256", "state": "st-1", "scope": scope,
               "resource": RESOURCE, **extra}
@@ -68,18 +71,24 @@ def _handle(page) -> str:
     return urllib.parse.unquote(found.group(1))
 
 
-def _confirm(page) -> str:
-    found = re.search(r"class=code>([A-Z0-9]{3}-[A-Z0-9]{3})<", page.text)
-    assert found, page.text
-    return found.group(1)
+def _type_code(client, handle, code):
+    """The person types the app's code on the chat's sign-in page."""
+    return client.post(f"{CLOUD}/oauth/authorize/wait", content=urllib.parse.urlencode({"request": handle,
+                                                                                       "code": code}),
+                       headers=FORM, follow_redirects=False)
 
 
-def _approve(client, page, *, write=False, extra=None) -> None:
+def _approve(client, page, *, write=False, extra=None) -> str:
+    """«Пустить» in the app (it answers with the code), then the code on the sign-in page."""
     waiting = client.get(f"{API}/requests").json()["requests"]
     assert len(waiting) == 1
     done = client.post(f"{API}/requests/{waiting[0]['id']}",
-                       json={"decision": "approve", "write": write, "confirm": _confirm(page), **(extra or {})})
+                       json={"decision": "approve", "write": write, **(extra or {})})
     assert done.status_code == 200, done.text
+    code = done.json()["confirm"]
+    typed = _type_code(client, _handle(page), code)
+    assert typed.status_code == 303, typed.text
+    return code
 
 
 def _code(client, handle) -> str:
@@ -489,9 +498,11 @@ def _granted(conn) -> dict:
     """A grant with live tokens straight through amemo.oauth (no HTTP): for backup and restore checks."""
     cloud = oauth.configure(conn, enabled=True, address=PUBLIC)
     client_id = oauth.register(conn, {"redirect_uris": [CALLBACK], "client_name": "Claude"})["client_id"]
+    oauth.open_window(conn)
     started = oauth.authorize(conn, {"response_type": "code", "client_id": client_id, "redirect_uri": CALLBACK,
                                      "code_challenge": CHALLENGE, "code_challenge_method": "S256"}, cloud)
-    oauth.decide(conn, started["id"], **_decision(conn, started))
+    approved = oauth.decide(conn, started["id"], approve=True)
+    assert oauth.confirm(conn, started["handle"], approved["confirm"])["state"] == "granted"
     location = oauth.wait(conn, started["handle"], cloud)["location"]
     code = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))["code"]
     issued = oauth.token(conn, {"grant_type": "authorization_code", "code": code, "client_id": client_id,
@@ -499,8 +510,7 @@ def _granted(conn) -> dict:
     return {**issued, "cloud": cloud}
 
 
-def _decision(conn, started) -> dict:
-    return {"approve": True, "confirm": started["confirm"]}
+
 
 
 def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
@@ -579,24 +589,51 @@ def test_waiting_cap_is_checked_before_reading_a_client_document(svc, monkeypatc
     assert page.status_code == 400 and "location" not in page.headers
 
 
-def test_approval_needs_the_code_from_the_sign_in_page(svc):
-    """P2-4: one click is not enough; the code is typed from the browser page, wrong codes decline the request."""
+def test_the_app_shows_the_code_and_the_sign_in_page_takes_it(svc):
+    """N7 b: «Пустить» in the app answers with the code; access exists only after that code is typed on the
+    sign-in page that holds the request; five wrong codes decline it; a loosely typed code works."""
     svc.open_()
     page = _authorize(svc, _register(svc))
+    handle = _handle(page)
     rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
-    assert svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).json()["code"] == "confirm_mismatch"
-    for left in (3, 2, 1):
-        answer = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": "AAA-AAA"})
-        assert answer.status_code == 403 and answer.json()["tries_left"] == left
-    last = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": "BBB-BBB"})
-    assert last.status_code == 403 and last.json()["tries_left"] == 0              # five wrong codes declined it
-    assert svc.get(f"{API}/requests").json()["requests"] == []
-    gone = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": _confirm(page)})
-    assert gone.status_code == 404
+    code = svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).json()["confirm"]
+    assert code not in page.text                                   # the browser never sees the code by itself
+    assert svc.get(f"{API}/grants").json()["grants"] == []           # nothing is granted before the code is typed
+    assert "<form" in svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}).text
+    for left in (4, 3, 2, 1):
+        wrong = _type_code(svc, handle, "AAA-AAA")
+        assert wrong.status_code == 400 and str(left) in wrong.text
+    assert _type_code(svc, handle, "BBB-BBB").status_code == 303     # fifth wrong code: declined
+    back = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
+    assert "error=access_denied" in back.headers["location"]
+    assert svc.get(f"{API}/grants").json()["grants"] == []
     page = _authorize(svc, _register(svc))
     rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
-    typed = _confirm(page).lower().replace("-", " ")                               # typed loosely is fine
-    assert svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": typed}).status_code == 200
+    code = svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).json()["confirm"]
+    assert _type_code(svc, _handle(page), code.lower().replace("-", " ")).status_code == 303
+    assert len(svc.get(f"{API}/grants").json()["grants"]) == 1
+
+
+def test_sign_in_needs_the_connect_window_and_a_fresh_request(svc, kb):
+    """N7 a: outside a «Connect a chat» window a sign-in never reaches the list; the first approval closes the
+    window; a request older than 2 minutes cannot be approved."""
+    svc.open_()
+    client_id = _register(svc)
+    closed = _authorize(svc, client_id, window=False)
+    assert closed.status_code == 403 and "Подключить чат" in closed.text
+    assert svc.get(f"{API}/requests").json()["requests"] == []
+    assert svc.post(f"{API}/window", headers={"X-Amemo-Agent": "model:x"}).status_code == 403   # person only
+    assert svc.post(f"{API}/window").json()["window_until"] is not None
+    first, second = _authorize(svc, client_id, window=False), _authorize(svc, client_id, window=False)
+    assert first.status_code == second.status_code == 200
+    rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
+    assert svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).status_code == 200
+    assert svc.get(API).json()["window_until"] is None                # one approval closes the window
+    assert _authorize(svc, client_id, window=False).status_code == 403
+    other = svc.get(f"{API}/requests").json()["requests"][-1]
+    kb.execute("UPDATE oauth_request SET created_at = now() - interval '3 minutes' WHERE id = %s", (other["id"],))
+    old = svc.post(f"{API}/requests/{other['id']}", json={"decision": "approve"})
+    assert old.status_code == 409 and old.json()["code"] == "too_old"
 
 
 def test_lookalike_names_are_marked_and_the_author_comes_from_the_host(svc):
@@ -693,9 +730,9 @@ def test_consent_lists_crystals_with_the_main_one_first_and_team_marked(svc, kb)
     _authorize(svc, _register(svc))
     body = svc.get(f"{API}/requests").json()
     assert body["crystals"][0]["main"] is True and body["crystals"][0]["team"] is False
-    page = _authorize(svc, _register(svc))
+    _authorize(svc, _register(svc))
     rid = [r for r in svc.get(f"{API}/requests").json()["requests"]][-1]["id"]
-    wrong = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": _confirm(page),
+    wrong = svc.post(f"{API}/requests/{rid}", json={"decision": "approve",
                                                      "crystals": ["0190a000-0000-7000-8000-000000000000"]})
     assert wrong.status_code == 400 and wrong.json()["code"] == "bad_crystals"
 

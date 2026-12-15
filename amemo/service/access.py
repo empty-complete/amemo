@@ -188,7 +188,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     **{key: CLD for key in (
         ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
         ("GET", "/.well-known/oauth-authorization-server"), ("GET", "/oauth/instance"), ("POST", "/oauth/register"),
-        ("GET", "/oauth/authorize"), ("GET", "/oauth/authorize/wait"), ("POST", "/oauth/token"),
+        ("GET", "/oauth/authorize"), ("GET", "/oauth/authorize/wait"), ("POST", "/oauth/authorize/wait"),
+        ("POST", "/oauth/token"), ("POST", f"{V}/cloud-access/window"),
         ("POST", "/oauth/revoke"), ("GET", f"{V}/cloud-access"), ("POST", f"{V}/cloud-access/start"),
         ("POST", f"{V}/cloud-access/stop"), ("PUT", f"{V}/cloud-access/address"), ("POST", f"{V}/cloud-access/check"),
         ("GET", f"{V}/cloud-access/requests"), ("POST", f"{V}/cloud-access/requests/{{id}}"),

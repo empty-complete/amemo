@@ -296,3 +296,29 @@ local amemo. Own plan section and own security review.
 - **P3.** Limits keyed by client; expired genuine token → 401; 3 waiting sign-ins per client; refresh retry within
   30 s replaces a lost pair; refresh needs `client_id`; a fresh registration gets error pages, not redirects; the
   cloud port stays held after «off»; Origin is not checked on cloud routes (no cookies there).
+
+## 9. After the recheck (review-202-recheck)
+
+- **Consent (N7, owner's decision: both cheap steps).**
+  - *Connect window.* A sign-in reaches the waiting list only while the person has a «Подключить чат» window open
+    in the app (10 minutes, closed by the first approval). Outside it the sign-in page says in one sentence to open
+    amemo and press the button. The connector URL stays stable; there is no secret path.
+  - *Reversed code.* «Пустить» in the app answers with the code, shown with «Никому не сообщайте этот код»; the code
+    is typed on the browser sign-in page that holds the request's handle, and only then the grant exists. Five
+    wrong codes decline the request. The app shows the request's age, and a request older than 2 minutes cannot be
+    approved.
+  - *Known limits.* A local program with a shell can mint the person cookie, open the window, start its own
+    sign-in and approve it. A person who reads the code out to someone still hands over access. An OS-level
+    confirmation would close the first; it is deferred.
+- **Visibility (N1, N2, N4).** `amemo/visibility.py`: for every cloud call, `records.resolve`, the search channels
+  (lexical and vector, before ranking and limit) and the duplicate check's candidates see only the grant's crystals
+  without private records. A hidden record answers exactly like a missing one. Every cloud error passes a strict
+  filter. Graph roles need a grant over every crystal. Agent-added kinds show only when the grant's crystals use
+  them.
+- **Registry (N3).** Every announced tool, resource and prompt has a written cloud decision: `CLOUD_TOOLS`,
+  `CLOUD_RESOURCES` or `CLOUD_NEVER`. The canary test calls every cloud tool with probes and hidden refs.
+- **N5–N9.** Error redirects only for clients with an active grant; a global registration ceiling; only failed token
+  calls count per client; the fetch deadline covers headers; a replaced refresh pair is kept as superseded, and its
+  later use revokes the chain.
+- **N10.** Migration 0044 was edited before release: a database that applied an earlier 0044 of this branch must be
+  recreated.

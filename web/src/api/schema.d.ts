@@ -2821,6 +2821,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cloud-access/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Connect a chat»: for 10 minutes a chat's sign-in reaches the waiting list; the first approval closes the window. Outside it the sign-in page asks the person to press the button. Only the person */
+        post: operations["openCloudConnectWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/cloud-access/check": {
         parameters: {
             query?: never;
@@ -2864,7 +2881,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. Approval needs confirm — the code the person reads on the chat's sign-in page (the app never shows it); a wrong code is 403 confirm_mismatch with tries_left, and after 5 wrong codes the request is declined. write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -2923,6 +2940,11 @@ export interface components {
             detail: string | null;
             /** @description Cloud chats with access */
             grants: number;
+            /**
+             * Format: date-time
+             * @description The «Connect a chat» window is open until then; null — closed
+             */
+            window_until: string | null;
         };
         CloudSignIn: {
             id: string;
@@ -2941,6 +2963,10 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             expires_at: string;
+            /** @description Only a request younger than 120 s can be approved */
+            age_seconds: number;
+            /** @description Approved in the app; waits for its code on the sign-in page */
+            approved: boolean;
         };
         CloudGrant: {
             id: string;
@@ -10702,6 +10728,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    openCloudConnectWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     checkCloudAccess: {
         parameters: {
             query?: never;
@@ -10768,8 +10815,6 @@ export interface operations {
                     /** @enum {string} */
                     decision: "approve" | "deny";
                     write?: boolean;
-                    /** @description The code from the sign-in page, XXX-XXX; required to approve */
-                    confirm?: string;
                     /** @description The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals */
                     crystals?: string[];
                 };
@@ -10786,7 +10831,8 @@ export interface operations {
                         id: string;
                         /** @enum {string} */
                         decision: "approved" | "denied";
-                        grant?: string;
+                        /** @description On approve: the code to type on the sign-in page */
+                        confirm?: string;
                         scope?: string;
                         crystals?: string[];
                     };
