@@ -212,3 +212,22 @@ test("мастер, открытый вручную, ждёт проверку �
   await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
   expect(await screen.findByText(/Открыть amemo облачным чатам/)).toBeInTheDocument();
 });
+
+test("сбой проверки доступа из облака не отмечает мастер увиденным", async () => {
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.get("/api/v1/cloud-access", () => new HttpResponse("boom", { status: 500 })),
+  );
+  resetConnections({ wizard_due: true, programs: [] });
+  let marked = false;
+  server.use(
+    http.post("/api/v1/connections/wizard", () => {
+      marked = true;
+      return HttpResponse.json({ wizard_due: false });
+    }),
+  );
+  await renderWithApp(<WithSession />);
+  await new Promise((r) => setTimeout(r, 300));
+  expect(marked).toBe(false);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

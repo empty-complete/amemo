@@ -26,18 +26,14 @@ export function ConnectionWizardGate() {
   const act = useConnectionActions();
   const marked = useRef(false);
   const nothing =
-    due &&
-    !manual &&
-    !!list.data &&
-    toConnect(list.data.programs).length === 0 &&
-    (cloud.data === null || cloud.isError);
+    due && !manual && !!list.data && toConnect(list.data.programs).length === 0 && cloud.data === null; // 404: no cloud step. A failed check is not «no step»: it marks nothing
   useEffect(() => {
     if (!nothing || marked.current) return;
     marked.current = true;
     act.finishWizard.mutate({});
   }, [nothing, act.finishWizard]);
   if (!can || !list.data) return null;
-  if (!manual && (!due || nothing || cloud.isPending)) return null;
+  if (!manual && (!due || nothing || cloud.isPending || cloud.isError)) return null;
   return (
     <Suspense fallback={null}>
       <ConnectionWizard
