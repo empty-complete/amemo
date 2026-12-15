@@ -2514,9 +2514,209 @@ const scenes = {
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
   },
+
+  // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
+  // (диктовка — ещё и при «спокойных»).
+  // amemo.effects.still=1 держит каждый эффект одним неподвижным кадром, чтобы снимок не зависел от времени.
+  ...fxScenes("all"),
+  "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
+  ...fxScenes("off"),
 };
+
+// Микрофон без устройства: тон 220 Гц через Web Audio; __fxGain — его громкость (0 — тишина, «слушает»)
+const FAKE_MIC = () => {
+  navigator.mediaDevices.getUserMedia = async () => {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    osc.frequency.value = 220;
+    osc.connect(gain);
+    const dest = ctx.createMediaStreamDestination();
+    gain.connect(dest);
+    osc.start();
+    window.__fxGain = gain;
+    return dest.stream;
+  };
+};
+const routeJson = (body) => (route) =>
+  route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+
+async function fxSpeech(page) {
+  await page.addInitScript(FAKE_MIC);
+  // в CI модели распознавания нет: настройки — как с моделью
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/speech"),
+    routeJson({
+      model: "Systran/faster-whisper-tiny",
+      language: "auto",
+      runtime: true,
+      downloading: null,
+      failure: null,
+      models: [{ id: "Systran/faster-whisper-tiny", label: "Whisper Tiny", installed: true, size_mb: 78 }],
+    }),
+  );
+  // what has been said so far comes back quickly; once `hang` is set, the final one never answers («обрабатывает»)
+  const control = { hang: false };
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/speech/transcribe"),
+    async (route) => {
+      if (control.hang) return;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await routeJson({ text: lines[0], language: "ru" })(route);
+    },
+  );
+  return control;
+}
+
+async function fxCatalyst(page) {
+  // the chat needs the crystal's owner; the sample's session says so, this only makes sure of it
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/session"),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), owner: true } });
+    },
+  );
+  const agent = {
+    slot: "linker",
+    connected: true,
+    client: "claude-code",
+    model: "opus",
+    source: "settings",
+    available: true,
+    reason: null,
+  };
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+    routeJson({
+      enabled: true,
+      paused: false,
+      independent_review: false,
+      activity: { state: "idle", reason: null },
+      agents: [agent, { ...agent, slot: "reviewer", connected: false, available: false }],
+    }),
+  );
+  await page.route(
+    (url) => url.pathname.includes("/api/v1/chat/conversations/"),
+    (route) =>
+      route.request().method() === "POST"
+        ? undefined // ответа нет: Каталист думает
+        : routeJson({
+            thread: null,
+            turns: [
+              {
+                id: "01938a4c-0000-7000-8000-0000000000f1",
+                task: "ask",
+                thread: "01938a4c-0000-7000-8000-0000000000f0",
+                followups: [],
+                created_at: new Date().toISOString(),
+                question: "Что нового про датчик В-2?",
+                answer: "Иней на корпусе В-2 искажает влажность ночью; разница с психрометром до 6 %.",
+                sources: [],
+                statistics: null,
+                grouping: null,
+              },
+            ],
+          })(route),
+  );
+}
+
+// место поля записи до и после появления эффекта: эффект не сдвигает разметку
+async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]) {
+  const before = await box(locator);
+  await act();
+  const after = await box(locator);
+  for (const k of keys) {
+    if (before && after && Math.abs(before[k] - after[k]) > 0.5) {
+      layoutFailures.push({ step, what: `${k} of the capture field`, before: before[k], after: after[k] });
+      console.error(`сдвиг разметки: ${step}: ${k} ${before[k]} → ${after[k]}`);
+    }
+  }
+}
+
+function fxScenes(level) {
+  return {
+    async [`41-fx-dictation-${level}`](page) {
+      const speech = await fxSpeech(page);
+      await open(page, "/ui/");
+      const field = page.locator(".thought-composer");
+      await field.waitFor();
+      await fxSteady(`41-fx-dictation-${level}`, field, async () => {
+        await page.getByRole("button", { name: t("speech.idle") }).click();
+        await page.getByRole("button", { name: t("speech.recording") }).waitFor();
+        await page.waitForTimeout(900);
+      });
+      await shot(page, `41-fx-dictation-${level}-listening`);
+      await page.evaluate(() => {
+        window.__fxGain.gain.value = 0.5;
+      });
+      // the line under the ring: the recording so far is transcribed every few seconds
+      await page.waitForTimeout(4200);
+      await shot(page, `41-fx-dictation-${level}-speaking`, {
+        state: await page.locator(".fx-voice").getAttribute("data-state"),
+        drawn: await page.locator(".fx-voice").getAttribute("data-fx"),
+      });
+      speech.hang = true;
+      await page.getByRole("button", { name: t("speech.recording") }).click();
+      await page.getByText(t("speech.status_transcribing")).waitFor();
+      await page.waitForTimeout(700);
+      await shot(page, `41-fx-dictation-${level}-processing`);
+    },
+    async [`42-fx-save-${level}`](page) {
+      await open(page, "/ui/");
+      const input = page.locator("textarea[data-home-input]");
+      await input.click();
+      await page.keyboard.type(lines[0]);
+      const field = page.locator(".thought-composer");
+      await fxSteady(
+        `42-fx-save-${level}`,
+        field,
+        async () => {
+          await page.locator(".thought-submit").click();
+          await page.locator(".capture-receipt").waitFor();
+          await page.waitForTimeout(900);
+        },
+        // the field may get shorter once it is empty; it must not move
+        ["x", "y", "width"],
+      );
+      await shot(page, `42-fx-save-${level}`, {
+        wave: await page.locator("main > canvas").count(),
+      });
+      // the next thought types at once, wave or not
+      await page.keyboard.type("Следующая");
+      if ((await input.inputValue()) !== "Следующая")
+        throw new Error("поле не принимает ввод после сохранения");
+    },
+    async [`43-fx-catalyst-${level}`](page) {
+      await fxCatalyst(page);
+      await open(page, "/ui/");
+      if (phone) await openMenu(page);
+      await page.locator(".sidebar__keeper").click();
+      await page.locator("#agent-chat-panel .chat-compose textarea").waitFor();
+      await page.waitForTimeout(900);
+      await page.locator("#agent-chat-panel .chat-compose textarea").fill("Что с мачтой после ветра?");
+      await page.locator("#agent-chat-panel .chat-compose textarea").press("Enter");
+      await page.locator("#agent-chat-panel .fx-reply--waiting").waitFor();
+      await page.waitForTimeout(1200);
+      await shot(page, `43-fx-catalyst-${level}`, {
+        thinking: await page.locator(".fx-thinking").getAttribute("data-fx"),
+      });
+    },
+  };
+}
+
 const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
-const STORAGE = { "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" } };
+const FX = (level) => ({ "amemo.effects": level, "amemo.effects.still": "1" });
+const STORAGE = {
+  "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" },
+  ...Object.fromEntries(
+    ["all", "off"].flatMap((level) =>
+      ["41-fx-dictation", "42-fx-save", "43-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
+    ),
+  ),
+  "41-fx-dictation-calm": FX("calm"),
+};
 
 for (const [name, scene] of Object.entries(scenes)) {
   if (ONLY[name] && ONLY[name] !== viewportName) {

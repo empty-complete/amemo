@@ -84,3 +84,7 @@
   align-items: center;
   gap: var(--s-3xs);
 }
+.dictation__micwrap {
+  position: relative;
+  display: inline-grid;
+}

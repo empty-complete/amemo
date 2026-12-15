@@ -1,0 +1,133 @@
+import { lazy, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { EffectBoundary } from "./EffectBoundary";
+import {
+  effectsStill,
+  hasCanvas2D,
+  hasWebGL2,
+  useDarkTheme,
+  useEffectsLevel,
+  useWindowVisible,
+} from "./effects";
+import { SILENT, speakingGate, type VoiceLevel, voiceLevel } from "./voiceLevel";
+import "./motion.css";
+
+const DictationSceneLive = lazy(() => import("./lazy/DictationSceneLive"));
+
+export type VoicePhase = "recording" | "transcribing";
+
+/** The ordinary recording indicator: a short bar under the microphone, its length the voice level («off»). */
+function LevelMeter({ read, active }: { read: () => number; active: boolean }) {
+  const bar = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!active) return;
+    let raf = 0;
+    const tick = () => {
+      if (bar.current) bar.current.style.transform = `scaleX(${Math.max(0.08, read())})`;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [read, active]);
+  return (
+    <span className="fx-voice" aria-hidden="true" data-fx="meter">
+      <span className="fx-meter" data-testid="fx-level-meter">
+        <span ref={bar} className="fx-meter__bar" />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Dictation's moment. «all»: the capture card turns into a scene, a large voice-ring (type mono) in the centre
+ * over a dark core, the voice spectrum running into it from both sides; «calm»: the ring and a plain level line;
+ * «off», a hidden window, no canvas or any failure: the field stays and the microphone shows a level meter.
+ * `anchor` is the microphone button: the scene covers the capture card around it, which keeps its size.
+ */
+export function DictationEffect({
+  phase,
+  stream,
+  text,
+  anchor,
+  onStop,
+}: {
+  phase: VoicePhase;
+  stream: MediaStream | null;
+  text: string;
+  anchor: HTMLElement | null;
+  onStop: () => void;
+}) {
+  const level = useEffectsLevel();
+  const visible = useWindowVisible();
+  const dark = useDarkTheme();
+  // one analyser per stream, made and released by an effect (safe under StrictMode's second mount)
+  const [meter, setMeter] = useState<VoiceLevel>(SILENT);
+  useEffect(() => {
+    const next = voiceLevel(stream);
+    setMeter(next);
+    return () => next.release();
+  }, [stream]);
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => {
+    if (phase !== "recording" || !visible) return;
+    const gate = speakingGate();
+    let raf = 0;
+    let shown = false;
+    const tick = (now: number) => {
+      const next = gate(meter.read(), now);
+      if (next !== shown) {
+        shown = next;
+        setSpeaking(next);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      setSpeaking(false);
+    };
+  }, [phase, visible, meter]);
+  const stop = useRef(onStop);
+  stop.current = onStop;
+  const card = anchor?.closest<HTMLElement>(".thought-composer") ?? null;
+  const scene = level !== "off" && !!card && hasCanvas2D();
+  // Esc stops dictation while the scene is up
+  useEffect(() => {
+    if (!scene || phase !== "recording") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        stop.current();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [scene, phase]);
+
+  const state = phase === "transcribing" ? "processing" : speaking ? "speaking" : "listening";
+  const meterForm = <LevelMeter read={meter.read} active={phase === "recording" && visible} />;
+  if (!scene || !card) return meterForm;
+  return (
+    <>
+      <span className="fx-voice" aria-hidden="true" data-fx="scene" data-state={state} />
+      {createPortal(
+        <EffectBoundary fallback={null}>
+          <DictationSceneLive
+            card={card}
+            mic={anchor}
+            state={state}
+            meter={meter}
+            pull={level === "all"}
+            ring={hasWebGL2()}
+            running={visible}
+            still={effectsStill()}
+            dark={dark}
+            text={text}
+            onStop={() => stop.current()}
+          />
+        </EffectBoundary>,
+        card,
+      )}
+    </>
+  );
+}
