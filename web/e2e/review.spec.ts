@@ -10,9 +10,10 @@ test("очередь с клавиатуры: J к следующему, Y — �
   await page.goto("./review");
   const list = page.getByRole("listbox", { name: "Очередь проверки" });
   await expect(list.getByRole("option")).toHaveCount(8);
-  await expect(list.getByRole("option", { selected: true })).toContainText("правка");
-  await page.keyboard.press("j");
+  // по причине (спецификация 2026-12-15, раздел 2): сначала «высокий риск», за ним замечания проверки
   await expect(list.getByRole("option", { selected: true })).toContainText("высокий риск");
+  await page.keyboard.press("j");
+  await expect(list.getByRole("option", { selected: true })).toContainText("замечание проверки");
   await page.keyboard.press("y");
   await expect(page.getByText("Подтверждено", { exact: true })).toBeVisible();
   await expect(list.getByRole("option")).toHaveCount(7);
