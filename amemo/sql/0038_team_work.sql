@@ -12,8 +12,7 @@ CREATE TABLE crystal_kinds (
     personal   text[] NOT NULL CHECK (cardinality(personal) <= 200),
     changed_at timestamptz NOT NULL DEFAULT now(),
     changed_by text,
-    -- список выставлен при обновлении (или при amemo team init на базе с записями): записи, созданные раньше этого
-    -- момента (уже стоящие в очереди устройств), не отклоняются за вид — team_kinds.refusals
+    -- список выставлен при обновлении (или при amemo team init на базе с записями) — видно администратору
     upgraded_at timestamptz
 );
 

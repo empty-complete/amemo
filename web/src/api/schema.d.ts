@@ -2454,7 +2454,7 @@ export interface components {
             changed_at: string | null;
             /**
              * Format: date-time
-             * @description The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. Records created before this moment (units queued on devices) are not refused for their kind
+             * @description The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. A queued record of a kind outside the list is rejected and stays with its author
              */
             upgraded_at: string | null;
             defaults: {

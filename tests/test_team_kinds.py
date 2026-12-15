@@ -349,25 +349,39 @@ def test_team_init_on_a_base_with_records_keeps_their_kinds(kb, store, docs):
     assert "document" in team_kinds.effective(kb, crystal).allowed
 
 
-def test_a_unit_queued_before_the_upgrade_is_not_refused_for_its_kind(two):
+def test_a_queued_record_of_a_kind_not_allowed_is_rejected_and_stays_with_its_author(two):
+    """N1: льготы по времени записи нет (время id задаёт устройство и подделывается). Обновление уже разрешило виды,
+    что были в кристалле; запись вида вне списка отклоняется с причиной и остаётся у автора: правится и выносится."""
+    from amemo import crystals
     a, server = two["a"], two["server"]
     crystal = server.execute("SELECT amemo_main_crystal()").fetchone()[0]
     queued = ref(a.write(node("Записано до обновления сервера")))
-    # сервер обновился после того, как запись встала в очередь: его список — умолчание
     server.execute("UPDATE crystal_kinds SET allowed = %s, upgraded_at = now() + interval '1 hour' "
                    "WHERE crystal = %s", (list(team_kinds.DEFAULT_ALLOWED), crystal))
     a.exchange()
-    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (uuid.UUID(queued[4:]),)).fetchone()
-    # запись после обновления — отказ сервера той же причиной
-    server.execute("UPDATE crystal_kinds SET upgraded_at = now() - interval '1 hour' WHERE crystal = %s", (crystal,))
-    a.conn.execute("UPDATE crystal_kinds SET allowed = array_append(allowed, 'document') WHERE crystal = %s",
-                   (a.crystal,))
-    a.transport.rewrite = _without_kinds
-    late = ref(a.write({**node("Записано после обновления"), "ref": "@m"}))
-    a.exchange()
-    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (uuid.UUID(late[4:]),)).fetchone() is None
-    assert "kind_not_allowed" in str(a.conn.execute("SELECT reason FROM sync_outbox WHERE state = 'rejected'")
-                                     .fetchall())
+    record_id = uuid.UUID(queued[4:])
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is None
+    state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
+                                   (record_id,)).fetchone()
+    assert state == "rejected" and "kind_not_allowed" in str(reason)
+    edited = {k: v for k, v in node("Исправлено у автора").items() if k != "ref"}
+    a.write(records=[(record_id, 1, edited)])                                           # правится у автора
+    with sync.local_writes(a.conn):                                                     # и выносится в личный
+        crystals.move(a.conn, a.personal, [queued], agent=a.agent)
+    assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == a.personal
+
+
+def test_a_forged_old_record_id_does_not_bypass_the_kinds(kb):
+    """N1: новая запись push с id из 2023 года (UUIDv7 со старым временем) отклоняется за вид как любая другая."""
+    team.init(kb)
+    crystal = uuid.UUID(team.crystal(kb)["id"])
+    team_kinds.store(kb, crystal, ["decision", "note"], [], agent=None)
+    kb.execute("UPDATE crystal_kinds SET upgraded_at = now() WHERE crystal = %s", (crystal,))
+    old = uuid.UUID("01890000-0000-7000-8000-000000000001")
+    with records_.preset(records_.Preset(changeset=uuid.UUID("01890000-0000-7000-8000-000000000002"),
+                                         records={"@s0": old})):
+        found = team_kinds.refusals(kb, [("@s0", "fact", None)], crystal=crystal, agent="person:anna")
+    assert [code for code, *_ in found] == ["kind_not_allowed"]
 
 
 def _without_kinds(method, path, answer):

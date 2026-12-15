@@ -46,7 +46,7 @@ class Rules:
     personal: tuple[str, ...]
     team: bool                     # командный кристалл: правило личных видов действует
     stored: bool                   # список задан (строка crystal_kinds), а не умолчание
-    upgraded_at: object = None     # список выставлен обновлением: записи старше — без отказа за вид
+    upgraded_at: object = None     # список выставлен обновлением (видно администратору; льготы нет)
 
 
 def _has_table(conn: psycopg.Connection, name: str) -> bool:
@@ -172,8 +172,7 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         rules = cache[home]
         if rules is None or not kind:
             continue
-        if (record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed \
-                and not _queued_before(label, record_id, rules):
+        if (record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed:
             out.append(("kind_not_allowed", label,
                         f"The kind {kind} is not allowed in this crystal; allowed: {', '.join(rules.allowed)}. Its "
                         "administrator chooses the kinds", {"kind": kind, "allowed": list(rules.allowed)}))
@@ -182,20 +181,6 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
                         f"Records of kind {kind} stay in the personal crystal: a model does not write them into a "
                         "team crystal", {"kind": kind, "personal": list(rules.personal)}))
     return out
-
-
-def _queued_before(label: str, record_id, rules: Rules) -> bool:
-    """Новая запись push, созданная на устройстве раньше, чем обновление выставило список (её id — UUIDv7 со
-    временем создания): за вид не отклоняется. Время — устройства (известный предел: участник может его подделать)."""
-    from . import records
-
-    if record_id is not None or rules.upgraded_at is None:
-        return False
-    preset = records._PRESET.get()
-    made = preset.records.get(label) if preset is not None else None
-    if made is None or made.version != 7:
-        return False
-    return int(made.hex[:12], 16) < rules.upgraded_at.timestamp() * 1000
 
 
 def check(conn: psycopg.Connection, batch, report, *, crystal: uuid.UUID | None, agent: str) -> None:
