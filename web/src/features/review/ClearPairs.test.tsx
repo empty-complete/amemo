@@ -12,7 +12,11 @@ const B = "atm:019a0000-0000-7000-8000-000000000002";
 test("явные пары — одна группа: список, одно действие с числом и отмена", async () => {
   const calls: string[] = [];
   let items = [
-    { item: ITEM, survivor: { ref: A, label: "Пальчиковский В.В." }, retired: { ref: B, label: "Пальчиковский В.В." } },
+    {
+      item: ITEM,
+      survivor: { ref: A, label: "Пальчиковский В.В." },
+      retired: { ref: B, label: "Пальчиковский В.В." },
+    },
   ];
   server.use(
     http.get("*/api/v1/duplicates/clear", () => HttpResponse.json({ items })),
