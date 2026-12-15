@@ -13,6 +13,12 @@ export const BANDS = 8;
 const quiet = new Float32Array(BANDS);
 export const SILENT: VoiceLevel = { read: () => 0, bands: () => quiet, release: () => {} };
 
+/** A level that never changes (still screenshots): the same value in every band. */
+export function fixedLevel(value: number): VoiceLevel {
+  const bands = new Float32Array(BANDS).fill(value);
+  return { read: () => value, bands: () => bands, release: () => {} };
+}
+
 export function voiceLevel(stream: MediaStream | null): VoiceLevel {
   try {
     if (!stream || typeof stream.getAudioTracks !== "function" || !stream.getAudioTracks().length)

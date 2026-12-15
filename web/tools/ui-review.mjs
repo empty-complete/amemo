@@ -923,6 +923,8 @@ async function openCrystalMenu(page) {
   return trigger;
 }
 
+// постоянная громкость сцены диктовки (amemo.effects.still.voice)
+const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
@@ -2701,6 +2703,40 @@ const scenes = {
   ...fxScenes("all"),
   "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
+  // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
+  ...Object.fromEntries(
+    Object.keys(VOICE).map((name) => [
+      `41-fx-dictation-voice-${name}`,
+      async (page) => {
+        await fxSpeech(page);
+        await open(page, "/ui/");
+        const field = page.locator(".thought-composer");
+        await field.waitFor();
+        // the scene grows over what is below the card as an overlay: nothing below may move
+        const below = field.locator("xpath=following-sibling::*[1]");
+        await fxSteady(`41-fx-dictation-voice-${name}`, below, async () => {
+          await page.getByRole("button", { name: t("speech.idle") }).click();
+          await page.locator(".fx-scene__canvas").waitFor();
+          await page.waitForTimeout(900);
+        });
+        // the loud take waits for the line of what has been said so far under the ring
+        if (name === "loud") await page.locator(".fx-scene__text").filter({ hasText: /\S/ }).waitFor();
+        const scene = page.locator(".fx-scene");
+        const grown = await box(scene);
+        if (!grown || grown.height < 190) throw new Error(`сцена диктовки ниже 200 px: ${grown?.height}`);
+        await shot(page, `41-fx-dictation-voice-${name}`, {
+          state: await page.locator(".fx-voice").getAttribute("data-state"),
+          card: await box(field),
+          scene: grown,
+          ring: await box(page.locator(".fx-scene__ring")),
+          mic: await box(page.locator(".dictation__mic")),
+          line: await box(page.locator(".fx-scene__text")),
+        });
+        // the scene alone, larger, to judge the pull and the microphone's clear zone
+        await clipShot(page, scene, `41-fx-dictation-voice-${name}-card-${theme}-${viewportName}.png`);
+      },
+    ]),
+  ),
 };
 
 /** Снимок по рамке элемента, без ожидания «устойчивости»: неподвижный кадр кристалла стоит, а проверка Playwright
@@ -2960,6 +2996,12 @@ const STORAGE = {
     ),
   ),
   "41-fx-dictation-calm": FX("calm"),
+  ...Object.fromEntries(
+    Object.entries(VOICE).map(([name, v]) => [
+      `41-fx-dictation-voice-${name}`,
+      { ...FX("all"), "amemo.effects.still.voice": v },
+    ]),
+  ),
 };
 
 for (const [name, scene] of Object.entries(scenes)) {
