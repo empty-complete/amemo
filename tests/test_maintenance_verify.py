@@ -163,10 +163,6 @@ def test_wrong_kind_of_answer_and_foreign_items_are_refused(kb, store, docs):
         verify.record(kb, principal=p, item=semantic(other), outcome="confirmed", confidence=0.9,
                       reason="Всё верно тут.", place=PLACE)
     assert e.value.code == "not_in_batch"
-    with pytest.raises(api.Rejected) as e:
-        verify.record(kb, principal=p, item=semantic(s), outcome="refuted", confidence=0.9,
-                      reason="Значение другое.", place={"source": 0, "quote": "w0 = 0,38 кПа"})
-    assert e.value.code == "place_mismatch"
 
 
 def test_other_roles_and_tools_cannot_decide(kb, store, docs):
@@ -208,3 +204,61 @@ def test_private_records_stay_with_the_person(kb, store, docs):
     got = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 5, 5))["items"]]
     assert got == [semantic(shown)]
     assert verify.open_counts(kb) == (0, 0)
+
+
+# --- H2: вердикт применяется только по месту, которое служба проверила сама ---
+
+def tamper(conn, result, **values):
+    """Подменить сохранённый фрагмент или итог автопроверки источника (таблица неизменяема: триггер на время)."""
+    sets = ", ".join(f"{k} = %({k})s" for k in values)
+    conn.execute("ALTER TABLE source DISABLE TRIGGER USER")
+    try:
+        conn.execute(f"UPDATE source SET {sets} WHERE atom_revision_id = %(rev)s",
+                     {**values, "rev": result.records[0]["revision_id"]})
+    finally:
+        conn.execute("ALTER TABLE source ENABLE TRIGGER USER")
+
+
+def one_verdict(kb, s, outcome, place):
+    p = verifier(kb, 1, 0)
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(s), outcome=outcome, confidence=0.95,
+                  reason="Значение совпадает с источником.", place=place)
+    finish(kb, p)
+    return kb.execute("SELECT outcome, place->>'unverified' FROM verification WHERE review_item_id = %s",
+                      (semantic(s),)).fetchone()
+
+
+@pytest.mark.parametrize("outcome", ["confirmed", "refuted"])
+def test_an_empty_fragment_sends_the_item_to_a_person(kb, store, docs, outcome):
+    s = send(kb, store, docs, 1)
+    tamper(kb, s, quote=None)
+    assert one_verdict(kb, s, outcome, {"source": 0, "quote": "anything at all"}) == ("uncertain", "no_fragment")
+    assert status(kb, s) == "needs_review"
+
+
+def test_a_fragment_the_check_did_not_find_sends_the_item_to_a_person(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    tamper(kb, s, verdict="not_found")
+    assert one_verdict(kb, s, "confirmed", PLACE) == ("uncertain", "no_fragment")
+    assert status(kb, s) == "needs_review"
+
+
+def test_words_not_in_the_fragment_send_the_item_to_a_person(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    assert one_verdict(kb, s, "refuted", {"source": 0, "quote": "w0 = 0,38 кПа"}) == (
+        "uncertain", "quote_not_in_fragment")
+    assert status(kb, s) == "needs_review"
+
+
+def test_an_open_source_changed_item_sends_the_item_to_a_person(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    person_item(kb, s, reason="source_changed")
+    assert one_verdict(kb, s, "confirmed", PLACE) == ("uncertain", "source_changed")
+    assert status(kb, s) == "needs_review"
+
+
+def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    assert one_verdict(kb, s, "confirmed", PLACE) == ("confirmed", None)
+    assert status(kb, s) == "auto_verified"

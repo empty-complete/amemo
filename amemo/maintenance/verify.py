@@ -194,10 +194,36 @@ def _place(conn, item: dict, place) -> dict:
                        (item["revision_id"], place["source"])).fetchone()
     if row is None:
         raise Refused(f"place.source: the revision has no source {place['source']}", code="place_invalid")
-    fragment = " ".join(private.strip(row[1] or "").split())
-    if fragment and " ".join(quote.split()) not in fragment:
-        raise Refused("place.quote: not found in that source's fragment; quote it exactly", code="place_mismatch")
     return {"source": place["source"], "object": f"obj:{row[0]}", "quote": quote.strip()}
+
+
+# автопроверка нашла цитату источника в самом документе (review.VERDICTS): только такой фрагмент — место для вердикта
+MATCHED = ("ok", "moved")
+
+
+def unverifiable(conn, item_id, place: dict | None) -> str | None:
+    """Почему вердикт «подтверждено» или «опровергнуто» нельзя применить по этому месту (None — можно). Служба сама,
+    а не модель, проверяет: у источника есть сохранённый фрагмент, автопроверка нашла его в документе, названные
+    слова есть в этом фрагменте, и у записи нет открытого пункта «изменился источник». Иначе пункт уходит человеку.
+    no_fragment — источника с найденным фрагментом нет; quote_not_in_fragment — слов нет во фрагменте;
+    source_changed — файл источника изменился после записи."""
+    row = conn.execute("SELECT atom_revision_id, record_id FROM review_item WHERE id = %s", (item_id,)).fetchone()
+    if row is None:
+        return "no_fragment"
+    revision, record = row
+    if conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND reason = 'source_changed' "
+                    "AND state IN ('queued', 'claimed')", (record,)).fetchone():
+        return "source_changed"
+    if not place or not isinstance(place.get("source"), int):
+        return "no_fragment"
+    src = conn.execute("SELECT quote, verdict FROM source WHERE atom_revision_id = %s AND position = %s",
+                       (revision, place["source"])).fetchone()
+    fragment = " ".join(private.strip((src[0] if src else None) or "").split())
+    if not fragment or src[1] not in MATCHED:
+        return "no_fragment"
+    if " ".join(str(place.get("quote") or "").split()) not in fragment:
+        return "quote_not_in_fragment"
+    return None
 
 
 def record(conn, *, principal, item, outcome, confidence, reason, place=None) -> dict:
@@ -277,6 +303,12 @@ def seal(conn, run_id) -> dict:
                 continue
             where = dict(place or {})
             where["model_source"] = source
+            if outcome in ("confirmed", "refuted"):
+                why = unverifiable(conn, item_id, place)
+                if why:
+                    # место не проверить службой: решает человек; причина видна у пункта
+                    outcome = "no_source" if why == "no_fragment" else "doubt"
+                    where["unverified"] = why
             if _author_client(conn, item_id) == f"model:{client}":
                 where["same_client"] = client          # автор и Каталист — один клиент: видно в истории
             try:
