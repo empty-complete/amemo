@@ -20,10 +20,12 @@ import { useCrystal } from "../crystals/choice";
 import { kindLabel, recordPath } from "../records/RecordList";
 import {
   eventKind,
+  explicitly,
   markable,
   markDate,
   mergeNews,
   type NewsRow,
+  notShown,
   openedRows,
   relatedWord,
   rememberOpened,
@@ -131,7 +133,8 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const mark = async (refetch: boolean) => {
     const jobs = answers
       .map((a, i) => ({ crystal: shown[i]?.id, data: a.data }))
-      .filter((x) => x.crystal && markable(x.data))
+      // кнопка — по любому кристаллу с непрочитанным (человек сам решил); при долистывании — только где показано всё
+      .filter((x) => x.crystal && (refetch ? explicitly(x.data) : markable(x.data)))
       .filter((x) => refetch || !marked.current.has(`${x.crystal}|${x.data?.cursor}`));
     for (const x of jobs) marked.current.add(`${x.crystal}|${x.data?.cursor}`);
     try {
@@ -162,8 +165,10 @@ export function NewsPage({ all = false }: { all?: boolean }) {
     };
   }, [rows.length]);
 
-  // отметка — только по кристаллам, где показано всё, что она закроет
-  const canMark = answers.some((a) => markable(a.data));
+  // кнопка отмечает и непоказанное, но сперва называет, сколько его; долистывание — только показанное (markable)
+  const canMark = answers.some((a) => explicitly(a.data));
+  const unseen = answers.reduce((n, a) => n + (explicitly(a.data) ? notShown(a.data) : 0), 0);
+  const [asking, setAsking] = useState(false);
   const more = limit < NEWS_MAX && answers.some((a) => a.data && a.data.events.length < a.data.unread);
   const hiddenRest =
     !all && answers.some((a) => a.data && (a.data.unread_all ?? a.data.unread) > a.data.unread);
@@ -185,9 +190,26 @@ export function NewsPage({ all = false }: { all?: boolean }) {
           icon="checks"
           label={t("teamwork.news.mark_all")}
           isDisabled={!canMark}
-          onPress={() => void mark(true)}
+          onPress={() => (unseen > 0 ? setAsking(true) : void mark(true))}
         />
       </div>
+      {asking && (
+        <div className="tw-band tw-band--warn" role="alertdialog" aria-labelledby="news-ask">
+          <span id="news-ask">{t("teamwork.news.unseen_ask", { count: unseen })}</span>
+          <Button
+            size="sm"
+            onPress={() => {
+              setAsking(false);
+              void mark(true);
+            }}
+          >
+            {t("teamwork.news.unseen_yes")}
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
+            {t("teamwork.news.unseen_no")}
+          </Button>
+        </div>
+      )}
       <div className="tw-news__filters">
         <ToggleButtonGroup
           size="sm"

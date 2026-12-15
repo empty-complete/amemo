@@ -70,3 +70,11 @@ export function shownAll(d: CrystalNews | undefined): boolean {
 
 /** Есть что отметить и всё это показано. */
 export const markable = (d: CrystalNews | undefined) => shownAll(d) && (d?.unread_all ?? d?.unread ?? 0) > 0;
+
+/** «Отметить всё прочитанным» нажал человек: можно всегда, когда есть что отметить и есть связь. */
+export const explicitly = (d: CrystalNews | undefined) =>
+  !!d && !d.offline && !!d.cursor && (d.unread_all ?? d.unread) > 0;
+
+/** Сколько событий отметка закроет, не показав их (заметки при «важном», события за пределом списка). */
+export const notShown = (d: CrystalNews | undefined) =>
+  d ? Math.max(0, (d.unread_all ?? d.unread) - d.events.length) : 0;

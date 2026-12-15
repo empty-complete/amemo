@@ -110,11 +110,9 @@ test("отметка — только когда показано всё: за �
   await renderWithApp(<NewsPage />, "/");
   await screen.findByRole("link", { name: /Решение 0$/ });
   expect(screen.queryByRole("link", { name: /Решение 59$/ })).not.toBeInTheDocument();
-  const markAll = screen.getByRole("button", { name: "Отметить всё прочитанным" });
-  expect(markAll).toBeDisabled();
+  // долистывание здесь ничего не отмечает: показано не всё; «Показать ещё» догружает
   await user.click(screen.getByRole("button", { name: "Показать ещё" }));
   expect(await screen.findByRole("link", { name: /Решение 59$/ })).toBeInTheDocument();
-  await waitFor(() => expect(markAll).toBeEnabled());
   expect(teamWorkMock.state.reads).toEqual([]);
 });
 
@@ -130,8 +128,29 @@ test("«Важное» не отмечает заметки, которых не
   teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }, { ...note }] });
   await renderWithApp(<NewsPage />, "/");
   await screen.findByRole("link", { name: /Фасад крепим/ });
-  expect(screen.getByRole("button", { name: "Отметить всё прочитанным" })).toBeDisabled();
   expect(screen.getByText(/Заметки и другие записи — во «Всё»/)).toBeInTheDocument();
+  expect(teamWorkMock.state.reads).toEqual([]);
+});
+
+test("«Отметить всё прочитанным» работает и за пределом 500: сперва называет, сколько не показано", async () => {
+  const user = userEvent.setup();
+  const many = Array.from({ length: 600 }, (_, i) => ({
+    event: "created" as const,
+    kind: "note",
+    ref: `atm:n${i}`,
+    label: `Заметка ${i}`,
+    by,
+    at: new Date(Date.now() - i * 1000).toISOString(),
+  }));
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }, ...many] });
+  await renderWithApp(<NewsPage />, "/");
+  await screen.findByRole("link", { name: /Фасад крепим/ });
+  await user.click(screen.getByRole("button", { name: "Отметить всё прочитанным" }));
+  const ask = await screen.findByRole("alertdialog");
+  expect(ask).toHaveTextContent("600 событий вы не видели");
+  expect(teamWorkMock.state.reads).toEqual([]);
+  await user.click(within(ask).getByRole("button", { name: "Отметить" }));
+  await waitFor(() => expect(teamWorkMock.state.reads).toEqual([{ crystal: MAIN_CRYSTAL, up_to: "42" }]));
 });
 
 test("без связи «Всё» недоступно: показано только важное, и это сказано", async () => {

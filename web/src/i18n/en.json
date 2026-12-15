@@ -2641,7 +2641,13 @@
       "hidden_rest": "Notes and other records are in «All». The mark moves when they are shown.",
       "offline_all": "Without a connection «All» is not available: only the important events are shown.",
       "crystal_failed": "The news of the crystal «{{name}}» did not load. The list is incomplete.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "unseen_ask_one": "You have not seen {{count}} event. Mark everything as read?",
+      "unseen_ask_few": "You have not seen {{count}} events. Mark everything as read?",
+      "unseen_ask_many": "You have not seen {{count}} events. Mark everything as read?",
+      "unseen_ask_other": "You have not seen {{count}} events. Mark everything as read?",
+      "unseen_yes": "Mark",
+      "unseen_no": "Cancel"
     },
     "deviation": {
       "title": "New deviation",
