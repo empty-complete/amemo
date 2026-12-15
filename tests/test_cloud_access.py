@@ -947,7 +947,7 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
 
 MARK = "quokka"            # the probe word the chat sends
 SECRET = "zephyrine"       # a word only hidden records carry: it must never come back
-OWN = f"{MARK} {SECRET} own"   # the label a write canary gives its own new record (its echo is allowed)
+OWN = f"{MARK} own note"   # the label a write canary gives its own new record: it never carries SECRET
 
 
 def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
@@ -958,8 +958,8 @@ def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
     note = {"kind": "note", "label": {"en": OWN}, "body": {"en": OWN}, "basis": "author"}
     edit = {"kind": "note", "label": {"en": "overwritten"}, "body": {"en": "overwritten"}, "basis": "author"}
     return {
-        "amemo_search": [{"query": MARK}, {"query": SECRET}, {"query": bridge}],
-        "amemo_similar": [{"query": f"{MARK} {SECRET}"}, {"ref": hidden[0]}, {"ref": MARK}, {"ref": bridge}],
+        "amemo_search": [{"query": MARK}, {"query": "team body"}, {"query": "private body"}, {"query": bridge}],
+        "amemo_similar": [{"query": f"{MARK} team body"}, {"ref": hidden[0]}, {"ref": MARK}, {"ref": bridge}],
         "amemo_timeline": [{"ref": MARK}, {"ref": hidden[0]}, {"ref": hidden[1]}, {"ref": bridge}],
         "amemo_get": [{"refs": hidden}, {"refs": bare}, {"refs": [MARK]}, {"refs": [bridge]}],
         "amemo_card": [{"ref": MARK}, {"ref": hidden[1]}, {"ref": bridge}],
@@ -970,7 +970,7 @@ def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
         "amemo_graph_roles": [{}, {"ref": hidden[0]}],
         "amemo_graph_bridge": [{"ref": hidden[0]}],
         "amemo_vocab": [{"scheme": "kind"}],
-        "amemo_news": [{}, {"topic": MARK}],
+        "amemo_news": [{}, {"topic": MARK}, {"everything": True, "limit": 100}],
         "amemo_submit": [{"proposals": [{"target": "atom", "payload": note}]},
                          {"proposals": [{"target": "atom", "record_id": bare[0], "base_revision": 1,
                                          "payload": edit}]},
@@ -983,7 +983,7 @@ def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
                           "links": [{"rel": "depends_on", "src": bridge, "dst": hidden[0]}]}],
         "amemo_helpful": [{"retrieval_id": panel, "refs": hidden}],
         "amemo_move": [{"ref": MARK, "folder": "Inbox"}, {"ref": hidden[0], "folder": "Inbox"},
-                       {"ref": bare[1], "folder": "Inbox"}, {"ref": f"{SECRET} {MARK} team", "folder": "Inbox"}],
+                       {"ref": bare[1], "folder": "Inbox"}, {"ref": f"{MARK} team", "folder": "Inbox"}],
     }[name]
 
 
@@ -997,8 +997,9 @@ def _arg_strings(value) -> list[str]:
     return []
 
 
+@pytest.mark.parametrize("grant", ["main", "two"])
 @pytest.mark.parametrize("name", sorted(access.CLOUD_TOOLS))
-def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name):
+def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name, grant):
     """N3 and NEW-2: a team crystal and a private record carry SECRET; a visible record links to and mentions each
     of them. Every cloud tool, called with probes, hidden refs (atm: and bare) and hidden text refs, never answers
     with a hidden UUID in any form or with SECRET — in a result, an error or a count — and never changes a hidden
@@ -1018,7 +1019,10 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
     bridge = made.refs["@bridge"]
     folders.create(kb, "Inbox", agent="person:ann")
     before = {ref: _rows(kb, ref) for ref in hidden}
-    signed = _sign_in(svc, write=True)
+    granted = None
+    if grant == "two":                                  # a grant of two crystals: nothing is injected for news
+        granted = [str(_main(kb)), str(crystals.create(kb, "Second", agent="person:ann")["id"])]
+    signed = _sign_in(svc, write=True, crystals=granted)
     token = signed["access_token"]
     sid = _open_mcp(svc, token)
     uuids = [ref.split(":")[1] for ref in hidden]
@@ -1029,11 +1033,16 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
         assert not any(u in text.lower() for u in uuids), (name, args, text[:600])      # nothing stripped first
         echoed = text.lower()
         for value in sorted(_arg_strings(args), key=len, reverse=True):   # the caller's own words may come back
-            if not any(u in value.lower() for u in uuids):
+            if not any(u in value.lower() for u in uuids) and SECRET not in value.lower():
                 echoed = echoed.replace(json.dumps(value)[1:-1].lower(), "").replace(value.lower(), "")
         assert SECRET not in echoed, (name, args, text[:600])
-        if name == "amemo_search" and args["query"] in (MARK, SECRET):
-            assert answer.json()["result"]["structuredContent"]["items"] == [], (args, text[:400])
+        result = answer.json().get("result") or {}
+        if name == "amemo_search" and args["query"] in (MARK, "team body", "private body"):
+            assert result["structuredContent"]["items"] == [], (args, text[:400])
+        if name == "amemo_news" and not result.get("isError"):           # no count of hidden events either
+            for entry in result["structuredContent"]["crystals"]:
+                if isinstance(entry, dict) and "unread" in entry and "events" in entry:
+                    assert entry["unread"] == len(entry["events"]), entry
         assert {ref: _rows(kb, ref) for ref in hidden} == before, (name, args)
 
 
@@ -1138,7 +1147,11 @@ def _rows(kb, ref: str) -> tuple:
     links = kb.execute("SELECT count(*), count(retired_at) FROM link WHERE src_atom = %s OR dst_atom = %s",
                        (rid, rid)).fetchone()
     outbox = kb.execute("SELECT count(*) FROM sync_outbox WHERE %s::uuid = ANY(records)", (rid,)).fetchone()
-    return (tuple(revisions), tuple(atom), tuple(folders), tuple(links), tuple(outbox))
+    # rows another record (the chat's own new one) could write about it: about, derived_from, helpful marks
+    pointed = kb.execute("SELECT (SELECT count(*) FROM atom_about WHERE about_id = %s), "
+                         "(SELECT count(*) FROM atom_derived WHERE atom_id = %s), "
+                         "(SELECT count(*) FROM atom_use WHERE atom_id = %s)", (rid, rid, rid)).fetchone()
+    return (tuple(revisions), tuple(atom), tuple(folders), tuple(links), tuple(outbox), tuple(pointed))
 
 
 def test_an_edit_by_a_hidden_record_id_changes_nothing(svc, kb):
