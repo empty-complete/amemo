@@ -434,10 +434,10 @@ def authorize(conn: psycopg.Connection, params, cloud: Cloud, *, found: Client |
     if state_ is not None and (not isinstance(state_, str) or len(state_) > 1000):
         raise NoRedirect("invalid_request", "state is too long")
 
-    # ошибку переходом получает только клиент, которому доверяли раньше: документ клиента (CIMD) или клиент с
-    # действующим доступом. Только что зарегистрированный кем угодно — страницу: иначе публичный адрес человека
+    # ошибку переходом получает только клиент с действующим доступом: документ клиента (CIMD) может выложить кто
+    # угодно, как и зарегистрироваться. Только что зарегистрированный кем угодно — страницу: иначе публичный адрес человека
     # служил бы первым звеном перенаправления на любой сайт (RFC 9700, 4.11.2)
-    trusted = found.kind == "cimd" or conn.execute(
+    trusted = conn.execute(
         "SELECT 1 FROM oauth_grant WHERE client = %s AND revoked_at IS NULL", (found.id,)).fetchone() is not None
 
     def fail(error: str, description: str):

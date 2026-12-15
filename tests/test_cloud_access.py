@@ -983,3 +983,12 @@ def test_every_mcp_tool_and_resource_has_a_cloud_decision(svc):
     assert set(listed("prompts/list", "prompts")) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER
     from amemo.service import mcp
     assert set(mcp.TOOLS) == set(access.CLOUD_TOOLS) | access.CLOUD_NEVER    # every built tool has a decision
+
+
+def test_a_client_document_without_a_grant_gets_an_error_page(svc, monkeypatch):
+    """N5: anyone can host a client metadata document; without a live grant its errors get a page, not a redirect."""
+    svc.open_()
+    url = "https://evil.example/client.json"
+    monkeypatch.setattr(oauth, "fetch_cimd", lambda u: ("Evil", ("https://evil.example/cb",)) if u == url else None)
+    page = _authorize(svc, url, redirect_uri="https://evil.example/cb", response_type="token")
+    assert page.status_code == 400 and "location" not in page.headers
