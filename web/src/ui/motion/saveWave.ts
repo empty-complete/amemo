@@ -39,50 +39,63 @@ export function canWave(): boolean {
 /** Starts the wave over `root` from `from` (a viewport rectangle, taken before the button went away). */
 export function playSaveWave(root: HTMLElement, content: HTMLElement, from: DOMRect): WaveRun {
   if (!canWave()) return { started: Promise.resolve(false) };
+  // whatever the library does or throws, its canvas leaves the work area
+  const sweep = () => {
+    for (const canvas of root.querySelectorAll(":scope > canvas[data-dw-skip]")) canvas.remove();
+  };
   const started = import("./lazy/WaveLive")
     .then(({ WaveController }) => {
       running?.destroy();
       const box = root.getBoundingClientRect();
       const source = { x: from.left - box.left, y: from.top - box.top, w: from.width, h: from.height };
-      const wave = new WaveController(root, content);
+      let wave: InstanceType<typeof WaveController> | null = null;
       let done = false;
+      let guard = 0;
       const end = () => {
         if (done) return;
         done = true;
         clearTimeout(guard);
-        // let the last frame land before the canvas goes; whatever the library does, its canvas is released
-        const release = () => {
+        // let the last frame land before the canvas goes
+        window.setTimeout(() => {
           try {
-            wave.destroy();
+            wave?.destroy();
           } catch {
-            // nothing to do: the canvas is removed below
+            // the sweep below removes the canvas
           }
-          for (const canvas of root.querySelectorAll(":scope > canvas[data-dw-skip]")) canvas.remove();
-        };
-        window.setTimeout(release, 34);
+          sweep();
+        }, 34);
         if (running === handle) running = null;
       };
       const handle: Controller = { destroy: end };
       running = handle;
       const still = effectsStill();
       // a wave never outlives three seconds, whatever happens to its clock; a still frame stays for the shot
-      const guard = still ? 0 : window.setTimeout(end, 3000);
-      wave.update({
-        type: "center",
-        palette: "mono",
-        capture: false,
-        live: false,
-        prewarm: false,
-        reducedMotion: "never",
-        source,
-        scrub: still ? stillWavePoint() : null,
-        waveStyle: waveStyle(document.documentElement.dataset.theme === "dark"),
-        onFinish: end,
-      });
-      if (!still) wave.play({ source });
+      if (!still) guard = window.setTimeout(end, 3000);
+      try {
+        wave = new WaveController(root, content);
+        wave.update({
+          type: "center",
+          palette: "mono",
+          capture: false,
+          live: false,
+          prewarm: false,
+          reducedMotion: "never",
+          source,
+          scrub: still ? stillWavePoint() : null,
+          waveStyle: waveStyle(document.documentElement.dataset.theme === "dark"),
+          onFinish: end,
+        });
+        if (!still) wave.play({ source });
+      } catch {
+        end();
+        return false;
+      }
       return true;
     })
-    .catch(() => false);
+    .catch(() => {
+      sweep();
+      return false;
+    });
   return { started };
 }
 
