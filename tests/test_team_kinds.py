@@ -2,6 +2,7 @@
 разрешённые и личные виды, вывод исходной записи из оборота принятым отклонением."""
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -285,6 +286,30 @@ def test_a_member_device_cannot_change_the_kinds_of_the_team_crystal(two):
         api.crystal_kinds_set(a.conn, a.crystal, allowed=["note"], agent=a.agent)
     assert e.value.status == 403
     assert api.crystal_kinds(a.conn, a.crystal)["allowed"] != ["note"]
+
+
+def test_an_admin_changes_the_kinds_from_a_copy_in_another_time_zone(two):
+    # версия, с которой сверяется правка, — выданная сервером как есть: ни часовой пояс сессии копии, ни её now()
+    # при пустом списке сервера не дают ложного 409 kinds_changed
+    a, server = two["a"], two["server"]
+    team.set_role(server, uuid.UUID(a.uid), "admin", actor=uuid.UUID(two["world"]["admin"]["uid"]))
+    a.exchange()
+    a.conn.execute("SET TIME ZONE 'Asia/Yekaterinburg'")
+    server.execute("SET TIME ZONE 'UTC'")
+    seen = api.crystal_kinds(a.conn, a.crystal)
+    assert seen["changed_at"] is None                    # у сервера списка ещё нет
+    first = api.crystal_kinds_set(a.conn, a.crystal, allowed=["decision", "deviation", "note"], agent=a.agent,
+                                  changed_at=seen["changed_at"], versioned=True)
+    assert first["allowed"] == ["decision", "deviation", "note"] and first["changed_at"]
+    a.exchange()
+    again = api.crystal_kinds(a.conn, a.crystal)
+    assert again["changed_at"] == first["changed_at"]   # копия хранит версию сервера без изменений
+    second = api.crystal_kinds_set(a.conn, a.crystal, allowed=["decision", "question"], agent=a.agent,
+                                   changed_at=again["changed_at"], versioned=True)
+    assert second["allowed"] == ["decision", "question"]
+    # та же метка в другом часовом поясе — та же версия
+    shifted = datetime.fromisoformat(second["changed_at"]).astimezone(timezone(timedelta(hours=5))).isoformat()
+    assert team_kinds._same_version(shifted, datetime.fromisoformat(second["changed_at"]))
 
 
 def test_an_older_client_ignores_the_kinds_field(two):

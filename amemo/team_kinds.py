@@ -99,12 +99,17 @@ def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) 
     """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений).
     counts — число записей по видам (окно «Виды записей»): count по всему кристаллу, только когда его просят."""
     rules = effective(conn, crystal)
-    row = conn.execute("SELECT changed_at, upgraded_at FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
+    row = conn.execute("SELECT changed_at, upgraded_at, server_version FROM crystal_kinds WHERE crystal = %s",
+                       (crystal,)).fetchone()
+    # версия, с которой сверяется правка: у копии подключённого кристалла — выданная сервером, как есть
+    copy = _has_table(conn, "remote") and conn.execute("SELECT 1 FROM remote WHERE crystal = %s",
+                                                       (crystal,)).fetchone() is not None
+    version = (row[2] if row else None) if copy else (row[0].isoformat() if row else None)
     allowed = rules.allowed if rules else None
     return {"crystal": str(crystal), "restricted": allowed is not None, "stored": bool(rules and rules.stored),
             "allowed": list(allowed) if allowed is not None else None,
             "personal": list(rules.personal) if rules else [], "team": bool(rules and rules.team),
-            "changed_at": row[0].isoformat() if row else None,
+            "changed_at": version,
             "upgraded_at": row[1].isoformat() if row and row[1] else None,
             "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)},
             **({"counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s "
@@ -129,6 +134,18 @@ def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[s
     return codes
 
 
+def _same_version(seen, current: datetime | None) -> bool:
+    """Версия, которую видел меняющий (строка changed_at ответа; null — списка нет), та же, что сейчас: сравниваются
+    моменты, а не строки — одна и та же метка в другом часовом поясе записывается иначе."""
+    if not seen:
+        return current is None
+    try:
+        moment = datetime.fromisoformat(str(seen))
+    except ValueError:
+        return False
+    return current is not None and moment.tzinfo is not None and moment == current
+
+
 def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, *, agent: str | None,
           changed_at=UNSET) -> dict:
     """Задать список кристалла (права — у вызывающего). personal всегда содержит DEFAULT_PERSONAL. changed_at —
@@ -137,8 +154,8 @@ def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, 
     if changed_at is not UNSET:
         row = conn.execute("SELECT changed_at FROM crystal_kinds WHERE crystal = %s FOR UPDATE",
                            (crystal,)).fetchone()
-        current = row[0].isoformat() if row and row[0] else None
-        if (changed_at or None) != current:
+        current = row[0] if row and row[0] else None
+        if not _same_version(changed_at, current):
             raise KindsChanged("the kinds of this crystal changed after you read them; read them again "
                                "(GET /crystals/{id}/kinds) and repeat the change")
     allowed = _codes(conn, allowed, "allowed", empty=False)
@@ -176,12 +193,16 @@ def from_state(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> None:
         at = datetime.fromisoformat(str(kinds.get("changed_at"))) if kinds.get("changed_at") else None
     except ValueError:
         at = None
-    conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at) "
-                 "VALUES (%s, %s, %s, coalesce(%s, now())) "
+    # server_version — changed_at сервера как есть (null — у сервера списка нет): с ним сверяется правка с устройства
+    version = kinds.get("changed_at") if isinstance(kinds.get("changed_at"), str) else None
+    conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at, server_version) "
+                 "VALUES (%s, %s, %s, coalesce(%s, now()), %s) "
                  "ON CONFLICT (crystal) DO UPDATE SET allowed = EXCLUDED.allowed, personal = EXCLUDED.personal, "
-                 "changed_at = EXCLUDED.changed_at WHERE crystal_kinds.allowed IS DISTINCT FROM EXCLUDED.allowed "
+                 "changed_at = EXCLUDED.changed_at, server_version = EXCLUDED.server_version "
+                 "WHERE crystal_kinds.allowed IS DISTINCT FROM EXCLUDED.allowed "
                  "OR crystal_kinds.personal IS DISTINCT FROM EXCLUDED.personal "
-                 "OR crystal_kinds.changed_at IS DISTINCT FROM EXCLUDED.changed_at", (crystal, allowed, personal, at))
+                 "OR crystal_kinds.server_version IS DISTINCT FROM EXCLUDED.server_version",
+                 (crystal, allowed, personal, at, version))
 
 
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,
