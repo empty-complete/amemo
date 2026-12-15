@@ -906,3 +906,80 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
     token = every["access_token"]
     sid = _open_mcp(svc, token)
     assert not _tool(svc, token, sid, "amemo_graph_roles", {}).get("isError")
+
+
+MARK = "quokka"            # the probe word the chat sends
+SECRET = "zephyrine"       # a word only hidden records carry: it must never come back
+
+
+def _canary_args(name: str, hidden: list[str]) -> list[dict]:
+    """Marker-bearing arguments for one cloud tool: text probes and hidden refs."""
+    panel = "0190a000-0000-7000-8000-0000000000aa"
+    note = {"kind": "note", "label": {"en": f"{MARK} probe"}, "body": {"en": f"{MARK} probe"}, "basis": "author"}
+    return {
+        "amemo_search": [{"query": MARK}, {"query": SECRET}],
+        "amemo_similar": [{"query": f"{MARK} {SECRET}"}, {"ref": hidden[0]}, {"ref": MARK}],
+        "amemo_timeline": [{"ref": MARK}, {"ref": hidden[0]}, {"ref": hidden[1]}],
+        "amemo_get": [{"refs": hidden}, {"refs": [MARK]}],
+        "amemo_card": [{"ref": MARK}, {"ref": hidden[1]}],
+        "amemo_browse": [{"query": MARK}, {"ref": hidden[0]}],
+        "amemo_explore": [{}],
+        "amemo_explorer_view": [{"panel": panel, "query": MARK}, {"panel": panel, "ref": hidden[0]}],
+        "amemo_graph_roles": [{}, {"ref": hidden[0]}],
+        "amemo_graph_bridge": [{"ref": hidden[0]}],
+        "amemo_vocab": [{"scheme": "kind"}],
+        "amemo_news": [{}, {"topic": MARK}],
+        "amemo_submit": [{"proposals": [{"target": "atom", "payload": note}]},
+                         {"proposals": [{"target": "atom", "payload": {**note, "label": {"en": f"{MARK} {SECRET}"}}}],
+                          "links": [{"rel": "related_to", "src": "@new", "dst": hidden[0]}]}],
+        "amemo_helpful": [{"retrieval_id": panel, "refs": hidden}],
+        "amemo_move": [{"ref": MARK, "folder": "Inbox"}, {"ref": hidden[0], "folder": "Inbox"}],
+    }[name]
+
+
+@pytest.mark.parametrize("name", sorted(access.CLOUD_TOOLS))
+def test_canary_no_cloud_tool_ever_shows_hidden_records(svc, kb, name):
+    """N3: a team crystal and private records carry SECRET; every cloud tool, called with probes and hidden refs,
+    never answers with SECRET, a hidden UUID or a hidden label — in a result, an error or a count."""
+    from amemo import crystals, folders
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    hidden = [_note(kb, f"{SECRET} {MARK} team", crystal=team, body=f"{SECRET} team body"),
+              _note(kb, f"{SECRET} {MARK} private", scope={"visibility": "private"}, body=f"{SECRET} private body")]
+    folders.create(kb, "Inbox", agent="person:ann")
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    uuids = [ref.split(":")[1] for ref in hidden]
+    for args in _canary_args(name, hidden):
+        answer = _mcp(svc, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                            "params": {"name": name, "arguments": args}}, token, sid)
+        text = answer.text
+        for ref in hidden:                              # the caller's own arguments may come back: drop them
+            text = text.replace(ref, "")
+        assert SECRET not in text.lower().replace(f"{MARK} {SECRET}", ""), (name, args, text[:400])
+        assert not any(u in text for u in uuids), (name, args, text[:400])
+        if name == "amemo_search":
+            assert answer.json()["result"]["structuredContent"]["items"] == [], (args, text[:400])
+
+
+def test_every_mcp_tool_and_resource_has_a_cloud_decision(svc):
+    """N3: what the server announces — tools, resources, prompts — is either allowed to cloud chats or listed in
+    CLOUD_NEVER; a new tool without a decision fails here."""
+    svc.open_()
+    token = _sign_in(svc)["access_token"]
+    sid = _open_mcp(svc, token)
+
+    def listed(method, key):
+        answer = _mcp(svc, {"jsonrpc": "2.0", "id": 9, "method": method, "params": {}}, token, sid).json()
+        return [item.get("name") or item.get("uri") for item in (answer.get("result") or {}).get(key, [])]
+
+    tools = listed("tools/list", "tools")
+    assert tools and set(tools) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER, \
+        set(tools) - set(access.CLOUD_TOOLS) - access.CLOUD_NEVER
+    assert not set(access.CLOUD_TOOLS) & access.CLOUD_NEVER
+    assert set(listed("resources/list", "resources")) <= access.CLOUD_RESOURCES | access.CLOUD_NEVER
+    assert set(listed("prompts/list", "prompts")) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER
+    from amemo.service import mcp
+    assert set(mcp.TOOLS) == set(access.CLOUD_TOOLS) | access.CLOUD_NEVER    # every built tool has a decision

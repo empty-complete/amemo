@@ -290,6 +290,20 @@ CLOUD_TOOLS: dict[str, str] = {
 }
 
 
+# Каждый инструмент, ресурс и подсказка сервера MCP — с записанным решением для облачного чата: в CLOUD_TOOLS
+# (или CLOUD_RESOURCES — статичные ресурсы без данных кристалла) либо здесь. tests/test_cloud_access.py сверяет
+# с тем, что сервер объявляет, — новый инструмент без решения роняет тест.
+CLOUD_NEVER = frozenset({
+    "amemo_duplicate_propose", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_hook",
+    "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
+    "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
+    "amemo_object_status", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
+    "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
+})
+CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
+
+
 def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
     """Решение для облачного чата до инструмента: None — можно; иначе отказ."""
     need = CLOUD_TOOLS.get(name)
