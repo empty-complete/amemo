@@ -92,3 +92,18 @@ Not verified here: whether Cowork in the Claude app loads skills over MCP. The o
 6. README «Память агентов».
 
 Tests run in GitHub Actions only.
+
+## Wizard (owner's decision of 15 December, items 1–3)
+
+- Opens by itself on first run and once after the update that brings it: `GET /connections` → `wizard_due`
+  (`STATE/connections-wizard.json` holds the wizard version that was finished). Only for the person of the local
+  app (`session.local`, `session.owner`, no team role). Later it opens from «Подключения».
+- Steps, each one sentence with «Принять» / «Пропустить» (Accept has the focus, nothing runs without a press):
+  (a) connect the found programs — marks, one Accept runs `POST /connections/connect {"program": "all"}`;
+  (b) cloud access — only when `GET /cloud-access` is not 404 (capability check, feat/cloud-access branch):
+  `off` → Accept calls `POST /cloud-access/start`; `needs_sign_in` / `needs_approval` → one sentence and a button
+  that opens `action_url`, then the state is polled; `on` → `connector_url` with a copy button; `error` with
+  «no public address yet» → «not available yet», not a failure;
+  (c) summary: what was connected, the one step left in another app, errors in words.
+- Closing the wizard by any way marks it finished (`POST /connections/wizard` with the answers): a skipped step is
+  not offered again by itself.

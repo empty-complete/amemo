@@ -681,8 +681,32 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 
 ## Память агентов
 
-`amemo install claude-code` и `amemo install codex` подключают amemo к агенту — глобально или с `--project DIR`.
-`amemo uninstall …` убирает ровно установленное; `--dry-run` сначала показывает изменения.
+**Одной кнопкой.** «Настройки → Подключения» показывает программы этого компьютера: как каждая подключена,
+версии, когда она последний раз обращалась к amemo, и одно действие («Подключить», «Исправить», «Обновить
+плагин», «Проверить»). «Подключить всё» подключает каждую найденную программу её лучшим способом. При первом
+запуске (и один раз после обновления) это предлагает мастер: каждый шаг — «Принять» или «Пропустить». То же из
+терминала: `amemo connect` (список), `amemo connect all`, `amemo connect codex --check`.
+
+| Программа | Как amemo её подключает |
+|---|---|
+| Claude Code | плагин `amemo@amemo` из каталога в этом репозитории, с автообновлением; без команды `claude` — прямая установка |
+| Приложение Claude | файл плагина `~/amemo-plugin.zip`; загружаете его вы: Customize → Plugins → Upload |
+| Claude Desktop | команда в `claude_desktop_config.json` (в Windows из Microsoft Store — копия, которую читает приложение) |
+| Codex | команда в `~/.codex/config.toml`, `startup_timeout_sec = 60` |
+| Gemini CLI, Cursor, Kimi Code | адрес службы amemo этой машины |
+| ChatGPT, чат claude.ai, Алиса AI | нужен доступ из облака |
+| Kimi, GigaChat | подключить нельзя: чат не подключает свои серверы MCP |
+
+Плагин тонкий: навыки и команды отдаёт сам сервер MCP (навыки — расширением MCP Skills, команды — подсказками
+MCP), поэтому старый плагин работает с новым amemo. В плагине нет адреса чужой базы: он обращается к amemo на том же
+компьютере, у каждого — к своему. Каталог плагинов вручную: `/plugin marketplace add empty-complete/amemo`,
+затем `/plugin install amemo@amemo`.
+
+`amemo install claude-code` и `amemo install codex` подключают amemo к агенту — глобально или с `--project DIR`;
+`amemo install claude-desktop|gemini|cursor|kimi` — только сервер MCP.
+`amemo uninstall …` убирает ровно установленное; `--dry-run` сначала показывает изменения. После каждой записи
+файл перечитывается; если он не читается, возвращается прежнее содержимое. Если в `config.toml` Codex уже есть
+своё описание `amemo`, установка показывает оба и заменяет его только с `--replace`.
 
 | | Claude Code | Codex CLI |
 |---|---|---|
