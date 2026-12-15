@@ -38,9 +38,9 @@ test("администратор: переключатели; выключить
   expect(decision).toBeChecked();
   expect(within(list).getByText(/2 записи/)).toBeInTheDocument();
   // вид без записей выключается сразу
-  await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
+  await user.click(within(list).getByRole("switch", { name: /Вопрос: Разрешён/ }));
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
-  expect(teamWorkMock.state.puts[0]?.allowed).not.toContain("note");
+  expect(teamWorkMock.state.puts[0]?.allowed).not.toContain("question");
   // вид с записями — подтверждение
   await user.click(decision);
   const ask = await screen.findByRole("alertdialog");
@@ -89,7 +89,24 @@ test("выключение одного вида: список службы с �
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "inspection", "note"], team: true });
   await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
   const list = await screen.findByRole("list", { name: "Виды записей" });
-  await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
+  await user.click(within(list).getByRole("switch", { name: /Решение: Разрешён/ }));
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(1));
-  expect(teamWorkMock.state.puts[0]).toMatchObject({ allowed: ["decision", "inspection"], changed_at: null });
+  expect(teamWorkMock.state.puts[0]).toMatchObject({ allowed: ["inspection", "note"], changed_at: null });
+});
+
+test("выключить заметку: подтверждение называет зависимость отклонения", async () => {
+  const user = userEvent.setup();
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "note"], team: true });
+  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
+  const list = await screen.findByRole("list", { name: "Виды записей" });
+  await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
+  const ask = await screen.findByRole("alertdialog");
+  expect(ask).toHaveTextContent("Без заметок отклонение нельзя записать с «Было» текстом");
+  expect(teamWorkMock.state.puts).toHaveLength(0);
+});
+
+test("«Записать отклонение» скрыто, когда отклонение не разрешено в кристалле записи", () => {
+  const base = { person: true, live: true, kind: "decision", create: null };
+  expect(mayDeviate({ ...base, allowed: ["decision", "note"] })).toBe(false);
+  expect(mayDeviate({ ...base, allowed: ["decision", "deviation"] })).toBe(true);
 });

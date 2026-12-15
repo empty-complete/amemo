@@ -22,7 +22,7 @@ import { fieldDiff } from "../review/diff";
 import { PublishDialog } from "../team/lazy";
 import { RecordSyncBanner, useRecordTeam } from "../team/RecordSync";
 import { publishTargets, writeGate } from "../team/state";
-import { mayDeviate } from "../team-work/allowed";
+import { mayDeviate, useKindsOf } from "../team-work/allowed";
 import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
@@ -167,12 +167,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   );
   const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
   const canMerge = person && live && namesThing(kindEntry);
+  const allowedHere = useKindsOf(view.crystal?.id);
   // «Записать отклонение»: эта запись становится тем, что «было»; отклонение пишется в её кристалл
   const canDeviate = mayDeviate({
     person,
     live,
     kind: String((view.payload as { kind?: string }).kind ?? ""),
     create: writeGate(team.remote).create,
+    allowed: allowedHere,
   });
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);

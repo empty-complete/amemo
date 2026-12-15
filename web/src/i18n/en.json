@@ -2602,7 +2602,8 @@
       "close": "Close",
       "failed": "The list is not saved. {{why}}",
       "last_one": "Keep at least one kind.",
-      "changed": "Another administrator changed the list. Check the new list and try again."
+      "changed": "Another administrator changed the list. Check the new list and try again.",
+      "note_needed": "Without notes a deviation cannot take «Was» as text: only a chosen record."
     }
   }
 }

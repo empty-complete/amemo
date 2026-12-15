@@ -78,7 +78,8 @@ export function KindsDialog({
     }
   };
   const toggle = (code: string, on: boolean) => {
-    if (!on && (counts[code] ?? 0) > 0) setAsking(code);
+    // вид с записями и заметка (от неё зависит «было» текстом у отклонения) — после подтверждения
+    if (!on && ((counts[code] ?? 0) > 0 || code === "note")) setAsking(code);
     else void save(code, on);
   };
 
@@ -167,6 +168,7 @@ export function KindsDialog({
                 })}
               </Heading>
               <p id="tw-kinds-ask">{t("teamwork.kinds.confirm_text")}</p>
+              {asking === "note" && <p>{t("teamwork.kinds.note_needed")}</p>}
               <div className="crymerge__actions">
                 <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
                   {t("teamwork.kinds.cancel")}

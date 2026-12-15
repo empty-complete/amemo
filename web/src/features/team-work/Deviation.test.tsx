@@ -4,7 +4,9 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
+import { MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
@@ -230,4 +232,13 @@ test("из общей формы: «было» — только related, «о ч
   expect(
     deviationStartFrom({ related: "atm:old", about: "atm:node", draft: { label: "Заголовок", body: "" } }),
   ).toEqual({ was: "atm:old", about: "atm:node", failed: "Заголовок" });
+});
+
+test("без разрешённой заметки «было» нельзя вписать текстом", async () => {
+  teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision", "deviation"] });
+  await renderWithApp(<DeviationForm />, "/new");
+  await screen.findByRole("button", { name: "Запомнить" });
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Вписать текстом" })).not.toBeInTheDocument(),
+  );
 });

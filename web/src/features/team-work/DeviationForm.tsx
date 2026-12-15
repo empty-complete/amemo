@@ -15,6 +15,7 @@ import { recordPath } from "../records/RecordList";
 import type { LinkProposal, Proposal } from "../write/proposal";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
+import { useAllowedKinds } from "./allowed";
 import { takeOver } from "./handoff";
 import "./team-work.css";
 
@@ -246,6 +247,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
     }));
   }, [source.data, lang]);
   const set = (patch: Partial<DeviationInput>) => setV((x) => ({ ...x, ...patch }));
+  // «было» текстом пишется заметкой: без разрешённой заметки — только выбор записи
+  const allowedKinds = useAllowedKinds();
+  const noteAllowed = !allowedKinds || allowedKinds.includes("note");
   // кристалл «было»: отклонение пишется в него, а не в выбранный переключателем
   const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was });
   const wasCrystal = wasRecord.data?.crystal?.id ?? null;
@@ -329,7 +333,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
             <span className="tw-form__help">{t("teamwork.deviation.was_help")}</span>
           </>
         )}
-        {!wasRef && (
+        {!wasRef && noteAllowed && (
           <Button
             size="sm"
             variant="ghost"

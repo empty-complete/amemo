@@ -20,6 +20,21 @@ export function mayDeviate(o: {
   live: boolean;
   kind: string;
   create: string | null;
+  /** Разрешённые виды кристалла записи; undefined — любые (или список не прочитать). */
+  allowed?: string[];
 }): boolean {
-  return o.person && o.live && o.kind !== "deviation" && o.create === null;
+  return (
+    o.person &&
+    o.live &&
+    o.kind !== "deviation" &&
+    o.create === null &&
+    (!o.allowed || o.allowed.includes("deviation"))
+  );
+}
+
+/** Разрешённые виды данного кристалла; undefined — любые. */
+export function useKindsOf(crystal: string | null | undefined): string[] | undefined {
+  const kinds = useQuery({ ...tw.kinds(crystal ?? ""), enabled: !!crystal });
+  if (!kinds.data?.restricted) return undefined;
+  return kinds.data.allowed ?? undefined;
 }
