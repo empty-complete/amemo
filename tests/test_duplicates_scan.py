@@ -7,8 +7,13 @@ import pytest
 
 from amemo import cli, db
 from amemo.maintenance import runner, runs
-from merge_support import OWNER, owner_pair, put
+from merge_support import OWNER, checked_pair, put as put_any
 
+
+
+def put(kb, body, agent="model:cowork", crystal=None, status="auto_verified"):
+    """Запись модели, уже прошедшая автопроверку: только такие объединяет модель (C1 рецензии)."""
+    return put_any(kb, body, agent=agent, crystal=crystal, status=status)
 
 @pytest.fixture
 def kb(pg):
@@ -30,14 +35,14 @@ def run(dsn, tmp_path, docs, capsys, monkeypatch):
 
 
 def test_the_pass_merges_and_queues_before_the_agents(kb):
-    owner_pair(kb)
+    checked_pair(kb)
     put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
     put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"]})
     assert runner._duplicates(kb) == {"pairs": 2, "merged": 1, "queued": 1}
 
 
 def test_owner_command_scans_and_tells_what_it_did(kb, run):
-    a, b = owner_pair(kb)
+    a, b = checked_pair(kb)
     code, out, err = run("duplicates", "scan")
     assert code == 0, err
     assert out.splitlines()[0] == "Pairs found: 1. Merged: 1. Queued for review: 0."
@@ -48,7 +53,7 @@ def test_owner_command_scans_and_tells_what_it_did(kb, run):
 
 
 def test_owner_command_without_merging(kb, run):
-    owner_pair(kb)
+    checked_pair(kb)
     code, out, _ = run("duplicates", "scan", "--no-merge", "--json")
     done = json.loads(out)
     assert code == 0 and done["merged"] == [] and len(done["queued"]) == 1

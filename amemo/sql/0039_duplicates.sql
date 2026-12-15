@@ -44,6 +44,7 @@ CREATE TABLE record_merge (
     survivor_before  integer NOT NULL,
     survivor_after   integer NOT NULL,
     retired_status   text NOT NULL,
+    survivor_status  text NOT NULL,           -- статус остающейся до объединения: отмена его возвращает
     moved            jsonb NOT NULL CHECK (jsonb_typeof(moved) = 'array'),
     auto             boolean NOT NULL,
     rule             text NOT NULL CHECK (rule IN ('same_name', 'other_name', 'initials', 'meaning', 'chosen')),

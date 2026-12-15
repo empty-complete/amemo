@@ -40,6 +40,9 @@ UNION_FIELDS = ("tags", "codes")
 EDITABLE = ("label", "aliases", "summary_plain", "body")      # что человек правит в объединённом тексте
 RULES = ("same_name", "other_name", "initials", "meaning", "chosen")
 CATALYST = "model:catalyst"
+# порядок статусов по проверенности: объединение моделью не поднимает статус остающейся выше меньшего из двух
+RANK = {"draft": 0, "needs_review": 1, "auto_verified": 2, "verified": 3}
+MODEL_OK = ("auto_verified", "verified")      # объединяет модель только уже проверенное (решение 7, C1 рецензии)
 
 
 class MergeError(ValueError):
@@ -196,6 +199,23 @@ def _check_pair(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
                          code="merge_in_team_copy")
 
 
+def _check_model_merge(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
+    """Объединение моделью (C1 рецензии): только уже проверенные записи (verified или auto_verified), ни у одной нет
+    открытого пункта очереди любой причины и ревизии, ждущей решения; иначе пара только предлагается человеку."""
+    for record_id in (a, b):
+        if rows[record_id][3] not in MODEL_OK:
+            raise MergeError(f"atm:{record_id} is not checked yet (status {rows[record_id][3]}): a model only proposes "
+                             "this merge", code="merge_not_clear", why="unchecked")
+    if conn.execute("SELECT 1 FROM review_item WHERE record_id = ANY(%s::uuid[]) AND state IN ('queued', 'claimed')",
+                    ([str(a), str(b)],)).fetchone():
+        raise MergeError("a record of the pair waits in the review queue: a model only proposes this merge",
+                         code="merge_not_clear", why="review_item")
+    if conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = ANY(%s::uuid[]) AND review_state = 'pending'",
+                    ([str(a), str(b)],)).fetchone():
+        raise MergeError("a record of the pair has a revision waiting for a decision: a model only proposes this merge",
+                         code="merge_not_clear", why="pending")
+
+
 def _symmetric(conn) -> set[str]:
     return {code for (code,) in conn.execute(
         "SELECT code FROM concept WHERE scheme = 'rel' AND (data->>'symmetric')::boolean IS TRUE")}
@@ -270,6 +290,8 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status FROM atom WHERE id = ANY(%s::uuid[])",
                                               ([str(a), str(b)],))}
         _check_pair(conn, rows, a, b)
+        if auto:
+            _check_model_merge(conn, rows, a, b)
         ca, cb = _current(conn, a), _current(conn, b)
         if ca is None or cb is None:
             raise MergeError("both records need a current revision", code="merge_missing")
@@ -287,19 +309,24 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         records._prepare_body(conn, plan, {})
         rev = records._write_revision(conn, plan, cs, agent, reason, at)
         records.set_status_locked(conn, "atom", b, "superseded", agent=agent, reason=f"merged into atm:{a}", at=at)
+        if auto and RANK[rows[b][3]] < RANK[rows[a][3]]:
+            # текст менее проверенной записи вошёл в остающуюся: её статус — не выше меньшего из двух
+            records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
         moved = _move_links(conn, a, b, cs, at)
         _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
-        _close_items(conn, a, b, review_item, at)
+        if not auto:                          # модель пункты очереди не закрывает и не решает
+            _close_items(conn, a, b, review_item, at)
         merge_id = uuid7()
         conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
-                     "survivor_after, retired_status, moved, auto, rule, agent, created_at) "
-                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0], rev.n, rows[b][3], Jsonb(moved), auto, rule,
-                      agent, at))
+                     "survivor_after, retired_status, survivor_status, moved, auto, rule, agent, created_at) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0], rev.n, rows[b][3], rows[a][3], Jsonb(moved),
+                      auto, rule, agent, at))
         for record_id in (a, b):
             records._refresh(conn, "atom", record_id)
             search.refresh_record(conn, "atom", record_id)
-            review.close_stale(conn, "atom", record_id, at=at)
+            if not auto:
+                review.close_stale(conn, "atom", record_id, at=at)
     return {"id": str(merge_id), "changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}",
             "revision": rev.n, "moved": moved, "auto": auto}
 
@@ -373,6 +400,7 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             records._prepare_body(conn, plan, {})
             records._write_revision(conn, plan, cs, agent, reason, at)
         records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
+        records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
         redirect = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
                                                "AND retired_at IS NULL", (REDIRECT, b, a))]
         made = [x["to"] for x in m["moved"] if x["how"] == "moved"]

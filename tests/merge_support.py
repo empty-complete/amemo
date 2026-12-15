@@ -38,3 +38,10 @@ def owner_pair(pg):
     a = put(pg, {**OWNER, "key": "palchikovsky_vv", "summary_plain": {"ru": "Главный инженер проекта."}})
     b = put(pg, {**OWNER, "key": "palchikovsky", "summary_plain": {"ru": "Подписал акт приёмки."}})
     return a, b
+
+
+def checked_pair(pg, status="auto_verified"):
+    """Случай владельца, но обе записи уже прошли автопроверку: только такие объединяет модель (C1 рецензии)."""
+    a = put(pg, {**OWNER, "key": "palchikovsky_vv", "summary_plain": {"ru": "Главный инженер проекта."}}, status=status)
+    b = put(pg, {**OWNER, "key": "palchikovsky", "summary_plain": {"ru": "Подписал акт приёмки."}}, status=status)
+    return a, b

@@ -174,13 +174,13 @@ def pairs(conn: psycopg.Connection) -> list[dict]:
 
 def _touched_by_person(conn, record_id) -> bool:
     """Запись создал, правил или проверял человек (условие д): любая ревизия или решение проверки не модели, смена
-    статуса не моделью, статус verified. Перенос в папку текст не меняет и не мешает."""
+    статуса не моделью. Перенос в папку текст не меняет и не мешает. Статус verified от проверяющей модели — не
+    касание человека."""
     return conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "  WHERE r.atom_id = %(id)s AND (c.agent NOT LIKE 'model:%%' OR coalesce(r.reviewed_by, 'model:') "
         "  NOT LIKE 'model:%%')) "
-        "OR EXISTS (SELECT 1 FROM status_log s WHERE s.record_id = %(id)s AND s.agent NOT LIKE 'model:%%') "
-        "OR EXISTS (SELECT 1 FROM atom a WHERE a.id = %(id)s AND a.status = 'verified')",
+        "OR EXISTS (SELECT 1 FROM status_log s WHERE s.record_id = %(id)s AND s.agent NOT LIKE 'model:%%')",
         {"id": record_id}).fetchone()[0]
 
 
@@ -225,6 +225,12 @@ def auto_blocker(conn: psycopg.Connection, pair: dict) -> str | None:
         return "rule"
     if _touched_by_person(conn, a) or _touched_by_person(conn, b):
         return "person"
+    statuses = [s for (s,) in conn.execute("SELECT status FROM atom WHERE id = ANY(%s::uuid[])", ([str(a), str(b)],))]
+    if any(s not in ("auto_verified", "verified") for s in statuses):
+        return "unchecked"                   # черновик или ждёт человека: модель только предлагает (C1)
+    if conn.execute("SELECT 1 FROM review_item WHERE record_id = ANY(%s::uuid[]) AND state IN ('queued', 'claimed')",
+                    ([str(a), str(b)],)).fetchone():
+        return "review_item"
     if conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = ANY(%s::uuid[]) AND review_state = 'pending'",
                     ([str(a), str(b)],)).fetchone():
         return "pending"
@@ -270,11 +276,11 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
             try:
                 done = merges.merge(conn, older, newer, agent=agent, auto=True, rule="same_name")
             except merges.MergeError:
-                out["skipped"] += 1
+                done = None                   # под блокировкой пара оказалась не явной — её только предлагают
+            if done is not None:
+                gone.add(newer)
+                out["merged"].append({"id": done["id"], "survivor": done["survivor"], "retired": done["retired"]})
                 continue
-            gone.add(newer)
-            out["merged"].append({"id": done["id"], "survivor": done["survivor"], "retired": done["retired"]})
-            continue
         if _open_item(conn, older, newer):
             out["skipped"] += 1
             continue
