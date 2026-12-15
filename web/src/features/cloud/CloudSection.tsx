@@ -150,7 +150,7 @@ function Address({
           />
         )}
       </div>
-      <small className="muted">{t("cloud.address_hint")}</small>
+      <small className="muted">{t("cloud.address_hint", { port: s.cloud_port ?? "—" })}</small>
       {(save.error || check.error) && (
         <p role="alert">{errorText(save.error || check.error, t("cloud.offline"))}</p>
       )}
