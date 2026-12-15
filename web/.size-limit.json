@@ -115,7 +115,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "43 kB",
+    "limit": "44 kB",
     "gzip": true
   }
 ]

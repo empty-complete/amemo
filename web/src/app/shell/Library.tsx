@@ -26,6 +26,7 @@ import { folderApi } from "../../api/folders";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { ExportForm } from "../../features/bundles/ExportForm";
+import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
@@ -272,7 +273,7 @@ function TreeRecords({ folder, onMenu }: { folder: string; onMenu: (m: MenuAt) =
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const root = folder === "-";
   if (list.isPending) return root ? null : <p className="frecs__note">{t("region.loading")}</p>;
-  if (!items.length) return root ? null : <p className="frecs__note">{t("folders.empty")}</p>;
+  if (!items.length) return null;
   return (
     <ul className={root ? "frecs frecs--root" : "frecs"}>
       {items.map((r) => (
@@ -358,6 +359,17 @@ function FolderItem({
     getAllowedDropOperations: () => ["move"],
   });
   const mode = edit?.path === f.path ? edit.mode : "idle";
+  // counts are nested: the folder's own records are what its subfolders do not hold
+  const own = f.count - f.children.reduce((n, c) => n + c.count, 0);
+  // a folder with nothing inside cannot be expanded; one that became empty collapses. A folder marked open before
+  // its contents arrive (a branch just moved into it) waits for them instead of losing its open state.
+  const expandable = f.children.length > 0 || own > 0;
+  const shown = open && expandable;
+  const had = useRef(expandable);
+  useEffect(() => {
+    if (had.current && !expandable && mode !== "child") setFolderOpen(f.path, false);
+    had.current = expandable;
+  }, [expandable, mode, f.path]);
   const menuProps = {
     "aria-keyshortcuts": "Shift+F10",
     onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
@@ -393,16 +405,21 @@ function FolderItem({
         />
       ) : (
         <div className="folder-row">
-          <button
-            {...menuProps}
-            type="button"
-            className="frow-btn ftoggle"
-            aria-label={t(open ? "folders.collapse_folder" : "folders.expand_folder", { name: f.name })}
-            aria-expanded={open}
-            onClick={toggle}
-          >
-            <Icon name="chev" size={12} className="ftoggle__chev" />
-          </button>
+          {expandable ? (
+            <button
+              {...menuProps}
+              type="button"
+              className="frow-btn ftoggle"
+              aria-label={t(shown ? "folders.collapse_folder" : "folders.expand_folder", { name: f.name })}
+              aria-expanded={shown}
+              onClick={toggle}
+            >
+              <Icon name="chev" size={12} className="ftoggle__chev" />
+            </button>
+          ) : (
+            // the chevron's place stays: names keep one alignment
+            <span className="ftoggle" aria-hidden="true" />
+          )}
           <Link
             {...dragProps}
             {...menuProps}
@@ -421,9 +438,9 @@ function FolderItem({
           {error.text}
         </span>
       )}
-      {open && (f.children.length > 0 || mode === "child") && (
+      {((shown && f.children.length > 0) || mode === "child") && (
         <ul>
-          {f.children.map((c) => (
+          {(shown ? f.children : []).map((c) => (
             <FolderItem
               key={c.path}
               f={c}
@@ -442,7 +459,7 @@ function FolderItem({
           )}
         </ul>
       )}
-      {open && <TreeRecords folder={f.path} onMenu={onMenu} />}
+      {shown && own > 0 && <TreeRecords folder={f.path} onMenu={onMenu} />}
     </li>
   );
 }
@@ -560,6 +577,7 @@ export function Library() {
         <Icon name="stack" />
         <span>{t("folders.all")}</span>
       </Link>
+      <DraftsEntry />
       {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
           заметка, папка, импорт; перетаскивание сюда — в корень */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}
