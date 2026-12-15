@@ -16,7 +16,6 @@ import { RegionState } from "../../ui/RegionState";
 import type { Crystal } from "../crystals/choice";
 import { kindLabel } from "../records/RecordList";
 import { Switch } from "../settings/Row";
-import { Confirm } from "../team/Confirm";
 import "./team-work.css";
 
 export function KindsDialog({
@@ -152,15 +151,40 @@ export function KindsDialog({
         </Modal>
       </ModalOverlay>
       {asking && (
-        <Confirm
-          title={t("teamwork.kinds.confirm_title", {
-            kind: rows.find((r) => r.code === asking)?.label ?? asking,
-          })}
-          text={t("teamwork.kinds.confirm_text")}
-          action={t("teamwork.kinds.confirm_yes")}
-          onClose={() => setAsking(null)}
-          run={() => save(asking, false)}
-        />
+        <ModalOverlay
+          isOpen
+          isDismissable
+          onOpenChange={(open) => !open && setAsking(null)}
+          className="modal-overlay"
+        >
+          <Modal className="modal">
+            <Dialog className="modal__in" role="alertdialog" aria-describedby="tw-kinds-ask">
+              <Heading slot="title">
+                {t("teamwork.kinds.confirm_title", {
+                  kind: rows.find((r) => r.code === asking)?.label ?? asking,
+                })}
+              </Heading>
+              <p id="tw-kinds-ask">{t("teamwork.kinds.confirm_text")}</p>
+              <div className="crymerge__actions">
+                <Button size="sm" variant="ghost" onPress={() => setAsking(null)}>
+                  {t("teamwork.kinds.cancel")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  isPending={busy}
+                  onPress={() => {
+                    const code = asking;
+                    setAsking(null);
+                    void save(code, false);
+                  }}
+                >
+                  {t("teamwork.kinds.confirm_yes")}
+                </Button>
+              </div>
+            </Dialog>
+          </Modal>
+        </ModalOverlay>
       )}
     </>
   );

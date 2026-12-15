@@ -2082,7 +2082,7 @@ const scenes = {
     await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
     await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
     await shot(page, "42-team-off-confirm");
-    await page.getByRole("button", { name: t("team.cancel") }).click();
+    await page.getByRole("button", { name: t("teamwork.kinds.cancel") }).click();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem", { name: t("team.disconnect") }).click();
     await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
@@ -2792,7 +2792,7 @@ const scenes = {
     await shot(page, "69-kinds-confirm");
     await page
       .getByRole("alertdialog")
-      .getByRole("button", { name: t("team.cancel") })
+      .getByRole("button", { name: t("teamwork.kinds.cancel") })
       .click();
   },
   async "69-kinds-member"(page) {
