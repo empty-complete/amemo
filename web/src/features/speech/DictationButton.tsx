@@ -28,6 +28,22 @@ export function DictationButton({
   const [stream, setStream] = useState<MediaStream | null>(null);
   // what has been recognised so far, shown in the dictation scene while the person speaks
   const [interim, setInterim] = useState("");
+  // after dictation the scene collapses back into the field for a moment before it goes
+  const [closing, setClosing] = useState(false);
+  const live = useRef(false);
+  useEffect(() => {
+    const now = phase === "recording" || phase === "transcribing";
+    const was = live.current;
+    live.current = now;
+    if (phase !== "idle") {
+      setClosing(false);
+      return;
+    }
+    if (!was) return;
+    setClosing(true);
+    const id = setTimeout(() => setClosing(false), 380);
+    return () => clearTimeout(id);
+  }, [phase]);
   const mic = useRef<HTMLButtonElement>(null);
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -203,16 +219,22 @@ export function DictationButton({
           onClick={() => (phase === "recording" ? recorder.current?.stop() : void begin())}
         >
           {phase === "recording" ? (
-            <span className="dictation__stop" aria-hidden="true" />
+            <>
+              <span className="dictation__stop" aria-hidden="true" />
+              <span className="dictation__live" aria-hidden="true">
+                <Icon name="mic" size={20} />
+              </span>
+            </>
           ) : (
             <Icon name="mic" size={20} />
           )}
         </button>
-        {(phase === "recording" || phase === "transcribing") && (
+        {(phase === "recording" || phase === "transcribing" || closing) && (
           // decorative: whatever happens to the ring, dictation goes on
           <EffectBoundary fallback={null}>
             <DictationEffect
-              phase={phase}
+              phase={phase === "recording" ? "recording" : "transcribing"}
+              closing={closing && phase === "idle"}
               stream={stream}
               text={interim}
               anchor={mic.current}

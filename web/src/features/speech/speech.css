@@ -32,6 +32,11 @@
   border-radius: 0.15rem;
   background: currentColor;
 }
+/* the microphone shown while the dictation scene is up (motion.css) */
+.dictation__live {
+  display: none;
+  place-items: center;
+}
 .dictation__mic:disabled {
   opacity: 0.6;
   cursor: default;
