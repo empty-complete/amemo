@@ -1,0 +1,151 @@
+// «Подключения» (спецификация 2026-12-15, часть 1 и мастер): программы этой машины и их подключение к amemo.
+// Данные — GET /connections; действия — POST /connections/connect, /check, /wizard (только человек приложения).
+// Доступ из облака — GET /cloud-access другой ветки: 404 — шага в мастере нет (проверка возможности).
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { authHeaders } from "../../api/auth";
+import { api, data, langHeaders } from "../../api/client";
+import { ApiError, offlineError, problemFromResponse } from "../../api/errors";
+import { q } from "../../api/queries";
+import type { components } from "../../api/schema";
+
+export type Connections = components["schemas"]["Connections"];
+export type ConnectionRow = components["schemas"]["ConnectionRow"];
+export type ConnectionResult = components["schemas"]["ConnectionResult"];
+export type ConnectionCheck = components["schemas"]["ConnectionCheck"];
+
+const KEY = ["connections"] as const;
+
+/** The section exists for the owner of a personal service (a team server or a shared service answers 404); the
+ * wizard opens by itself only for the person of the local app. */
+export function useCanConnect(local = false): boolean {
+  const session = useQuery(q.session());
+  const s = session.data;
+  return !!s && !!s.owner && !s.role && (!local || !!s.local);
+}
+
+/** Programs and their state. A service without /connections (404) — undefined, quietly and without retries. */
+export function useConnections(enabled = true) {
+  return useQuery({
+    queryKey: KEY,
+    queryFn: async () => data(await api.GET("/connections")),
+    enabled,
+    staleTime: 30_000,
+    retry: (n, err) => !(err instanceof ApiError && (err.status === 404 || err.status === 403)) && n < 1,
+  });
+}
+
+export function useConnectionActions() {
+  const qc = useQueryClient();
+  return {
+    connect: useMutation({
+      mutationFn: async (program: string) =>
+        data(await api.POST("/connections/connect", { body: { program } })),
+      onSuccess: (done) => {
+        const { results: _results, ...rest } = done;
+        qc.setQueryData(KEY, rest as Connections);
+      },
+    }),
+    check: useMutation({
+      mutationFn: async (program: string) =>
+        data(await api.POST("/connections/check", { body: { program } })),
+    }),
+    finishWizard: useMutation({
+      mutationFn: async (steps: Record<string, "accepted" | "skipped">) =>
+        data(await api.POST("/connections/wizard", { body: { steps } })),
+      onSuccess: () => {
+        qc.setQueryData<Connections>(KEY, (old) => (old ? { ...old, wizard_due: false } : old));
+      },
+    }),
+  };
+}
+
+/** Which mark a program gets (web/src/assets/providers); a program without one gets the neutral agent mark. */
+export function markOf(id: string): string {
+  if (id.startsWith("claude")) return "claude";
+  if (id === "codex" || id === "chatgpt") return "openai";
+  return id;
+}
+
+/** The one action a row offers, by priority. */
+export function mainAction(row: ConnectionRow): ConnectionRow["actions"][number] | null {
+  for (const a of ["update_plugin", "fix", "connect", "plugin_zip", "check"] as const) {
+    if (row.actions.includes(a)) return a;
+  }
+  return null;
+}
+
+/** Programs the wizard connects with one «Принять»: found, on this computer, not connected yet. */
+export function toConnect(rows: ConnectionRow[]): ConnectionRow[] {
+  return rows.filter(
+    (r) =>
+      r.kind === "agent" &&
+      r.installed &&
+      (r.actions.includes("connect") ||
+        r.actions.includes("update_plugin") ||
+        r.actions.includes("plugin_zip") ||
+        r.problems.includes("two_servers") ||
+        r.state === "broken"),
+  );
+}
+
+// --- доступ из облака (ветка feat/cloud-access): только по проверке возможности ---
+
+export type CloudAccess = {
+  enabled: boolean;
+  state: "off" | "starting" | "needs_sign_in" | "needs_approval" | "on" | "error";
+  address: string | null;
+  connector_url: string | null;
+  action_url: string | null;
+  detail: string | null;
+  grants: number;
+};
+
+const CLOUD = ["cloud-access"] as const;
+const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
+
+async function cloudCall(method: "GET" | "POST", path: string): Promise<CloudAccess | null> {
+  let response: Response;
+  try {
+    response = await globalThis.fetch(`${origin}/api/v1${path}`, {
+      method,
+      credentials: "same-origin",
+      headers: {
+        ...authHeaders(),
+        ...langHeaders(),
+        ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
+  } catch (e) {
+    throw offlineError(e);
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) throw await problemFromResponse(response);
+  return (await response.json()) as CloudAccess;
+}
+
+/** null — the service has no cloud access yet (404): the wizard leaves the step out. */
+export function useCloudAccess(enabled: boolean) {
+  return useQuery({
+    queryKey: CLOUD,
+    queryFn: () => cloudCall("GET", "/cloud-access"),
+    enabled,
+    retry: false,
+    refetchInterval: (query) => {
+      const s = query.state.data?.state;
+      return s === "starting" || s === "needs_sign_in" || s === "needs_approval" ? 2_000 : false;
+    },
+  });
+}
+
+export function useCloudStart() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => cloudCall("POST", "/cloud-access/start"),
+    onSuccess: (s) => qc.setQueryData(CLOUD, s),
+  });
+}
+
+/** The tunnel helper has not landed: start answers error «no public address yet» — the step is not available yet. */
+export const notYet = (s: CloudAccess | null | undefined) =>
+  !!s && s.state === "error" && /no public address yet/i.test(s.detail ?? "");

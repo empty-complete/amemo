@@ -1,0 +1,233 @@
+// Мастер подключения (решение владельца 15 декабря): при первом запуске и один раз после обновления; позже — из
+// «Подключений». Каждый шаг — одно предложение и «Принять» / «Пропустить»; «Принять» выбрано заранее (фокус), но
+// ничего не делается без нажатия. Шаги: (а) подключить найденные программы одним «Принять»; (б) доступ облачным
+// чатам — только если служба его умеет (GET /cloud-access не 404); (в) итог: что подключено и что осталось.
+import { Button } from "@heroui/react";
+import { useState } from "react";
+import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { Icon } from "../../ui/icons";
+import { ProviderMark } from "../../ui/ProviderMark";
+import { useCopy } from "../../ui/useCopy";
+import {
+  type ConnectionResult,
+  markOf,
+  notYet,
+  toConnect,
+  useCanConnect,
+  useCloudAccess,
+  useCloudStart,
+  useConnectionActions,
+  useConnections,
+} from "./connections";
+import { closeWizard, useWizardOpen } from "./wizardStore";
+import "../write/write.css";
+import "./connections.css";
+
+type Step = "connect" | "cloud" | "done";
+type Answer = "accepted" | "skipped";
+
+/** Mounted once in the shell: opens itself when the service says wizard_due, or by hand. */
+export function ConnectionWizardGate() {
+  const can = useCanConnect(true);
+  const list = useConnections(can);
+  const manual = useWizardOpen();
+  const [dismissed, setDismissed] = useState(false);
+  const due = !!list.data?.wizard_due && !dismissed;
+  if (!can || !list.data || !(due || manual)) return null;
+  return (
+    <ConnectionWizard
+      onClose={() => {
+        setDismissed(true);
+        closeWizard();
+      }}
+    />
+  );
+}
+
+export function ConnectionWizard({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const list = useConnections();
+  const act = useConnectionActions();
+  const cloud = useCloudAccess(true);
+  const start = useCloudStart();
+  const { copy, message } = useCopy(t("connections.copy_failed"));
+  const programs = toConnect(list.data?.programs ?? []);
+  const hasCloud = cloud.data != null;
+  const first: Step = programs.length ? "connect" : hasCloud ? "cloud" : "done";
+  const [step, setStep] = useState<Step | null>(null);
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  const [results, setResults] = useState<ConnectionResult[]>([]);
+  const current = step ?? first;
+
+  const next = (from: Step, answer: Answer) => {
+    setAnswers((a) => ({ ...a, [from]: answer }));
+    setStep(from === "connect" && hasCloud ? "cloud" : "done");
+  };
+  const acceptConnect = () => {
+    act.connect.mutate("all", {
+      onSuccess: (done) => {
+        setResults(done.results);
+        next("connect", "accepted");
+      },
+    });
+  };
+  const finish = () => {
+    act.finishWizard.mutate(answers);
+    onClose();
+  };
+  const s = cloud.data;
+  const left = results.filter((r) => r.ok && r.left);
+  const failed = results.filter((r) => !r.ok);
+  const connected = results.filter((r) => r.ok && !r.left);
+  return (
+    <ModalOverlay isOpen onOpenChange={(open) => !open && finish()} isDismissable className="modal-overlay">
+      <Modal className="modal connwiz">
+        <Dialog className="modal__in" aria-describedby="connwiz-text">
+          <Heading slot="title">{t("connections.wizard.title")}</Heading>
+          {current === "connect" && (
+            <>
+              <p id="connwiz-text">{t("connections.wizard.connect")}</p>
+              <ul className="connwiz__marks" aria-label={t("connections.found")}>
+                {programs.map((p) => (
+                  <li key={p.id} className="connwiz__mark">
+                    <ProviderMark id={markOf(p.id)} size={20} />
+                    {p.name}
+                  </li>
+                ))}
+              </ul>
+              {act.connect.error && (
+                <p className="conn__error" role="alert">
+                  {errorText(act.connect.error, t("region.offline"))}
+                </p>
+              )}
+              <div className="connwiz__actions">
+                <Button
+                  variant="ghost"
+                  onPress={() => next("connect", "skipped")}
+                  isDisabled={act.connect.isPending}
+                >
+                  {t("connections.wizard.skip")}
+                </Button>
+                <Button autoFocus isPending={act.connect.isPending} onPress={acceptConnect}>
+                  {t("connections.wizard.accept")}
+                </Button>
+              </div>
+            </>
+          )}
+          {current === "cloud" && s && (
+            <>
+              <p id="connwiz-text">
+                {notYet(s)
+                  ? t("connections.wizard.cloud_not_yet")
+                  : s.state === "on"
+                    ? t("connections.wizard.cloud_on")
+                    : s.state === "needs_sign_in" || s.state === "needs_approval"
+                      ? t(`connections.wizard.cloud_${s.state}`)
+                      : t("connections.wizard.cloud")}
+              </p>
+              {s.state === "on" && s.connector_url && (
+                <p className="connwiz__url">
+                  <code>{s.connector_url}</code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => void copy(s.connector_url ?? "", t("connections.copied"))}
+                    aria-label={t("connections.copy")}
+                  >
+                    <Icon name="copy" />
+                  </Button>
+                  <span aria-live="polite" className="muted">
+                    {message}
+                  </span>
+                </p>
+              )}
+              {start.error && (
+                <p className="conn__error" role="alert">
+                  {errorText(start.error, t("region.offline"))}
+                </p>
+              )}
+              <div className="connwiz__actions">
+                {notYet(s) || s.state === "on" ? (
+                  <Button autoFocus onPress={() => next("cloud", s.state === "on" ? "accepted" : "skipped")}>
+                    {t("connections.wizard.next")}
+                  </Button>
+                ) : s.state === "needs_sign_in" || s.state === "needs_approval" ? (
+                  <>
+                    <Button variant="ghost" onPress={() => next("cloud", "skipped")}>
+                      {t("connections.wizard.skip")}
+                    </Button>
+                    <Button
+                      autoFocus
+                      isDisabled={!s.action_url}
+                      onPress={() =>
+                        s.action_url && window.open(s.action_url, "_blank", "noopener,noreferrer")
+                      }
+                    >
+                      <Icon name="external" />
+                      {t(`connections.wizard.open_${s.state}`)}
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="ghost"
+                      onPress={() => next("cloud", "skipped")}
+                      isDisabled={start.isPending}
+                    >
+                      {t("connections.wizard.skip")}
+                    </Button>
+                    <Button
+                      autoFocus
+                      isPending={start.isPending || s.state === "starting"}
+                      onPress={() => start.mutate()}
+                    >
+                      {t("connections.wizard.accept")}
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+          {current === "done" && (
+            <>
+              <p id="connwiz-text">
+                {connected.length || left.length
+                  ? t("connections.wizard.done")
+                  : t("connections.wizard.done_none")}
+              </p>
+              {connected.length > 0 && (
+                <ul className="connwiz__marks">
+                  {connected.map((r) => (
+                    <li key={r.program} className="connwiz__mark">
+                      <Icon name="check" size={13} />
+                      {list.data?.programs.find((p) => p.id === r.program)?.name ?? r.program}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {left.map((r) => (
+                <p key={r.program} className="conn__problem">
+                  <Icon name="info" size={13} />
+                  <span>{t(`connections.left.${r.left}`)}</span>
+                </p>
+              ))}
+              {failed.map((r) => (
+                <p key={r.program} className="conn__error">
+                  {list.data?.programs.find((p) => p.id === r.program)?.name ?? r.program}:{" "}
+                  {t("connections.failed", { detail: r.error ?? "" })}
+                </p>
+              ))}
+              <div className="connwiz__actions">
+                <Button autoFocus onPress={finish}>
+                  {t("connections.wizard.close")}
+                </Button>
+              </div>
+            </>
+          )}
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}

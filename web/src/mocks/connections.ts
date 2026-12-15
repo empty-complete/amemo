@@ -1,0 +1,141 @@
+import { delay, HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
+
+type Connections = components["schemas"]["Connections"];
+type Row = components["schemas"]["ConnectionRow"];
+
+const base = {
+  problems: [],
+  detail: null,
+  plugin_version: null,
+  plugin_api: null,
+  amemo_version: "0.1.0.dev0",
+  last_seen: null,
+  actions: [],
+  reason: null,
+  way: null,
+} satisfies Partial<Row>;
+
+const rows = (): Row[] => [
+  {
+    ...base,
+    id: "claude-code",
+    name: "Claude Code",
+    kind: "agent",
+    installed: true,
+    state: "connected",
+    way: "plugin",
+    plugin_version: "0.1.0.dev0",
+    plugin_api: 2,
+    last_seen: "2026-12-15T09:12:00+00:00",
+    actions: ["check"],
+  },
+  {
+    ...base,
+    id: "claude-app",
+    name: "Claude",
+    kind: "agent",
+    installed: true,
+    state: "old_version",
+    way: "upload",
+    plugin_version: "0.1.0a11",
+    plugin_api: 1,
+    problems: ["several_plugins"],
+    actions: ["plugin_zip", "check"],
+  },
+  {
+    ...base,
+    id: "codex",
+    name: "Codex",
+    kind: "agent",
+    installed: true,
+    state: "broken",
+    way: "command",
+    problems: ["two_servers"],
+    detail: "config.toml: duplicate key mcp_servers.amemo",
+    actions: ["fix"],
+  },
+  {
+    ...base,
+    id: "cursor",
+    name: "Cursor",
+    kind: "agent",
+    installed: true,
+    state: "not_connected",
+    actions: ["connect"],
+  },
+  { ...base, id: "gemini", name: "Gemini CLI", kind: "agent", installed: false, state: "not_installed" },
+  { ...base, id: "kimi", name: "Kimi Code", kind: "agent", installed: false, state: "not_installed" },
+  {
+    ...base,
+    id: "chatgpt",
+    name: "ChatGPT",
+    kind: "cloud",
+    installed: true,
+    state: "unavailable",
+    reason: "needs_cloud",
+  },
+  {
+    ...base,
+    id: "gigachat",
+    name: "GigaChat",
+    kind: "cloud",
+    installed: true,
+    state: "unavailable",
+    reason: "no_mcp",
+  },
+];
+
+let st: Connections;
+export const resetConnections = (over: Partial<Connections> = {}) => {
+  st = {
+    amemo_version: "0.1.0.dev0",
+    plugin_api: 2,
+    min_plugin_api: 2,
+    wizard_due: false,
+    checked_at: "2026-12-15T10:00:00+03:00",
+    programs: rows(),
+    ...over,
+  };
+};
+resetConnections();
+
+const connected = (r: Row): Row => ({
+  ...r,
+  state: "never_called",
+  problems: [],
+  detail: null,
+  actions: ["check"],
+  way: r.way ?? (r.id === "cursor" ? "address" : "command"),
+});
+
+/** «Подключения»: состояние в памяти мока; «Подключить всё» подключает найденные программы. */
+export const handlersConnections = [
+  http.get("/api/v1/connections", () => HttpResponse.json(st)),
+  http.post("/api/v1/connections/connect", async ({ request }) => {
+    const { program } = (await request.json()) as { program: string };
+    await delay(120);
+    const results: components["schemas"]["ConnectionResult"][] = [];
+    st = {
+      ...st,
+      programs: st.programs.map((r) => {
+        const wanted =
+          program === "all" ? r.installed && r.kind === "agent" && r.state !== "connected" : r.id === program;
+        if (!wanted) return r;
+        const left = r.id === "claude-app" ? "upload_plugin" : null;
+        results.push({ program: r.id, ok: true, changed: true, left, error: null, notes: [] });
+        return left ? r : connected(r);
+      }),
+    };
+    return HttpResponse.json({ ...st, results });
+  }),
+  http.post("/api/v1/connections/check", async ({ request }) => {
+    const { program } = (await request.json()) as { program: string };
+    const ok = st.programs.find((r) => r.id === program)?.state === "connected";
+    return HttpResponse.json({ program, ok, reason: ok ? "ok" : "service_down", detail: null });
+  }),
+  http.post("/api/v1/connections/wizard", () => {
+    st = { ...st, wizard_due: false };
+    return HttpResponse.json({ wizard_due: false });
+  }),
+];
