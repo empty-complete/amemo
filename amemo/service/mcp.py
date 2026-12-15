@@ -811,6 +811,9 @@ def build(runtime: Runtime) -> MCPServer:
                          ctx: Context) -> CallToolResult:
         def work(conn, caller):
             entries = api.vocab_entries(conn, scheme)
+            if caller.scope is not None:            # облачный чат: без понятий, которые знает только чужой кристалл
+                from .. import cloud_scope
+                entries = cloud_scope.vocab(conn, caller.scope, scheme, entries)
             if not entries:          # HTTP отдаёт пустой список; модели полезнее знать, какие схемы есть
                 known = [r[0] for r in conn.execute("SELECT DISTINCT scheme FROM concept ORDER BY 1")]
                 raise api.BadRequest(f"no vocabulary scheme {scheme!r}: there are {', '.join(known)}")

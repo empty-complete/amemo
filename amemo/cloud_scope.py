@@ -109,6 +109,19 @@ def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:
                                "available only to a chat that may read every crystal")
 
 
+def vocab(conn: psycopg.Connection, scope: Scope, scheme: str, entries: list[dict]) -> list[dict]:
+    """Словарь для облачного чата: понятия пакетов и схемы — общие; добавленные агентом (pack = agent) — только
+    виды, которыми пользуются записи выданных кристаллов (по ним виден чужой кристалл)."""
+    agent = [e for e in entries if e.get("pack") == "agent"]
+    if not agent:
+        return entries
+    used: set[str] = set()
+    if scheme in ("kind", "entity_class"):
+        used = {r[0] for r in conn.execute("SELECT DISTINCT kind FROM atom WHERE crystal = ANY(%s::uuid[])",
+                                           ([str(c) for c in scope.crystals],))}
+    return [e for e in entries if e.get("pack") != "agent" or e.get("code") in used]
+
+
 _WHOLE = re.compile(rf"(?:(?:atm|ent):)?({UUID})", re.IGNORECASE)
 HIDDEN = "hidden"
 

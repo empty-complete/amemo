@@ -873,3 +873,36 @@ def test_a_refused_submit_never_names_a_hidden_record(svc, kb):
         answer = json.dumps(_tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom",
                                                                                     "payload": payload}]}))
         assert private not in answer and team_note not in answer and "same name" not in answer, answer
+
+
+def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
+    """N4: graph roles are refused unless the grant covers every crystal; a page of search is not shortened by
+    hidden matches; vocabulary added only for another crystal stays hidden."""
+    from amemo import crystals
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    for n in range(3):
+        _note(kb, f"walrus ember {n}", scope={"visibility": "private"})
+    visible = _note(kb, "walrus ember open")
+    from psycopg.types.json import Jsonb
+
+    from amemo import records
+    from amemo.records import Item
+
+    kb.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) VALUES ('kind', 'teamonly', %s, "
+               "'agent', now())", (Jsonb({"label": {"en": "Team only"}}),))
+    records.commit(kb, [Item("atom", {"kind": "teamonly", "label": {"en": "team kind user"}})], agent="person:ann",
+                   crystal=team)
+    main_only = _sign_in(svc)
+    token = main_only["access_token"]
+    sid = _open_mcp(svc, token)
+    assert _refused(_tool(svc, token, sid, "amemo_graph_roles", {})) == "off_for_cloud"
+    page = _tool(svc, token, sid, "amemo_search", {"query": "walrus ember", "limit": 1})
+    assert [item["ref"] for item in page["structuredContent"]["items"]] == [visible]
+    kinds = _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind"})["structuredContent"]["entries"]
+    assert "teamonly" not in {entry["code"] for entry in kinds}
+    every = _sign_in(svc, crystals=[str(_main(kb)), team])
+    token = every["access_token"]
+    sid = _open_mcp(svc, token)
+    assert not _tool(svc, token, sid, "amemo_graph_roles", {}).get("isError")
