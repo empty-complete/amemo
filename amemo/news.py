@@ -169,10 +169,13 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
                     found.setdefault((event, atom), (event, atom, kind, uid, agent, when))
             return found
 
-        found = gather(everything)
-        # отметка одна на все события: «прочитано» до cursor закрывает и то, чего этот ответ не показал (заметки при
-        # «важном», события за limit). unread_all — сколько закрыла бы отметка; экран отмечает, только показав всё
-        unread_all = len(found) if everything else len(gather(True))
+        # один проход по всем событиям: «важное» — те же строки без новых записей других видов. Отметка одна на все
+        # события: «прочитано» до cursor закрывает и то, чего этот ответ не показал (заметки при «важном», события за
+        # limit). unread_all — сколько закрыла бы отметка; экран отмечает при долистывании, только показав всё
+        every = gather(True)
+        unread_all = len(every)
+        found = every if everything else {key: row for key, row in every.items()
+                                          if row[0] != "created" or row[2] in KINDS}
         rows = sorted(found.values(), key=lambda r: (r[5], str(r[1])), reverse=True)
         shown = rows[:limit]
         related = _related(conn, crystal, shown)

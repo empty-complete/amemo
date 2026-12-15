@@ -214,3 +214,18 @@ def test_a_revoked_member_keeps_no_news_cache(two):
     assert a.conn.execute("SELECT sync_state, news FROM remote").fetchone() == ("revoked", None)
     listed = {c["id"]: c for c in api.crystal_list(a.conn)["crystals"]}
     assert listed[str(a.crystal)]["unread"] is None
+
+
+def test_news_reads_the_events_once(kb, store, docs, monkeypatch):
+    # «важное» и unread_all — из одного прохода: счётчик GET /crystals зовёт events для каждого кристалла
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("decision", "Решение Бориса")}])
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("note", "Заметка Бориса", "@n")}])
+    calls = []
+    real = news._queries
+    monkeypatch.setattr(news, "_queries", lambda *a: calls.append(a) or real(*a))
+    found = api.crystal_news(kb, main, owner="person:ann", agent="person:ann")
+    assert len(calls) == 1
+    assert (found["unread"], found["unread_all"]) == (1, 2)
