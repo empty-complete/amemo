@@ -13,7 +13,12 @@ export interface RecordFilter {
   about?: string;
   /** Only records of this crystal (GET /crystals); absent — every crystal. */
   crystal?: string;
+  /** Whose records by original author; library — all but Catalyst's own notes (the library tree). */
+  author?: TreeAuthor;
 }
+
+/** The author filter of the library tree and its lists (AuthorScope of the API). */
+export type TreeAuthor = Scope | "library";
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
@@ -25,6 +30,7 @@ export function recordQuery(folder: string | null, f: RecordFilter) {
     ...(f.status?.length ? { status: f.status } : {}),
     ...(f.about ? { about: f.about } : {}),
     ...(f.crystal ? { crystal: f.crystal } : {}),
+    ...(f.author && f.author !== "all" ? { author: f.author } : {}),
   };
 }
 
@@ -79,8 +85,22 @@ export const q = {
       queryFn: async () => data(await api.GET("/base")),
       refetchInterval: 60_000,
     }),
-  folders: () =>
-    queryOptions({ queryKey: ["folders"], queryFn: async () => data(await api.GET("/folders")) }),
+  /** The folder tree; view — one crystal's tree and the author filter of its counts (the library). */
+  folders: (view: { crystal?: string | null; author?: TreeAuthor } = {}) =>
+    queryOptions({
+      queryKey: ["folders", view.crystal ?? null, view.author ?? "all"],
+      queryFn: async () =>
+        data(
+          await api.GET("/folders", {
+            params: {
+              query: {
+                ...(view.crystal ? { crystal: view.crystal } : {}),
+                ...(view.author && view.author !== "all" ? { author: view.author } : {}),
+              },
+            },
+          }),
+        ),
+    }),
   records: (folder: string | null) =>
     queryOptions({
       queryKey: ["records", folder],

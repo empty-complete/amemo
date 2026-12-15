@@ -164,7 +164,10 @@ paths:
     get:
       tags: [read]
       operationId: getFolders
-      summary: Дерево папок (scope.folder) со счётчиками
+      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит)"
+      parameters:
+        - { $ref: "#/components/parameters/Crystal" }
+        - { $ref: "#/components/parameters/AuthorScope" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FolderTree" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -2517,13 +2520,13 @@ components:
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
     Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
-    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
-    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
+    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
@@ -3071,11 +3074,12 @@ components:
 
     FolderTree:
       type: object
-      required: [folders, unfiled, total]
+      required: [folders, unfiled, total, keeper]
       properties:
         folders: { type: array, items: { $ref: "#/components/schemas/Folder" } }
-        unfiled: { type: integer }
-        total: { type: integer }
+        unfiled: { type: integer, description: "Records without a folder, under the author filter" }
+        total: { type: integer, description: "Records of the tree, under the author filter" }
+        keeper: { type: integer, description: "The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own" }
 
     SourceView:
       type: object
@@ -3407,7 +3411,7 @@ components:
       required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
         snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
         rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
         totals:
@@ -3469,7 +3473,7 @@ components:
       required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
         snapshot: { type: string }
         ref: { type: string }
         parts_after_removal: { type: integer }

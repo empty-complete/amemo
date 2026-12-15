@@ -548,9 +548,10 @@ def helpful(conn: psycopg.Connection, retrieval_id, refs, *, agent: str, activit
 
 # --- папки и списки ---
 
-def folder_tree(conn: psycopg.Connection) -> dict:
-    """FolderTree: реестр папок со счётчиками по вложенности."""
-    return folders.tree(conn)
+def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: str | None = None) -> dict:
+    """FolderTree: реестр папок со счётчиками по вложенности; crystal — дерево одного кристалла, author — счётчики
+    по исходному автору relative to owner (amemo.authorship), keeper — заметки Каталиста отдельно."""
+    return folders.tree(conn, crystal=_crystal(conn, crystal), author=_author(author), owner=owner)
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
