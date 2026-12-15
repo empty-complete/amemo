@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { EffectBoundary } from "./EffectBoundary";
@@ -228,7 +229,13 @@ describe("thinking mark", () => {
 
 describe("Catalyst avatar", () => {
   it("is Catalyst's crystal, decorative, with the state of the panel slot", () => {
-    const { container } = render(<CatalystAvatar size={32} state="working" />);
+    // в шапке кристалл следит за Каталистом сам: ему нужен клиент запросов
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <CatalystAvatar size={32} state="working" />
+      </QueryClientProvider>,
+    );
     const face = container.querySelector(".fx-avatar");
     expect(face).toHaveAttribute("data-state", "working");
     expect(face).toHaveAttribute("aria-hidden", "true");
