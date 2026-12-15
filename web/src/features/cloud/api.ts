@@ -35,9 +35,17 @@ export const stopCloud = async () => data(await api.POST("/cloud-access/stop"));
 export const checkCloud = async () => data(await api.POST("/cloud-access/check"));
 export const setCloudAddress = async (address: string | null) =>
   data(await api.PUT("/cloud-access/address", { body: { address } }));
-export const decideSignIn = async (id: string, decision: "approve" | "deny", write: boolean) =>
+export const decideSignIn = async (
+  id: string,
+  decision: "approve" | "deny",
+  write: boolean,
+  confirm: string,
+) =>
   data(
-    await api.POST("/cloud-access/requests/{id}", { params: { path: { id } }, body: { decision, write } }),
+    await api.POST("/cloud-access/requests/{id}", {
+      params: { path: { id } },
+      body: { decision, write, ...(decision === "approve" ? { confirm } : {}) },
+    }),
   );
 export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });

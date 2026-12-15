@@ -28,6 +28,7 @@ CREATE TABLE oauth_grant (
     id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     client text NOT NULL REFERENCES oauth_client (id) ON DELETE CASCADE,
     client_name text NOT NULL,
+    client_host text NOT NULL,
     agent text NOT NULL CHECK (agent ~ '^model:cloud-[a-z0-9_.-]+$'),
     scope text NOT NULL CHECK (scope IN ('amemo.read', 'amemo.read amemo.write')),
     resource text NOT NULL,
@@ -38,11 +39,12 @@ CREATE TABLE oauth_grant (
 );
 
 -- Запрос входа ждёт решения человека в приложении. handle — секрет страницы ожидания (sha256), confirm — короткий
--- код сверки, который видно и на странице, и в приложении. После одобрения — один код (code_hash), не дольше CODE_TTL.
+-- код сверки: его видно только на странице входа, человек вводит его в приложении. После одобрения — один код (code_hash), не дольше CODE_TTL.
 CREATE TABLE oauth_request (
     id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     handle_hash text NOT NULL UNIQUE,
     confirm text NOT NULL CHECK (confirm ~ '^[A-Z0-9]{3}-[A-Z0-9]{3}$'),
+    confirm_tries integer NOT NULL DEFAULT 0 CHECK (confirm_tries >= 0),
     client text NOT NULL REFERENCES oauth_client (id) ON DELETE CASCADE,
     redirect_uri text NOT NULL,
     state text,

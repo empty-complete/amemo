@@ -97,3 +97,24 @@
   gap: var(--s-xs);
   margin-left: auto;
 }
+.cloud-item--ask {
+  align-items: flex-start;
+}
+.cloud-item__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.cloud-item__warn {
+  color: var(--danger);
+  font-weight: 500;
+}
+.cloud-item__code-label {
+  flex-basis: 100%;
+  font-size: var(--t-meta);
+}
+.cloud-item__code-input {
+  width: 10ch;
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.08em;
+}

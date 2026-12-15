@@ -68,10 +68,17 @@ def _handle(page) -> str:
     return urllib.parse.unquote(found.group(1))
 
 
-def _approve(client, *, write=False) -> None:
+def _confirm(page) -> str:
+    found = re.search(r"class=code>([A-Z0-9]{3}-[A-Z0-9]{3})<", page.text)
+    assert found, page.text
+    return found.group(1)
+
+
+def _approve(client, page, *, write=False, extra=None) -> None:
     waiting = client.get(f"{API}/requests").json()["requests"]
     assert len(waiting) == 1
-    done = client.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve", "write": write})
+    done = client.post(f"{API}/requests/{waiting[0]['id']}",
+                       json={"decision": "approve", "write": write, "confirm": _confirm(page), **(extra or {})})
     assert done.status_code == 200, done.text
 
 
@@ -91,8 +98,9 @@ def _token(client, **form):
 
 def _sign_in(client, *, write=False, scope="amemo.read amemo.write") -> dict:
     client_id = _register(client)
-    handle = _handle(_authorize(client, client_id, scope=scope))
-    _approve(client, write=write)
+    page = _authorize(client, client_id, scope=scope)
+    handle = _handle(page)
+    _approve(client, page, write=write)
     code = _code(client, handle)
     issued = _token(client, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
                     code_verifier=VERIFIER, resource=RESOURCE)
@@ -201,13 +209,14 @@ def test_full_flow_and_no_token_without_the_person(svc):
     assert waiting.status_code == 200 and "amow_" in waiting.text      # ждёт, кода нет
     pending = svc.get(f"{API}/requests").json()["requests"]
     assert pending[0]["client_name"] == "Claude" and pending[0]["redirect_host"] == "claude.ai"
-    assert pending[0]["confirm"] in page.text
+    assert "confirm" not in pending[0]                               # the app never shows the code
+    assert pending[0]["known"] is True and pending[0]["name_unverified"] is False
     # из облака не одобрить, и не человеку тоже
     assert svc.post(f"{CLOUD}{API}/requests/{pending[0]['id']}",
                     json={"decision": "approve"}).status_code == 404
     assert svc.post(f"{API}/requests/{pending[0]['id']}", json={"decision": "approve"},
                     headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
-    _approve(svc)
+    _approve(svc, page)
     code = _code(svc, handle)
     second = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
     assert second.status_code == 200 and "code=" not in second.text            # второго кода нет
@@ -221,7 +230,8 @@ def test_full_flow_and_no_token_without_the_person(svc):
     found = _tool(svc, body["access_token"], sid, "amemo_search", {"query": "станция"})
     assert not found.get("isError"), found
     grants = svc.get(f"{API}/grants").json()["grants"]
-    assert grants[0]["agent"] == "model:cloud-claude" and grants[0]["write"] is False
+    assert re.fullmatch(r"model:cloud-claude\.ai-[0-9a-f]{4}", grants[0]["agent"]) and grants[0]["write"] is False
+    assert grants[0]["redirect_host"] == "claude.ai"
     assert grants[0]["last_used_at"] is not None
 
 
@@ -259,8 +269,9 @@ def test_pkce_s256_is_required_and_errors_go_back_to_the_client(svc):
 def test_wrong_verifier_and_code_reuse(svc):
     svc.open_()
     client_id = _register(svc)
-    handle = _handle(_authorize(svc, client_id))
-    _approve(svc)
+    page = _authorize(svc, client_id)
+    handle = _handle(page)
+    _approve(svc, page)
     code = _code(svc, handle)
     wrong = _token(svc, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
                    code_verifier="w" * 43)
@@ -476,7 +487,7 @@ def _granted(conn) -> dict:
 
 
 def _decision(conn, started) -> dict:
-    return {"approve": True}
+    return {"approve": True, "confirm": started["confirm"]}
 
 
 def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
@@ -553,3 +564,39 @@ def test_waiting_cap_is_checked_before_reading_a_client_document(svc, monkeypatc
     monkeypatch.setattr(oauth, "fetch_cimd", lambda url: pytest.fail("fetched while the queue was full"))
     page = _authorize(svc, "https://chatgpt.com/oauth/client.json")
     assert page.status_code == 400 and "location" not in page.headers
+
+
+def test_approval_needs_the_code_from_the_sign_in_page(svc):
+    """P2-4: one click is not enough; the code is typed from the browser page, wrong codes decline the request."""
+    svc.open_()
+    page = _authorize(svc, _register(svc))
+    rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
+    assert svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).json()["code"] == "confirm_mismatch"
+    for left in (3, 2, 1):
+        answer = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": "AAA-AAA"})
+        assert answer.status_code == 403 and answer.json()["tries_left"] == left
+    last = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": "BBB-BBB"})
+    assert last.status_code == 403 and last.json()["tries_left"] == 0              # five wrong codes declined it
+    assert svc.get(f"{API}/requests").json()["requests"] == []
+    gone = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": _confirm(page)})
+    assert gone.status_code == 404
+    page = _authorize(svc, _register(svc))
+    rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
+    typed = _confirm(page).lower().replace("-", " ")                               # typed loosely is fine
+    assert svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": typed}).status_code == 200
+
+
+def test_lookalike_names_are_marked_and_the_author_comes_from_the_host(svc):
+    svc.open_()
+    _register(svc, uris=("https://evil.example/cb",), name="Claude")
+    client_id = svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": ["https://evil.example/cb"],
+                                                          "client_name": "Claude"}).json()["client_id"]
+    page = _authorize(svc, client_id, redirect_uri="https://evil.example/cb")
+    pending = svc.get(f"{API}/requests").json()["requests"][0]
+    assert pending["redirect_host"] == "evil.example" and pending["known"] is False
+    assert pending["name_unverified"] is True
+    _approve(svc, page)
+    grant = svc.get(f"{API}/grants").json()["grants"][0]
+    assert grant["agent"].startswith("model:cloud-evil.example-") and grant["name_unverified"] is True
+    assert oauth.name_unverified("Notes helper", "evil.example") is False
+    assert oauth.name_unverified("ChatGPT", "chatgpt.com") is False

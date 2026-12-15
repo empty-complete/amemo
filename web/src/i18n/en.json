@@ -2529,10 +2529,8 @@
     "connector_hint": "Paste it into Claude or ChatGPT as your own connector.",
     "while_on": "The chat works while the computer is on and amemo runs.",
     "waiting": "Waiting for permission",
-    "code": "Code",
-    "returns_to": "returns to {{host}}",
     "allow_read": "Let in: read",
-    "allow_write": "Let in: read and write",
+    "allow_write": "Let in: read and write notes",
     "deny": "Refuse",
     "granted": "Access granted",
     "scope_read": "Read only",
@@ -2540,6 +2538,10 @@
     "since": "since {{day}}",
     "used": "used {{day}}",
     "never_used": "not used yet",
-    "revoke": "Revoke"
+    "revoke": "Revoke",
+    "calls_itself": "Calls itself “{{name}}”",
+    "unverified": "name not verified",
+    "unknown_host": "unknown address",
+    "code_prompt": "The code from the sign-in page in the chat"
   }
 }

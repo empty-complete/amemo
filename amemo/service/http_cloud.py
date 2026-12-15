@@ -210,13 +210,13 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 
 TEXT = {
     "ru": {"title": "Вход в amemo", "waiting": "Подтвердите вход в приложении amemo на своём компьютере.",
-           "client": "Программа", "code": "Код сверки", "compare": "Код в приложении должен быть тем же.",
+           "client": "Программа", "code": "Код сверки", "compare": "Введите этот код в приложении amemo.",
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "done": "Вход завершён. Эту страницу можно закрыть.", "expired": "Время вышло. Начните вход снова.",
            "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
     "en": {"title": "Sign in to amemo", "waiting": "Approve the sign-in in the amemo app on your computer.",
-           "client": "Program", "code": "Check code", "compare": "The app shows the same code.",
+           "client": "Program", "code": "Check code", "compare": "Type this code in the amemo app.",
            "keep": "Keep this page open. It updates itself.",
            "done": "Sign-in is complete. You can close this page.", "expired": "Time is up. Start the sign-in again.",
            "unknown": "The sign-in request is not found. Start again.", "error": "Sign-in is not possible.",
@@ -370,11 +370,17 @@ async def decide(request: Request) -> JSONResponse:
     body = await _body(request)
     decision = body.get("decision")
     write = body.get("write", False)
-    if decision not in ("approve", "deny") or not isinstance(write, bool):
-        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false")
+    confirm = body.get("confirm")
+    if decision not in ("approve", "deny") or not isinstance(write, bool) \
+            or (confirm is not None and not isinstance(confirm, str)):
+        raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; confirm: the "
+                               "code from the sign-in page")
     try:
         done = await _db(request, lambda conn: oauth.decide(conn, request.path_params["id"],
-                                                            approve=decision == "approve", write=write))
+                                                            approve=decision == "approve", write=write,
+                                                            confirm=confirm))
+    except oauth.ConfirmError as e:
+        raise problems.Problem(403, "confirm_mismatch", str(e), tries_left=e.left) from None
     except LookupError as e:
         raise problems.Problem(404, "not_found", str(e)) from None
     return JSONResponse(done)

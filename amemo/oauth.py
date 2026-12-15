@@ -492,47 +492,108 @@ def wait(conn: psycopg.Connection, handle, cloud: Cloud) -> dict:
 
 # --- решение человека ---
 
-def agent_for(name: str) -> str:
-    """Агент записей облачного клиента: model:cloud-<имя клиента>; приставка cloud- не даёт клиенту назваться
-    локальной моделью."""
-    return f"model:cloud-{settings_.agent_name(name)[:40]}"
+# Клиенты, которых amemo знает по адресу возврата: имя, которое клиент назвал сам, проверить нельзя, адрес — можно.
+KNOWN_HOSTS = {"claude.ai": "Claude", "claude.com": "Claude", "chatgpt.com": "ChatGPT"}
+_LOOKALIKE = ("claude", "anthropic", "chatgpt", "openai", "gpt")
+CONFIRM_TRIES = 5                # неверных вводов кода сверки — после них запрос отклоняется
+
+
+class ConfirmError(LookupError):
+    """Код сверки не совпал; left — сколько попыток осталось (0 — запрос отклонён)."""
+
+    def __init__(self, left: int) -> None:
+        super().__init__("the code does not match the code on the sign-in page" if left else
+                         "the code did not match too many times: the sign-in request is declined")
+        self.left = left
+
+
+def name_unverified(name: str, host: str | None) -> bool:
+    """Самоназванное имя похоже на известного клиента, а адрес возврата — не его: такое имя показывается как
+    непроверенное."""
+    folded = name.casefold()
+    if not any(word in folded for word in _LOOKALIKE):
+        return False
+    known = KNOWN_HOSTS.get(host or "")
+    return known is None or known.casefold() not in folded
+
+
+def agent_for(host: str, grant_id: uuid.UUID) -> str:
+    """Агент записей облачного клиента: model:cloud-<адрес возврата>-<начало выдачи>. Имя берётся из адреса
+    возврата, а не из самоназванного имени, и у каждой выдачи своё: чужой клиент не пишет от имени другого."""
+    return f"model:cloud-{settings_.agent_name(host)[:40]}-{grant_id.hex[-4:]}"
+
+
+def _host(uri: str) -> str:
+    return (urllib.parse.urlsplit(uri).hostname or "").lower()
 
 
 def waiting(conn: psycopg.Connection) -> list[dict]:
-    """Запросы входа, ждущие решения человека, — для приложения."""
+    """Запросы входа, ждущие решения человека, — для приложения. Кода сверки здесь нет: его видно только на
+    странице входа, и человек вводит его сам."""
     rows = conn.execute(
-        "SELECT r.id, r.confirm, c.name, c.kind, c.id, r.redirect_uri, r.scope, r.created_at, r.expires_at "
+        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.scope, r.created_at, r.expires_at "
         "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
         "WHERE r.decision IS NULL AND r.expires_at > now() ORDER BY r.created_at").fetchall()
-    return [{"id": str(r[0]), "confirm": r[1], "client_name": r[2],
-             "client_host": urllib.parse.urlsplit(r[4]).hostname if r[3] == "cimd" else None,
-             "redirect_host": urllib.parse.urlsplit(r[5]).hostname, "write_requested": WRITE in r[6].split(),
-             "created_at": r[7].isoformat(), "expires_at": r[8].isoformat()} for r in rows]
+    out = []
+    for r in rows:
+        host = _host(r[4])
+        out.append({"id": str(r[0]), "redirect_host": host, "client_name": r[1],
+                    "known": host in KNOWN_HOSTS, "name_unverified": name_unverified(r[1], host),
+                    "client_host": urllib.parse.urlsplit(r[3]).hostname if r[2] == "cimd" else None,
+                    "write_requested": WRITE in r[5].split(),
+                    "created_at": r[6].isoformat(), "expires_at": r[7].isoformat()})
+    return out
 
 
-def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False) -> dict:
-    """Решение человека по запросу входа. Одобрение создаёт выданный доступ: только чтение или чтение и запись
-    (запись — только если её просил клиент и её выбрал человек)."""
+def _same_code(typed, confirm: str) -> bool:
+    if not isinstance(typed, str):
+        return False
+    clean = re.sub(r"[\s-]+", "", typed).upper()
+    return secrets.compare_digest(clean.encode(), confirm.replace("-", "").encode())
+
+
+def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False, confirm=None) -> dict:
+    """Решение человека по запросу входа. Одобрение — только с кодом сверки со страницы входа (confirm): так
+    одобряется именно тот вход, который человек начал сам; CONFIRM_TRIES неверных вводов отклоняют запрос.
+    Доступ — только чтение или чтение и запись (запись — только если её просил клиент и её выбрал человек)."""
     try:
         rid = request_id if isinstance(request_id, uuid.UUID) else uuid.UUID(str(request_id))
     except ValueError:
         raise LookupError("no such sign-in request") from None
     with conn.transaction():
-        row = conn.execute(
-            "SELECT r.client, c.name, r.scope, r.resource FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
-            "WHERE r.id = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r", (rid,)).fetchone()
-        if row is None:
-            raise LookupError("the sign-in request is gone: it was decided or it expired")
-        client_id, name, scope, resource = row
-        if not approve:
-            conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE id = %s", (rid,))
-            return {"id": str(rid), "decision": "denied"}
-        granted = f"{READ} {WRITE}" if write and WRITE in scope.split() else READ
-        grant_id = uuid7()
-        conn.execute("INSERT INTO oauth_grant (id, client, client_name, agent, scope, resource) "
-                     "VALUES (%s, %s, %s, %s, %s, %s)", (grant_id, client_id, name, agent_for(name), granted, resource))
-        conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
-                     (grant_id, rid))
+        outcome = _decide_step(conn, rid, approve=approve, write=write, confirm=confirm)
+    if isinstance(outcome, Exception):
+        raise outcome
+    return outcome
+
+
+def _decide_step(conn, rid, *, approve, write, confirm):
+    row = conn.execute(
+        "SELECT r.client, c.name, r.scope, r.resource, r.confirm, r.confirm_tries, r.redirect_uri "
+        "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
+        "WHERE r.id = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r", (rid,)).fetchone()
+    if row is None:
+        return LookupError("the sign-in request is gone: it was decided or it expired")
+    client_id, name, scope, resource, code, tries, uri = row
+    if not approve:
+        conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE id = %s", (rid,))
+        return {"id": str(rid), "decision": "denied"}
+    if not _same_code(confirm, code):
+        tries += 1
+        if tries >= CONFIRM_TRIES:
+            conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now(), confirm_tries = %s "
+                         "WHERE id = %s", (tries, rid))
+        else:
+            conn.execute("UPDATE oauth_request SET confirm_tries = %s WHERE id = %s", (tries, rid))
+        return ConfirmError(max(CONFIRM_TRIES - tries, 0))
+    granted = f"{READ} {WRITE}" if write and WRITE in scope.split() else READ
+    grant_id = uuid7()
+    host = _host(uri)
+    conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, resource) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                 (grant_id, client_id, name, host, agent_for(host, grant_id), granted, resource))
+    conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
+                 (grant_id, rid))
     return {"id": str(rid), "decision": "approved", "grant": str(grant_id), "scope": granted}
 
 
@@ -683,10 +744,11 @@ def authenticate(conn: psycopg.Connection, value, cloud: Cloud) -> Principal | N
 # --- выданный доступ и чистка ---
 
 def grants(conn: psycopg.Connection) -> list[dict]:
-    rows = conn.execute("SELECT id, client_name, agent, scope, created_at, last_used_at FROM oauth_grant "
+    rows = conn.execute("SELECT id, client_name, client_host, agent, scope, created_at, last_used_at FROM oauth_grant "
                         "WHERE revoked_at IS NULL ORDER BY created_at DESC").fetchall()
-    return [{"id": str(r[0]), "client_name": r[1], "agent": r[2], "write": WRITE in r[3].split(),
-             "created_at": r[4].isoformat(), "last_used_at": r[5].isoformat() if r[5] else None} for r in rows]
+    return [{"id": str(r[0]), "client_name": r[1], "redirect_host": r[2], "known": r[2] in KNOWN_HOSTS,
+             "name_unverified": name_unverified(r[1], r[2]), "agent": r[3], "write": WRITE in r[4].split(),
+             "created_at": r[5].isoformat(), "last_used_at": r[6].isoformat() if r[6] else None} for r in rows]
 
 
 def last_used(conn: psycopg.Connection) -> datetime | None:

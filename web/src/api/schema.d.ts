@@ -2864,7 +2864,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approval needs confirm — the code the person reads on the chat's sign-in page (the app never shows it); a wrong code is 403 confirm_mismatch with tries_left, and after 5 wrong codes the request is declined. write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -2926,13 +2926,16 @@ export interface components {
         };
         CloudSignIn: {
             id: string;
-            /** @description The code the chat page shows, XXX-XXX */
-            confirm: string;
+            /** @description Where the code goes after approval: the identity of the client */
+            redirect_host: string;
+            /** @description The name the client gave itself; not checked */
             client_name: string;
+            /** @description redirect_host is a client amemo knows (claude.ai, chatgpt.com) */
+            known: boolean;
+            /** @description The name looks like a known client, but redirect_host is not its host */
+            name_unverified: boolean;
             /** @description The host of the client's metadata document; null for a registered client */
             client_host: string | null;
-            /** @description Where the code goes after approval */
-            redirect_host: string;
             write_requested: boolean;
             /** Format: date-time */
             created_at: string;
@@ -2942,7 +2945,10 @@ export interface components {
         CloudGrant: {
             id: string;
             client_name: string;
-            /** @description model:cloud-… — the author of its records */
+            redirect_host: string;
+            known: boolean;
+            name_unverified: boolean;
+            /** @description model:cloud-<redirect host>-<grant> — the author of its records */
             agent: string;
             write: boolean;
             /** Format: date-time */
@@ -10753,6 +10759,8 @@ export interface operations {
                     /** @enum {string} */
                     decision: "approve" | "deny";
                     write?: boolean;
+                    /** @description The code from the sign-in page, XXX-XXX; required to approve */
+                    confirm?: string;
                 };
             };
         };

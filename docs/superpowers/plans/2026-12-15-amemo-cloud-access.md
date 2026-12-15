@@ -267,3 +267,14 @@ folder. That is the **next PR**, behind the API in 2.9.
 Owner allows it as an optional setting; default stays local. The connected team server keeps a public HTTPS
 address and forwards chat requests over an outbound connection from the computer; sign-in and rights stay in the
 local amemo. Own plan section and own security review.
+
+## 8. After the security review (review-202)
+
+- **Consent identity (P2-4).** A request is shown by its redirect host, which is what decides where the code goes.
+  The name a client gives itself is shown as «называет себя …», and a name that looks like Claude or ChatGPT on a
+  host that is not theirs (`oauth.KNOWN_HOSTS`) is marked «имя не проверено». Approving needs the code from the
+  chat's sign-in page: the app never shows it, so a request the person did not start cannot be approved by a click.
+  Five wrong codes decline the request. The author of the grant's records is `model:cloud-<host>-<grant>`.
+- **Known limit, unchanged:** any program running as the person on this computer can get the person's cookie
+  with one request (session.py docstring). Such a program could approve its own sign-in if it can also read the
+  sign-in page. An OS-level confirmation would close it; it is not built.

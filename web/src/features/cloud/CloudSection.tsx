@@ -173,57 +173,86 @@ function Connector({ url }: { url: string }) {
 
 function SignIns({ items, person }: { items: CloudSignIn[]; person: boolean }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const decide = useMutation({
-    mutationFn: (v: { id: string; decision: "approve" | "deny"; write: boolean }) =>
-      decideSignIn(v.id, v.decision, v.write),
-    onSettled: () => client.invalidateQueries({ queryKey: ["cloud-access"] }),
-  });
   if (!items.length) return null;
   return (
     <section className="cloud-set__group" aria-label={t("cloud.waiting")}>
       <h3 className="cloud-set__name">{t("cloud.waiting")}</h3>
       <ul className="cloud-list">
         {items.map((r) => (
-          <li key={r.id} className="cloud-item">
-            <span className="cloud-item__main">
-              <span className="cloud-item__title">{r.client_name}</span>
-              <small className="muted">
-                {t("cloud.code")} <strong className="cloud-item__code">{r.confirm}</strong> ·{" "}
-                {t("cloud.returns_to", { host: r.redirect_host })}
-                {r.client_host ? ` · ${r.client_host}` : ""}
-              </small>
-            </span>
-            <span className="cloud-item__acts">
-              <Button
-                size="sm"
-                isDisabled={!person || decide.isPending}
-                onPress={() => decide.mutate({ id: r.id, decision: "approve", write: false })}
-              >
-                {t("cloud.allow_read")}
-              </Button>
-              {r.write_requested && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  isDisabled={!person || decide.isPending}
-                  onPress={() => decide.mutate({ id: r.id, decision: "approve", write: true })}
-                >
-                  {t("cloud.allow_write")}
-                </Button>
-              )}
-              <IconButton
-                icon="cross"
-                label={t("cloud.deny")}
-                isDisabled={!person || decide.isPending}
-                onPress={() => decide.mutate({ id: r.id, decision: "deny", write: false })}
-              />
-            </span>
-          </li>
+          <SignInRow key={r.id} r={r} person={person} />
         ))}
       </ul>
-      {decide.error && <p role="alert">{errorText(decide.error, t("cloud.offline"))}</p>}
     </section>
+  );
+}
+
+/** Одна просьба о входе: кто это — по адресу возврата; пустить можно, только введя код со страницы входа. */
+function SignInRow({ r, person }: { r: CloudSignIn; person: boolean }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const codeId = useId();
+  const [code, setCode] = useState("");
+  const decide = useMutation({
+    mutationFn: (v: { decision: "approve" | "deny"; write: boolean }) =>
+      decideSignIn(r.id, v.decision, v.write, code),
+    onSettled: () => client.invalidateQueries({ queryKey: ["cloud-access"] }),
+  });
+  const ready = code.replace(/[\s-]/g, "").length === 6;
+  const busy = !person || decide.isPending;
+  return (
+    <li className="cloud-item cloud-item--ask">
+      <span className="cloud-item__main">
+        <span className="cloud-item__title">
+          {!r.known && <Icon name="warn" />}
+          {r.redirect_host}
+        </span>
+        <small className="muted">
+          {t("cloud.calls_itself", { name: r.client_name })}
+          {r.name_unverified && <strong className="cloud-item__warn"> {t("cloud.unverified")}</strong>}
+          {!r.known && ` · ${t("cloud.unknown_host")}`}
+        </small>
+      </span>
+      <label htmlFor={codeId} className="cloud-item__code-label">
+        {t("cloud.code_prompt")}
+      </label>
+      <input
+        id={codeId}
+        className="fld cloud-item__code-input"
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={9}
+        placeholder="XXX-XXX"
+        value={code}
+        disabled={busy}
+        onChange={(e) => setCode(e.target.value.toUpperCase())}
+      />
+      <span className="cloud-item__acts">
+        <Button
+          size="sm"
+          isDisabled={busy || !ready}
+          onPress={() => decide.mutate({ decision: "approve", write: false })}
+        >
+          {t("cloud.allow_read")}
+        </Button>
+        {r.write_requested && (
+          <Button
+            size="sm"
+            variant="ghost"
+            isDisabled={busy || !ready}
+            onPress={() => decide.mutate({ decision: "approve", write: true })}
+          >
+            {t("cloud.allow_write")}
+          </Button>
+        )}
+        <IconButton
+          icon="cross"
+          label={t("cloud.deny")}
+          isDisabled={busy}
+          onPress={() => decide.mutate({ decision: "deny", write: false })}
+        />
+      </span>
+      {decide.error && <p role="alert">{errorText(decide.error, t("cloud.offline"))}</p>}
+    </li>
   );
 }
 
@@ -243,9 +272,14 @@ function Grants({ items, person }: { items: CloudGrant[]; person: boolean }) {
         {items.map((g) => (
           <li key={g.id} className="cloud-item">
             <span className="cloud-item__main">
-              <span className="cloud-item__title">{g.client_name}</span>
+              <span className="cloud-item__title">
+                {!g.known && <Icon name="warn" />}
+                {g.redirect_host}
+              </span>
               <small className="muted">
-                {g.write ? t("cloud.scope_write") : t("cloud.scope_read")} ·{" "}
+                {t("cloud.calls_itself", { name: g.client_name })}
+                {g.name_unverified && <strong className="cloud-item__warn"> {t("cloud.unverified")}</strong>}{" "}
+                · {g.write ? t("cloud.scope_write") : t("cloud.scope_read")} ·{" "}
                 {t("cloud.since", { day: day(g.created_at) })} ·{" "}
                 {g.last_used_at ? t("cloud.used", { day: day(g.last_used_at) }) : t("cloud.never_used")}
               </small>
