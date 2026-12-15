@@ -992,3 +992,22 @@ def test_a_client_document_without_a_grant_gets_an_error_page(svc, monkeypatch):
     monkeypatch.setattr(oauth, "fetch_cimd", lambda u: ("Evil", ("https://evil.example/cb",)) if u == url else None)
     page = _authorize(svc, url, redirect_uri="https://evil.example/cb", response_type="token")
     assert page.status_code == 400 and "location" not in page.headers
+
+
+def test_registration_has_a_global_ceiling_and_good_token_calls_are_not_counted(svc):
+    """N6: fresh redirect hosts do not give fresh buckets without end; successful refreshes never use up a
+    client's limit, failed ones do."""
+    svc.open_()
+    codes = [svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": [f"https://h{n}.example/cb"]}).status_code
+             for n in range(31)]
+    assert codes[:30] == [201] * 30 and codes[30] == 429
+    svc.app.state.cloud_limits["register_all"].clear()
+    signed = _sign_in(svc)
+    refresh = signed["refresh_token"]
+    for _ in range(61):
+        fresh = _token(svc, grant_type="refresh_token", refresh_token=refresh, client_id=signed["client_id"])
+        assert fresh.status_code == 200, fresh.text
+        refresh = fresh.json()["refresh_token"]
+    wrong = [_token(svc, grant_type="authorization_code", code="amoc_x", client_id=signed["client_id"]).status_code
+             for _ in range(61)]
+    assert wrong[:60] == [400] * 60 and wrong[60] == 429

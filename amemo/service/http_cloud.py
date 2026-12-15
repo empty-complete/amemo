@@ -102,7 +102,9 @@ async def register(request: Request) -> JSONResponse:
     body = await _body(request)
     uris = body.get("redirect_uris")
     first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
-    refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
+    # по адресу возврата — и общий потолок: свежий адрес не даёт свежей корзины без предела (повтор ревью, N6)
+    refused = limited(request, "register_all", "all") or \
+        limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
     if refused is not None:
         return refused
     try:
@@ -190,12 +192,18 @@ async def token(request: Request) -> JSONResponse:
     form = await _form(request)
     if form is None:
         return _oauth_error(oauth.OAuthError("invalid_request", "a parameter is repeated or not ASCII"))
-    refused = limited(request, "token", form.get("client_id"))
-    if refused is not None:
-        return refused
+    # считаются только отказы: client_id документа клиента — открытый адрес, и чужие удачные запросы не должны
+    # отнимать у настоящего клиента его обновления (повтор ревью, N6)
+    key = form.get("client_id") if isinstance(form.get("client_id"), str) and form.get("client_id") else "-"
+    limiter = request.app.state.cloud_limits["token"]
+    wait = limiter.blocked(key[:512])
+    if wait is not None:
+        return problems.response(429, "too_many_requests", f"too many failed token requests from this client: try "
+                                 f"again in {wait} s", headers={"Retry-After": str(wait)})
     try:
         issued = await _db(request, lambda conn: oauth.token(conn, form, cloud))
     except oauth.OAuthError as e:
+        limiter.hit(key[:512])
         return _oauth_error(e)
     return JSONResponse(issued, headers=NO_STORE)
 
@@ -449,6 +457,7 @@ def limits() -> dict[str, access.Limiter]:
     адрес возврата, у входа и токенов — client_id, у страницы ожидания — её ручка; flood — общий потолок от потока."""
     return {"flood": access.Limiter(1200, 60.0), "meta": access.Limiter(120, 60.0),
             "revoke": access.Limiter(60, 60.0), "register": access.Limiter(10, 600.0),
+            "register_all": access.Limiter(30, 600.0),
             "authorize": access.Limiter(30, 60.0), "wait": access.Limiter(60, 60.0),
             "token": access.Limiter(60, 60.0), "bearer_fail": access.Limiter(30, 300.0)}
 
