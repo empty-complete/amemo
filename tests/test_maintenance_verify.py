@@ -315,3 +315,25 @@ def test_catalysts_rejection_leaves_other_items_open_and_a_person_restores_it(kb
     with pytest.raises(review.ReviewError) as e:
         review.undo_model_rejection(kb, vid, agent="person:ann")
     assert e.value.code == "stale"
+
+
+# --- M5: копии командного кристалла Каталисту не выдаются и группой не принимаются ---
+
+def test_team_copy_records_are_left_to_the_team(kb, store, docs):
+    from amemo import crystals, review_batch
+
+    team_rec, mine = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    warn = person_item(kb, team_rec)
+    work = crystals.create(kb, "Команда", agent="person:ann")["id"]
+    crystals.move(kb, work, [f"atm:{team_rec.records[0]['record_id']}"], agent="person:ann")
+    kb.execute("INSERT INTO remote (id, name, url, token, token_id, crystal, crystal_name, role, member, state) "
+               "VALUES (%s, 'team', 'http://127.0.0.1:8767', 'amt_x', %s, %s, 'Команда', 'member', %s, "
+               "'connected')", (uuid7(), uuid7(), work, uuid7()))
+    given = [i["item"] for i in verify.queue(kb, principal=verifier(kb, 5, 5))["items"]]
+    assert given == [semantic(mine)]
+    assert verify.open_counts(kb) == (0, 0)
+    run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    kb.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason, "
+               "state) SELECT %s, %s, id, atom_revision_id, 'recommendation', 'accept', true, 'Fine as it is.', "
+               "'published' FROM review_item WHERE id = %s", (uuid7(), run, warn))
+    assert review_batch.preview(kb)["items"] == []

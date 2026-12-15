@@ -32,6 +32,8 @@ _ELIGIBLE = (
     f"CROSS JOIN LATERAL {_REC} rec "
     "WHERE ri.state = 'queued' AND ri.reason <> ALL(%(not_batch)s) AND ar.review_state <> 'pending' "
     "AND a.status <> ALL(%(retired)s) AND rec.sure "
+    # копия командного кристалла: решения о ней идут через сервер команды, не групповым действием здесь
+    "AND NOT EXISTS (SELECT 1 FROM remote tr WHERE tr.crystal = a.crystal) "
     "AND (%(crystal)s::uuid IS NULL OR a.crystal = %(crystal)s) "
     "AND (%(folder)s::text IS NULL OR a.folder = %(folder)s OR starts_with(a.folder, %(folder)s || '/')) "
     "AND (%(reason)s::text IS NULL OR ri.reason = %(reason)s) "

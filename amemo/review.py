@@ -260,8 +260,12 @@ def _body(conn, item: dict) -> dict:
 
 # --- захват ---
 
+# Чего не касается проход Каталиста: записи, закрытые владельцем от моделей (private), и копии командного кристалла
+# (remote.crystal): Каталист выключен для командных кристаллов, их проверяют участники
 PUBLIC_ONLY = ("AND NOT EXISTS (SELECT 1 FROM atom_current pc WHERE pc.atom_id = ri.record_id "
-               "AND pc.payload #>> '{scope,visibility}' = 'private') ")
+               "AND pc.payload #>> '{scope,visibility}' = 'private') "
+               "AND NOT EXISTS (SELECT 1 FROM atom ta JOIN remote tr ON tr.crystal = ta.crystal "
+               "WHERE ta.id = ri.record_id) ")
 
 
 def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None = None, limit: int = 1,
