@@ -128,3 +128,10 @@ test("знаки, главное действие и список для мас�
   expect(mainAction({ ...row, actions: ["check", "fix"] })).toBe("fix");
   expect(toConnect([row, { ...row, id: "y", installed: false }]).map((r) => r.id)).toEqual(["x"]);
 });
+
+test("нечего подключать — кнопки «Подключить всё» нет", async () => {
+  resetConnections({ programs: [] });
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("amemo не нашёл программ, которые можно подключить.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
+});

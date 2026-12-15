@@ -15,6 +15,7 @@ import {
   type ConnectionRow,
   mainAction,
   markOf,
+  toConnect,
   useConnectionActions,
   useConnections,
 } from "./connections";
@@ -144,13 +145,16 @@ export function ConnectionsSection() {
   return (
     <div className="conn">
       <div className="conn__top">
-        <Button
-          isPending={act.connect.isPending && act.connect.variables === "all"}
-          onPress={() => act.connect.mutate("all")}
-        >
-          <Icon name="link" />
-          {t("connections.connect_all")}
-        </Button>
+        {/* nothing to connect — no primary button that would do nothing */}
+        {toConnect(rows).length > 0 && (
+          <Button
+            isPending={act.connect.isPending && act.connect.variables === "all"}
+            onPress={() => act.connect.mutate("all")}
+          >
+            <Icon name="link" />
+            {t("connections.connect_all")}
+          </Button>
+        )}
         <Button variant="ghost" onPress={openWizard}>
           {t("connections.wizard_open")}
         </Button>
