@@ -356,7 +356,7 @@ def test_concept_family_in_schema():
 
 def test_core_marks_its_kinds():
     core = packs.load_pack(packs.CORE_PACK)
-    assert core.version == "2.0.0"
+    assert core.version == "2.1.0"
     assert {c.code: c.family for c in core.concepts if c.scheme == "kind"} == {
         "fact": "source", "parameter": "source", "term": "source", "requirement": "source",
         "decision": "work", "lesson": "work", "method": "work", "question": "work", "note": "work",
@@ -405,8 +405,9 @@ def test_vocab_family_and_entries(kb, monkeypatch):
     assert fact == {"code": "fact", "label": {"ru": "факт", "en": "fact"},
                     "definition": {"ru": "Утверждение о мире или наблюдение из документа, не являющееся нормой "
                                          "или решением."},
-                    "pack": "core", "broader": None, "family": "source",
+                    "pack": "core", "broader": None, "family": "source", "naming": "none",
                     "aliases": []}                                     # reviewed aliases (amemo/enrichment.py)
+    assert next(e for e in kinds if e["code"] == "person")["naming"] == "person"
     idea = next(e for e in kinds if e["code"] == "idea")
     assert idea["pack"] == "example" and idea["family"] == "work"
     classes = vocab.entries(kb, "entity_class")                       # устаревшее: виды семьи object

@@ -414,7 +414,7 @@ async def propose_link(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.link_propose(
         conn, principal=_run_principal(request), rel=body.get("rel"), src=body.get("src"), dst=body.get("dst"),
-        reason=body.get("reason"), rules_version=body.get("rules_version"))))
+        reason=body.get("reason"), rules_version=body.get("rules_version"), dry_run=body.get("dry_run") is True)))
 
 
 async def claim_link_reviews(request: Request) -> JSONResponse:
@@ -487,7 +487,41 @@ def list_review_queue(request: Request) -> JSONResponse:
             conn, state=_q(request, "state"), reason=_q(request, "reason"), who=_q(request, "who"),
             object_ref=_q(request, "object"), about=_q(request, "about"), query=_q(request, "q"),
             limit=_q(request, "limit"), cursor=_q(request, "cursor"),
-            owner=_review_owner(request)))
+            owner=_review_owner(request), crystal=_q(request, "crystal"), folder=_q(request, "folder")))
+
+
+def preview_review_batch(request: Request) -> JSONResponse:
+    """Что примет «Принять уверенные»: пункты с уверенной рекомендацией Каталиста (review_batch.preview)."""
+    from .. import review_batch
+
+    with connection(request) as conn:
+        return JSONResponse(review_batch.preview(
+            conn, reason=_q(request, "reason"), crystal=api._crystal(conn, _q(request, "crystal")),
+            folder=_q(request, "folder") or None))
+
+
+def _person_only(request: Request, what: str) -> None:
+    """Только человек в своей сессии приложения (session.person_only: cookie, без заголовка агента и токена)."""
+    from . import session
+
+    session.person_only(request, what)
+
+
+async def apply_review_batch(request: Request) -> JSONResponse:
+    from .. import review_batch
+
+    _person_only(request, "accepting Catalyst's advice as a group")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: review_batch.apply(
+        conn, body.get("items"), agent=request.state.agent, reason=body.get("reason"))))
+
+
+async def undo_review_batch(request: Request) -> JSONResponse:
+    from .. import review_batch
+
+    _person_only(request, "undoing a group decision")
+    return JSONResponse(await _call(request, lambda conn: review_batch.undo(
+        conn, request.path_params["id"], agent=request.state.agent)))
 
 
 def get_review_item(request: Request) -> JSONResponse:
@@ -515,6 +549,76 @@ async def revert_changeset(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.revert_changeset(
         conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"))))
+
+
+# --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
+
+def duplicate_candidates(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.duplicates_candidates(
+            conn, kind=_q(request, "kind"), label=_q(request, "label"),
+            aliases=request.query_params.getlist("alias") or None, crystal=_q(request, "crystal"),
+            exclude=_q(request, "exclude"), lang=_q(request, "lang")))
+
+
+def clear_duplicates(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.duplicates_clear(conn, lang=_q(request, "lang")))
+
+
+def _person_of_the_app(request: Request, what: str) -> None:
+    """Своя служба: группа явных пар, отмена объединения и снятие «это разные» — только человек приложения
+    (session.person_only, PR #188). На сервере команды то же решают правила access (участник-человек, своё
+    объединение), а person_only там отказывает всем — поэтому только у своей службы."""
+    if not request.app.state.team:
+        session.person_only(request, what)
+
+
+async def merge_clear_duplicates(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "merging the clear pairs")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.duplicates_merge_clear(
+        conn, agent=request.state.agent, items=body.get("items"))))
+
+
+def merge_preview(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.merge_preview(conn, _q(request, "survivor"), _q(request, "retired")))
+
+
+async def merge_records(request: Request) -> JSONResponse:
+    body = await _body(request)
+    done = await _call(request, lambda conn: api.merge_records(
+        conn, survivor=body.get("survivor"), retired=body.get("retired"), text=body.get("text"),
+        review_item=body.get("review_item"), agent=request.state.agent, store=request.app.state.store,
+        choices=body.get("choices")))
+    return JSONResponse(done, status_code=201)
+
+
+async def undo_merge(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "undoing a merge")
+    return JSONResponse(await _call(request, lambda conn: api.merge_undo(
+        conn, request.path_params["id"], agent=request.state.agent)))
+
+
+async def mark_distinct(request: Request) -> JSONResponse:
+    body = await _body(request)
+    done = await _call(request, lambda conn: api.mark_distinct(
+        conn, a=body.get("a"), b=body.get("b"), reason=body.get("reason"), review_item=body.get("review_item"),
+        agent=request.state.agent, store=request.app.state.store))
+    return JSONResponse(done, status_code=201)
+
+
+async def undo_merge_of_record(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "undoing a merge")
+    return JSONResponse(await _call(request, lambda conn: api.merge_undo_record(
+        conn, request.path_params["ref"], agent=request.state.agent, store=request.app.state.store)))
+
+
+async def withdraw_distinct(request: Request) -> JSONResponse:
+    _person_of_the_app(request, "withdrawing a mark that two records differ")
+    return JSONResponse(await _call(request, lambda conn: api.withdraw_distinct(
+        conn, request.path_params["id"], agent=request.state.agent)))
 
 
 async def enqueue_review(request: Request) -> JSONResponse:
@@ -1130,8 +1234,20 @@ ROUTES = [
     Route(f"{API}/review/items", list_review_items, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}", get_review_item, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}/resolve", resolve_review_item, methods=["POST"]),
+    Route(f"{API}/review/batch", preview_review_batch, methods=["GET"]),
+    Route(f"{API}/review/batch", apply_review_batch, methods=["POST"]),
+    Route(f"{API}/review/batch/{{id}}/undo", undo_review_batch, methods=["POST"]),
     Route(f"{API}/review/enqueue", enqueue_review, methods=["POST"]),
     Route(f"{API}/changesets/{{id}}/revert", revert_changeset, methods=["POST"]),
+    Route(f"{API}/duplicates/candidates", duplicate_candidates, methods=["GET"]),
+    Route(f"{API}/duplicates/distinct", mark_distinct, methods=["POST"]),
+    Route(f"{API}/duplicates/distinct/{{id}}/withdraw", withdraw_distinct, methods=["POST"]),
+    Route(f"{API}/duplicates/clear", clear_duplicates, methods=["GET"]),
+    Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
+    Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
+    Route(f"{API}/merges", merge_records, methods=["POST"]),
+    Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),
+    Route(f"{API}/records/{{ref}}/merge/undo", undo_merge_of_record, methods=["POST"]),
     Route(f"{API}/review/stats", get_review_stats, methods=["GET"]),
     Route(f"{API}/tasks", list_tasks, methods=["GET"]),
     Route(f"{API}/tasks", create_task, methods=["POST"]),

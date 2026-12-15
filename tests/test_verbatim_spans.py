@@ -105,7 +105,7 @@ def test_offsets_recorded_against_the_canonical_text_stay_valid(kb):
     src = end(a, 1, texts[a], "Оставил закладку")
     dst = end(q, 1, texts[q], "где оставил закладку")
     lnk, rev = run("linker", "claude-opus-5-5"), run("reviewer", "gpt-5.5-codex")
-    pid = link_review.propose(kb, principal=lnk, rel="answers", src=src, dst=dst, reason="older client",
+    pid = link_review.propose(kb, principal=lnk, rel="answers", src=src, dst=dst, reason="an older client sent offsets",
                               rules_version="linking/1")["proposal_id"]
     [item] = claims.claim(kb, principal=rev)
     assert item["proposal_id"] == pid

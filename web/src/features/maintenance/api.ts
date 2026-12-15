@@ -18,6 +18,10 @@ export type MaintenanceChange = {
   allow_clarity?: boolean;
   independent_review?: boolean;
   keeper_writes?: boolean;
+  /** «Каталист проверяет записи» (стадия проверки обхода). */
+  catalyst_verifies?: boolean;
+  verify_budget?: number;
+  auto_merge?: boolean;
   linker?: string | null;
   reviewer?: string | null;
 };

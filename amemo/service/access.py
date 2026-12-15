@@ -51,7 +51,7 @@ HOOK = "the plugin hook reads files on the machine of the service: on a team ser
 class Rule:
     role: int
     person: bool = False            # только сам человек, без X-Amemo-Agent
-    scope: str | None = None        # own_changeset
+    scope: str | None = None        # own_changeset, own_merge, own_merge_record
     why: str | None = None          # у OFF — почему выключено
 
 
@@ -97,12 +97,24 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", "/mcp"): R, ("POST", "/mcp"): R, ("DELETE", "/mcp"): R,
     # писать записи и связи, раскладывать по папкам, проверять черновики моделей
     ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
-    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M, ("POST", f"{V}/review/enqueue"): M,
+    ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M,
+    # выключено: совет и отклонение Каталиста (на сервере команды Каталиста нет)
+    ("GET", f"{V}/review/batch"): OWN, ("POST", f"{V}/review/batch"): OWN,
+    ("POST", f"{V}/review/batch/{{id}}/undo"): OWN, ("POST", f"{V}/review/enqueue"): M,
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
+    # дубликаты (спецификация 2026-12-15-amemo-duplicates-design): видеть похожие и предложенный текст — читателю;
+    # объединить и «это разные» — участнику-человеку («писать записи», «проверять черновики»); отменить объединение —
+    # как отменить пакет: участник — своё, администратор — любое. Каталист на сервере выключен: сам не объединяет
+    ("GET", f"{V}/duplicates/candidates"): R, ("GET", f"{V}/merges/preview"): R, ("GET", f"{V}/duplicates/clear"): R,
+    ("POST", f"{V}/duplicates/clear/merge"): _r(MEMBER, person=True),
+    ("POST", f"{V}/duplicates/distinct/{{id}}/withdraw"): _r(MEMBER, person=True),
+    ("POST", f"{V}/merges"): _r(MEMBER, person=True), ("POST", f"{V}/duplicates/distinct"): _r(MEMBER, person=True),
+    ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
+    ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
@@ -132,6 +144,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/chat/threads/{{slot}}/{{thread_id}}"): CAT, ("GET", f"{V}/chat/starters"): CAT,
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
+    ("GET", f"{V}/maintenance/lessons"): CAT, ("DELETE", f"{V}/maintenance/lessons/{{id}}"): CAT,
+    ("GET", f"{V}/maintenance/notes"): CAT, ("POST", f"{V}/maintenance/notes/{{ref}}/move"): CAT,
+    ("POST", f"{V}/maintenance/notes/{{ref}}/keep"): CAT,
     ("GET", f"{V}/maintenance/progress"): CAT,
     # выключено: ключи прогонов обслуживания и история проверки связей
     ("GET", f"{V}/link-proposals"): RUN, ("POST", f"{V}/link-proposals"): RUN, ("GET", f"{V}/link-proposals/{{id}}"): RUN,
@@ -207,7 +222,8 @@ TOOLS: dict[str, Rule] = {
     **{name: RUN for name in ("amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_resolve",
                               "amemo_link_review_release", "amemo_link_changes")},
     **{name: CAT for name in ("amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
-                              "amemo_keeper_note")},
+                              "amemo_keeper_note", "amemo_duplicate_propose", "amemo_keeper_lesson",
+                              "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")},
     "amemo_hook": _r(OFF, why=HOOK),
 }
 
@@ -303,6 +319,39 @@ def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | No
     row = conn.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()
     if row is None or row[0] != principal.person:
         return Refusal(403, "forbidden", "a member reverts only their own batches; an administrator reverts any")
+    return None
+
+
+def own_merge(conn, principal: team.Principal, merge_id) -> Refusal | None:
+    """Отмена объединения: администратор — любое, участник — своё (объединил он сам). Чужое и несуществующее
+    участнику — один и тот же 403."""
+    if principal.role == "admin":
+        return None
+    try:
+        mid = uuid.UUID(str(merge_id))
+    except ValueError:
+        return None                                   # неверный id разберёт обработчик (400)
+    row = conn.execute("SELECT agent FROM record_merge WHERE id = %s", (mid,)).fetchone()
+    if row is None or row[0] != principal.agent:
+        return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
+    return None
+
+
+def own_merge_record(conn, principal: team.Principal, ref) -> Refusal | None:
+    """Отмена объединения по заменённой записи (с устройства участника): как own_merge, по действующему объединению,
+    где эта запись — вторая."""
+    if principal.role == "admin":
+        return None
+    text = str(ref).split(":", 1)[-1]
+    try:
+        rid = uuid.UUID(text)
+    except ValueError:
+        row = conn.execute("SELECT id FROM atom WHERE key = %s ORDER BY id LIMIT 1", (text,)).fetchone()
+        rid = row[0] if row else None
+    row = conn.execute("SELECT agent FROM record_merge WHERE retired = %s AND undone_at IS NULL",
+                       (rid,)).fetchone() if rid else None
+    if row is None or row[0] != principal.agent:
+        return Refusal(403, "forbidden", "a member undoes only their own merges; an administrator undoes any")
     return None
 
 

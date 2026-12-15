@@ -1,0 +1,121 @@
+/* Пара «дубликат» в очереди проверки: две колонки, на узком экране — одна под другой. */
+.dpair__why {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.dpair__cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: var(--s-sm);
+}
+.dpair__side {
+  display: grid;
+  align-content: start;
+  gap: var(--s-2xs);
+  min-width: 0;
+  padding: var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+}
+.dpair__side p,
+.dpair__side h2 {
+  margin: 0;
+}
+.dpair__name {
+  font-size: var(--t-section);
+  overflow-wrap: anywhere;
+}
+.dpair__role {
+  font-size: var(--t-meta);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dpair__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs);
+  font-size: var(--t-label);
+}
+.dpair__text {
+  overflow-wrap: anywhere;
+}
+.dpair__cmp {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.dpair__cmp li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+
+/* группа явных пар над очередью */
+.clearpairs {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-sm);
+  padding: var(--s-xs) var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+}
+.clearpairs__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.clearpairs__head > span {
+  flex: 1;
+  min-width: 0;
+}
+.clearpairs__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.clearpairs__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  padding: var(--s-2xs) 0;
+  border-top: 1px solid var(--border);
+}
+.clearpairs__sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  flex: 1;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.clearpairs__side {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.clearpairs__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clearpairs__acts {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}

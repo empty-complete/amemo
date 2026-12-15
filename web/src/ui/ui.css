@@ -337,6 +337,10 @@
   margin-inline-end: var(--s-2xs);
   vertical-align: -5px;
 }
+/* Каталист: свой кристалл вместо знака провайдера */
+.provmark--catalyst {
+  color: var(--accent);
+}
 .provmark__art--dark,
 [data-theme="dark"] .provmark__art--light {
   display: none;

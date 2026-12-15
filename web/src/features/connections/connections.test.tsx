@@ -6,8 +6,9 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { ConnectionsSection } from "./ConnectionsSection";
-import { ConnectionWizard, ConnectionWizardGate } from "./ConnectionWizard";
+import { ConnectionWizard } from "./ConnectionWizard";
 import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
+import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
 

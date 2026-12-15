@@ -861,18 +861,19 @@ def _same_on_disk(name, version, digest) -> bool:
 
 
 def _older_core(version, loaded) -> bool:
-    """Ядро подборки — версия 1.x, а в базе загружено ядро 2.x и новее: подборки amem.bundle/1 из 0.1.0a13 принимаются
-    (спецификация objects-as-atoms, разд. 4.6) — коды, которых нет, отвергнет уровень 1."""
+    """Ядро подборки старше загруженного в базе: новое ядро содержит всё прежнего — 2.x всё из 1.x (классы сущностей —
+    виды семьи object, спецификация objects-as-atoms, разд. 4.6), 2.1.0 — всё из 2.0.0 и ещё naming и merged_into
+    (спецификация дубликатов). Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
+    from packaging.version import InvalidVersion, Version
     try:
-        return isinstance(version, str) and isinstance(loaded, str) and \
-            int(version.split(".")[0]) < 2 <= int(loaded.split(".")[0])
-    except ValueError:
+        return isinstance(version, str) and isinstance(loaded, str) and Version(version) < Version(loaded)
+    except InvalidVersion:
         return False
 
 
 def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
-    """Пакеты подборки загружены с теми же name, version, digest; иначе — отказ со списком и подсказкой. Ядро 1.x
-    подборки из 0.1.0a13 принимает загруженное ядро 2.x (_older_core).
+    """Пакеты подборки загружены с теми же name, version, digest; иначе — отказ со списком и подсказкой. Ядро
+    подборки прежнего выпуска принимает загруженное более новое ядро (_older_core).
 
     Пакет «Мои виды» (mine) живёт в базе, а не в AMEMO_PACKS: с папкой packs/mine/ (with_packs) его виды
     сверяются с базой по содержимому, и ответ — эти виды (mine.read_pack) для _plan_mine; без папки он есть, если в
@@ -890,7 +891,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
         if got is not None and (got == digest or _same_on_disk(name, version, digest)):
             continue                     # подборка прежней версии несёт дайджест прежнего вида (с текстами skills/)
         if name == "core" and _older_core(version, latest.get("core")):
-            continue                     # ядро 2.0.0 содержит всё ядра 1.x: классы сущностей — виды семьи object
+            continue                     # новое ядро содержит всё прежнего (_older_core)
         if name == mine.NAME:
             if (root / "packs" / mine.NAME / "pack.yaml").is_file():
                 try:
@@ -1465,7 +1466,9 @@ def _level1(conn, recs: list[_Rec], links: list[dict]):
         else:
             proposals.append(Proposal(r.target, payload, record_id=r.record_id))
     report = Report()
-    level1.check(conn, proposals, [_swap({k: v for k, v in l.items() if k != "id"}, names) for l in links], report)
+    # связи merged_into подборки — следы объединений базы-источника: переносятся как есть (M5 рецензии)
+    level1.check(conn, proposals, [_swap({k: v for k, v in l.items() if k != "id"}, names) for l in links], report,
+                 redirects=True)
     return report, {v: k for k, v in names.items() if k.startswith("atm:")}
 
 

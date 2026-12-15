@@ -16,6 +16,8 @@ technique that proved itself; an open question that cannot be closed now.
 
 **How.**
 1. Check for duplicates with `amemo_search` by code or keywords. Reuse an existing record for the same claim.
+   Before you create a person, an organization or another named thing, search for its name with `amemo_search`
+   and reuse the record you find. A different key does not make a different thing.
    To revise a record within the task's scope, use its `record_id` and the `base_revision` from `amemo_get`.
    Keep an agent's new interpretation of a person's words in a separately attributed record.
 2. Atom: `kind` (vocabulary — `amemo_vocab kind`), short `key`, `label` and `summary_plain` (ru and en when you
@@ -64,6 +66,9 @@ the service offers it. If that operation is unavailable, leave the suggestion un
   body what it was derived from.
 - `unit_required`, `ucum`, `unit_mismatch` — a value needs a unit as a UCUM code (`kPa`, `mm`, `W/(m2.K)`, `Cel`).
 - `duplicate` — read the existing record. Reuse its reference or submit an authorized revision of that record.
+- `same_thing` — the batch was refused: a live record of this kind already has this name. Add what is new to
+  that record, or refer to it. Only if it is a different thing, submit again with `distinct_from` and a reason
+  that says how they differ.
 - `basis_without_rule` — `basis: default` or `assumed` without `derived_from`: add the reference to the rule.
 - `label_long` — the label is longer than 80 characters: move the claim into `body`.
 - `revision_stale` — the record changed after you read it: read it again (`amemo_get`) and redo the edit on it.

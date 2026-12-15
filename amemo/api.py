@@ -41,7 +41,8 @@ from psycopg.types.json import Jsonb
 
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
-from . import attachments, crystals, identity, link_review, migrate, news, notes_md, team, verbatim
+from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
+    verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -66,6 +67,14 @@ _INT = re.compile(r"[+-]?[0-9]+")
 
 class BadRequest(ValueError):
     """Параметр операции вне контракта: предел, перечисление, формат. У службы — 400 bad_request."""
+
+
+class Rejected(BadRequest):
+    """422 with a code: the input is well formed but breaks a content rule (note_rules, reason_placeholder, …)."""
+
+    def __init__(self, message: str, *, code: str):
+        super().__init__(message)
+        self.code = code
 
 
 class Conflict(Exception):
@@ -368,6 +377,10 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
     if crystal_id is not None:
         params["crystal"] = crystal_id
         match += " AND a.crystal = %(crystal)s"
+    if not text.strip():
+        # «Недавние» — записи людей и агентов; заметки Каталиста живут отдельно (спецификация 2026-12-15, раздел 3)
+        params["keeper"] = authorship.KEEPER_AGENT
+        match += f" AND {authorship.origin_sql('atom', 'a.id')} IS DISTINCT FROM %(keeper)s"
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
@@ -624,6 +637,10 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         score = usefulness.score(conn, record_id)
     except ValueError:                           # отметка из будущего (часы ушли назад) — польза не считается
         score = None
+    merge = merges.of_record(conn, record_id)
+    merge_labels = _labels(conn, [m["ref"] for m in ([merge["into"]] if merge["into"] else []) + merge["merged"]])
+    for m in ([merge["into"]] if merge["into"] else []) + merge["merged"]:
+        m["label"] = merge_labels.get(m["ref"], {}).get("label")
     return {
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
@@ -634,7 +651,21 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "attachments": attachments.views(conn, payload.get("attachments") or []),
         "open_items": [_review_item(row, labels) for row in sorted(items, key=lambda r: (r["created_at"], r["id"]))],
         "usefulness": score,
+        # объединения (спецификация дубликатов): into — с какой записью объединена эта (полоса «Объединена с»),
+        # merged — что объединено в неё; undoable — можно ли отменить сейчас
+        "merge": merge,
+        # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
+        "distinct": duplicates.marks_of(conn, record_id),
     }
+
+
+def record_for_agent(conn: psycopg.Connection, ref) -> dict:
+    """RecordView для агента: объединённая запись ведёт на остающуюся (redirected_from — какую спросили)."""
+    view = record(conn, ref)
+    into = view["merge"]["into"]
+    if into is None:
+        return view
+    return {**record(conn, into["ref"]), "redirected_from": view["ref"]}
 
 
 def _ancestors(conn: psycopg.Connection, ref: str | None) -> list[str]:
@@ -1754,6 +1785,144 @@ def crystal_merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> 
     return crystals.merge(conn, crystal_id, into, agent=agent)
 
 
+# --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
+
+CANDIDATES_MAX = 10                 # похожих записей под полем записи, не больше
+
+
+def _merge_person(agent: str, what: str) -> None:
+    """Объединяет, отменяет и решает «это разные» человек; модель — только Каталист своим обходом (duplicates.scan)."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) {what}, not {agent}")
+
+
+def duplicates_candidates(conn: psycopg.Connection, *, kind, label, aliases=None, crystal=None, exclude=None,
+                          lang=None) -> dict:
+    """Действующие записи того же вида и кристалла с тем же названием (признаки 1–3) — подсказка под полем записи:
+    {items: [{ref, label, kind, rule}]}. Вид, который вещь не называет, — пусто."""
+    kind, label = _str(kind, "kind"), _str(label, "label")
+    if not kind or not label:
+        raise BadRequest("kind and label are required")
+    names_ = [_str(a, "aliases") for a in (aliases or [])] if isinstance(aliases, list) else []
+    payload = {"kind": kind, "label": {"ru": label}, **({"aliases": [a for a in names_ if a]} if names_ else {})}
+    skip = [records.resolve(conn, _atm(_str(exclude, "exclude")))[1]] if exclude else []
+    found = duplicates.candidates(conn, payload, crystal=_crystal(conn, crystal), exclude=skip,
+                                  of=skip[0] if skip else None, limit=CANDIDATES_MAX, lang_=lang)
+    return {"items": [{k: c[k] for k in ("ref", "label", "kind", "rule")} for c in found]}
+
+
+def merge_preview(conn: psycopg.Connection, survivor, retired) -> dict:
+    """MergeProposal: предложенный объединённый текст, что совпало и что различается; ничего не пишет."""
+    return merges.proposal(conn, _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired")))
+
+
+def _team_copy_remote(conn: psycopg.Connection, ref: str):
+    """Подключение командного кристалла, копии которого принадлежит запись ref (или None): её меняет только сервер."""
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return None
+    from . import sync
+    _, record_id = records.resolve(conn, ref)
+    row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (record_id,)).fetchone()
+    return sync.by_crystal(conn, row[0]) if row else None
+
+
+def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str,
+                  store=None, choices=None) -> dict:
+    """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
+    текст (text — правка человека: label, aliases, summary_plain, body). Записи подключённого командного кристалла
+    объединяет сервер команды (нужна связь); копия догоняет сразу."""
+    _merge_person(agent, "merges records")
+    if text is not None and not isinstance(text, dict):
+        raise BadRequest("text: an object {label, aliases, summary_plain, body} is required")
+    survivor, retired = _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired"))
+    if not survivor or not retired:
+        raise BadRequest("survivor and retired are required")
+    remote = _team_copy_remote(conn, survivor)
+    if remote is not None:
+        from . import sync
+        body = {"survivor": survivor, "retired": retired, **({"text": text} if text is not None else {}),
+                **({"choices": choices} if choices is not None else {}),
+                **({"review_item": str(review_item)} if review_item is not None else {})}
+        result = sync.forward(conn, remote, "POST", "/api/v1/merges", body, agent=agent)
+        _catch_up(conn, remote, store)
+        return result
+    item = _item_id(review_item) if review_item is not None else None
+    if choices is not None and not (isinstance(choices, dict) and all(v in ("survivor", "retired")
+                                                                   for v in choices.values())):
+        raise BadRequest('choices: an object {field: "survivor" | "retired"} is required')
+    return merges.merge(conn, survivor, retired, agent=agent, text=text, review_item=item, choices=choices)
+
+
+def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
+    """Отменить объединение, пока остающуюся запись не правили (человек)."""
+    _merge_person(agent, "undoes a merge")
+    return merges.undo(conn, _str(merge_id, "id"), agent=agent)
+
+
+def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) -> dict:
+    """Отменить объединение, в котором запись ref — вторая (заменённая). Запись подключённого командного кристалла —
+    отменяет сервер команды (нужна связь); копия догоняет сразу (M2 рецензии)."""
+    _merge_person(agent, "undoes a merge")
+    retired = _atm(_str(ref, "ref"))
+    remote = _team_copy_remote(conn, retired)
+    if remote is not None:
+        from . import sync
+        result = sync.forward(conn, remote, "POST", f"/api/v1/records/{retired}/merge/undo", {}, agent=agent)
+        _catch_up(conn, remote, store)
+        return result
+    _, record_id = records.resolve(conn, retired)
+    return merges.undo(conn, merges.live_merge_of(conn, record_id), agent=agent)
+
+
+def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str, store=None) -> dict:
+    """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
+    сервер команды."""
+    _merge_person(agent, "marks records different")
+    remote = _team_copy_remote(conn, _atm(_str(a, "a")) or "")
+    if remote is not None:
+        from . import sync
+        body = {"a": a, "b": b, **({"reason": reason} if reason is not None else {}),
+                **({"review_item": str(review_item)} if review_item is not None else {})}
+        result = sync.forward(conn, remote, "POST", "/api/v1/duplicates/distinct", body, agent=agent)
+        _catch_up(conn, remote, store)
+        return result
+    item = _item_id(review_item) if review_item is not None else None
+    x = records.resolve(conn, _atm(_str(a, "a")))[1]
+    y = records.resolve(conn, _atm(_str(b, "b")))[1]
+    return duplicates.mark_distinct(conn, x, y, agent=agent, reason=_note(reason), review_item=item)
+
+
+def duplicates_clear(conn: psycopg.Connection, *, lang=None) -> dict:
+    """Группа явных пар очереди (H1 рецензии): {items: [{item, survivor, retired}]}."""
+    return {"items": duplicates.clear_group(conn, lang_=lang)}
+
+
+def duplicates_merge_clear(conn: psycopg.Connection, *, agent: str, items=None) -> dict:
+    """Объединить явные пары группы одним действием человека; каждую можно отменить по отдельности."""
+    _merge_person(agent, "merges clear pairs")
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("item"), str)
+                                               and isinstance(i.get("version"), str) for i in items):
+        raise BadRequest("items: the list of pairs that was shown is required: [{item, version}] from GET "
+                         "/duplicates/clear")
+    try:
+        return duplicates.merge_clear(conn, agent=agent, items=items)
+    except duplicates.ClearChanged as e:
+        raise Conflict(f"{e}: {', '.join(e.items)}", code="clear_changed") from None
+
+
+def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
+    """Снять отметку «это разные» (человек): пара снова предлагается."""
+    _merge_person(agent, "withdraws a mark that two records differ")
+    return duplicates.withdraw_distinct(conn, _str(mark_id, "id"), agent=agent)
+
+
+def duplicates_scan(conn: psycopg.Connection, *, agent: str, merge: bool = True) -> dict:
+    """Обход дубликатов по команде владельца: пары встают в очередь (явные — в группу); Каталист объединяет явные
+    сам, только если это включено и это не сервер команды."""
+    _merge_person(agent, "starts the duplicate scan")
+    return duplicates.scan(conn, auto=None if merge else False)
+
+
 # --- очередь проверки ---
 
 REVIEW_LIMIT = 500                  # пунктов в ответе списка, не больше
@@ -1787,21 +1956,32 @@ def review_items(conn: psycopg.Connection, *, state=None, reason=None, record=No
 
 
 def review_queue_page(conn, *, state=None, reason=None, who=None, object_ref=None, about=None, query=None,
-                      limit=None, cursor=None, owner=False):
-    from . import review_queue
+                      limit=None, cursor=None, owner=False, crystal=None, folder=None):
+    """Страница очереди проверки. crystal, folder — фильтры записи; у каждого пункта — действующая рекомендация
+    Каталиста (или null); facets.reasons — пункты по причинам, batch — сколько в каждой причине можно принять
+    группой (review_batch)."""
+    from . import review_batch, review_queue
 
     state = _enum(state, "state", ("open", "done"), default="open")
     tab = _enum(who, "who", ("person", "model", "all"), default="person" if state == "open" else "all")
-    rows, following, counts, docs, abouts = review_queue.page(
+    crystal_id = _crystal(conn, crystal)
+    place = _str(folder, "folder") or None
+    rows, following, counts, docs, abouts, reasons = review_queue.page(
         conn, states=list(review.OPEN) if state == "open" else ["done"], reason=_enum(reason, "reason", review.REASONS),
         who=tab, doc=_str(object_ref, "object") or None, about=_str(about, "about") or None,
         query=(_str(query, "q") or "").strip(), limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=50),
-        cursor=cursor, owner=owner)
+        cursor=cursor, owner=owner, crystal=crystal_id, folder=place)
     labels = _labels(conn, [item["key"] for item in abouts])
     for item in abouts:
         item["name"] = labels[item["key"]]["label"]
-    return {"items": _review_rows(conn, rows, hide_private_about=not owner), "next_cursor": following, "counts": counts,
-            "facets": {"docs": docs, "about": abouts}}
+    items = _review_rows(conn, rows, hide_private_about=not owner)
+    recs = review_batch.recommendations(conn, [i["id"] for i in items])
+    for item in items:
+        item["recommendation"] = recs.get(str(item["id"]))
+    batch = review_batch.counts(conn, crystal=crystal_id, folder=place) if state == "open" else {}
+    return {"items": items, "next_cursor": following, "counts": counts,
+            "facets": {"docs": docs, "about": abouts, "reasons": [{**r, "batch": batch.get(r["key"], 0)}
+                                                                   for r in reasons]}}
 
 
 def _review_rows(conn, rows, *, hide_private_about=False):
@@ -1843,6 +2023,16 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
             "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"]}
 
 
+def _verification(conn, item_id) -> dict | None:
+    """Кто решил пункт: агент, итог, уверенность, пояснение и — у прохода Каталиста — модель и место источника."""
+    row = conn.execute("SELECT agent, method, outcome, confidence, note, model, place, created_at, id "
+                       "FROM verification WHERE review_item_id = %s", (item_id,)).fetchone()
+    if row is None:
+        return None
+    return {"id": str(row[8]), "agent": row[0], "method": row[1], "outcome": row[2], "confidence": row[3], "note": row[4],
+            "model": row[5], "place": row[6], "at": _iso(row[7])}
+
+
 def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     """ReviewItemView: пункт, его запись (RecordView) и что сравнивать. У edit и imported — current (текущая ревизия
     записи, null — текущей нет) и proposed (ревизия пункта, с changes — отличиями от текущей, пути RFC 6901);
@@ -1858,9 +2048,15 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
             raise Missing("this review item is unavailable")
     item = _review_item(row, {}, pinned={"label": lang.pick(payload.get("label"), lang.current()),
                                          "kind": payload.get("kind") or payload.get("entity_class")})
+    from . import review_batch
+
+    item["recommendation"] = review_batch.recommendations(conn, [row["id"]]).get(str(row["id"]))
     view = {"item": item, "record": record(conn, row["ref"], revision=None if row["reason"] in COMPARED
                                           else pinned["revision"]),
-            "current": None, "proposed": None, "versions": None}
+            "current": None, "proposed": None, "versions": None, "pair": None,
+            "verification": _verification(conn, row["id"])}
+    if row["reason"] == "duplicate":
+        view["pair"] = _duplicate_pair(conn, row)
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
@@ -1881,6 +2077,23 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
             objects_.append({**entry, "from": o.get("from", []), "to": o.get("to")})
         view["versions"] = {"objects": objects_}
     return view
+
+
+def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:
+    """Пара пункта duplicate: другая запись (RecordView), признак, что совпало и что различается, предложенный текст
+    (остаётся более старая запись — та, что в details.pair)."""
+    details = row["details"] or {}
+    other = details.get("pair")
+    if not isinstance(other, str):
+        return None
+    try:
+        proposal = merges.proposal(conn, other, row["ref"])
+    except merges.MergeError:
+        proposal = None
+    return {"other": record(conn, other), "rule": details.get("rule", "same_name"),
+            **({"why": details["why"]} if details.get("why") else {}),
+            "same": details.get("same", proposal["same"] if proposal else []),
+            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal}
 
 
 def _number(value, name: str, *, low: float, high: float) -> float | None:
@@ -2079,11 +2292,13 @@ def _run(principal):
     return principal
 
 
-def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version) -> dict:
-    """amemo_link_propose: a typed edge between two exact current revisions, for independent review."""
+def link_propose(conn: psycopg.Connection, *, principal, rel, src, dst, reason, rules_version,
+                 dry_run=False) -> dict:
+    """amemo_link_propose: a typed edge between two exact current revisions, for independent review; dry_run —
+    the same checks, nothing written."""
     run = _run(principal)
     return link_review.propose(conn, principal=run, rel=rel, src=src, dst=dst, reason=reason,
-                               rules_version=rules_version)
+                               rules_version=rules_version, dry_run=bool(dry_run))
 
 
 def link_review_claim(conn: psycopg.Connection, *, principal, limit=None) -> dict:
@@ -2124,7 +2339,42 @@ def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title
         raise Forbidden("only Catalyst's own run saves Catalyst notes")
     from .agents import memory
 
-    return memory.write(conn, store, docs, text, title=title)
+    return memory.write(conn, store, docs, text, title=title, run_id=run.run_id)
+
+
+def keeper_lesson(conn: psycopg.Connection, *, principal, text) -> dict:
+    """amemo_keeper_lesson: Каталист (запуск прохода любой роли) записывает технический урок в служебную память
+    (agents.lessons) — не заметку и не запись кристалла."""
+    run = _run(principal)
+    # запуск проверки читает чужой текст записей и источников больше всех: уроков он не пишет
+    if getattr(run, "role", None) not in ("linker", "reviewer"):
+        raise Forbidden("only a linker or reviewer run of Catalyst's pass saves its lessons")
+    from .agents import lessons
+
+    return lessons.add(conn, text, run_id=run.run_id)
+
+
+def verify_queue(conn: psycopg.Connection, *, principal) -> dict:
+    """amemo_verify_queue: порция запуска проверки (maintenance.verify)."""
+    from .maintenance import verify
+
+    return verify.queue(conn, principal=principal)
+
+
+def verify_record(conn: psycopg.Connection, *, principal, item, outcome, confidence, reason, place=None) -> dict:
+    """amemo_verify_record: вердикт Каталиста по смысловому пункту; применяется после конца запуска."""
+    from .maintenance import verify
+
+    return verify.record(conn, principal=principal, item=item, outcome=outcome, confidence=confidence,
+                         reason=reason, place=place)
+
+
+def review_recommend(conn: psycopg.Connection, *, principal, item, recommendation, sure, reason) -> dict:
+    """amemo_review_recommend: рекомендация Каталиста по пункту человека; ничего не меняет."""
+    from .maintenance import verify
+
+    return verify.recommend(conn, principal=principal, item=item, recommendation=recommendation, sure=sure,
+                            reason=reason)
 
 
 # --- autonomous enrichment (amemo/enrichment.py): classification, verified splits and named groups ---
@@ -2137,6 +2387,18 @@ def enrich_propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
     from . import enrichment
 
     return enrichment.propose(conn, principal=_run(principal), op=op, body=body)
+
+
+def duplicate_propose(conn: psycopg.Connection, *, principal, a, b, why) -> dict:
+    """amemo_duplicate_propose: a pair of records of one thing found by meaning (sign 4) — a review item for the
+    owner; linker runs only. Catalyst merges nothing this way."""
+    run = _run(principal)
+    if getattr(run, "role", None) != "linker":
+        raise Forbidden(f"this operation needs a linker run, not a {getattr(run, 'role', None)} run")
+    try:
+        return duplicates.propose(conn, _atm(_str(a, "a")), _atm(_str(b, "b")), why)
+    except duplicates.ProposeError as e:
+        raise Conflict(str(e), code=f"duplicate_{e.code}") from None
 
 
 def enrich_queue(conn: psycopg.Connection, *, principal, limit=None) -> dict:
@@ -2461,7 +2723,9 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             crystal: uuid.UUID | None = None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
-    proposals — [{target, payload, record_id?}], links — тела связей, reason — причина пакета. Строки тел и reason
+    proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
+    пакета. distinct_from — [{ref, reason}]: «это другая вещь» (спецификация дубликатов); агент-модель без него не
+    создаёт запись вещи с названием действующей записи того же вида (same_thing, отказ 422). Строки тел и reason
     проходят private.strip до проверки: вырезанное не попадает в ревизию, о каждом поле — предупреждение
     private_removed в warnings (ref — @имя записи или proposals[i], links[i]; path — путь поля). Строка, похожая
     на секрет (private.secret_like), записывается как есть, с предупреждением secret_like без значения. Отказ
@@ -2494,7 +2758,13 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         base = _int(proposal.get("base_revision"), f"{where}.base_revision", low=1)
         if base is not None and record_id is None:
             raise BadRequest(f"{where}.base_revision: only an edit (with record_id) starts from a revision")
-        items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base))
+        distinct = proposal.get("distinct_from")
+        if distinct is not None:
+            removed = []
+            distinct = _scrub(distinct, f"{where}.distinct_from", removed, strip=True, secrets=[])
+            warnings += _private_removed(label, removed)
+        items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base,
+                                    distinct_from=distinct))
     bodies = []
     for i, link in enumerate(links):
         removed, found = [], []
@@ -2509,8 +2779,11 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         reason = cleaned or None
     # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
     on_stale = "diverge" if team.initialised(conn) else "reject"
+    # агент-модель не создаёт вторую запись той же вещи (спецификация дубликатов): отказ same_thing; человек — подсказка
+    same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
-                          provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale)
+                          provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale,
+                          same_thing=same_thing)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]

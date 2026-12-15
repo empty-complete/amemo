@@ -134,3 +134,14 @@ concepts:
   pairs:
   - atom>atom
   symmetric: false
+- code: merged_into
+  label:
+    ru: объединена с
+    en: merged into
+  definition:
+    ru: A — дубликат B, объединённый с ней; обращение к A ведёт на B. Связь пишет только объединение записей.
+  inverse_label:
+    ru: поглотила
+  pairs:
+  - atom>atom
+  symmetric: false

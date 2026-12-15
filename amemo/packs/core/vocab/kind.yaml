@@ -1,6 +1,8 @@
 scheme: kind
 # family: source — знание из документа, work — из работы, object — именованный предмет (Concept.family); вид без
 # family — work. Виды семьи object — бывшие классы сущностей (спецификация objects-as-atoms, разд. 2.1)
+# naming: как вид называет вещь (Concept.naming, спецификация дубликатов): thing, person или none; без поля — thing
+# у семьи object, иначе none
 concepts:
 - code: fact
   family: source
@@ -10,6 +12,7 @@ concepts:
   definition:
     ru: Утверждение о мире или наблюдение из документа, не являющееся нормой или решением.
 - code: term
+  naming: thing
   family: source
   label:
     ru: термин
@@ -80,6 +83,7 @@ concepts:
   definition:
     ru: Проект, отчёт, каталог, спецификация, переписка — рабочий документ.
 - code: edition
+  naming: none
   family: object
   label:
     ru: редакция
@@ -94,6 +98,7 @@ concepts:
   definition:
     ru: Изготовитель, заказчик, проектировщик.
 - code: person
+  naming: person
   family: object
   label:
     ru: человек

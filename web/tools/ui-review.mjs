@@ -90,6 +90,27 @@ async function open(page, path, settle = 1200) {
   await page.locator(".shell").waitFor();
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(settle);
+  await skipWizard(page);
+}
+
+/** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
+ * skips every step, which never changes the runner's programs. */
+async function skipWizard(page, shots = null) {
+  const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
+  if (!(await wizard.isVisible().catch(() => false))) return false;
+  for (let step = 1; step <= 4; step++) {
+    await page.waitForTimeout(500);
+    if (shots) await shot(page, `${shots}-${step}`);
+    for (const name of ["connections.wizard.skip", "connections.wizard.next", "connections.wizard.close"]) {
+      const button = wizard.getByRole("button", { name: t(name), exact: true });
+      if (await button.isVisible().catch(() => false)) {
+        await button.click();
+        break;
+      }
+    }
+    if (!(await wizard.isVisible().catch(() => false))) return true;
+  }
+  throw new Error("the connection wizard did not close");
 }
 
 const anchor = (b, p) =>
@@ -924,6 +945,26 @@ async function openCrystalMenu(page) {
 }
 
 const scenes = {
+  // 00. мастер подключения: сам при первом запуске; каждый шаг снимается и пропускается («Пропустить» ничего не пишет)
+  async "00-connection-wizard"(page) {
+    await page.goto(`${base}/ui/`);
+    await page.locator(".shell").waitFor();
+    const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
+    const opened = await wizard
+      .waitFor({ timeout: 8000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!opened) {
+      await openSettings(page);
+      await page
+        .locator(".setview__sec")
+        .filter({ hasText: t("connections.title") })
+        .click();
+      await page.getByRole("button", { name: t("connections.wizard_open") }).click();
+      await wizard.waitFor();
+    }
+    await skipWizard(page, "00-connection-wizard");
+  },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
     await open(page, "/ui/");
@@ -1151,6 +1192,7 @@ const scenes = {
       [t("settings.s_files")]: "files",
       [t("catalogue.title")]: "kinds",
       [t("settings.s_storage")]: "storage",
+      [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",
       [t("settings.s_core")]: "core",
@@ -1951,6 +1993,47 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
+  // 41. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
+  // «Принять уверенные» со списком и отменой, настройки Каталиста со служебной памятью и заметкой не по правилам
+  async "41-review-queue"(page) {
+    await open(page, "/ui/review", 2000);
+    const head = page.locator(".qhead--reason").first();
+    await head.waitFor();
+    await shot(page, "41-review-by-reason", {
+      head: await box(head),
+      bar: await box(page.locator(".rbatchbar")),
+      groups: await page.locator(".qhead--reason").count(),
+    });
+    const advised = page.locator('.qrow:has(.recchip[data-sure="true"])').first();
+    await advised.click();
+    await page.locator(".recpanel").waitFor();
+    await shot(page, "41-review-advice", { chip: await box(page.locator(".qrow .recchip").first()) });
+    // на телефоне открытый пункт закрывает список: групповое действие — со списка
+    await open(page, "/ui/review", 1500);
+    await page.locator(".rbatchbtn").first().click();
+    const dialog = page.locator(".rbatch");
+    await dialog.locator(".rbatch__list li").first().waitFor();
+    await shot(page, "41-review-batch-confirm", {
+      dialog: await box(dialog),
+      listed: await dialog.locator(".rbatch__list li").count(),
+    });
+    await dialog.locator(".rbatch__actions .pillbtn").click();
+    const done = page.locator(".rbatch-done");
+    await done.waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "41-review-batch-undo", { done: await box(done) });
+    await done.locator(".pillbtn").click();
+    await page.waitForTimeout(800);
+  },
+  async "41-catalyst-settings"(page) {
+    await keeperMocks(page);
+    await openKeeper(page);
+    const memory = page.locator(".kmem").first();
+    await memory.waitFor();
+    await memory.scrollIntoViewIfNeeded();
+    await page.locator(".kmem summary").first().click();
+    await shot(page, "41-catalyst-settings", { memory: await box(memory) });
+  },
   // 45. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
   // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
   // блока); затем живой полный вид с замером времени кадра (crystal.json)
@@ -2585,6 +2668,73 @@ const scenes = {
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
+  },
+  // 45. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
+  // пара в очереди проверки и окно объединения из неё
+  async "45-review-duplicate"(page) {
+    const r = await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`);
+    const item = (await r.json()).find((i) => (i.label ?? "").startsWith("Пальчиковский"));
+    if (!item) throw new Error("образец: нет пункта «дубликат» с Пальчиковским");
+    await open(page, `/ui/review/${item.id}`);
+    await page.locator(".dpair").waitFor();
+    await shot(page, "45-review-duplicate", { pair: await box(page.locator(".dpair")) });
+    await page.getByRole("button", { name: t("dup.merge") }).click();
+    await page.locator(".merge input.fld").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+  // 46. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
+  async "46-record-merge"(page) {
+    const ref = await find("Пальчиковский");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("merge.menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "46-merge-menu");
+    await item.click();
+    const field = page.getByRole("searchbox", { name: t("merge.find") });
+    await field.waitFor();
+    await field.fill("Пальчиковский");
+    await page.locator(".merge__hit").first().waitFor();
+    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".merge")) });
+    await page.locator(".merge__hit").first().click();
+    await page.locator(".merge__keep").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+  // 47. полоса объединения: у остающейся записи («Объединено с этой» и «Отменить») и у заменённой
+  async "47-merged-bar"(page) {
+    const ref = await find("Ветров А.С.");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    const bar = page.locator(".mergebar").first();
+    await bar.waitFor();
+    await bar.getByRole("button", { name: t("merge.undo") }).hover();
+    await shot(page, "47-merged-bar-survivor", { bar: await box(bar) });
+    await bar.getByRole("link").click();
+    await page.locator(".mergebar").first().waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "47-merged-bar-retired", { bar: await box(page.locator(".mergebar").first()) });
+  },
+  // 49. явные пары одной группой над очередью: список и действие «Объединить N пар»
+  async "49-clear-pairs"(page) {
+    await open(page, "/ui/review");
+    const group = page.locator(".clearpairs");
+    await group.waitFor();
+    await group.getByRole("button", { name: t("dup.clear_show") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "49-clear-pairs", { group: await box(group) });
+  },
+  // 48. похожие записи под полем записи при создании человека
+  async "48-capture-same-name"(page) {
+    await open(page, "/ui/new?kind=person");
+    const title = page.getByRole("textbox", { name: t("edit.title") });
+    await title.waitFor();
+    await title.fill("В.В. Пальчиковский");
+    await page.locator(".samename").waitFor();
+    await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»

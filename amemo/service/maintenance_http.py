@@ -19,7 +19,8 @@ from .. import api
 from . import problems
 
 API = "/api/v1"
-KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer"}
+KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge", "linker",
+        "reviewer", "catalyst_verifies", "verify_budget"}
 SYNTHETIC_ENV = "AMEMO_MAINTENANCE_SYNTHETIC"     # UI tests: a fake status in memory; no database writes, no agents
 
 
@@ -38,9 +39,14 @@ def _synthetic(app) -> dict | None:
 def _synthetic_apply(fake: dict, body: dict) -> dict:
     from ..maintenance import runner
 
-    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"):
+    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
+                "catalyst_verifies"):
         if key in body:
             fake[key] = body[key]
+    if "verify_budget" in body:
+        fake["verification"]["budget"] = body["verify_budget"]
+    if "catalyst_verifies" in body:
+        fake["verification"]["enabled"] = body["catalyst_verifies"]
     if "independent_review" in body:              # the keeper reviews its own proposals unless the option is on
         keeper = fake["executors"]["linker"]
         fake["executors"]["reviewer"] = (
@@ -118,6 +124,12 @@ def _apply(app, body: dict) -> dict:
             runs.set_flags(conn, independent_review=body["independent_review"])
         if "keeper_writes" in body:
             runs.set_flags(conn, keeper_writes=body["keeper_writes"])
+        if "catalyst_verifies" in body:
+            runs.set_flags(conn, catalyst_verifies=body["catalyst_verifies"])
+        if "verify_budget" in body:
+            runs.set_verify_budget(conn, body["verify_budget"])
+        if "auto_merge" in body:
+            runs.set_flags(conn, auto_merge=body["auto_merge"])
         if "paused" in body:
             runs.set_flags(conn, paused=body["paused"])
         for role in ("linker", "reviewer"):
@@ -141,13 +153,19 @@ async def put_maintenance(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the body is not JSON") from None
     if not isinstance(body, dict) or not body or set(body) - KEYS:
         raise problems.Problem(400, "bad_request", f"body: one or more of {', '.join(sorted(KEYS))}")
-    if ({"allow_clarity", "independent_review", "keeper_writes", "linker", "reviewer"} & body.keys()
+    if ({"allow_clarity", "independent_review", "keeper_writes", "auto_merge", "linker", "reviewer",
+         "catalyst_verifies", "verify_budget"} & body.keys()
             and request.state.agent != request.app.state.settings.agent):
         raise api.Forbidden("only the crystal owner changes agent connections, checking by another model, the "
-                            "wording-edit permission or Catalyst's own notes")
-    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes"):
+                            "wording-edit permission, Catalyst's own notes, merging of obvious duplicates or "
+                            "Catalyst's verification")
+    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
+                "catalyst_verifies"):
         if key in body and not isinstance(body[key], bool):
             raise problems.Problem(400, "bad_request", f"{key}: true or false")
+    if "verify_budget" in body and (isinstance(body["verify_budget"], bool) or not isinstance(body["verify_budget"], int)
+                                    or not 1 <= body["verify_budget"] <= 500):
+        raise problems.Problem(400, "bad_request", "verify_budget: an integer from 1 to 500")
     for role in ("linker", "reviewer"):
         if role in body:
             body[role] = _spec(body[role])
@@ -192,6 +210,50 @@ async def run_maintenance(request: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_status, app), status_code=202)
 
 
+def _owner(request: Request, what: str) -> None:
+    """Владелец в своей сессии (session.person_only: cookie приложения), а не токен с его именем и не модель."""
+    from . import session
+
+    _person_writer(request, what)
+    session.person_only(request, what)
+
+
+def _with_conn(app, work):
+    with app.state.pool.connection() as conn:
+        return work(conn)
+
+
+async def list_lessons(request: Request) -> JSONResponse:
+    """Служебная память Каталиста (agents.lessons) и найденные заметки не по правилам — только владельцу."""
+    _owner(request, "reads Catalyst's lessons")
+    from ..agents import lessons
+
+    return JSONResponse({"items": await run_in_threadpool(_with_conn, request.app, lessons.listing)})
+
+
+async def delete_lesson(request: Request) -> JSONResponse:
+    _owner(request, "deletes Catalyst's lessons")
+    from ..agents import lessons
+
+    await run_in_threadpool(_with_conn, request.app, lambda c: lessons.remove(c, request.path_params["id"]))
+    return JSONResponse({"deleted": request.path_params["id"]})
+
+
+async def list_flagged_notes(request: Request) -> JSONResponse:
+    _owner(request, "reads Catalyst's flagged notes")
+    from ..agents import lessons
+
+    return JSONResponse({"items": await run_in_threadpool(_with_conn, request.app, lessons.flagged)})
+
+
+async def decide_flagged_note(request: Request) -> JSONResponse:
+    _owner(request, "decides on Catalyst's flagged notes")
+    from ..agents import lessons
+
+    action = lessons.move if request.url.path.endswith("/move") else lessons.keep
+    agent = request.state.agent
+    return JSONResponse(await run_in_threadpool(
+        _with_conn, request.app, lambda c: action(c, request.path_params["ref"], agent=agent)))
 IDLE_PROGRESS = {"running": False, "run": None, "phase": None, "total": None, "seen": 0, "recent": [], "events": [],
                  "proposed": None, "last": None}
 
@@ -217,5 +279,10 @@ ROUTES = [
     Route(f"{API}/maintenance", get_maintenance, methods=["GET"]),
     Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
     Route(f"{API}/maintenance/run", run_maintenance, methods=["POST"]),
+    Route(f"{API}/maintenance/lessons", list_lessons, methods=["GET"]),
+    Route(f"{API}/maintenance/lessons/{{id}}", delete_lesson, methods=["DELETE"]),
+    Route(f"{API}/maintenance/notes", list_flagged_notes, methods=["GET"]),
+    Route(f"{API}/maintenance/notes/{{ref}}/move", decide_flagged_note, methods=["POST"]),
+    Route(f"{API}/maintenance/notes/{{ref}}/keep", decide_flagged_note, methods=["POST"]),
     Route(f"{API}/maintenance/progress", get_progress, methods=["GET"]),
 ]

@@ -153,18 +153,34 @@ def _current(conn, atom: uuid.UUID) -> tuple[int, str, dict] | None:
                         "WHERE a.id = %s", (atom,)).fetchone()
 
 
+def _find_quote(text: str, quote: str, label: str, rev: int) -> tuple[int, int]:
+    """Единственное место цитаты в тексте ревизии; нет — quote_not_found, несколько — quote_ambiguous."""
+    hits = [i for i in range(len(text)) if text.startswith(quote, i)] if quote.strip() else []
+    if not hits:
+        raise Invalid("quote_not_found", f"{label}: the quote is not in revision {rev}; copy it exactly from the text")
+    if len(hits) > 1:
+        raise Invalid("quote_ambiguous", f"{label}: the quote occurs {len(hits)} times in revision {rev}; give a "
+                                         "longer quote, or start and end")
+    return hits[0], hits[0] + len(quote)
+
+
 def _end(conn, value, label: str) -> _End:
     """Parse and verify one end against the exact revision it names."""
     if not isinstance(value, dict):
         raise Invalid("end_invalid", f"{label}: an object with ref, revision, quote, start and end is required")
     atom = _atom_id(value.get("ref"))
     rev, quote, start, stop = (value.get(k) for k in ("revision", "quote", "start", "end"))
-    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (rev, start, stop)) or not isinstance(quote, str):
-        raise Invalid("end_invalid", f"{label}: revision, start and end are integers and quote is text")
+    by_text = start is None and stop is None          # цитата текстом: место в ревизии служба находит сама
+    if not by_text and not all(isinstance(v, int) and not isinstance(v, bool) for v in (start, stop)):
+        raise Invalid("end_invalid", f"{label}: start and end are integers, or leave both out and give the quote")
+    if not isinstance(rev, int) or isinstance(rev, bool) or not isinstance(quote, str):
+        raise Invalid("end_invalid", f"{label}: revision is an integer and quote is text")
     row = conn.execute("SELECT payload, id FROM atom_revision WHERE atom_id = %s AND n = %s "
                        "AND review_state <> 'declined'", (atom, rev)).fetchone()
     if row is None:
         raise NotFound("revision_missing", f"{label}: atm:{atom} has no revision {rev}")
+    if by_text:
+        start, stop = _find_quote(revision_text(row[0]), quote, label, rev)
     if not quote.strip() or not verbatim.quote_at(conn, "atom", row[1], row[0], revision_text, start, stop, quote):
         raise Invalid("quote_mismatch", f"{label}: the quote is not at [{start}:{stop}] of revision {rev}")
     return _End(atom, rev, quote, start, stop)
@@ -260,13 +276,25 @@ def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) 
         raise Conflict("vetoed", "the owner withdrew this relation between these atoms")
 
 
-def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rules_version: str) -> dict:
+def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rules_version: str,
+            dry_run: bool = False) -> dict:
     """A linker's typed proposal pinned to two exact current revisions. Idempotent: the same decision again returns
-    the stored proposal with state duplicate. An identical active manual link makes it unneeded (state exists)."""
+    the stored proposal with state duplicate. An identical active manual link makes it unneeded (state exists).
+
+    Конец — {ref, revision, quote} и необязательные start, end: без смещений служба сама находит единственное место
+    цитаты (_find_quote). Причина-заглушка (note_rules.placeholder: probe, test, меньше трёх слов) — отказ
+    reason_placeholder. dry_run — те же проверки без записи: state would_create, duplicate или exists и найденные
+    смещения обоих концов."""
+    from .agents import note_rules
+
     run = _principal(principal, "linker")
     concept = _concept(conn, rel)
     warnings: list[dict] = []
     reason = _strip_text(reason, "reason", warnings)
+    if note_rules.placeholder(reason):
+        raise Invalid("reason_placeholder", note_rules.PLACEHOLDER)
+    if dry_run:
+        return _dry_run(conn, run, rel, concept, src, dst, warnings)
     if not isinstance(rules_version, str) or not rules_version.strip():
         raise Invalid("rules_version_missing", "rules_version is required")
     with conn.transaction():
@@ -280,6 +308,41 @@ def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rul
                                         rules_version=rules_version.strip(), origin="linker", parent=None, run=run)
     return {"proposal_id": str(pid), "state": "pending" if created else "duplicate", "link_id": None,
             "warnings": warnings}
+
+
+def _dry_run(conn, run: _Run, rel: str, concept: dict, src: dict, dst: dict, warnings: list) -> dict:
+    """Проверить предложение целиком и ответить, что было бы создано; ничего не пишет."""
+    _open_run(conn, run)
+    a, b = _end(conn, src, "src"), _end(conn, dst, "dst")
+    _check_pair(conn, run, rel, concept, a, b)
+    existing = _active_link(conn, rel, a.atom, b.atom, bool(concept.get("symmetric")))
+    side = lambda e: {"ref": f"atm:{e.atom}", "revision": e.revision, "quote": e.quote,  # noqa: E731
+                      "start": e.start, "end": e.end}
+    if existing is not None and _manual(existing[1]):
+        state = "exists"
+    else:
+        x, y = _order(concept, a, b)
+        found = conn.execute("SELECT id FROM link_proposal WHERE rel = %s AND src_atom = %s AND src_revision = %s "
+                             "AND dst_atom = %s AND dst_revision = %s",
+                             (rel, x.atom, x.revision, y.atom, y.revision)).fetchone()
+        state = "duplicate" if found else "would_create"
+    return {"proposal_id": None, "state": state, "link_id": None, "dry_run": True, "src": side(a), "dst": side(b),
+            "warnings": warnings}
+
+
+def withdraw_placeholders(conn) -> int:
+    """Снять ждущие предложения с причиной-заглушкой (спецификация 2026-12-15, раздел 4): состояние withdrawn,
+    pending_reason placeholder_reason, поставленные вердикты — void. Зовёт бегун в начале обхода. Число снятых."""
+    from .agents import note_rules
+
+    rows = conn.execute("SELECT id, reason FROM link_proposal WHERE state = 'pending'").fetchall()
+    ids = [r[0] for r in rows if note_rules.placeholder(r[1])]
+    if ids:
+        with conn.transaction():
+            conn.execute("UPDATE link_proposal SET state = 'withdrawn', pending_reason = 'placeholder_reason', "
+                         "claimed_by = NULL, claimed_until = NULL, decided_at = now() WHERE id = ANY(%s)", (ids,))
+            _void_staged(conn, ids, "placeholder_reason")
+    return len(ids)
 
 
 # --- review class of active links (graph projection) ---------------------------------------------------------

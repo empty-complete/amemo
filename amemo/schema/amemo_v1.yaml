@@ -295,6 +295,8 @@ enums:
         annotations: {label_ru: "объект не сопоставлен", label_en: "bundle object conflict", definition_ru: "Файл подборки известен базе под другим id лишь частично: не все версии, на которые ссылаются источники, найдены по digest, или версии ведут на разные локальные объекты."}
       bundle_pack_conflict:
         annotations: {label_ru: "свой вид расходится", label_en: "bundle pack conflict", definition_ru: "Свой вид подборки (пакет mine) с тем же кодом, что в базе, но с другим содержимым, или код, занятый пакетом из файла."}
+      same_thing:
+        annotations: {label_ru: "та же вещь", label_en: "same thing", definition_ru: "Запись вида, который называет вещь, с тем же названием, что у действующей записи этого вида в кристалле (признаки 1–3 спецификации дубликатов)."}
 
   ReviewReason:
     description: Почему запись попала в очередь проверки.
@@ -319,6 +321,8 @@ enums:
         annotations: {label_ru: "из другой базы", label_en: "imported", definition_ru: "Пришло подборкой из другой базы."}
       divergence:
         annotations: {label_ru: "расхождение", label_en: "divergence", definition_ru: "Правка сделана от ревизии, которая на сервере команды уже не текущая."}
+      duplicate:
+        annotations: {label_ru: "дубликат", label_en: "duplicate", definition_ru: "Две записи одного вида, похоже, об одной вещи."}
 
   ReviewItemState:
     permissible_values:
@@ -421,6 +425,19 @@ enums:
       choice: {annotations: {label_ru: "выбор из словаря", label_en: "choice"}}
       tags: {annotations: {label_ru: "теги", label_en: "tags"}}
       text: {annotations: {label_ru: "текст", label_en: "text"}}
+
+  NamingRule:
+    description: >-
+      Как вид атома называет вещь (Concept.naming, спецификация 2026-12-15-amemo-duplicates-design): thing — две
+      действующие записи вида с одним названием или с названием, равным другому названию, — дубликат; person — ещё и
+      фамилия с совместимыми инициалами; none — вид не называет вещь. Без поля: семья object — thing, остальные — none.
+    permissible_values:
+      thing:
+        annotations: {label_ru: "вещь", label_en: "thing", definition_ru: "Одно название — одна вещь."}
+      person:
+        annotations: {label_ru: "человек", label_en: "person", definition_ru: "Как вещь, и ещё фамилия с совместимыми инициалами."}
+      none:
+        annotations: {label_ru: "не называет вещь", label_en: "none", definition_ru: "Записи вида с одним названием могут говорить разное."}
 
   KindFamily:
     description: >-
@@ -915,6 +932,9 @@ classes:
       family:
         description: Семья вида атома — только у понятий scheme kind; без неё вид считается work.
         range: KindFamily
+      naming:
+        description: Как вид называет вещь — только у понятий scheme kind; без поля — thing у семьи object, иначе none.
+        range: NamingRule
 
   FieldRule:
     description: >-
