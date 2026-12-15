@@ -58,6 +58,7 @@ def env(home, tmp_path):
 
 @pytest.fixture
 def claude(env):
+    connections.forget_plugins()
     path = Path(env["PATH"]) / "claude"
     path.write_text(CLAUDE.format(python=sys.executable), encoding="utf-8")
     path.chmod(0o755)
@@ -413,3 +414,13 @@ def test_a_dry_run_says_would_and_writes_nothing(env, home, capsys):
     assert not (home / ".cursor" / "mcp.json").exists()
     assert cli.main(["connect", "claude-app", "--dry-run"], env=env) == 0
     assert "would connect" in capsys.readouterr().out and not (home / cowork.FILENAME).exists()
+
+
+def test_the_claude_code_plugin_list_is_read_once_a_minute(env, claude):
+    connections.forget_plugins()
+    connections.claude_plugins(env)
+    connections.claude_plugins(env)
+    assert [c for c in claude() if c[:2] == ["plugin", "list"]] == [["plugin", "list", "--json"]]
+    connections.forget_plugins()
+    connections.claude_plugins(env)
+    assert len([c for c in claude() if c[:2] == ["plugin", "list"]]) == 2

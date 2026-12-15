@@ -158,11 +158,27 @@ def forget_plugins() -> None:
 _PLUGINS: dict = {}
 
 
+PLUGINS_FOR = 60.0                    # с: список плагинов Claude Code читается не чаще (это запуск программы)
+
+
 def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
-    """Включённые плагины amemo в Claude Code (`claude plugin list --json`); None — команды claude нет."""
+    """Включённые плагины amemo в Claude Code (`claude plugin list --json`); None — команды claude нет. Ответ
+    помнится PLUGINS_FOR секунд (GET /connections зовут часто, а claude отвечает до минуты); connect его забывает."""
     claude = _which("claude", env)
     if claude is None:
         return None
+    import time
+
+    key = (claude, env.get("HOME"), env.get("CLAUDE_CONFIG_DIR"))
+    cached = _PLUGINS.get(key)
+    if cached is not None and time.monotonic() - cached[0] < PLUGINS_FOR:
+        return [dict(p) for p in cached[1]]
+    found = _list_plugins(claude, env)
+    _PLUGINS[key] = (time.monotonic(), found)
+    return [dict(p) for p in found]
+
+
+def _list_plugins(claude: str, env: Mapping[str, str]) -> list[dict]:
     try:
         done = subprocess.run([claude, "plugin", "list", "--json"], env=dict(env), capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=install.CLAUDE_TIMEOUT,
@@ -542,7 +558,10 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
             state_dir: Path | None = None) -> Result:
     """connect под замком подключения (connect_lock)."""
     with connect_lock(env, state_dir):
-        return _connect(program, env, dry_run=dry_run, replace=replace)
+        try:
+            return _connect(program, env, dry_run=dry_run, replace=replace)
+        finally:
+            forget_plugins()
 
 
 def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
@@ -568,7 +587,10 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
     и zip плагина для приложения Claude, если плагина в аккаунте нет или он старый."""
     with connect_lock(env, state_dir):
-        return _connect_all(env, state_dir, dry_run=dry_run)
+        try:
+            return _connect_all(env, state_dir, dry_run=dry_run)
+        finally:
+            forget_plugins()
 
 
 ONE_APP = "Claude Desktop and the Claude app are one program: amemo connects it once, through the plugin"
