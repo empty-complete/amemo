@@ -10,7 +10,7 @@ from amemo.agents import hook_tool, hooks
 from amemo.ids import uuid7
 from test_mcp import call, connect, sync
 
-pytest_plugins = ["test_service_write", "test_cli"]     # kb, env, run (сервер команды — в test_team_kinds)
+pytest_plugins = ["test_service_write", "test_cli", "test_mcp"]     # kb, env, run (сервер команды — в test_team_kinds)
 
 PERSON = "person:ann"
 MODEL = "model:claude-code"
@@ -280,3 +280,48 @@ def test_the_untrusted_text_word_for_word():
         f'This project asks to bind amemo records to the crystal "Manipulator" ({c}), but the user has not '
         "confirmed it on this device. Records go to your personal crystal. Only the user can confirm it, by running "
         "amemo project trust in a terminal in this repository.")
+
+
+# --- M1: привязку помнит только настоящая сессия MCP; новая проверка файла её сбрасывает ---
+
+def _sessionless(client, name, **args) -> dict:
+    """Вызов /mcp без Mcp-Session-Id (протокол 2026-07-28): у такого клиента нет своей сессии."""
+    version = "2026-07-28"
+    meta = {"io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}}
+    response = client.mcp({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                           "params": {"_meta": meta, "name": name, "arguments": args}},
+                          **{"Mcp-Protocol-Version": version, "Mcp-Method": "tools/call", "Mcp-Name": name})
+    assert response.status_code == 200, response.text
+    return response.json()["result"]
+
+
+def test_a_caller_without_a_session_gets_no_remembered_binding(http, kb, tmp_path):
+    client = http()
+    target = crystal(kb)
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
+    hook = _sessionless(client, "amemo_hook", event="UserPromptSubmit", session_id="s-a", cwd=cwd, prompt="hi")
+    said = hook["structuredContent"]["hookSpecificOutput"]["additionalContext"]
+    assert binding.DIRECT.format(id=target) in said and "by default" not in said
+    made = _sessionless(client, "amemo_submit", proposals=[{"target": "atom", "payload": note("Без сессии")}])
+    assert not made.get("isError"), made
+    assert where(kb, made["structuredContent"]) == main and made["structuredContent"]["crystal"] == str(main)
+
+
+def test_a_binding_is_forgotten_when_the_file_goes_away(kb, env, tmp_path):
+    target = crystal(kb)
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    trust(kb, cwd, target)
+
+    async def main_():
+        async with connect(env) as client:
+            await call(client, "amemo_hook", event="SessionStart", session_id="s-1", cwd=cwd, source="startup")
+            _, made = await call(client, "amemo_submit", proposals=[{"target": "atom", "payload": note("В проект")}])
+            assert where(kb, made) == target and made["crystal"] == str(target)
+            (hooks.project_root(cwd) / binding.FILE).unlink()
+            await call(client, "amemo_hook", event="SessionStart", session_id="s-1", cwd=cwd, source="compact")
+            _, again = await call(client, "amemo_submit", proposals=[{"target": "atom", "payload": note("Личное", "@m")}])
+            assert where(kb, again) == main
+    sync(main_)

@@ -52,7 +52,7 @@ from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
-from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
+from .. import __version__, api, crystals, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool
@@ -111,6 +111,9 @@ class Caller:
     issued_to: str | None = None
     run_principal: Any = None      # maintenance.runs.RunPrincipal, only from a verified one-run credential
     owner: str | None = None       # для кого пишет модель (amemo.identity): человек базы; по токену — никто
+    # своя сессия у этого клиента (Mcp-Session-Id или процесс amemo mcp): только тогда служба помнит привязку проекта
+    # (amemo.binding) — метка клиента без сессии общая для его входа и меняется после простоя
+    bindable: bool = False
 
 
 def _read_scope(ctx, caller):
@@ -184,10 +187,14 @@ class Runtime:
         with self._lock:
             return list(self._opened.get(session, []))
 
-    def bind(self, session: str, crystal: uuid.UUID) -> None:
+    def bind(self, session: str, crystal: uuid.UUID | None) -> None:
         """Запомнить привязку проекта этой сессии MCP (хук плагина, amemo.binding): amemo_submit и amemo_news без
-        crystal берут её. Только действующая привязка (bound); в памяти процесса, старые вытесняются."""
+        crystal берут её. Только действующая привязка (bound); None — забыть (файла нет, он другой, не подтверждён).
+        В памяти процесса, старые вытесняются."""
         with self._lock:
+            if crystal is None:
+                self._bound.pop(session, None)
+                return
             self._bound[session] = crystal
             self._bound.move_to_end(session)
             while len(self._bound) > SESSIONS_KEPT:
@@ -441,7 +448,7 @@ def build(runtime: Runtime) -> MCPServer:
                 "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
         return await call(ctx, lambda conn, caller: hook_tool.answer(
             conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session),
-            bind=lambda crystal: runtime.bind(caller.session, crystal)))
+            bind=(lambda crystal: runtime.bind(caller.session, crystal)) if caller.bindable else None))
 
     @server.tool(annotations=READ, description=(
         "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
@@ -566,10 +573,13 @@ def build(runtime: Runtime) -> MCPServer:
                 "crystal of the new records (UUID); default: the crystal this project is bound to (.amemo.toml, "
                 "named at the start of the session), otherwise your personal crystal"))] = None) -> CallToolResult:
         def work(conn, caller):
-            where = crystal if crystal not in (None, "") else runtime.bound(caller.session)
-            return api.submit(conn, runtime.store, runtime.settings.docs, agent=caller.agent, proposals=proposals,
-                              links=links, reason=reason, activity=runtime.activity(conn, caller.session),
-                              provider=runtime.provider(), crystal=str(where) if where is not None else None)
+            where = crystal if crystal not in (None, "") else (
+                runtime.bound(caller.session) if caller.bindable else None)
+            result = api.submit(conn, runtime.store, runtime.settings.docs, agent=caller.agent, proposals=proposals,
+                                links=links, reason=reason, activity=runtime.activity(conn, caller.session),
+                                provider=runtime.provider(), crystal=str(where) if where is not None else None)
+            # куда легли новые записи — агент видит кристалл в ответе (привязка проекта или явный crystal)
+            return {**result, "crystal": str(where) if where is not None else str(crystals.main_id(conn))}
         return await call(ctx, work, write=True)
 
     @server.tool(annotations=SETTLE, description=(
@@ -599,7 +609,8 @@ def build(runtime: Runtime) -> MCPServer:
             lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
             owner = caller.owner                # человек вызова: чьё «Новое» и чьи события — свои
-            chosen = crystal if crystal not in (None, "") else runtime.bound(caller.session)
+            chosen = crystal if crystal not in (None, "") else (
+                runtime.bound(caller.session) if caller.bindable else None)
             targets = [chosen] if chosen is not None else [c["id"] for c in api.crystal_list(conn)["crystals"]]
             return {"crystals": [api.crystal_news(conn, target, owner=owner, agent=caller.agent,
                                                   everything=everything, topic=topic, limit=limit)
@@ -908,7 +919,7 @@ class ServiceRuntime(Runtime):
         owner = state.get("owner")                 # как app.owner у HTTP: его решил session.Guard
         sid = request.headers.get(SESSION_HEADER)
         if sid:                    # чужому входу с этим id SDK уже ответил 404 (scope["user"], HttpMcp)
-            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner)
+            return Caller(agent, can_write, f"mcp:http:{sid}", run_principal=run, owner=owner, bindable=True)
         principal = _principal(state, agent)
         # A mounted widget can poll for hours while the agent is idle.
         touch = (ctx.request_context.params or {}).get("name") != "amemo_explorer_view"
@@ -1060,7 +1071,7 @@ class StdioRuntime(Runtime):
 
     def caller(self, ctx: Context) -> Caller:
         if not self.run_credential:
-            return Caller(self.agent, True, self.label, owner=self.settings.agent)
+            return Caller(self.agent, True, self.label, owner=self.settings.agent, bindable=True)
         from ..maintenance import runs
 
         with self.pool.connection() as conn:

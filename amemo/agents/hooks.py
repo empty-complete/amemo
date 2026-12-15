@@ -404,10 +404,11 @@ def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: s
     root = project_root(cwd)
     env_ = os.environ if env is None else env
     bound = binding_.resolve(conn, root, log=lambda why: log(env_, "SessionStart", why))
+    if on_binding is not None:
+        # помнить только действующую привязку; иначе — забыть прежнюю (файл убрали, сменили, не подтвердили)
+        on_binding(bound.crystal if bound is not None and bound.state == "bound" else None)
     if bound is not None:
         lines += ["", binding_.rules_text(bound, remembered=remembered)]
-        if bound.state == "bound" and on_binding is not None:
-            on_binding(bound.crystal)
         if session and _SESSION_ID.fullmatch(session):
             reader = _reader(env_)
             summary = binding_.digest(conn, bound, reader=reader)
