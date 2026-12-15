@@ -1008,15 +1008,15 @@ def test_every_mcp_tool_and_resource_has_a_cloud_decision(svc):
     token = _sign_in(svc)["access_token"]
     sid = _open_mcp(svc, token)
 
-    def listed(method, key):
+    def listed(method, key, field="name"):
         answer = _mcp(svc, {"jsonrpc": "2.0", "id": 9, "method": method, "params": {}}, token, sid).json()
-        return [item.get("name") or item.get("uri") for item in (answer.get("result") or {}).get(key, [])]
+        return [item.get(field) for item in (answer.get("result") or {}).get(key, [])]
 
     tools = listed("tools/list", "tools")
     assert tools and set(tools) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER, \
         set(tools) - set(access.CLOUD_TOOLS) - access.CLOUD_NEVER
     assert not set(access.CLOUD_TOOLS) & access.CLOUD_NEVER
-    assert set(listed("resources/list", "resources")) <= access.CLOUD_RESOURCES | access.CLOUD_NEVER
+    assert set(listed("resources/list", "resources", "uri")) <= access.CLOUD_RESOURCES | access.CLOUD_NEVER
     assert set(listed("prompts/list", "prompts")) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER
     from amemo.service import mcp
     assert set(mcp.TOOLS) == set(access.CLOUD_TOOLS) | access.CLOUD_NEVER    # every built tool has a decision
