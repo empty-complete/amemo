@@ -5,11 +5,12 @@ import {
   effectsStill,
   hasCanvas2D,
   hasWebGL2,
+  stillVoice,
   useDarkTheme,
   useEffectsLevel,
   useWindowVisible,
 } from "./effects";
-import { SILENT, speakingGate, type VoiceLevel, voiceLevel } from "./voiceLevel";
+import { fixedLevel, SILENT, speakingGate, type VoiceLevel, voiceLevel } from "./voiceLevel";
 import "./motion.css";
 
 const DictationSceneLive = lazy(() => import("./lazy/DictationSceneLive"));
@@ -63,7 +64,9 @@ export function DictationEffect({
   // one analyser per stream, made and released by an effect (safe under StrictMode's second mount)
   const [meter, setMeter] = useState<VoiceLevel>(SILENT);
   useEffect(() => {
-    const next = voiceLevel(stream);
+    // still screenshots may fix the level, so the ring, the state and the pull do not depend on the clock
+    const fixed = effectsStill() ? stillVoice() : null;
+    const next = fixed === null ? voiceLevel(stream) : fixedLevel(fixed);
     setMeter(next);
     return () => next.release();
   }, [stream]);

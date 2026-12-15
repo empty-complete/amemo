@@ -98,8 +98,17 @@
 .thought-composer[data-scene] .dictation__micwrap {
   z-index: 2;
 }
+/* the microphone stays in its corner over the scene, live: pressing it stops dictation */
 .thought-composer[data-scene] .dictation__mic[aria-pressed="true"] {
   background: transparent;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.thought-composer[data-scene] .dictation__stop {
+  display: none;
+}
+.thought-composer[data-scene] .dictation__live {
+  display: inline-grid;
 }
 .fx-scene {
   position: absolute;
@@ -142,7 +151,6 @@
   position: absolute;
   left: 84px;
   right: 84px;
-  bottom: 6px;
   margin: 0;
   overflow: hidden;
   color: var(--ink-2, var(--foreground));

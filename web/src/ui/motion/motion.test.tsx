@@ -192,6 +192,19 @@ describe("spectrum", () => {
     }
   });
 
+  it("pulls the bars closer to the core as the voice gets louder", () => {
+    const near = (loud: number) => {
+      const { ctx, xs } = recorder();
+      drawFrame(ctx, geo, stillLanes(laneCount(geo.width), 1), loud, 1, {
+        ink: "#000",
+        core: "#111",
+        pull: true,
+      });
+      return xs.filter((x) => Math.abs(x - geo.cx) < geo.r * 2).length;
+    };
+    expect(near(1)).toBeGreaterThan(near(0) * 1.5);
+  });
+
   it("draws only the level line under «calm»", () => {
     const { ctx, xs } = recorder();
     drawFrame(ctx, geo, stillLanes(laneCount(geo.width), 1), 0.5, 1, {

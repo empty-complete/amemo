@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VoiceRing } from "voice-ring";
 import { barValue, drawFrame, type Geometry, Lane, laneCount, stillLanes } from "../spectrum";
+import { stillVoice } from "../effects";
 import type { VoiceLevel } from "../voiceLevel";
 
 export interface SceneProps {
@@ -20,7 +21,10 @@ export interface SceneProps {
   onStop: () => void;
 }
 
-const FOOT = 26; // the line of recognised text at the bottom of the card
+const LINE = 18; // the line of recognised text under the ring
+const GAP = 4; // between the ring and the line
+const TOP = 8; // above the ring
+const RING = 1.04; // the ring's radius over the core's
 
 /**
  * The dictation scene over the capture card: the card's content fades (the card keeps its size), a large
@@ -50,14 +54,17 @@ export default function DictationSceneLive(p: SceneProps) {
       const height = p.card.clientHeight;
       const box = p.card.getBoundingClientRect();
       const mic = p.mic?.getBoundingClientRect();
-      const r = Math.max(16, Math.min(height * 0.3, 46));
+      // the ring as large as the card allows with the text line under it: on the home card it is
+      // about 0.64 of the card's height, its centre at about 0.4
+      const ring = Math.max(18, Math.min((height - TOP - GAP - LINE - 6) / 2, height * 0.36, 96));
+      const cy = TOP + ring;
       setGeo({
         width,
         height,
         cx: width / 2,
-        cy: (height - FOOT) / 2 + 8,
-        r,
-        foot: FOOT,
+        cy,
+        r: ring / RING,
+        foot: height - (cy + ring + GAP),
         mic: mic && { x: mic.left + mic.width / 2 - box.left, y: mic.top + mic.height / 2 - box.top },
       });
     };
@@ -88,16 +95,18 @@ export default function DictationSceneLive(p: SceneProps) {
       ctx.globalAlpha = 0.85;
       ctx.lineWidth = 1.5 + 1.5 * loud;
       ctx.beginPath();
-      ctx.arc(geo.cx, geo.cy, geo.r * (0.8 + 0.02 * Math.sin(t * 1.3)), 0, Math.PI * 2);
+      ctx.arc(geo.cx, geo.cy, geo.r * (RING + 0.02 * Math.sin(t * 1.3)), 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     };
 
     if (stillState) {
-      // one fixed frame for screenshots: a speech-shaped history, no clock
+      // one fixed frame for screenshots: a speech-shaped history, no clock; a fixed test level wins
       const state = stillState;
-      const loud = state === "speaking" ? 0.75 : state === "listening" ? 0.12 : 0.05;
-      drawFrame(ctx, geo, stillLanes(count, state === "speaking" ? 0.85 : 0.35), loud, 1.2, look);
+      const fixed = stillVoice();
+      const loud = fixed ?? (state === "speaking" ? 0.75 : state === "listening" ? 0.12 : 0.05);
+      const bars = fixed ?? (state === "speaking" ? 0.85 : 0.35);
+      drawFrame(ctx, geo, stillLanes(count, bars), loud, 1.2, look);
       plainRing(loud, 1.2);
       return;
     }
@@ -144,7 +153,8 @@ export default function DictationSceneLive(p: SceneProps) {
   );
 
   if (!geo) return null;
-  const ringSize = Math.round((geo.r * 0.8 * 2) / 0.46);
+  // voice-ring draws its ring at 0.23 of its canvas: the ring sits on the core's edge
+  const ringSize = Math.round((geo.r * RING * 2) / 0.46);
   return (
     <div className="fx-scene" aria-hidden="true" data-state={p.state}>
       <canvas ref={canvas} className="fx-scene__canvas" style={{ width: geo.width, height: geo.height }} />
@@ -166,7 +176,7 @@ export default function DictationSceneLive(p: SceneProps) {
           />
         )}
       </button>
-      <p className="fx-scene__text">{p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}</p>
+      <p className="fx-scene__text" style={{ top: geo.height - geo.foot }}>{p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}</p>
     </div>
   );
 }

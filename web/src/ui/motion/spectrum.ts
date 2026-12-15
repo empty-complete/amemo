@@ -79,8 +79,7 @@ export function drawFrame(
 ) {
   const { width, height, cx, cy, r } = g;
   ctx.clearRect(0, 0, width, height);
-  const maxH = Math.min(2 * (cy - 7), r * 3.2);
-  const reach = r * 3.8; // where the pull begins, from the centre
+  const maxH = Math.max(8, 2 * (cy - 6));
   ctx.lineCap = "round";
   ctx.strokeStyle = look.ink;
 
@@ -99,7 +98,13 @@ export function drawFrame(
     return;
   }
 
-  const pull = 0.55 + 1.1 * Math.min(1, loud * 1.3);
+  // the pull: 0.3 in silence (the core still draws a little), 1 for a loud voice
+  const pull = 0.3 + 0.7 * Math.min(1, Math.max(0, loud) * 1.25);
+  const half = Math.max(cx, width - cx);
+  // where the pull begins: the louder the voice, the further out it reaches
+  const reach = r + (half - r) * (0.28 + 0.5 * pull);
+  // the bar height left free at the core's edge: the bars squeeze into a funnel
+  const throat = r * (1.6 - 0.8 * pull);
   for (const [side, lane] of [
     [-1, lanes[0]],
     [1, lanes[1]],
@@ -107,25 +112,28 @@ export function drawFrame(
     const edge = side < 0 ? cx : width - cx;
     lane.values.forEach((value, i) => {
       const d = edge - (i * SPACING + lane.phase); // distance from the centre
-      if (d < r * 0.6) return;
+      if (d < r) return;
       // breath: in silence the bars stay as dots that swell and settle slowly, never still
       const breath = 0.5 + 0.5 * Math.sin(t * 1.3 - d * 0.045);
       let h = Math.max(2 + 1.6 * breath, value * maxH);
-      // the pull: inside `reach` the bars crowd toward the core, shorten, bend and fade into it
-      const e = smooth(reach, r, d);
-      const dd = d - e * e * (d - r) * 0.7 * pull;
-      if (dd <= r * 0.82) return;
-      h *= 1 - 0.78 * e;
-      const fade = smooth(r * 0.82, r * 1.45, dd);
-      // the ends lean toward the core, never past its edge
-      const bend = Math.min(e * h * 0.8 * pull, dd - r * 0.9);
+      const e = smooth(reach, r, d); // 0 out of reach, 1 at the core's edge
+      // the bars crowd together toward the core
+      const dd = r + (d - r) * (1 - 0.62 * pull * e);
+      // shorter as they near the core: the funnel, then the squeeze
+      const room = throat + (maxH - throat) * (1 - e) ** 1.6;
+      h = Math.min(h, room) * (1 - 0.4 * e * pull);
+      // and they fade into it
+      const fade = smooth(r * 1.02, r * (1.35 + 0.5 * pull), dd);
+      // the middle of a bar is drawn ahead of its ends, toward the core; never past the core's edge
+      const bend = Math.max(0, Math.min(e * e * pull * (h * 0.7 + 6), dd - r));
       const x = cx + side * dd;
       const ends = smooth(0, 36, Math.min(x, width - x)); // soft at the card's edges
-      ctx.globalAlpha = (0.32 + 0.5 * Math.min(1, value * 1.6 + 0.15)) * fade * ends;
-      ctx.lineWidth = BAR * (1 - 0.45 * e);
+      const lit = 1 + 0.6 * e * pull; // a little brighter just before the core takes them
+      ctx.globalAlpha = Math.min(1, (0.3 + 0.5 * Math.min(1, value * 1.6 + 0.15)) * lit) * fade * ends;
+      ctx.lineWidth = BAR * (1 - 0.35 * e);
       ctx.beginPath();
-      ctx.moveTo(x - side * bend, cy - h / 2);
-      ctx.quadraticCurveTo(x + side * bend * 0.35, cy, x - side * bend, cy + h / 2);
+      ctx.moveTo(x, cy - h / 2);
+      ctx.quadraticCurveTo(x - side * 2 * bend, cy, x, cy + h / 2);
       ctx.stroke();
     });
   }
@@ -133,11 +141,11 @@ export function drawFrame(
 
   // the bars give way to the text line at the bottom and to the microphone in the corner
   ctx.globalCompositeOperation = "destination-out";
-  const foot = ctx.createLinearGradient(0, height - g.foot - 14, 0, height - g.foot + 6);
+  const foot = ctx.createLinearGradient(0, height - g.foot - 10, 0, height - g.foot + 4);
   foot.addColorStop(0, "rgba(0,0,0,0)");
   foot.addColorStop(1, "rgba(0,0,0,1)");
   ctx.fillStyle = foot;
-  ctx.fillRect(0, height - g.foot - 14, width, g.foot + 14);
+  ctx.fillRect(0, height - g.foot - 10, width, g.foot + 10);
   if (g.mic) {
     const m = ctx.createRadialGradient(g.mic.x, g.mic.y, 16, g.mic.x, g.mic.y, 34);
     m.addColorStop(0, "rgba(0,0,0,1)");
@@ -147,15 +155,25 @@ export function drawFrame(
   }
   ctx.globalCompositeOperation = "source-over";
 
-  // the core: dark, soft-edged, a little larger when the voice is loud
-  const core = r * (0.96 + 0.06 * Math.min(1, loud));
-  const grad = ctx.createRadialGradient(cx, cy, core * 0.2, cx, cy, core * 1.16);
+  // a faint glow of the ink round the core, stronger with the voice: it outlines the dark core on a dark card
+  const glow = 0.35 + 0.65 * Math.min(1, Math.max(0, loud) * 1.25);
+  ctx.lineWidth = r * 0.1;
+  for (let k = 0; k < 6; k++) {
+    ctx.globalAlpha = 0.13 * glow * (1 - k / 6);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * (1.04 + k * 0.1), 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // the core: dark, with a soft edge
+  const grad = ctx.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.08);
   grad.addColorStop(0, look.core);
-  grad.addColorStop(0.78, look.core);
+  grad.addColorStop(0.86, look.core);
   grad.addColorStop(1, "rgba(0,0,0,0)");
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(cx, cy, core * 1.16, 0, Math.PI * 2);
+  ctx.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
   ctx.fill();
 }
 

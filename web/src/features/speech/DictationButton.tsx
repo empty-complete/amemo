@@ -203,7 +203,12 @@ export function DictationButton({
           onClick={() => (phase === "recording" ? recorder.current?.stop() : void begin())}
         >
           {phase === "recording" ? (
-            <span className="dictation__stop" aria-hidden="true" />
+            <>
+              <span className="dictation__stop" aria-hidden="true" />
+              <span className="dictation__live" aria-hidden="true">
+                <Icon name="mic" size={20} />
+              </span>
+            </>
           ) : (
             <Icon name="mic" size={20} />
           )}
