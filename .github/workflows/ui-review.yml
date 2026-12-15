@@ -64,12 +64,13 @@ jobs:
           python -m build -q --wheel -o wheels web/python
           python -m venv /tmp/amemo
           /tmp/amemo/bin/pip install -q wheels/amemo-*.whl wheels/amemo_web-*.whl
+      # the large queue first: the sample's records stay the newest, as the other scenes expect
+      - name: A large review queue with Catalyst's advice
+        run: /tmp/amemo/bin/python tools/seed_review_queue.py
       - name: Seed the sample
         run: |
           mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
-          /tmp/amemo/bin/python tools/seed_sample.py
-      - name: A large review queue with Catalyst's advice
-        run: /tmp/amemo/bin/python tools/seed_review_queue.py
+          /tmp/amemo/bin/python tools/seed_sample.py --force
       - name: Extra folders for a long navigation tree
         run: |
           /tmp/amemo/bin/python - <<'PY'

@@ -33,6 +33,7 @@ def main() -> int:
     s = settings.load()
     person = s.agent
     with db.connect(s.dsn) as conn:
+        db.prepare(conn)                # идёт до образца: база ещё пустая
         total = sum(COUNTS.values())
         made = []
         for start in range(0, total, 100):
