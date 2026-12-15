@@ -1398,3 +1398,40 @@ def test_keeping_hidden_references_does_not_open_the_name_check(svc, kb):
         return bool(answer.get("isError")), (answer.get("structuredContent") or {}).get("code")
 
     assert batch(holders[0], "Тайная Персона") == batch(holders[1], "Совсем Другая")
+
+
+def test_a_chat_cannot_plant_or_attach_a_hidden_id_through_kept_references(svc, kb):
+    """R4-2: only real reference fields are kept, an id is kept only where the stored record already holds it, and a
+    chat that knows a hidden UUID or key cannot plant it (aliases, body) or attach a new record to it (derived_from,
+    a link by key) in a batch that keeps it."""
+    from amemo import crystals, records
+    from amemo.records import Item
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    made = records.commit(kb, [Item("atom", {"kind": "note", "key": "secret-key", "label": {"en": "team secret"},
+                                             "body": {"en": "team secret"}, "basis": "author"})], agent="person:ann",
+                          crystal=team)
+    hidden = f"atm:{made.revisions[0].record_id}"
+    held = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": "holder"}, "body": {"en": "plain"},
+                                             "summary_plain": {"en": "plain"}, "about": [hidden],
+                                             "basis": "author"})], agent="person:ann")
+    holder = str(held.revisions[0].record_id)
+    before = _rows(kb, hidden)
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    note = {"kind": "note", "label": {"en": "plant"}, "body": {"en": "plant"}, "summary_plain": {"en": "plant"},
+            "basis": "assumed"}
+    for planted in ({**note, "aliases": [hidden]}, {**note, "body": {"en": f"see {hidden}"}},
+                    {**note, "derived_from": [hidden]}):
+        answer = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": planted}]})
+        assert answer.get("isError") and answer["structuredContent"]["code"] == "not_found", planted
+    edit = {"target": "atom", "record_id": holder, "base_revision": 1,
+            "payload": {"kind": "note", "label": {"en": "holder, renamed"}, "body": {"en": "plain"},
+                        "summary_plain": {"en": "plain"}, "basis": "assumed"}}
+    linked = _tool(svc, token, sid, "amemo_submit", {
+        "proposals": [edit, {"target": "atom", "payload": {**note, "ref": "@n"}}],
+        "links": [{"rel": "depends_on", "src": "@n", "dst": "atm:secret-key"}]})
+    assert linked.get("isError"), linked                            # the key does not reach the kept record
+    assert _rows(kb, hidden) == before

@@ -110,7 +110,11 @@ def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -
 
 
 _RECORD_UUID = re.compile(rf"(?<![A-Za-z]:)(?<!obj:)(?:(?:atm|ent):)?({UUID})", re.IGNORECASE)   # не obj: (файл)
-RECORD_KEYS = frozenset({"record_id", "ref", "refs", "src", "dst", "about", "distinct_from", "base", "into"})
+RECORD_KEYS = frozenset({"record_id", "ref", "refs", "src", "dst", "about", "distinct_from", "base", "into",
+                         # прочие поля-ссылки тела (canon.REF_FIELDS): через них новая запись тоже указала бы на
+                         # скрытую (повтор ревью R4-2)
+                         "derived_from", "edition_of", "project", "edition"})
+_PREFIXED = re.compile(rf"\b(?:atm|ent):({UUID})", re.IGNORECASE)
 
 
 def _record_ids(arguments) -> set[str]:
@@ -124,14 +128,27 @@ def _record_ids(arguments) -> set[str]:
         elif isinstance(value, list):
             for item in value:
                 walk(item, under)
-        elif under and isinstance(value, str):
-            found.update(m.group(1).lower() for m in _RECORD_UUID.finditer(value))
+        elif isinstance(value, str):
+            # на месте ссылки — голый UUID или atm:/ent:; в любом другом месте (текст тела, aliases, теги) — atm:/ent:
+            # тоже: иначе чат вписал бы скрытый id туда, а правка потом вернула бы его на место (R4-2)
+            pattern = _RECORD_UUID if under else _PREFIXED
+            found.update(m.group(1).lower() for m in pattern.finditer(value))
 
     walk(arguments, False)
     return found
 
 
-def _ref_list(value) -> bool:
+def _ref_list(key: str, value) -> bool:
+    """Поле-список ссылок по канону (canon.ref_fields: about, derived_from) — не любой список строк: aliases, codes
+    и tags — свободный текст, и скрытый id в них правка на место не возвращает (повтор ревью R4-2)."""
+    from . import canon
+
+    if f"{key}[]" not in canon.ref_fields("atom"):
+        return False
+    return _ref_items(value)
+
+
+def _ref_items(value) -> bool:
     """Поле-список ссылок: каждый элемент — ссылка atm:/ent: или словарь с ref."""
     return isinstance(value, list) and bool(value) and all(
         isinstance(item, str) and _REF_UUID.search(item) or isinstance(item, dict) and isinstance(item.get("ref"), str)
@@ -168,7 +185,7 @@ def keep_hidden(conn: psycopg.Connection, proposals):
             continue
         merged = dict(payload)
         for key, value in current.items():
-            hidden = [item for item in value if _ids(item) & bad] if _ref_list(value) else []
+            hidden = [item for item in value if _ids(item) & bad] if _ref_list(key, value) else []
             if hidden:
                 mine = merged.get(key) if isinstance(merged.get(key), list) else []
                 merged[key] = list(mine) + [item for item in hidden if item not in mine]
