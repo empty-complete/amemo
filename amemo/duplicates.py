@@ -387,6 +387,9 @@ def payload_blocker(pa: dict, pb: dict, naming: str) -> str | None:
     common = strict_labels(pa) & strict_labels(pb)
     if not common:
         return "label"
+    xa, xb = pa.get("external_ids") or {}, pb.get("external_ids") or {}
+    if isinstance(xa, dict) and isinstance(xb, dict) and any(xa[k] != xb[k] for k in set(xa) & set(xb)):
+        return "external_ids"           # один ключ (ИНН, ОГРН, DOI) с разными значениями — разные вещи
     ca, cb = set(pa.get("codes") or []), set(pb.get("codes") or [])
     if ca and cb and ca != cb:
         return "codes"

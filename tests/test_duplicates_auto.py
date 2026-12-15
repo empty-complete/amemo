@@ -390,3 +390,11 @@ def test_e1_people_linked_by_see_also_are_not_clear_and_same_as_is_evidence(kb):
     assert duplicates.clear_blocker(kb, c, d) == "evidence"
     link(kb, "same_as", c, d)
     assert duplicates.clear_blocker(kb, c, d) is None
+
+
+def test_other_values_under_one_external_id_key_are_not_clear():
+    org = {"kind": "organization", "label": {"ru": "ООО Ромашка"}}
+    one = {**org, "external_ids": {"inn": "7701000001"}}
+    two = {**org, "external_ids": {"inn": "7701000002"}}
+    assert duplicates.payload_blocker(one, two, "thing") == "external_ids"
+    assert duplicates.payload_blocker(one, {**org, "external_ids": {"ogrn": "1"}}, "thing") is None
