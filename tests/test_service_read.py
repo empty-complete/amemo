@@ -906,7 +906,8 @@ def test_base(serve, world, pg):
     body = contract.check(client.get(f"{V1}/base"), "/base")
     assert body["base_id"] == pg.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
     assert body["name"] is None and "core" in [p["name"] for p in body["packs"]]
-    assert body["counts"] == {"atoms": 5, "entities": 0, "objects": 5, "links": 3} and body["review_open"] == 1
+    # entities слились с атомами (0029): счётчика сущностей больше нет
+    assert body["counts"] == {"atoms": 5, "objects": 5, "links": 3} and body["review_open"] == 1
     db.set_base_name(pg, "Метеоплощадка")
     assert contract.check(client.get(f"{V1}/base"), "/base")["name"] == "Метеоплощадка"
 
@@ -926,7 +927,7 @@ def test_vault_composition_against_mixed_fixture(serve, world):
     counts = read("/base")["counts"]
     page = read("/records")
     assert page["next_cursor"] is None
-    assert counts["atoms"] == len({r["ref"] for r in page["items"]}) and counts["entities"] == 0
+    assert counts["atoms"] == len({r["ref"] for r in page["items"]}) and "entities" not in counts
     objects_page = read("/objects")
     assert objects_page["next_cursor"] is None
     assert counts["objects"] == len({r["id"] for r in objects_page["items"]}) == 5

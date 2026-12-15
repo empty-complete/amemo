@@ -102,7 +102,16 @@ function resultLine(p: MaintenanceProgress, t: TFunction) {
 }
 
 /** Кристалл с потоком записей обхода; ничего не показывает, пока обхода нет и итога этого сеанса нет. */
-export function CatalystPass({ size = 96, data }: { size?: number; data?: MaintenanceProgress }) {
+export function CatalystPass({
+  size = 96,
+  data,
+  line = true,
+}: {
+  size?: number;
+  data?: MaintenanceProgress;
+  /** false — без своей строки хода (в панели строку показывает PassStatus); после обхода сцена уходит. */
+  line?: boolean;
+}) {
   const { t } = useTranslation();
   const { owner } = useConnections();
   const query = useQuery({ ...q.maintenanceProgress(), enabled: owner && !data });
@@ -135,6 +144,8 @@ export function CatalystPass({ size = 96, data }: { size?: number; data?: Mainte
   const flying = still != null ? frozen : live.flying;
   const flash = still != null ? 1 : live.flash;
   if (!p || (!running && !watched && still == null)) return null;
+  // без своей строки после обхода остаётся только вспышка «готово»
+  if (!line && !running && (doneAt == null || Date.now() - doneAt >= 1200)) return null;
   const state: CrystalState = running
     ? "thinking"
     : doneAt != null && Date.now() - doneAt < 1200
@@ -176,7 +187,7 @@ export function CatalystPass({ size = 96, data }: { size?: number; data?: Mainte
           ))}
         </div>
       )}
-      {running ? (
+      {!line ? null : running ? (
         <p className="crpass__line">{progressLine(p, t)}</p>
       ) : (
         <p className="crpass__line" role="status">

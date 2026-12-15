@@ -278,6 +278,9 @@ var(--crystal-t))` и паузу).
 ### Задача 1.4 — обёртка и подключение
 
 `CatalystCrystal({ state, size = 32, level })`: выбирает вид; при `state` не задан — берёт `useCatalystCrystalState()`.
+Панель Каталиста (`feat/catalyst-chat`, в main): места в `web/src/features/chat/slots.tsx` — в шапке живой кристалл
+32 px, рядом с ответами неподвижный 28 px; сцена обхода `CatalystPass line={false}` над строкой `PassStatus`, а
+строка берёт «34 из 120» из того же `q.maintenanceProgress()`.
 Строка состояния (`StatusBar`, пришла из `feat/status-bar-usage`): `<span aria-hidden="true" className="sbar__light" … />` → `<CatalystCrystal size={16} decorative />` — внутри подписанной кнопки у кристалла нет своей подсказки, состояние говорит кнопка.
 
 ### Задача 1.5 — демо и сцены, коммит, пуш, черновой PR
