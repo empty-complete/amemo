@@ -407,7 +407,8 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
     for current in rows(env, state_dir):
         if not current.installed or current.kind == "cloud":
             continue
-        wants = "connect" in current.actions or "update_plugin" in current.actions or "two_servers" in current.problems
+        wants = "connect" in current.actions or "update_plugin" in current.actions or \
+            bool({"two_servers", "plugin_and_direct"} & set(current.problems))
         if current.id in AUTO and (wants or current.state == "broken"):
             results.append(connect(current.id, env, dry_run=dry_run))
         elif current.id == "claude-app" and "plugin_zip" in current.actions:

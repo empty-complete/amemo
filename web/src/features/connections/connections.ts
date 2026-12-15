@@ -84,6 +84,7 @@ export function toConnect(rows: ConnectionRow[]): ConnectionRow[] {
         r.actions.includes("update_plugin") ||
         r.actions.includes("plugin_zip") ||
         r.problems.includes("two_servers") ||
+        r.problems.includes("plugin_and_direct") ||
         r.state === "broken"),
   );
 }

@@ -108,12 +108,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema:
-                allOf:
-                  - { $ref: "#/components/schemas/Connections" }
-                  - type: object
-                    required: [results]
-                    properties: { results: { type: array, items: { $ref: "#/components/schemas/ConnectionResult" } } }
+              schema: { $ref: "#/components/schemas/ConnectionsDone" }
         default: { $ref: "#/components/responses/Problem" }
   /connections/check:
     post:
@@ -2861,6 +2856,18 @@ components:
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
         wizard_due: { type: boolean, description: "the connection wizard opens by itself: first run, or once after an update that brought it" }
+        checked_at: { type: string }
+        programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
+    ConnectionsDone:
+      type: object
+      description: "Connections after an action, with what each connection did"
+      required: [results, amemo_version, plugin_api, min_plugin_api, wizard_due, checked_at, programs]
+      properties:
+        results: { type: array, items: { $ref: "#/components/schemas/ConnectionResult" } }
+        amemo_version: { type: string }
+        plugin_api: { type: integer }
+        min_plugin_api: { type: integer }
+        wizard_due: { type: boolean }
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
     ConnectionRow:

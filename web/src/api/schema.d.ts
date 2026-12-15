@@ -2647,6 +2647,16 @@ export interface components {
             checked_at: string;
             programs: components["schemas"]["ConnectionRow"][];
         };
+        /** @description Connections after an action, with what each connection did */
+        ConnectionsDone: {
+            results: components["schemas"]["ConnectionResult"][];
+            amemo_version: string;
+            plugin_api: number;
+            min_plugin_api: number;
+            wizard_due: boolean;
+            checked_at: string;
+            programs: components["schemas"]["ConnectionRow"][];
+        };
         ConnectionRow: {
             id: string;
             name: string;
@@ -4973,9 +4983,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Connections"] & {
-                        results: components["schemas"]["ConnectionResult"][];
-                    };
+                    "application/json": components["schemas"]["ConnectionsDone"];
                 };
             };
             default: components["responses"]["Problem"];

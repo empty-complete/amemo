@@ -7,7 +7,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard, ConnectionWizardGate } from "./ConnectionWizard";
-import { mainAction, markOf, toConnect } from "./connections";
+import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
 
 afterEach(() => resetConnections());
 
@@ -93,7 +93,7 @@ test("без local мастер не открывается", async () => {
 test("знаки, главное действие и список для мастера", () => {
   expect(markOf("claude-desktop")).toBe("claude");
   expect(markOf("codex")).toBe("openai");
-  const row = {
+  const row: ConnectionRow = {
     id: "x",
     name: "X",
     kind: "agent",
@@ -108,7 +108,7 @@ test("знаки, главное действие и список для мас�
     last_seen: null,
     actions: ["connect", "check"],
     reason: null,
-  } as const;
+  };
   expect(mainAction({ ...row, actions: ["connect", "check"] })).toBe("connect");
   expect(mainAction({ ...row, actions: ["check", "fix"] })).toBe("fix");
   expect(toConnect([row, { ...row, id: "y", installed: false }]).map((r) => r.id)).toEqual(["x"]);

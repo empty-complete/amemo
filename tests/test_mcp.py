@@ -800,7 +800,6 @@ def test_server_serves_skills_and_commands_for_a_thin_plugin(http):
     opened = client.mcp(INIT)
     assert opened.status_code == 200, opened.text
     sid = opened.headers["mcp-session-id"]
-    assert "io.modelcontextprotocol/skills" in opened.json()["result"]["capabilities"].get("extensions", {})
     client.mcp({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=sid)
 
     def rpc(method, **params):
@@ -825,3 +824,15 @@ def test_server_serves_skills_and_commands_for_a_thin_plugin(http):
     message, = rpc("prompts/get", name="search", arguments={"arguments": "кронштейн"})["messages"]
     text = message["content"]["text"]
     assert "for: кронштейн" in text and not text.startswith("---") and "$ARGUMENTS" not in text
+
+
+def test_skills_extension_is_declared_to_a_2026_client(env, kb):
+    """The Skills extension is a 2026-07-28 capability: a client of that revision sees it in the server's capabilities
+    (a legacy initialize does not carry extensions, so it is checked through the SDK client)."""
+    async def main():
+        async with connect(env) as client:
+            extensions = client.server_capabilities.extensions or {}
+            assert "io.modelcontextprotocol/skills" in extensions
+            prompts = {p.name for p in (await client.list_prompts()).prompts}
+            assert {"search", "remember"} <= prompts
+    sync(main)
