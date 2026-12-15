@@ -49,6 +49,11 @@ Not verified here: whether Cowork in the Claude app loads skills over MCP. The o
 
 ## Marketplace (item 2)
 
+- The marketplace entry points at the branch `plugin-stable`. Only the release job moves it, fast-forward only,
+  before any release file is uploaded; a tag that does not descend from it stops the release. Every release is
+  still an alpha, so the ref moves on every release tag for now. Branch protection (only Actions may push to
+  `plugin-stable`) is a repository setting for the owner.
+
 - `.claude-plugin/marketplace.json` at the repository root, plugin source `./plugins/amemo`.
 - `plugins/amemo/` holds the thin plugin files, generated from `amemo.agents.cowork.plugin_files()`. The marketplace copy
   has no `version` field, so Claude Code tracks commits (documented behaviour); the ZIP keeps the amemo version.

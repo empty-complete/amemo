@@ -198,3 +198,20 @@ def test_repository_plugin_hooks_only_call_the_mcp_tool():
     handlers = [h for groups in hooks.values() for group in groups for h in group["hooks"]]
     assert handlers and all(h["type"] == "mcp_tool" and h["server"] == cowork.PLUGIN_SERVER for h in handlers)
     assert not (root / cowork.REPO_PLUGIN / "bin").exists()
+
+
+def test_release_moves_the_plugin_channel_first_and_only_forward():
+    """plugin-stable moves before any release file is uploaded, never with --force, after the descent check."""
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    jobs = yaml.safe_load((root / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8"))["jobs"]
+    job = next(j for j in jobs.values() if any("plugin-stable" in str(step.get("run", "")) for step in j["steps"]))
+    names = [step.get("name") or step.get("uses", "") for step in job["steps"]]
+    channel = next(i for i, step in enumerate(job["steps"]) if "plugin-stable" in str(step.get("run", "")))
+    uploads = [i for i, step in enumerate(job["steps"]) if "gh release" in str(step.get("run", ""))
+               or "download-artifact" in str(step.get("uses", ""))]
+    assert uploads and channel < min(uploads), names
+    script = job["steps"][channel]["run"]
+    assert "--force" not in script and "merge-base --is-ancestor" in script
+    assert job["steps"][0]["with"]["fetch-depth"] == 0
