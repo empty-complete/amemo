@@ -2,7 +2,8 @@
 
 amemo news [CRYSTAL] [--topic ТЕМА] [--all] [--limit N] — события после отметки «прочитано» человека: без CRYSTAL —
 кристалл, к которому привязан этот репозиторий, иначе все кристаллы. Чтение отметку не двигает; --read — отметить
-показанное прочитанным (только человек). Подключённый командный кристалл — ответ сервера (нужна связь).
+показанное прочитанным (только человек; не всё показано — отказ), --read-all — всё новое, и непоказанное тоже
+(больше 100 событий иначе не отметить). Подключённый командный кристалл — ответ сервера (нужна связь).
 """
 from __future__ import annotations
 
@@ -19,6 +20,8 @@ def register(sub, shared) -> None:
     p.add_argument("--all", action="store_true", help="notes and every other new record as well")
     p.add_argument("--limit", type=int, help="events per crystal, 1-100 (default 20)")
     p.add_argument("--read", action="store_true", help="mark what is shown as read (a person only)")
+    p.add_argument("--read-all", action="store_true",
+                   help="mark everything new as read, also what is not shown (a person only)")
 
 
 def _lines(answer: dict, names: dict) -> list[str]:
@@ -47,12 +50,12 @@ def run_news(ctx, args) -> int:
     owner = ctx.settings.agent
     answers = [api.crystal_news(conn, target, owner=owner, agent=ctx.agent, everything=args.all, topic=args.topic,
                                 limit=args.limit) for target in targets]
-    if args.read:
-        hidden = sum(a["unread"] - len(a["events"]) for a in answers)
+    if args.read or args.read_all:
+        hidden = 0 if args.read_all else sum(a["unread"] - len(a["events"]) for a in answers)
         if hidden > 0:
             # «прочитано» отмечает до конца, поэтому непоказанное отмечалось бы тоже
-            raise api.BadRequest(f"{hidden} new event(s) are not shown: list them all (--limit 100) before marking "
-                                 "them read")
+            raise api.BadRequest(f"{hidden} new event(s) are not shown: list them all (--limit 100) or mark "
+                                 "everything with --read-all")
         for answer in answers:
             api.crystal_read(conn, answer["crystal"], owner=owner, agent=ctx.agent, up_to=answer["cursor"])
     ctx.emit({"crystals": answers}, lambda d: "\n".join(line for a in d["crystals"] for line in _lines(a, names)))

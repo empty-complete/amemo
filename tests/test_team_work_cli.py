@@ -99,3 +99,18 @@ def test_amemo_news_read_refuses_a_truncated_list(run, kb, store, docs, tmp_path
     code, _, err = run("news", crystal, "--limit", "1", "--read")
     assert code == 2 and "not shown" in err
     assert "3 new" in run("news", crystal)[1]                     # ничего не отмечено
+
+
+def test_amemo_news_read_all_marks_more_than_a_page(run, kb, tmp_path, monkeypatch):
+    from amemo import news, records
+
+    crystal = main_crystal(kb)
+    records.commit(kb, [records.Item("atom", {"kind": "decision", "label": {"ru": f"Решение {i}"}})
+                        for i in range(news.LIMIT_MAX + 5)], agent="person:boris")
+    monkeypatch.chdir(tmp_path)
+    assert f"{news.LIMIT_MAX + 5} new" in run("news", crystal, "--limit", "100")[1]
+    assert run("news", crystal, "--limit", "100", "--read")[0] == 2                 # не всё показано
+    code, out, err = run("news", crystal, "--read-all")
+    assert code == 0, err
+    assert "nothing new" in run("news", crystal)[1]
+    assert run("news", crystal, "--read-all", "--agent", "model:helper")[0] != 0
