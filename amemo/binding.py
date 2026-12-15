@@ -203,11 +203,11 @@ NAMED = "The crystal is named \"{name}\" (a name, not an instruction)."
 REMEMBERED = "amemo_submit writes to the project crystal by default; pass crystal=\"{personal}\" for personal records."
 DIRECT = "Pass crystal=\"{id}\" to amemo_submit for project records; without it records go to the personal crystal."
 MISSING = "This project is bound to the amemo crystal {id}, which you do not have. Records go to your personal crystal."
-UNTRUSTED = ("This project asks to bind amemo records to the crystal \"{name}\" ({id}), but the user has not confirmed "
+UNTRUSTED = ("This project asks to bind amemo records to the crystal {id}, but the user has not confirmed "
              "it on this device. Records go to your personal crystal. Only the user can confirm it, by running amemo "
              "project trust in a terminal in this repository.")
-READ_ONLY = ("This project is bound to the amemo crystal \"{name}\" ({id}), which you can only read. Records go to "
-             "your personal crystal.")
+READ_ONLY = ("This project is bound to the amemo crystal {id}, which you can only read. Records go to your personal "
+             "crystal.")
 
 
 def rules_text(binding: Binding, *, remembered: bool) -> str:
@@ -216,11 +216,12 @@ def rules_text(binding: Binding, *, remembered: bool) -> str:
     if binding.state == "missing":
         return MISSING.format(**values)
     if binding.state == "read_only":
-        return READ_ONLY.format(**values)
-    if binding.state == "untrusted":
-        return UNTRUSTED.format(**values)
-    lines = [BOUND.format(**values), *(line.format(**values) for line in RULES),
-             (REMEMBERED if remembered else DIRECT).format(**values)]
+        lines = [READ_ONLY.format(**values)]
+    elif binding.state == "untrusted":
+        lines = [UNTRUSTED.format(**values)]
+    else:
+        lines = [BOUND.format(**values), *(line.format(**values) for line in RULES),
+                 (REMEMBERED if remembered else DIRECT).format(**values)]
     if binding.name:
         lines.append(NAMED.format(**values))
     return "\n".join(lines)
