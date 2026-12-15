@@ -49,8 +49,8 @@ Not verified here: whether Cowork in the Claude app loads skills over MCP. The o
 
 ## Marketplace (item 2)
 
-- `.claude-plugin/marketplace.json` at the repository root, plugin source `./plugin`.
-- `plugin/` holds the thin plugin files, generated from `amemo.agents.cowork.plugin_files()`. The marketplace copy
+- `.claude-plugin/marketplace.json` at the repository root, plugin source `./plugins/amemo`.
+- `plugins/amemo/` holds the thin plugin files, generated from `amemo.agents.cowork.plugin_files()`. The marketplace copy
   has no `version` field, so Claude Code tracks commits (documented behaviour); the ZIP keeps the amemo version.
 - A test checks that `plugin/` equals the generated files, so the two never drift.
 - Auto-update for third-party marketplaces is off by default and `marketplace.json` cannot turn it on; amemo writes
@@ -70,12 +70,12 @@ Not verified here: whether Cowork in the Claude app loads skills over MCP. The o
 
 ## Part 1: screen and API
 
-- `amemo/agents/connections.py`: one row per program: `id, name, installed, state, via, plugin_version,
+- `amemo/agents/connections.py`: one row per program: `id, name, kind, installed, state, way, problems, conflict, paste, plugin_version,
   amemo_version, last_seen, action, problems[]`. States: `connected`, `not_connected`, `old_version`, `never_called`,
   `broken`, `not_installed`, `unavailable`.
 - `amemo connect [--all | PROGRAM] [--check PROGRAM] [--dry-run] [--json]` and the same through HTTP:
   `GET /api/v1/connections`, `POST /api/v1/connections/connect {program | "all"}`, `POST /api/v1/connections/check
-  {program}`, `POST /api/v1/connections/plugin-zip`. Writes are person-only (`session.person_only`).
+  {program}`, `POST /api/v1/connections/wizard`; the plugin ZIP for the Claude app is `connect claude-app`. Writes are person-only (`session.person_only`).
 - Last call: the service keeps `agent → {time, plugin_api}` for `/mcp` requests in memory and in
   `STATE/connections-seen.json` (written at most once a minute per agent).
 - «Проверить»: runs the program's own way: stdio command → `initialize`, `tools/call amemo_search`; address →
