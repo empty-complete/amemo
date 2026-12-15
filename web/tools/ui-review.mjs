@@ -2742,6 +2742,7 @@ const scenes = {
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты.");
     await page.locator(".tw-form__missing").waitFor();
+    await page.locator(".tw-form__foot").scrollIntoViewIfNeeded();
     await shot(page, "64-deviation-error");
   },
   async "65-deviation-filled"(page) {

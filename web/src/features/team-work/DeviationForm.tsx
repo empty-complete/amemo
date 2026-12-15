@@ -254,7 +254,9 @@ export function DeviationForm({ was: wasRef }: { was?: string }) {
     back();
   };
   const id = (x: string) => `${base}-${x}`;
-  const bad = (x: string) => tried && lack === x;
+  // поле, которого не хватает, отмечено, когда форму уже начали заполнять
+  const touched = tried || !!(v.was || v.wasText.trim() || v.failed.trim() || v.decided.trim());
+  const bad = (x: string) => touched && lack === x;
   return (
     <form
       className="tw-form"
