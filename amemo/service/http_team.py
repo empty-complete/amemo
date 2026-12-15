@@ -60,7 +60,33 @@ def join_page(request: Request) -> Response:
     return RedirectResponse("/ui/join", status_code=307)
 
 
-async def join(request: Request) -> JSONResponse:
+async def _refused(request: Request, e: team.TeamError, started: float) -> Response:
+    """Отказ в приглашении (join и его предпросмотр — один счётчик): как у входа по токену, сначала код, потом порог.
+    Верный код порог не останавливает никогда (общий NAT или адрес шлюза Docker у всех клиентов); отказ считается по
+    адресу, identity_taken тоже — перебор uid с одним верным кодом упирается в тот же порог. Адрес сверх порога
+    получает 429 на любой отказ — одинаково для неверного, неизвестного, истёкшего и использованного кода."""
+    if e.code not in REFUSED:
+        raise _problem(e) from None
+    address = _address(request) or "unknown"
+    limited = access.limit_key(address)
+    limits = request.app.state.limits.join
+    wait = limits.blocked(limited)
+    if wait is None:
+        limits.hit(limited)
+        if e.code == "invitation_invalid":
+            detail = request.app.state.refusals.admit(address, "join_refused")
+            if detail is not None:
+                await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
+                                                                   detail=detail))
+    if e.code == "invitation_invalid":
+        await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
+    if wait is not None:
+        return problems.response(429, "too_many_requests", f"too many refused attempts to accept an invitation "
+                                 f"from this address: try again in {wait} s", headers={"Retry-After": str(wait)})
+    raise _problem(e) from None
+
+
+async def join(request: Request) -> Response:
     started = time.monotonic()
     _team_only(request)
     body = await _body(request)
@@ -70,30 +96,21 @@ async def join(request: Request) -> JSONResponse:
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
             address=_address(request), reserved=reserved, log_refused=False))
     except team.TeamError as e:
-        if e.code not in REFUSED:
-            raise _problem(e) from None
-        # Как у входа по токену: сначала код, потом порог. Верный код порог не останавливает никогда (общий NAT
-        # или адрес шлюза Docker у всех клиентов); отказ считается по адресу, identity_taken тоже — перебор uid с
-        # одним верным кодом упирается в тот же порог. Адрес сверх порога получает 429 на любой отказ — одинаково
-        # для неверного, неизвестного, истёкшего и использованного кода.
-        address = _address(request) or "unknown"
-        limited = access.limit_key(address)
-        limits = request.app.state.limits.join
-        wait = limits.blocked(limited)
-        if wait is None:
-            limits.hit(limited)
-            if e.code == "invitation_invalid":
-                detail = request.app.state.refusals.admit(address, "join_refused")
-                if detail is not None:
-                    await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
-                                                                       detail=detail))
-        if e.code == "invitation_invalid":
-            await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
-        if wait is not None:
-            return problems.response(429, "too_many_requests", f"too many refused attempts to accept an invitation "
-                                     f"from this address: try again in {wait} s", headers={"Retry-After": str(wait)})
-        raise _problem(e) from None
+        return await _refused(request, e, started)
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+async def join_preview(request: Request) -> Response:
+    """Что даст приглашение, не тратя код (team.preview): «Подключить кристалл» показывает кристалл и роль до входа.
+    Отказы — тот же счётчик и тот же ответ, что у POST /join: предпросмотр не помогает перебирать коды."""
+    started = time.monotonic()
+    _team_only(request)
+    body = await _body(request)
+    try:
+        seen = await _call(request, lambda conn: team.preview(conn, body.get("code")))
+    except team.TeamError as e:
+        return await _refused(request, e, started)
+    return JSONResponse(seen, headers={"Cache-Control": "no-store"})
 
 
 async def list_members(request: Request) -> JSONResponse:
@@ -178,6 +195,7 @@ def get_log(request: Request) -> JSONResponse:
 ROUTES = [
     Route("/join", join_page, methods=["GET"]),
     Route(f"{API}/join", join, methods=["POST"]),
+    Route(f"{API}/join/preview", join_preview, methods=["POST"]),
     Route(f"{API}/team/members", list_members, methods=["GET"]),
     Route(f"{API}/team/members/{{uid}}", change_member, methods=["PATCH"]),
     Route(f"{API}/team/members/{{uid}}", remove_member, methods=["DELETE"]),

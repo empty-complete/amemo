@@ -125,6 +125,16 @@ def grant(request: Request) -> bool:
     return True
 
 
+def person_only(request: Request, what: str) -> None:
+    """Только человек, вошедший в приложение своей службы: запрос с его cookie сессии и без X-Amemo-Agent. Модель
+    отличается от человека именно cookie (без неё запрос — модель), и заголовок агента её не заменяет; токен общей
+    службы и сервер команды этих действий не делают. Отказ — 403 person_required."""
+    if request.app.state.team or not getattr(request.state, "cookie_person", False) \
+            or request.headers.get("x-amemo-agent") is not None:
+        raise problems.Problem(403, "person_required", f"{what} is done only by the person signed in to the amemo app; "
+                               "a request without the app's session, with an agent header or with a token cannot")
+
+
 def owner(request: Request) -> str:
     """Чьи подборки и загрузки (AMEMO_STATE): в общей службе и на сервере команды — токена (у двух токенов одного
     агента — свои), в локальной — агента запроса (человек с cookie и модель без неё не видят чужого)."""
@@ -249,7 +259,9 @@ class Guard:
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
-        # cookie_person — запрос пришёл с cookie человека этого запуска: только так подтверждается привязка проекта
+        # cookie_person — запрос пришёл с cookie человека этого запуска (session.person_only): так и только так своя
+        # служба узнаёт человека для действий, которые модель не делает ни с каким заголовком (привязка проекта,
+        # подключение командного кристалла, управление командой)
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
                      grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent,
                      cookie_person=person)

@@ -1404,7 +1404,14 @@ def crystal_list(conn: psycopg.Connection) -> dict:
                 continue
         if conn.execute("SELECT to_regclass('read_mark')").fetchone()[0] is not None:
             c["unread"] = news.count(conn, uuid.UUID(str(c["id"])), person=reader)
-    return {"crystals": listed}
+    unfinished = []
+    if synced:
+        # подключения, у которых кристалл здесь ещё не заведён (вход удался, первая настройка — нет): видны, чтобы
+        # их можно было завершить (POST /remotes/finish), а не висели молча
+        unfinished = [{"name": n, "url": u, "crystal_name": cn, "error": err} for n, u, cn, err in conn.execute(
+            "SELECT r.name, r.url, r.crystal_name, r.sync_error FROM remote r WHERE r.token <> '' AND (r.crystal IS "
+            "NULL OR NOT EXISTS (SELECT 1 FROM crystal c WHERE c.id = r.crystal)) ORDER BY r.name").fetchall()]
+    return {"crystals": listed, "unfinished": unfinished}
 
 
 def _reader(conn: psycopg.Connection, agent: str | None) -> uuid.UUID | None:
@@ -1464,13 +1471,26 @@ def crystal_read(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
 
 
 def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
-                 store=None) -> dict:
+                 store=None, refs=None) -> dict:
     """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
-    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to)."""
+    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to);
+    resend — отправить снова отклонённые записи refs (новой единицей) и обменяться; resend_lost — отправить снова
+    ревизии, которых у сервера больше нет (sync.resend_lost)."""
     from . import sync
 
-    if action not in ("now", "enable", "disable"):
-        raise BadRequest("action: now, enable or disable")
+    if action not in ("now", "enable", "disable", "resend", "resend_lost"):
+        raise BadRequest("action: now, enable, disable, resend or resend_lost")
+    if action == "resend":
+        _person_crystals(agent, "sends records again")
+        if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
+            raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+        remote = _remote_of(conn, crystal_id)
+        for ref in refs:
+            sync.resend(conn, remote.name, records.resolve(conn, _ref(ref, "refs"), remote.crystal)[1])
+        return sync.exchange(conn, remote.name, store=store)
+    if action == "resend_lost":
+        _person_crystals(agent, "sends lost revisions again")
+        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent)
     if action != "now":
         _person_crystals(agent, "turns synchronisation on and off")
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
@@ -1483,6 +1503,170 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
             raise BadRequest("confirm: true or false")
         return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent)
     return sync.exchange(conn, remote.name, store=store)
+
+
+def _remote_of(conn: psycopg.Connection, crystal_id):
+    from . import sync
+
+    remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
+    if remote is None:
+        raise BadRequest("this crystal is not connected to a team server")
+    return remote
+
+
+def _address_code(url, code) -> tuple[str, str]:
+    url, code = _str(url, "url"), _str(code, "code")
+    if not url or not url.strip():
+        raise BadRequest("url: the address of the team server is required")
+    if not code or not code.strip() or len(code) > 512:
+        raise BadRequest("code: the invitation code is required")
+    return url, code
+
+
+def remote_preview(conn: psycopg.Connection, *, agent: str, url, code) -> dict:
+    """«Подключить кристалл», шаг 1: что даст приглашение (remote.preview) — код не тратится. Только человек."""
+    from . import remote
+
+    _person_crystals(agent, "connects a team crystal")
+    url, code = _address_code(url, code)
+    return remote.preview(conn, url, code)
+
+
+def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None) -> dict:
+    """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
+    своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
+    Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром."""
+    from . import crystals, remote, sync
+
+    _person_crystals(agent, "connects a team crystal")
+    url, code = _address_code(url, code)
+    seen = remote.preview(conn, url, code)
+    if seen["connected"]:
+        raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
+                                 code="already_connected", status=409)
+    label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
+    if not seen["detached"]:
+        crystals._free(conn, label)
+    made = remote.add(conn, url, code, agent=agent, previewed=True)
+    # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
+    # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
+    try:
+        if not seen["detached"]:
+            conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s", (label, made["name"]))
+        sync.attach(conn, made["name"])
+    except Exception as e:                                   # noqa: BLE001 — любая: подключение остаётся видимым
+        _unfinished(conn, made["name"], e)
+    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"]}
+
+
+def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
+    """Подключение записано, кристалл здесь не заведён: состояние conflict с причиной, отказ connect_unfinished."""
+    from . import remote, sync
+
+    if not conn.autocommit:
+        conn.rollback()
+    reason = str(e) if isinstance(e, (sync.SyncError, remote.RemoteError)) else type(e).__name__
+    row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
+    if row is not None:
+        sync.set_state(conn, row[0], "conflict", f"the connection is not finished: {reason}")
+    raise remote.RemoteError(f"the server accepted the invitation, but the crystal is not set up here yet ({reason}). "
+                             "The connection is kept and shown as unfinished: finish it, nothing was sent",
+                             code="connect_unfinished", status=409) from e
+
+
+def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
+    """Завершить незавершённое подключение (кристалл здесь не заведён): тот же sync.attach, без кода приглашения."""
+    from . import sync
+
+    _person_crystals(agent, "connects a team crystal")
+    name = _str(name, "name")
+    remote_ = sync.get(conn, name or "")
+    if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
+                                                 (remote_.crystal,)).fetchone():
+        return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)}}
+    try:
+        crystal = sync.attach(conn, name)
+    except Exception as e:                                   # noqa: BLE001 — то же: остаётся видимо незавершённым
+        _unfinished(conn, name, e)
+    return {"name": name, "crystal": {"id": str(crystal), "name": _crystal_name(conn, crystal)}}
+
+
+def _crystal_name(conn, crystal_id) -> str:
+    row = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal_id,)).fetchone()
+    return row[0] if row else ""
+
+
+def remote_disconnect(conn: psycopg.Connection, crystal_id, *, agent: str) -> dict:
+    """Отключить командный кристалл (remote.remove): токен этого устройства отзывается на сервере; копия, если есть,
+    остаётся и читается (detached) — ничего не удаляется. Только человек."""
+    from . import remote
+
+    _person_crystals(agent, "disconnects a team crystal")
+    return remote.remove(conn, _remote_of(conn, crystal_id).name)
+
+
+def crystal_sync_plan(conn: psycopg.Connection, crystal_id, *, action) -> dict:
+    """Что сделает выключение синхронизации или отключение — для окна подтверждения (sync.plan), без изменений."""
+    from . import sync
+
+    return sync.plan(conn, _remote_of(conn, crystal_id).name, _str(action, "action") or "")
+
+
+def crystal_sync_records(conn: psycopg.Connection, crystal_id) -> dict:
+    """Записи подключённого кристалла не в обычном состоянии (sync.record_states)."""
+    from . import sync
+
+    return {"records": sync.record_states(conn, _remote_of(conn, crystal_id).crystal)}
+
+
+def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> dict:
+    """Что тянет за собой публикация (sync.publish_preview), без изменений."""
+    from . import sync
+
+    if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
+        raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
+    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs])
+
+
+TEAM_PATHS = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
+              ("POST", "invitations"), ("DELETE", "invitations/"), ("GET", "tokens"), ("DELETE", "tokens/"),
+              ("GET", "log")}
+
+
+def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
+                query: dict | None = None):
+    """Раздел «Команда» подключённого кристалла в своём amemo: запрос к /api/v1/team/<path> сервера токеном этого
+    устройства (sync.forward). Права решает сервер по своей таблице ролей; здесь — только человек и только пути
+    раздела «Команда». Ответ сервера возвращается как есть."""
+    from urllib.parse import quote, urlencode
+
+    from . import sync
+
+    _person_crystals(agent, "manages a team")
+    head, _, tail = path.partition("/")
+    if (method, head + ("/" if tail else "")) not in TEAM_PATHS:
+        raise BadRequest(f"{method} team/{path}: not a team route")
+    if tail:
+        # участник, приглашение и токен называются UUID: «.», «..» и всё прочее сюда не попадает
+        try:
+            tail = str(uuid.UUID(tail))
+        except ValueError:
+            raise BadRequest(f"{method} team/{path}: the id must be a UUID") from None
+    remote = _remote_of(conn, crystal_id)
+    target = f"/api/v1/team/{head}" + (f"/{quote(tail, safe='')}" if tail else "")
+    query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before") and v not in (None, "")}
+    if query:
+        target += "?" + urlencode(query)
+    try:
+        return sync.forward(conn, remote, method, target, body, agent=agent)
+    except sync.SyncError as e:
+        if e.status == 401:
+            # отказ во входе на сервере — отозванный токен этого устройства, а не вход в свою службу: 401 здесь
+            # просил бы войти в свой amemo. Состояние подключения — revoked сразу, не со следующим обменом
+            sync.set_state(conn, remote.id, "revoked", "the team server refused the token of this device")
+            raise sync.SyncError(f"the team server refused the token of this device: {e}", state="revoked",
+                                 code="access_revoked", status=409) from None
+        raise
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False) -> dict:

@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -13,6 +13,9 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
 import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
+import { ConnectDialog } from "../team/lazy";
+import { RemoteRow } from "../team/RemoteRow";
+import { UnfinishedRow } from "../team/Unfinished";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
@@ -32,8 +35,12 @@ function CrystalList() {
   const qc = useQueryClient();
   const list = useQuery(q.crystals());
   const session = useQuery(q.session());
-  // only a person creates, renames and merges crystals (a model gets 403)
+  // only a person creates, renames and merges crystals (a model gets 403); on a team server — what the role table
+  // gives this member (Session.off), and nothing of a member's own amemo (connecting other crystals)
+  const off = new Set(session.data?.off ?? []);
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
+  const editable = person && !off.has("crystals_edit");
+  const [connecting, setConnecting] = useState(false);
   const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [failure, setFailure] = useState("");
@@ -138,7 +145,9 @@ function CrystalList() {
       <p className="crystals-set__intro">{t("crystals.intro")}</p>
       <ul className="crylist" aria-label={t("crystals.list")}>
         {crystals.map((c) =>
-          edit?.id === c.id ? (
+          c.remote ? (
+            <RemoteRow key={c.id} crystal={c} crystals={crystals} person={person} onStatus={setStatus} />
+          ) : edit?.id === c.id ? (
             editRow(c.id)
           ) : (
             <li key={c.id} className="cryrow__item">
@@ -152,7 +161,7 @@ function CrystalList() {
                 </span>
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
-                  {person && (
+                  {editable && (
                     <>
                       <IconButton
                         icon="pencil"
@@ -180,6 +189,9 @@ function CrystalList() {
             </li>
           ),
         )}
+        {(list.data?.unfinished ?? []).map((u) => (
+          <UnfinishedRow key={u.name} item={u} person={person} />
+        ))}
         {creating && editRow(NEW)}
       </ul>
       {crystals.length === 1 && !creating && <p className="crystals-set__intro">{t("crystals.only_main")}</p>}
@@ -189,27 +201,54 @@ function CrystalList() {
           {status}
         </p>
       )}
-      {person && !creating && (
+      {person && !creating && (editable || !off.has("remotes")) && (
         <div className="crystals-set__actions">
-          <Button
-            ref={create}
-            size="sm"
-            variant="ghost"
-            onPress={() => {
-              setStatus("");
-              setFailure("");
-              setEdit({ id: NEW, name: "" });
-            }}
-          >
-            <Icon name="plus" />
-            {t("crystals.create")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={() => migrationView.set(true)}>
-            <Icon name="moveTo" />
-            {t("migrate.entry")}
-          </Button>
+          {editable && (
+            <Button
+              ref={create}
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setStatus("");
+                setFailure("");
+                setEdit({ id: NEW, name: "" });
+              }}
+            >
+              <Icon name="plus" />
+              {t("crystals.create")}
+            </Button>
+          )}
+          {!off.has("remotes") && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setStatus("");
+                setConnecting(true);
+              }}
+            >
+              <Icon name="team" />
+              {t("team.connect")}
+            </Button>
+          )}
+          {!off.has("migrations") && editable && (
+            <Button size="sm" variant="ghost" onPress={() => migrationView.set(true)}>
+              <Icon name="moveTo" />
+              {t("migrate.entry")}
+            </Button>
+          )}
         </div>
       )}
+      <Suspense fallback={null}>
+        {connecting && (
+          <ConnectDialog
+            onClose={(text) => {
+              setConnecting(false);
+              if (text) setStatus(text);
+            }}
+          />
+        )}
+      </Suspense>
       {person && <ProjectsBlock />}
       {merging && (
         <MergeDialog
