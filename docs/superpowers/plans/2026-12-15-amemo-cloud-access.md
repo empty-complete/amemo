@@ -322,3 +322,62 @@ local amemo. Own plan section and own security review.
   later use revokes the chain.
 - **N10.** Migration 0044 was edited before release: a database that applied an earlier 0044 of this branch must be
   recreated.
+
+## 10. SQL audit for cloud calls (third check, NEW-1)
+
+Every SQL statement that selects or changes `atom`, `atom_revision`/`atom_current`, entity aliases or `link` rows by
+id and that the 15 tools in `access.CLOUD_TOOLS` can reach. Lines are as of this commit. Method: a scan of every SQL
+string (plain and f-string) in the modules those tools call (`api`, `records`, `check/*`, `search`, `recipes`,
+`lookup`, `profile`, `news`, `folders`, `usefulness`, `duplicates`, `sync`, `authorship`, `service/mcp_explorer`),
+then a reading of each function that holds one. Classes:
+
+- **V — applies visibility.** The statement carries `visibility.sql(...)` (or goes through a function that does), so a
+  record outside the grant or a private record is not found. These are the entry points: every id or text that comes
+  from the caller is looked up here first.
+- **R — keyed by an id that already passed a V lookup.** The input record is visible; the statement reads or writes
+  only that record (status, folder, revisions, its own projections).
+- **O — expands to other records; the answer is filtered.** The statement reads neighbours (links, about, parents,
+  merge family, labels of other ends). A neighbour may be hidden; `cloud_scope.clean` drops every element whose
+  identity names it and masks mentions in text, and a strict clean covers errors. Nothing here writes.
+- **W — writes only the caller's own rows.** New records in a granted crystal, the new changeset, links whose both ends
+  passed V, projections of those rows, the caller's own retrieval and usefulness rows.
+- **N — not reachable from the 15 cloud tools.**
+
+| Where | What | Class / why |
+|---|---|---|
+| `records.resolve` 316, 318 | id or key of a ref → atom | **V** |
+| `search._lexical_channel` 374–388 (via `_crystal_condition`) | code exact/prefix, full text | **V** (before ranking and limit) |
+| `search._vector` 550 (via `_crystal_condition`) | vector channel | **V** |
+| `search._code_fuzzy` 447 | candidate codes | **V** (NEW-5) |
+| `check/level1.existing` 259 | edited `record_id` exists | **V** (NEW-1) |
+| `records.commit` 780 | edited `record_id` exists | **V** (NEW-1) |
+| `check/level4` text channel 54–60, `duplicates.candidates` 50–55 | duplicate candidates | **V** (N2) |
+| `recipes._role_projection` 922–927 | graph nodes and their edges | **V** (NEW-5); graph tools also need every crystal |
+| `mcp_explorer._visible` 79–85 | explorer notes and neighbours | **V** (NEW-4) |
+| `cloud_scope.check_inputs` | ids in record positions of the arguments | **V** (second line, NEW-1) |
+| `api.timeline` 833, `history` | status, folder, events of the resolved record | R |
+| `api.record`/`record_for_agent`, `profile.card` | the resolved record's view and card | R; the merge target (`records.merged_into` 283) is O |
+| `check/__init__` 269, 275, 323; `records._commit_planned` 831; `check/level4._home` 105 | status, revision number, crystal of an edited record | R (the edit passed V) |
+| `records.set_status_locked`, `_end_redirect` 873–879 | status of an edited record; retire its own `merged_into` redirect | R — the link's source is the visible edited record |
+| `folders.move`, `folders._log` 157 | folder and folder log of the resolved record | R (ref passed V in `pick`) |
+| `lookup.links` 485, `lookup.labels` 437, `lookup.merged_family` 467, `_merged_targets` 457 | neighbours and their labels | O |
+| `api._current_about` 512, `api._ancestors` 682, `profile._atoms_about` 55, `profile._parents` 209 | about targets, parents | O |
+| `search._enrich` 644, `search._current_embedding` 508, `authorship.origins` 174, `origin_persons` 186 | labels, snippets, seed vector, authorship of records already found by V channels | R |
+| `search.object_scope` 294, `_scope_conditions` 309 | the `about` filter of a search | O — the results still come from V channels |
+| `news._touched` 61, `_topic` 69, `_queries` 78–89, `events` 144 | news of a granted crystal (one granted crystal is injected; others are dropped by clean) | O — private records of a granted crystal are dropped by clean |
+| `check/level1.stored_links` 603, `check/level3.about_target` 106, `stored` 151 | links and about of an edited record; about targets | O (errors are strictly cleaned); about refs go through `resolve` (V) |
+| `records._plan_link` 689, `_active_link` 745 | crystals and existing link of two ends | R — both ends came from `resolve_ref` → `resolve` (V) |
+| `records._check_closed` 478, 490 | team-crystal check of body refs | R — hidden and missing get the same refusal |
+| `records._insert_record` 410, `_write_link` 729, `_project_atom` 538–541, `_refresh` 626–634, `search.refresh_record` 167–204 | new records, links, projections | W |
+| `usefulness.mark_helpful`, journal | helpful marks and the query log | W — only items of the caller's own retrieval, which came from V channels |
+| `sync.forward`, `sync.local_writes`, `api._sync_route` 2618–2641 | outbox of the changeset just written | W |
+| `records.retire_link` 1042–1048, `records.revert` 957–1012, `records.rebuild_projections`, `search.rebuild_search` | | N |
+| `api.thought_suggestions`, `suggest`, `tag_counts`, `base`, `review_*`, `link_vetoes`, `link_withdraw`, `_team_copy_remote`, `_item_context`, `_review_rows` | | N |
+| `recipes.what_changed`, `_graph_*` (around_entity), `_overview_filtered`, `_source_document` | map and history recipes | N |
+| `folders.tree`, `rename`, `_records_in`, `_has_content` | folder screen | N |
+| `duplicates` (all but `candidates`), the rest of `sync.py` | merges, exchange | N |
+
+Rule for new code: a function that a cloud tool can reach and that takes an id or text from the caller must look it
+up through `visibility.sql`; anything else it reads about other records must reach the caller only through
+`cloud_scope.clean`. The canary test (`test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records`) checks both
+for every tool in `CLOUD_TOOLS`, reads and writes.
