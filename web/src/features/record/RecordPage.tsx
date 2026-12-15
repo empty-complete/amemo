@@ -32,7 +32,6 @@ import { type DerivedDialog, DerivedWidget } from "./Derived";
 import { DistinctMarks } from "./DistinctMarks";
 import { recordToDocument } from "./doc";
 import { KindWidget } from "./Kind";
-import { MergeDialog } from "./MergeDialog";
 import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
@@ -43,6 +42,7 @@ import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWi
 import "./record.css";
 
 const SourceView = lazy(() => import("./SourceView"));
+const MergeDialog = lazy(() => import("./MergeDialog"));
 
 type View = components["schemas"]["RecordView"];
 export type RecordMode = "human" | "source" | "agent";
@@ -428,14 +428,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           onClose={() => setMoving(false)}
         />
         {merging && (
-          <MergeDialog
-            current={{ ref: view.ref, label: label || view.ref }}
-            kind={kind}
-            onClose={() => setMerging(false)}
-            onMerged={(done) => {
-              if (done.survivor !== view.ref) navigate(recordPath(done.survivor));
-            }}
-          />
+          <Suspense fallback={null}>
+            <MergeDialog
+              current={{ ref: view.ref, label: label || view.ref }}
+              kind={kind}
+              onClose={() => setMerging(false)}
+              onMerged={(done) => {
+                if (done.survivor !== view.ref) navigate(recordPath(done.survivor));
+              }}
+            />
+          </Suspense>
         )}
         {toCrystal && (
           <MoveCrystalDialog

@@ -282,3 +282,5 @@ export function MergeDialog({
     </ModalOverlay>
   );
 }
+
+export default MergeDialog;

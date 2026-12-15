@@ -1,15 +1,13 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
-import { ClearPairs } from "./ClearPairs";
-import { DuplicateDecide } from "./DuplicateDecide";
 import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
 import { ReviewItemPane } from "./ReviewItem";
@@ -18,6 +16,11 @@ import { type Outcome, useDecision, usePendingDecisions } from "./useDecision";
 import "../record/record.css";
 import "../write/write.css";
 import "./review.css";
+
+// дубликаты грузятся при первом показе: в основном куске их нет (бюджет size-limit)
+const DuplicateDecide = lazy(() => import("./DuplicateDecide").then((m) => ({ default: m.DuplicateDecide })));
+// дубликаты грузятся при первом показе: в основном куске их нет (бюджет size-limit)
+const ClearPairs = lazy(() => import("./ClearPairs").then((m) => ({ default: m.ClearPairs })));
 
 function inField(el: Element | null) {
   return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || (el as HTMLElement).isContentEditable);
@@ -279,7 +282,11 @@ export function ReviewPage({
           </p>
         )}
         {filters}
-        {state === "open" && who !== "model" && <ClearPairs />}
+        {state === "open" && who !== "model" && (
+          <Suspense fallback={null}>
+            <ClearPairs />
+          </Suspense>
+        )}
         {list.isPending ? (
           <RegionState state="loading" />
         ) : list.isError ? (
@@ -325,14 +332,16 @@ export function ReviewPage({
               <ReviewItemPane key={itemId} id={itemId} onBack={() => go(null)} />
             </div>
             {state !== "done" && current?.reason === "duplicate" && (
-              <DuplicateDecide
-                itemId={current.id}
-                onSkip={skip}
-                onDone={(text) => {
-                  setAlready(text);
-                  go(nextAfter(ordered, current, grouping)?.id ?? null);
-                }}
-              />
+              <Suspense fallback={null}>
+                <DuplicateDecide
+                  itemId={current.id}
+                  onSkip={skip}
+                  onDone={(text) => {
+                    setAlready(text);
+                    go(nextAfter(ordered, current, grouping)?.id ?? null);
+                  }}
+                />
+              </Suspense>
             )}
             {state !== "done" && current && current.reason !== "duplicate" && (
               <fieldset className="decide">
