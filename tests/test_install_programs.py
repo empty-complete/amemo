@@ -1,0 +1,202 @@
+"""amemo пишет сервер MCP в настройки программ: Claude Desktop, Gemini CLI, Cursor, Kimi Code; у Codex — запас
+времени на запуск и вручную вставленное второе описание amemo (спецификация 2026-12-15, часть 2).
+
+Всё — на временном HOME; программы не запускаются.
+"""
+import json
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from amemo import cli
+from amemo.agents import install, platforms
+
+
+@pytest.fixture
+def home(tmp_path):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def env(home, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "amemo"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    return {"HOME": str(home), "USERPROFILE": str(home), "PATH": str(bin_dir)}
+
+
+def read_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+# --- Claude Desktop ---
+
+def test_desktop_paths_per_system(home, env):
+    mac, none = platforms.desktop_configs(env, "darwin")
+    assert mac == home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json" and none is None
+    assert platforms.desktop_configs(env, "linux") == (None, None)
+    win = {**env, "APPDATA": str(home / "Roaming"), "LOCALAPPDATA": str(home / "Local")}
+    plain, msix = platforms.desktop_configs(win, "windows")
+    assert plain == home / "Roaming" / "Claude" / "claude_desktop_config.json" and msix is None
+    assert platforms.desktop_config(win, "windows") == plain
+
+
+def test_desktop_msix_writes_the_file_the_app_reads(home, env, monkeypatch):
+    win = {**env, "APPDATA": str(home / "Roaming"), "LOCALAPPDATA": str(home / "Local")}
+    package = home / "Local" / "Packages" / "Claude_pzs8sxrjxfjjc"
+    package.mkdir(parents=True)
+    plain, msix = platforms.desktop_configs(win, "windows")
+    assert msix == package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json"
+    assert platforms.desktop_config(win, "windows") == msix
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "windows")
+    install.install("claude-desktop", win)
+    assert read_json(msix)["mcpServers"]["amemo"]["args"][-3:] == ["mcp", "--agent", "model:claude-desktop"]
+    assert not plain.exists()                     # «Edit Config» opens this one, but the MSIX app does not read it
+
+
+def test_desktop_keeps_other_servers_and_settings_and_removes_only_its_own(home, env, monkeypatch):
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    path = platforms.desktop_config(env, "darwin")
+    path.parent.mkdir(parents=True)
+    original = {"globalShortcut": "Ctrl+Space",
+                "mcpServers": {"files": {"command": "npx", "args": ["-y", "server-files", "/x"]}}}
+    path.write_text(json.dumps(original, indent=2) + "\n", encoding="utf-8")
+    report = install.install("claude-desktop", env)
+    data = read_json(path)
+    assert data["globalShortcut"] == "Ctrl+Space" and data["mcpServers"]["files"] == original["mcpServers"]["files"]
+    amemo = data["mcpServers"]["amemo"]
+    assert set(amemo) == {"command", "args", "env"} and amemo["env"] == {"AMEMO_AS_MODEL": "claude-desktop"}
+    assert path.with_name(path.name + install.BACKUP).exists()
+    assert any("Claude Desktop" in note for note in report.notes)
+    assert install.install("claude-desktop", env).changes == []          # second install changes nothing
+    install.uninstall("claude-desktop", env)
+    assert read_json(path) == original
+
+
+def test_desktop_broken_file_is_not_overwritten(home, env, monkeypatch):
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "darwin")
+    path = platforms.desktop_config(env, "darwin")
+    path.parent.mkdir(parents=True)
+    path.write_text('{"mcpServers": {', encoding="utf-8")
+    with pytest.raises(install.InstallError, match="not JSON"):
+        install.install("claude-desktop", env)
+    assert path.read_text(encoding="utf-8") == '{"mcpServers": {'
+
+
+def test_desktop_on_linux_is_refused_in_words(env, monkeypatch):
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "linux")
+    with pytest.raises(install.InstallError, match="no Linux build"):
+        install.install("claude-desktop", env)
+
+
+# --- адресом: Gemini CLI, Cursor, Kimi Code ---
+
+@pytest.mark.parametrize(("agent", "where", "key"), [
+    ("gemini", ".gemini/settings.json", "httpUrl"),
+    ("cursor", ".cursor/mcp.json", "url"),
+    ("kimi", ".kimi-code/mcp.json", "url"),
+])
+def test_url_programs_get_the_local_address_and_lose_only_it(home, env, agent, where, key):
+    path = home / where
+    path.parent.mkdir(parents=True)
+    original = {"theme": "dark", "mcpServers": {"other": {key: "https://example.org/mcp"}}}
+    path.write_text(json.dumps(original), encoding="utf-8")
+    install.install(agent, env)
+    server = read_json(path)["mcpServers"]["amemo"]
+    assert server == {key: "http://127.0.0.1:8767/mcp", "headers": {"X-Amemo-Agent": f"model:{agent}"}}
+    assert read_json(path)["theme"] == "dark"
+    assert install.inspect(agent, env).status == "ok"
+    install.uninstall(agent, env)
+    assert read_json(path) == original
+
+
+def test_url_programs_follow_amemo_url_and_kimi_home(home, env, tmp_path):
+    kimi = tmp_path / "kimi"
+    install.install("kimi", {**env, "KIMI_CODE_HOME": str(kimi), "AMEMO_URL": "http://127.0.0.1:9000/"})
+    assert read_json(kimi / "mcp.json")["mcpServers"]["amemo"]["url"] == "http://127.0.0.1:9000/mcp"
+    assert not (home / ".kimi-code").exists()
+
+
+def test_server_programs_have_no_project_install(env, tmp_path):
+    with pytest.raises(install.InstallError, match="without --project"):
+        install.install("cursor", env, tmp_path)
+
+
+def test_failed_read_back_restores_the_previous_file(home, env, monkeypatch):
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    path.write_text('{"a": 1}\n', encoding="utf-8")
+    monkeypatch.setattr(install, "_parses", lambda path, text: False)
+    with pytest.raises(install.InstallError, match="previous contents are restored"):
+        install.install("cursor", env)
+    assert path.read_text(encoding="utf-8") == '{"a": 1}\n'
+    fresh = home / ".gemini" / "settings.json"
+    with pytest.raises(install.InstallError):
+        install.install("gemini", env)
+    assert not fresh.exists()
+
+
+# --- Codex ---
+
+def test_codex_block_sets_a_startup_timeout(home, env):
+    install.install("codex", env)
+    server = tomllib.loads((home / ".codex" / "config.toml").read_text())["mcp_servers"]["amemo"]
+    assert server["startup_timeout_sec"] == platforms.CODEX_STARTUP == 60
+
+
+HAND = '[mcp_servers.amemo]\ncommand = "C:\\\\amemo.exe"\nargs = ["mcp"]\n\n[mcp_servers.amemo.env]\nX = "1"\n'
+
+
+def test_codex_hand_written_duplicate_is_shown_and_replaced_only_on_request(home, env, capsys):
+    codex = home / ".codex"
+    codex.mkdir()
+    config = codex / "config.toml"
+    before = 'model = "o4"\n\n' + HAND + '\n[projects."/w"]\ntrust_level = "trusted"\n'
+    config.write_text(before, encoding="utf-8")
+    with pytest.raises(install.InstallError) as refused:
+        install.install("codex", env)
+    message = str(refused.value)
+    assert "amemo.exe" in message and "startup_timeout_sec" in message and "--replace" in message
+    assert config.read_text(encoding="utf-8") == before
+    install.install("codex", env, replace=True)
+    parsed = tomllib.loads(config.read_text(encoding="utf-8"))
+    assert parsed["model"] == "o4" and parsed["projects"] == {"/w": {"trust_level": "trusted"}}
+    assert parsed["mcp_servers"]["amemo"]["command"] != "C:\\amemo.exe"
+    assert config.read_text(encoding="utf-8").count("[mcp_servers.amemo]") == 1
+
+
+def test_codex_second_table_next_to_the_block_is_found_although_the_file_does_not_parse(home, env):
+    install.install("codex", env)
+    config = home / ".codex" / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8") + "\n" + HAND, encoding="utf-8")
+    with pytest.raises(tomllib.TOMLDecodeError):
+        tomllib.loads(config.read_text(encoding="utf-8"))           # the owner's case: Codex fails to start
+    with pytest.raises(install.InstallError, match="outside the block"):
+        install.install("codex", env)
+    assert cli.main(["install", "codex", "--replace"], env=env) == 0
+    text = config.read_text(encoding="utf-8")
+    assert text.count("[mcp_servers.amemo]") == 1 and "amemo.exe" not in text
+    tomllib.loads(text)
+
+
+def test_outside_tables_ignore_the_amemo_block_and_other_tables():
+    text = ('[a]\nx = 1\n\n[mcp_servers.amemo]\ncommand = "x"\n[mcp_servers.amemo.env]\nA = "1"\n\n[b]\ny = 2\n'
+            '# amemo:begin — m\n[mcp_servers.amemo]\ncommand = "y"\n# amemo:end\n[mcp_servers."amemo"]\ncommand = "z"\n')
+    spans = install.outside_tables(text)
+    assert [text[a:b] for a, b in spans] == [
+        '[mcp_servers.amemo]\ncommand = "x"\n[mcp_servers.amemo.env]\nA = "1"\n\n', '[mcp_servers."amemo"]\ncommand = "z"\n']
+    assert install.outside_tables('[mcp_servers.other]\ncommand = "o"\n') == []
+
+
+def test_cli_lists_the_new_programs(home, env, capsys, monkeypatch):
+    assert cli.main(["install", "cursor", "--json"], env=env) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["agent"] == "cursor" and data["changes"] == [{"path": str(home / ".cursor" / "mcp.json"),
+                                                              "action": "создан"}]
+    assert cli.main(["uninstall", "cursor"], env=env) == 0
+    assert not (home / ".cursor" / "mcp.json").exists()

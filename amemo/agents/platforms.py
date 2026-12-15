@@ -26,13 +26,33 @@ loader/README.md, ext/skills/src/host_roots.rs; https://developers.openai.com/co
   PreCompact у Codex не превращает stdout в указания к сжатию, поэтому amemo его у Codex не ставит. Новые хуки
   Codex может попросить одобрить;
 - инструкции — AGENTS.md ($CODEX_HOME/AGENTS.md, проект — AGENTS.md в корне);
-- навыки — ~/.agents/skills/ИМЯ/SKILL.md ($CODEX_HOME/skills — устаревшее место), проект — .agents/skills.
+- навыки — ~/.agents/skills/ИМЯ/SKILL.md ($CODEX_HOME/skills — устаревшее место), проект — .agents/skills;
+- startup_timeout_sec — время на запуск сервера и список инструментов (по умолчанию 30 с,
+  codex-rs/codex-mcp/src/rmcp_client.rs DEFAULT_STARTUP_TIMEOUT); amemo ставит CODEX_STARTUP с запасом на холодный
+  запуск на Windows.
+
+Программы, которым amemo пишет только сервер MCP (SERVER_AGENTS; сверено 15.12.2026, план
+docs/superpowers/plans/2026-12-15-amemo-connections.md):
+- Claude Desktop (https://modelcontextprotocol.io/docs/develop/connect-local-servers) — claude_desktop_config.json,
+  mcpServers.ИМЯ = {command, args, env}, только команда. macOS — ~/Library/Application Support/Claude, Windows —
+  %APPDATA%\\Claude; приложение из пакета MSIX читает копию в %LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\
+  Roaming\\Claude (виртуализация файлов MSIX; anthropics/claude-code issues 26073, 25579) — пишется она. Под Linux
+  приложения нет;
+- Gemini CLI (github.com/google-gemini/gemini-cli docs/tools/mcp-server.md) — ~/.gemini/settings.json,
+  mcpServers.ИМЯ = {httpUrl, headers} для Streamable HTTP;
+- Cursor (cursor.com/docs, MCP) — ~/.cursor/mcp.json, mcpServers.ИМЯ = {url, headers};
+- Kimi Code CLI (kimi.com/code/docs/en/kimi-code-cli/customization/mcp) — $KIMI_CODE_HOME/mcp.json (по умолчанию
+  ~/.kimi-code), mcpServers.ИМЯ = {url, headers}; HTTP — способ по умолчанию.
+Адресом подключаются к службе amemo этой машины (AMEMO_URL, иначе http://127.0.0.1:8767): программа без запуска
+amemo по команде и без путей машины.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
+
+import sys
 
 from ..portable import WINDOWS, home as home_
 
@@ -44,6 +64,9 @@ CODEX_DOCS = ("https://developers.openai.com/codex/config-reference", "https://g
 
 SERVER = "amemo"                                 # имя сервера MCP у агента
 SKILLS = ("amemo-remember", "amemo-answer", "amemo-verify", "amemo-link", "amemo-link-review")
+CODEX_STARTUP = 60                              # с; startup_timeout_sec у Codex
+DESKTOP_FORMAT = "claude-desktop/2026-12-15"
+SERVERS_FORMAT = "mcp-servers-json/2026-12-15"
 HOOK_TIMEOUT = 5                                # с; бюджет хука 1,5 с (разд. 6.1) — запас на холодный запуск
 
 
@@ -63,10 +86,44 @@ class Layout:
     skills: Path | None = None
     use_cli: bool = False           # MCP глобально — через `claude mcp add`, если команда есть
     hook_form: str = "sh"           # sh — строка для sh -c; exec — command и args без оболочки; cmd — для cmd.exe /C
+    servers_json: Path | None = None  # JSON с mcpServers, который пишет сам amemo (Claude Desktop, Gemini, Cursor, Kimi)
+    server_form: str = "stdio"      # stdio — {command, args, env}; url — {url, headers}; httpUrl — {httpUrl, headers}
     notes: tuple[str, ...] = ()     # объявления этой установки (автовыбор, ограничения формата)
 
 
 AGENTS = ("claude-code", "codex", "opencode")
+SERVER_AGENTS = ("claude-desktop", "gemini", "cursor", "kimi")      # только сервер MCP, глобально
+ALL_AGENTS = AGENTS + SERVER_AGENTS
+
+
+def system_name(system: str | None = None) -> str:
+    """windows | darwin | linux — для путей программ; system задают тесты."""
+    if system is not None:
+        return system
+    return "windows" if WINDOWS else "darwin" if sys.platform == "darwin" else "linux"
+
+
+def desktop_configs(env: Mapping[str, str], system: str | None = None) -> tuple[Path | None, Path | None]:
+    """Файлы настроек Claude Desktop: (обычный, копия пакета MSIX). Первый — None под Linux, второй — None, если пакета
+    MSIX нет. Приложение из MSIX читает второй."""
+    system = system_name(system)
+    home = _home(env)
+    if system == "darwin":
+        return home / "Library" / "Application Support" / "Claude" / "claude_desktop_config.json", None
+    if system != "windows":
+        return None, None
+    roaming = Path(env.get("APPDATA") or home / "AppData" / "Roaming")
+    local = Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local")
+    plain = roaming / "Claude" / "claude_desktop_config.json"
+    packages = sorted((local / "Packages").glob("Claude_*")) if (local / "Packages").is_dir() else []
+    msix = packages[0] / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json" if packages else None
+    return plain, msix
+
+
+def desktop_config(env: Mapping[str, str], system: str | None = None) -> Path | None:
+    """Файл, который читает Claude Desktop: копия MSIX, если пакет есть, иначе обычный."""
+    plain, msix = desktop_configs(env, system)
+    return msix or plain
 
 
 def _home(env: Mapping[str, str]) -> Path:
@@ -74,7 +131,7 @@ def _home(env: Mapping[str, str]) -> Path:
 
 
 def layout(agent: str, env: Mapping[str, str], project: Path | None = None, *,
-           windows: bool | None = None) -> Layout:
+           windows: bool | None = None, system: str | None = None) -> Layout:
     """Где и что ставить агенту agent глобально или в проект project; windows — форма хуков для Windows (None —
     по этой машине, WINDOWS)."""
     home = _home(env)
@@ -122,4 +179,26 @@ def layout(agent: str, env: Mapping[str, str], project: Path | None = None, *,
                       hooks_json=base / "hooks.json", hook_events=events, agents_md=base / "AGENTS.md",
                       skills=home / ".agents" / "skills", hook_form=form,
                       notes=notes + ("Codex may ask you to approve new hooks.",))
-    raise ValueError(f"the agent {agent!r} is not supported: allowed are {', '.join(AGENTS)}")
+    if agent in SERVER_AGENTS:
+        if project is not None:
+            raise ValueError(f"{agent} has no project settings: install it without --project")
+        if agent == "claude-desktop":
+            path = desktop_config(env, system)
+            if path is None:
+                raise ValueError("Claude Desktop has no Linux build: there is nothing to set up on this computer")
+            return Layout(agent, "claude-desktop", DESKTOP_FORMAT, None, servers_json=path, server_form="stdio",
+                          notes=("Quit and start Claude Desktop again to load the amemo server.",))
+        if agent == "gemini":
+            return Layout(agent, "gemini", SERVERS_FORMAT, None, servers_json=home / ".gemini" / "settings.json",
+                          server_form="httpUrl", notes=(SERVICE_NOTE,))
+        if agent == "cursor":
+            return Layout(agent, "cursor", SERVERS_FORMAT, None, servers_json=home / ".cursor" / "mcp.json",
+                          server_form="url", notes=(SERVICE_NOTE,))
+        kimi_home = env.get("KIMI_CODE_HOME", "").strip()
+        base = Path(kimi_home).expanduser() if kimi_home else home / ".kimi-code"
+        return Layout(agent, "kimi", SERVERS_FORMAT, None, servers_json=base / "mcp.json", server_form="url",
+                      notes=(SERVICE_NOTE,))
+    raise ValueError(f"the agent {agent!r} is not supported: allowed are {', '.join(ALL_AGENTS)}")
+
+
+SERVICE_NOTE = "The program reaches the amemo service on this computer. Keep the amemo app running."

@@ -45,7 +45,7 @@ from typing import Mapping
 
 from ..portable import WINDOWS, home
 from . import platforms
-from .platforms import HOOK_TIMEOUT, SERVER, SKILLS, Layout
+from .platforms import CODEX_STARTUP, HOOK_TIMEOUT, SERVER, SKILLS, Layout
 
 BACKUP = ".amemo-backup"
 ALL_EVENTS = ("SessionStart", "UserPromptSubmit", "PreCompact", "Stop")
@@ -147,6 +147,23 @@ def amemo_command(env: Mapping[str, str]) -> tuple[list[str], str | None]:
 def mcp_entry(command: list[str], model: str) -> dict:
     return {"type": "stdio", "command": command[0], "args": [*command[1:], "mcp", "--agent", f"model:{model}"],
             "env": {"AMEMO_AS_MODEL": model}}
+
+
+def service_url(env: Mapping[str, str]) -> str:
+    """Адрес /mcp службы amemo этой машины: AMEMO_URL, иначе 127.0.0.1 и порт по умолчанию."""
+    from ..settings import DEFAULT_PORT
+
+    base = (env.get("AMEMO_URL") or "").strip().rstrip("/") or f"http://127.0.0.1:{DEFAULT_PORT}"
+    return f"{base}/mcp"
+
+
+def server_entry(form: str, command: list[str], model: str, env: Mapping[str, str]) -> dict:
+    """Запись сервера в mcpServers программы (Layout.server_form): stdio — команда без type (Claude Desktop), url и
+    httpUrl — адрес службы и заголовок агента."""
+    if form == "stdio":
+        entry = mcp_entry(command, model)
+        return {"command": entry["command"], "args": entry["args"], "env": entry["env"]}
+    return {form: service_url(env), "headers": {"X-Amemo-Agent": f"model:{model}"}}
 
 
 def hook_command(command: list[str], model: str, event: str) -> str:
@@ -262,14 +279,36 @@ def backup(path: Path) -> None:
         shutil.copy2(target, _backup_path(target))
 
 
+def _parses(path: Path, text: str) -> bool:
+    """Записанный файл настроек читается разбором своего формата (JSON или TOML); прочие файлы не проверяются."""
+    try:
+        if path.suffix == ".json":
+            json.loads(text) if text.strip() else None
+        elif path.suffix == ".toml":
+            tomllib.loads(text)
+    except ValueError:
+        return False
+    return True
+
+
 def _apply(change: Change) -> None:
+    """Правка файла: копия перед первой правкой, атомарная запись, затем файл перечитывается разбором; не читается —
+    возвращается прежнее содержимое (или файл убирается, если его не было) и правка — ошибка."""
     if change.before is not None and change.after is not None:
         backup(change.path)               # удаление своего (навык, созданный файл) копии не требует
     if change.after is None:
         Path(os.path.realpath(change.path)).unlink()
         _prune(change.path.parent)
+        return
+    write_atomic(change.path, change.after, change.mode)
+    target = Path(os.path.realpath(change.path))
+    if _parses(target, target.read_text(encoding="utf-8")):
+        return
+    if change.before is None:
+        target.unlink()
     else:
-        write_atomic(change.path, change.after, change.mode)
+        write_atomic(change.path, change.before, change.mode)
+    raise InstallError(f"{change.path}: the file did not read back after writing; the previous contents are restored")
 
 
 def _prune(folder: Path) -> None:
@@ -468,12 +507,13 @@ def toml_body(entry: dict) -> str:
     env = ", ".join(f"{k} = {_toml_str(v)}" for k, v in entry["env"].items())
     env_vars = ", ".join(_toml_str(v) for v in CODEX_ENV_VARS)
     return (f"[mcp_servers.{SERVER}]\ncommand = {_toml_str(entry['command'])}\nargs = [{args}]\n"
-            f"env = {{ {env} }}\nenv_vars = [{env_vars}]\n")
+            f"env = {{ {env} }}\nenv_vars = [{env_vars}]\nstartup_timeout_sec = {CODEX_STARTUP}\n")
 
 
 def toml_entry(entry: dict) -> dict:
     """Таблица mcp_servers.amemo, как её прочтёт tomllib."""
-    return {"command": entry["command"], "args": entry["args"], "env": entry["env"], "env_vars": list(CODEX_ENV_VARS)}
+    return {"command": entry["command"], "args": entry["args"], "env": entry["env"], "env_vars": list(CODEX_ENV_VARS),
+            "startup_timeout_sec": CODEX_STARTUP}
 
 
 def _parse_toml(path: Path, text: str | None) -> dict:
@@ -483,12 +523,58 @@ def _parse_toml(path: Path, text: str | None) -> dict:
         raise InstallError(f"{path}: not TOML ({e}) — fix the file, the installer does not touch it") from None
 
 
-def put_toml(path: Path, text: str | None, entry: dict) -> str:
+# заголовок таблицы сервера amemo и её подтаблиц: [mcp_servers.amemo], [mcp_servers.amemo.env], [mcp_servers."amemo"]
+_AMEMO_TABLE = re.compile(rf'^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:{SERVER}|"{SERVER}")[ \t]*(?:\.[^\]\n]*)?\][ \t]*(?:#[^\n]*)?$',
+                          re.M)
+_TABLE = re.compile(r"^[ \t]*\[\[?[^\[\]\n]+\]\]?[ \t]*(?:#[^\n]*)?$", re.M)        # заголовок любой таблицы
+
+
+def outside_tables(text: str | None) -> list[tuple[int, int]]:
+    """Куски текста с таблицами сервера amemo вне блока amemo: от заголовка до заголовка другой таблицы, начала блока
+    amemo или конца файла. Пустой список — таких нет."""
+    if not text:
+        return []
+    block = _block_re(_TOML_BEGIN, _TOML_END).search(text)
+    spans: list[tuple[int, int]] = []
+    for m in _AMEMO_TABLE.finditer(text):
+        if block is not None and block.start() <= m.start() < block.end():
+            continue
+        if spans and m.start() < spans[-1][1]:          # подтаблица уже в куске предыдущей таблицы
+            continue
+        end = len(text)
+        for nxt in _TABLE.finditer(text, m.end()):
+            if not _AMEMO_TABLE.match(text, nxt.start()):
+                end = nxt.start()
+                break
+        if block is not None and m.start() < block.start() < end:
+            end = block.start()
+        spans.append((m.start(), end))
+    return spans
+
+
+def _strip_outside(text: str, spans: list[tuple[int, int]]) -> str:
+    for start, end in reversed(spans):
+        text = text[:start] + text[end:]
+    return text
+
+
+def put_toml(path: Path, text: str | None, entry: dict, *, replace: bool = False) -> str:
+    """Блок amemo в config.toml Codex. Сервер amemo, описанный вне блока (вручную вставленная таблица, в том числе
+    вторая рядом с блоком — тогда файл и не разбирается), без replace — отказ, показывающий оба описания; с replace —
+    эта таблица убирается (только её строки), остальной текст не трогается."""
+    spans = outside_tables(text)
+    if spans and not replace:
+        theirs = "".join((text or "")[a:b] for a, b in spans).strip()
+        raise InstallError(f"{path}: the server mcp_servers.{SERVER} is already described outside the block "
+                           f"{_TOML_BEGIN} … {_TOML_END}. Found:\n{theirs}\namemo writes:\n{toml_body(entry).strip()}\n"
+                           f"Run amemo install codex --replace to replace it, or remove it yourself")
+    if spans:
+        text = _strip_outside(text or "", spans)
     current = _parse_toml(path, text)
     has_block = bool(_block_re(_TOML_BEGIN, _TOML_END).search(text or ""))
     if not has_block and SERVER in (current.get("mcp_servers") or {}):
-        raise InstallError(f"{path}: the server mcp_servers.{SERVER} is already described outside the block {_TOML_BEGIN} … "
-                           f"{_TOML_END} — remove it or set amemo up yourself")
+        raise InstallError(f"{path}: the server mcp_servers.{SERVER} is described inline or with dotted keys outside the "
+                           f"block {_TOML_BEGIN} … {_TOML_END} — remove it or set amemo up yourself")
     new = put_block(text, _TOML_BEGIN, _TOML_END, toml_body(entry),
                     " — managed by amemo install; removed by amemo uninstall")
     parsed = _parse_toml(path, new)
@@ -557,13 +643,16 @@ def _claude(env: Mapping[str, str]) -> str | None:
 
 
 def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, remove: bool = False,
-         dry_run: bool = False) -> Report:
+         dry_run: bool = False, replace: bool = False) -> Report:
     """Что нужно сделать для установки (remove — для удаления), без записи."""
     if project is not None:
         project = Path(project).expanduser().absolute()
         if not project.is_dir():
             raise InstallError(f"--project {project}: no such folder")
-    lay: Layout = platforms.layout(agent, env, project)
+    try:
+        lay: Layout = platforms.layout(agent, env, project)
+    except ValueError as e:
+        raise InstallError(str(e)) from None
     report = Report(agent, lay.format, project, dry_run, notes=list(lay.notes) if not remove else [],
                     remove=remove)
     if project is not None:
@@ -578,6 +667,12 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
     mode = 0o644 if project is not None else 0o600
 
     # MCP
+    if lay.servers_json is not None:
+        server = server_entry(lay.server_form, command, lay.model, env)
+        change = _json_change(lay.servers_json, drop_mcp if remove else (lambda d: put_mcp(d, server)), mode,
+                              removing=remove)
+        if change is not None:
+            report.changes.append(change)
     if lay.opencode_json is not None:
         change = _json_change(lay.opencode_json, lambda data: _opencode_mcp(data, entry, remove), mode,
                               removing=remove)
@@ -615,7 +710,9 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
                 report.warnings.append(f"{lay.mcp_toml}: found {_TOML_BEGIN} with missing {_TOML_END}. "
                                        "Remove the remaining amemo block manually.")
         else:
-            after = put_toml(lay.mcp_toml, before, entry)
+            after = put_toml(lay.mcp_toml, before, entry, replace=replace)
+            if outside_tables(before):
+                report.notes.append(f"{lay.mcp_toml}: replaced the amemo server described outside the amemo block")
         change = _text_change(lay.mcp_toml, after, before, mode, removing=remove)
         if change is not None:
             report.changes.append(change)
@@ -733,13 +830,15 @@ def _empty_folders(report: Report, env: Mapping[str, str]) -> list[Path]:
     return found
 
 
-def install(agent: str, env: Mapping[str, str], project: Path | None = None, *, dry_run: bool = False) -> Report:
-    return apply(plan(agent, env, project, dry_run=dry_run), env)
+def install(agent: str, env: Mapping[str, str], project: Path | None = None, *, dry_run: bool = False,
+            replace: bool = False) -> Report:
+    return apply(plan(agent, env, project, dry_run=dry_run, replace=replace), env)
 
 
 # --- плагин amemo из аккаунта claude.ai в Claude Code ---
 
-PLUGIN_ID = "amemo@synced"
+PLUGIN_ID = "amemo@synced"                     # плагин из аккаунта claude.ai
+PLUGIN_IDS = (PLUGIN_ID, "amemo@amemo")         # и он же из каталога плагинов в репозитории amemo
 
 
 def synced_plugin(env: Mapping[str, str]) -> dict | None:
@@ -757,7 +856,7 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None
     for item in items if isinstance(items, list) else []:
-        if not isinstance(item, dict) or item.get("id") != PLUGIN_ID or not item.get("enabled"):
+        if not isinstance(item, dict) or item.get("id") not in PLUGIN_IDS or not item.get("enabled"):
             continue
         root = Path(str(item.get("installPath") or ""))
         try:
@@ -842,7 +941,10 @@ def _hook_argv(handler: dict, form: str = "sh") -> list[str]:
 def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> Found | None:
     """Проверка установки агента глобально или в проект: сервер MCP, хуки, навыки (у Codex — и блок AGENTS.md) на
     месте, команда amemo существует. None — от amemo у агента нет ничего (не установлен)."""
-    lay = platforms.layout(agent, env, project)
+    try:
+        lay = platforms.layout(agent, env, project)
+    except ValueError:
+        return None
     where = f" --project {project}" if project is not None else ""
     again = f"rerun amemo install {agent}{where}"
     present, missing, broken, stale = [], [], [], []
@@ -850,7 +952,9 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
     # MCP
     entry = None
     try:
-        if lay.mcp_json is not None:
+        if lay.servers_json is not None:
+            entry = (_load_json(lay.servers_json, _read(lay.servers_json)).get("mcpServers") or {}).get(SERVER)
+        elif lay.mcp_json is not None:
             entry = (_load_json(lay.mcp_json, _read(lay.mcp_json)).get("mcpServers") or {}).get(SERVER)
         elif lay.opencode_json is not None:
             data = _load_json(lay.opencode_json, _read(lay.opencode_json))
@@ -859,7 +963,9 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
             entry = (_parse_toml(lay.mcp_toml, _read(lay.mcp_toml)).get("mcp_servers") or {}).get(SERVER)
     except (InstallError, AttributeError) as e:
         broken.append(str(e) if isinstance(e, InstallError) else "MCP server configuration must be an object")
-    if isinstance(entry, dict):
+    if isinstance(entry, dict) and lay.server_form != "stdio":
+        present.append("MCP")                       # по адресу: команды нет, служба отвечает или нет — видно в программе
+    elif isinstance(entry, dict):
         present.append("MCP")
         argv = [entry.get("command") or "", *(entry.get("args") or [])]
         if lay.opencode_json is not None:
@@ -932,5 +1038,7 @@ def inspect(agent: str, env: Mapping[str, str], project: Path | None = None) -> 
         return Found(agent, project, "warn", f"{detail}; missing: {', '.join(missing)} — {again}")
     if stale:
         return Found(agent, project, "warn", f"{detail}; skills from another version: {', '.join(stale)} — {again}")
+    if agent in platforms.SERVER_AGENTS:
+        return Found(agent, project, "ok", f"{detail}. Verify on the «Connections» screen")
     check = ("claude" if agent == "claude-code" else agent) + " mcp list"
     return Found(agent, project, "ok", f"{detail}. Verify with {check}")

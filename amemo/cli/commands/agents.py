@@ -5,7 +5,8 @@
 при неверном вызове: код 2 у Claude Code блокирует событие. Поэтому main CLI отдаёт `amemo hook …` сюда до разбора
 опций и проверки агента (AMEMO_AS_MODEL с ошибкой не должен ронять сессию); разборщик ниже нужен для справки.
 
-`amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки;
+`amemo install AGENT [--project DIR] [--dry-run]` ставит в Claude Code или Codex сервер MCP, хуки и навыки, а в Claude
+Desktop, Gemini CLI, Cursor и Kimi Code — только сервер MCP (`--replace` у Codex заменяет описание amemo вне блока);
 `amemo uninstall AGENT [--project DIR] [--dry-run]` убирает ровно поставленное. Базы установщик не касается.
 `amemo install cowork [--out FILE]` собирает zip-плагин для Claude Cowork (amemo/agents/cowork.py): в аккаунт его
 загружает человек. `amemo install claude-code --unless-synced` — прямая установка, пока в Claude Code нет плагина
@@ -29,13 +30,18 @@ def register(sub, shared) -> None:
                              ("uninstall", "Remove the amemo integration installed for an agent.",
                               run_uninstall)):
         p = add(sub, shared, name, help_, run)
-        p.add_argument("target", metavar="AGENT", choices=("claude-code", "codex", "opencode", "cowork"),
-                       help="claude-code, codex, opencode or cowork (plugin ZIP for Claude Cowork)")
+        p.add_argument("target", metavar="AGENT",
+                       choices=("claude-code", "codex", "opencode", "cowork", "claude-desktop", "gemini", "cursor",
+                                "kimi"),
+                       help="claude-code, codex, opencode, claude-desktop, gemini, cursor, kimi or cowork "
+                            "(plugin ZIP for the Claude app)")
         p.add_argument("--project", metavar="DIR", type=Path, help="apply changes only to the project in DIR")
         p.add_argument("--out", metavar="FILE", type=Path,
                        help="path to the Cowork plugin ZIP (default ~/amemo-plugin.zip)")
         p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
         if name == "install":
+            p.add_argument("--replace", action="store_true",
+                           help="codex: replace an amemo server that is described outside the amemo block")
             p.add_argument("--unless-synced", action="store_true",
                            help="use a direct Claude Code installation until the claude.ai account plugin syncs, "
                                 "then remove the direct installation")
@@ -74,8 +80,11 @@ def _run(ctx, args, *, remove: bool) -> int:
         elif unless_synced:
             report, synced = install.prefer_plugin(ctx.env, dry_run=args.dry_run)
         else:
-            do = install.uninstall if remove else install.install
-            report = do(args.target, ctx.env, args.project, dry_run=args.dry_run)
+            if remove:
+                report = install.uninstall(args.target, ctx.env, args.project, dry_run=args.dry_run)
+            else:
+                report = install.install(args.target, ctx.env, args.project, dry_run=args.dry_run,
+                                         replace=getattr(args, "replace", False))
     except install.InstallError as e:
         raise CliError(str(e), exit=USAGE, code="install") from None
     except install.AgentCommandError as e:
