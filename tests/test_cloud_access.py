@@ -1350,7 +1350,7 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     shown = _tool(svc, token, sid, "amemo_get", {"refs": [f"atm:{edited}"]})["structuredContent"]["records"][0]
     assert hidden not in json.dumps(shown)                       # the chat does not see the hidden reference
     payload = {"kind": "note", "label": {"en": "about both, renamed"}, "body": {"en": "plain"}, "about": [seen],
-               "summary_plain": {"en": "about both, renamed"}, "basis": "author"}
+               "summary_plain": {"en": "about both, renamed"}, "basis": "assumed"}     # a model cannot claim author
     done = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "record_id": edited,
                                                                   "base_revision": 1, "payload": payload}]})
     assert not done.get("isError"), done
