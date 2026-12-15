@@ -37,56 +37,29 @@ import {
 import { completeSource, submitCapture, uploadCaptureFile } from "./captureSubmission";
 import { useMentionKind } from "./mentionKind";
 import {
+  continuedId,
   type DeviceState,
   dropHeld,
   forgetOnDevice,
-  type HeldDraft,
+  holdOpen,
   newQuickDraft,
   publicDraftText,
   publicText,
   type QuickDraft,
-  readHeld,
   readQuickDrafts,
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
+import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
 import { titleOf } from "./title";
-import { bracketLabel, parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
+import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
 import "./write.css";
 
 const DEVICE_DELAY_MS = 250;
-type Picked = NonNullable<QuickDraft["picked"]>[number];
-type Hit = { ref: string; label?: string | null };
-const sameLabel = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
-const pickedFor = (picked: readonly Picked[] | undefined, t: Token) =>
-  t.trigger === "tag"
-    ? undefined
-    : picked?.find((p) => p.trigger === t.trigger && sameLabel(bracketLabel(p.label), t.value));
-
-/** What a token stands for: a tag, the record it names (found), no such record (missing), or not known yet. */
-function resolveToken(
-  t: Token,
-  picked: readonly Picked[] | undefined,
-  ofKind: readonly Hit[] | undefined,
-  linkHits: (label: string) => readonly Hit[] | undefined,
-): { state: MarkState; ref?: string } {
-  if (t.trigger === "tag") return { state: "tag" };
-  const cached = pickedFor(picked, t);
-  if (cached) return { state: t.trigger, ref: cached.ref };
-  const hits = t.trigger === "mention" ? ofKind : linkHits(t.value);
-  if (!hits) return { state: "pending" };
-  const hit = hits.find((h) => sameLabel(bracketLabel(h.label ?? ""), t.value));
-  return hit ? { state: t.trigger, ref: hit.ref } : { state: "missing" };
-}
 const sessionScope = (session: { base: unknown; agent: unknown }) =>
   JSON.stringify([session.base, session.agent]);
-
-function inCaptureScope(draft: QuickDraft, scope: string | undefined, sheet: boolean) {
-  if (draft.homeScope) return draft.homeScope === scope;
-  return sheet && !draft.files?.length; // Plain legacy sheet drafts have no vault binding.
-}
 
 export interface CaptureCommands {
   open: () => void;
@@ -125,17 +98,19 @@ export function QuickWrite({
     if (!home) return null;
     try {
       const current = sessionStorage.getItem(`amemo.home:${home.scope}`);
+      // a draft continued from the drafts list opens even when its public copy is already saved
+      const continued = continuedId(home.scope);
       return (
         readQuickDrafts().find(
-          (d) => d.homeScope === home.scope && d.id === current && d.delivery !== "published",
+          (d) =>
+            d.homeScope === home.scope &&
+            (d.id === continued || (d.id === current && d.delivery !== "published")),
         ) ?? newDraft()
       );
     } catch {
       return newDraft();
     }
   });
-  const [others, setOthers] = useState<QuickDraft[]>([]);
-  const [held, setHeld] = useState<HeldDraft[]>([]);
   const [storageError, setStorageError] = useState<"read" | "write" | null>(null);
   const [serviceError, setServiceError] = useState<{ id: string; message: string } | null>(null);
   const [notice, setNotice] = useState("");
@@ -254,6 +229,7 @@ export function QuickWrite({
       if (home) {
         try {
           sessionStorage.setItem(`amemo.home:${home.scope}`, d.id);
+          sessionStorage.removeItem(`amemo.continue:${home.scope}`);
         } catch {
           /* The full draft is in local storage. */
         }
@@ -268,34 +244,16 @@ export function QuickWrite({
   function show(next: QuickDraft) {
     if (draft && storageError === "write" && !persist(draft)) return;
     flushDevice();
-    try {
-      const all = readQuickDrafts();
-      if (!home && all.some((saved) => saved.homeScope)) void qc.fetchQuery(q.session()).catch(() => {});
-      setOthers(
-        all.filter((d) => d.id !== next.id && inCaptureScope(d, scope, !home) && !sending.current.has(d.id)),
-      );
-      setStorageError(null);
-    } catch {
-      setOthers([]);
-      setStorageError("read");
-    }
-    if (!draft) void readHeld().then(setHeld, () => setHeld([]));
+    setStorageError(null);
     if (!draft && document.activeElement instanceof HTMLElement) returnTo.current = document.activeElement;
     setDraft(next);
     setServiceError(null);
     setNotice("");
     requestAnimationFrame(() => field.current?.focus());
   }
-  const inSheet = !home;
   const draftId = draft?.id;
-  useEffect(() => {
-    if (!draftId) return;
-    try {
-      setOthers(readQuickDrafts().filter((d) => d.id !== draftId && inCaptureScope(d, scope, inSheet)));
-    } catch {
-      setStorageError("read");
-    }
-  }, [inSheet, scope, draftId]);
+  // the draft being typed stays out of the drafts list
+  useEffect(() => (draftId ? holdOpen(draftId) : undefined), [draftId]);
   const foreignDraft = !!draft?.homeScope && draft.homeScope !== scope;
   useEffect(() => {
     if (foreignDraft) setDraft(null);
@@ -514,28 +472,7 @@ export function QuickWrite({
     }
     return [...seen.values()];
   })();
-  /** At save: every token resolved against fresh lists (a link label the list has not looked up yet is fetched). */
-  async function structured(d: QuickDraft) {
-    const all = d.privateRemoved ? [] : parseTokens(d.text);
-    const kindList = await qc.fetchQuery(q.ofKind(markKind)).catch(() => []);
-    const lookups = new Map<string, readonly Hit[]>();
-    for (const tk of all) {
-      if (tk.trigger !== "link" || pickedFor(d.picked, tk)) continue;
-      const label = tk.value.toLocaleLowerCase();
-      if (!lookups.has(label))
-        lookups.set(label, (await qc.fetchQuery(q.pick("atom", tk.value)).catch(() => null))?.items ?? []);
-    }
-    const tags: string[] = [];
-    const about: string[] = [];
-    const links: string[] = [];
-    for (const tk of all) {
-      const r = resolveToken(tk, d.picked, kindList, (label) => lookups.get(label.toLocaleLowerCase()));
-      if (r.state === "tag" && !tags.some((x) => sameLabel(x, tk.value))) tags.push(tk.value);
-      if (r.state === "mention" && r.ref && !about.includes(r.ref)) about.push(r.ref);
-      if (r.state === "link" && r.ref && !links.includes(r.ref)) links.push(r.ref);
-    }
-    return { tags, about, links };
-  }
+  const structured = (d: QuickDraft) => resolveDraft(d, markKind, qc);
   async function submit(copy: "ordinary" | "public") {
     if (
       !draft ||
@@ -647,7 +584,7 @@ export function QuickWrite({
       if (current.recover) {
         const file = current.recover;
         void dropHeld(file).then(
-          () => setHeld((all) => all.filter((h) => h.file !== file)),
+          () => qc.invalidateQueries({ queryKey: ["drafts"] }),
           () => undefined,
         );
       }
@@ -880,59 +817,6 @@ export function QuickWrite({
         <button type="button" className="navlink" onClick={() => show(newDraft())}>
           {t("nav.write")}
         </button>
-      )}
-      {others.length > 0 && (
-        <details key={draft.id}>
-          <summary>{t("quick.drafts")}</summary>
-          {others.map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              className="navlink navbtn"
-              disabled={locked}
-              onClick={() => show(d)}
-            >
-              {publicDraftText(d).trim().split("\n")[0]?.slice(0, 60) ||
-                (!d.privateRemoved && publicText(d.text) === d.text && d.files?.[0]?.name) ||
-                t("quick.private_draft")}
-            </button>
-          ))}
-        </details>
-      )}
-      {held.length > 0 && (
-        <details key={`held-${draft.id}`}>
-          <summary>{t("quick.held")}</summary>
-          <p>{t("quick.held_hint")}</p>
-          {held.map((h) => (
-            <p key={h.file}>
-              <button
-                type="button"
-                className="navlink navbtn"
-                onClick={() => {
-                  // its own key is taken: the thought goes again as a new draft
-                  const next = { ...newQuickDraft(about), text: h.text, recover: h.file };
-                  persist(next);
-                  show(next);
-                  scheduleDevice(next);
-                }}
-              >
-                {h.text.trim().split("\n")[0]?.slice(0, 60)}
-              </button>{" "}
-              <button
-                type="button"
-                className="navlink navbtn"
-                onClick={() =>
-                  void dropHeld(h.file).then(
-                    () => setHeld((all) => all.filter((x) => x.file !== h.file)),
-                    () => undefined,
-                  )
-                }
-              >
-                {t("quick.discard")}
-              </button>
-            </p>
-          ))}
-        </details>
       )}
     </form>
   );

@@ -160,7 +160,6 @@
   "folders": {
     "expand_folder": "Expand {{name}}",
     "collapse_folder": "Collapse {{name}}",
-    "empty": "Empty",
     "moved_many_one": "{{count}} record moved to “{{to}}”",
     "moved_many_few": "{{count}} records moved to “{{to}}”",
     "moved_many_many": "{{count}} records moved to “{{to}}”",
@@ -789,6 +788,41 @@
     "uploadFailed": "Could not upload “{{name}}”. Try again.",
     "tooLarge": "Each file must be 4 GiB or smaller."
   },
+  "drafts": {
+    "title": "Drafts",
+    "count_one": "{{count}} draft",
+    "count_few": "{{count}} drafts",
+    "count_many": "{{count}} drafts",
+    "count_other": "{{count}} drafts",
+    "empty": "No drafts.",
+    "bar": "Selected drafts",
+    "selected_one": "{{count}} draft selected",
+    "selected_few": "{{count}} drafts selected",
+    "selected_many": "{{count}} drafts selected",
+    "selected_other": "{{count}} drafts selected",
+    "continue": "Continue",
+    "delete": "Delete",
+    "ask_one": "Delete the draft “{{what}}”?",
+    "ask_many_one": "Delete {{count}} draft?",
+    "ask_many_few": "Delete {{count}} drafts?",
+    "ask_many_many": "Delete {{count}} drafts?",
+    "ask_many_other": "Delete {{count}} drafts?",
+    "ask_text": "The text is deleted from this browser and this device. It cannot be restored.",
+    "remembered": "Thought saved.",
+    "deleted_one": "{{count}} draft deleted.",
+    "deleted_few": "{{count}} drafts deleted.",
+    "deleted_many": "{{count}} drafts deleted.",
+    "deleted_other": "{{count}} drafts deleted.",
+    "reason": {
+      "unconfirmed": "Saving not confirmed: the service did not answer",
+      "private": "Has private text: kept only in this browser",
+      "public_saved": "Public part saved; the original is kept here",
+      "conflict": "Not saved: its key belongs to another record",
+      "rejected": "Not saved: the service refused it",
+      "changed": "Not saved: a newer version exists",
+      "held": "Not saved"
+    }
+  },
   "quick": {
     "title": "New thought",
     "text": "Write a thought",
@@ -797,7 +831,6 @@
     "link": "Link: {{what}}",
     "not_found": "Not found: {{what}}",
     "done": "Done",
-    "drafts": "Drafts",
     "retry": "Retry",
     "storage_read_error": "This browser cannot read your drafts.",
     "storage_error": "This draft could not be written to browser storage. Keep this editor open and retry.",
@@ -816,9 +849,6 @@
     "device_saved": "Saved on device",
     "device_failed": "Could not save on this device. The text stays in the editor.",
     "retry_device": "Retry saving on this device",
-    "held": "Needs your decision",
-    "held_hint": "These thoughts stayed on this device because their key is used by another record. Open one to save it as new, or discard it.",
-    "discard": "Discard",
     "hint": "@ {{kind}}, # tag, [[ link to a note"
   },
   "pick": {

@@ -1,0 +1,56 @@
+// What the tokens of a quick-capture text stand for (tokens.ts): shared by the capture field (QuickWrite) and the
+// drafts list, which sends a draft without opening it.
+import type { QueryClient } from "@tanstack/react-query";
+import { q } from "../../api/queries";
+import type { MarkState } from "./CaptureHighlight";
+import type { QuickDraft } from "./quickDrafts";
+import { bracketLabel, parseTokens, type Token } from "./tokens";
+
+export type Picked = NonNullable<QuickDraft["picked"]>[number];
+export type Hit = { ref: string; label?: string | null };
+
+export const sameLabel = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+
+export const pickedFor = (picked: readonly Picked[] | undefined, t: Token) =>
+  t.trigger === "tag"
+    ? undefined
+    : picked?.find((p) => p.trigger === t.trigger && sameLabel(bracketLabel(p.label), t.value));
+
+/** What a token stands for: a tag, the record it names (found), no such record (missing), or not known yet. */
+export function resolveToken(
+  t: Token,
+  picked: readonly Picked[] | undefined,
+  ofKind: readonly Hit[] | undefined,
+  linkHits: (label: string) => readonly Hit[] | undefined,
+): { state: MarkState; ref?: string } {
+  if (t.trigger === "tag") return { state: "tag" };
+  const cached = pickedFor(picked, t);
+  if (cached) return { state: t.trigger, ref: cached.ref };
+  const hits = t.trigger === "mention" ? ofKind : linkHits(t.value);
+  if (!hits) return { state: "pending" };
+  const hit = hits.find((h) => sameLabel(bracketLabel(h.label ?? ""), t.value));
+  return hit ? { state: t.trigger, ref: hit.ref } : { state: "missing" };
+}
+
+/** At save: every token resolved against fresh lists (a link label the list has not looked up yet is fetched). */
+export async function resolveDraft(d: QuickDraft, markKind: string, qc: QueryClient) {
+  const all = d.privateRemoved ? [] : parseTokens(d.text);
+  const kindList = await qc.fetchQuery(q.ofKind(markKind)).catch(() => []);
+  const lookups = new Map<string, readonly Hit[]>();
+  for (const tk of all) {
+    if (tk.trigger !== "link" || pickedFor(d.picked, tk)) continue;
+    const label = tk.value.toLocaleLowerCase();
+    if (!lookups.has(label))
+      lookups.set(label, (await qc.fetchQuery(q.pick("atom", tk.value)).catch(() => null))?.items ?? []);
+  }
+  const tags: string[] = [];
+  const about: string[] = [];
+  const links: string[] = [];
+  for (const tk of all) {
+    const r = resolveToken(tk, d.picked, kindList, (label) => lookups.get(label.toLocaleLowerCase()));
+    if (r.state === "tag" && !tags.some((x) => sameLabel(x, tk.value))) tags.push(tk.value);
+    if (r.state === "mention" && r.ref && !about.includes(r.ref)) about.push(r.ref);
+    if (r.state === "link" && r.ref && !links.includes(r.ref)) links.push(r.ref);
+  }
+  return { tags, about, links };
+}
