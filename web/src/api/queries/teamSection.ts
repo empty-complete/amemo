@@ -1,0 +1,60 @@
+// The /team/* routes of the team section (TeamSection only, in the lazy chunk of the team dialogs): on the team
+// server itself, or through the member's own amemo (/crystals/{id}/team/*, forwarded with this device's token).
+import { api, data } from "../client";
+import type { TeamRole } from "./team";
+
+const path = (id: string) => ({ params: { path: { id } } });
+
+/** The /team/* routes, where they are: on the team server itself (server) or through this amemo (crystal id). */
+export type TeamPlace = { kind: "server" } | { kind: "remote"; crystal: string };
+
+export function teamApi(place: TeamPlace) {
+  if (place.kind === "server")
+    return {
+      members: async () => data(await api.GET("/team/members")),
+      setRole: async (uid: string, role: TeamRole) =>
+        data(await api.PATCH("/team/members/{uid}", { params: { path: { uid } }, body: { role } })),
+      remove: async (uid: string) =>
+        data(await api.DELETE("/team/members/{uid}", { params: { path: { uid } } })),
+      invitations: async () => data(await api.GET("/team/invitations")),
+      invite: async (body: { role?: TeamRole; member?: string; days?: number; hours?: number }) =>
+        data(await api.POST("/team/invitations", { body })),
+      cancel: async (id: string) => {
+        await api.DELETE("/team/invitations/{id}", { params: { path: { id } } });
+      },
+      tokens: async (all: boolean) =>
+        data(await api.GET("/team/tokens", { params: { query: all ? { all } : {} } })),
+      revoke: async (id: string) => data(await api.DELETE("/team/tokens/{id}", { params: { path: { id } } })),
+      log: async () => data(await api.GET("/team/log", { params: { query: { limit: 200 } } })),
+    };
+  const id = place.crystal;
+  return {
+    members: async () => data(await api.GET("/crystals/{id}/team/members", path(id))),
+    setRole: async (uid: string, role: TeamRole) =>
+      data(
+        await api.PATCH("/crystals/{id}/team/members/{uid}", {
+          params: { path: { id, uid } },
+          body: { role },
+        }),
+      ),
+    remove: async (uid: string) =>
+      data(await api.DELETE("/crystals/{id}/team/members/{uid}", { params: { path: { id, uid } } })),
+    invitations: async () => data(await api.GET("/crystals/{id}/team/invitations", path(id))),
+    invite: async (body: { role?: TeamRole; member?: string; days?: number; hours?: number }) =>
+      data(await api.POST("/crystals/{id}/team/invitations", { ...path(id), body })),
+    cancel: async (iid: string) => {
+      await api.DELETE("/crystals/{id}/team/invitations/{iid}", { params: { path: { id, iid } } });
+    },
+    tokens: async (all: boolean) =>
+      data(
+        await api.GET("/crystals/{id}/team/tokens", {
+          params: { path: { id }, query: all ? { all } : {} },
+        }),
+      ),
+    revoke: async (tid: string) =>
+      data(await api.DELETE("/crystals/{id}/team/tokens/{tid}", { params: { path: { id, tid } } })),
+    log: async () =>
+      data(await api.GET("/crystals/{id}/team/log", { params: { path: { id }, query: { limit: 200 } } })),
+  };
+}
+export type TeamApi = ReturnType<typeof teamApi>;

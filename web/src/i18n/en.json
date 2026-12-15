@@ -2224,5 +2224,98 @@
     "pass_running": "Pass in progress",
     "pass_linker": "Finding links",
     "pass_reviewer": "Checking links"
+  },
+  "team": {
+    "connect": "Connect a crystal",
+    "error": {
+      "needs_connection": "No connection to the team server. Try again when the connection is back.",
+      "access_revoked": "The server does not accept this device: access is revoked.",
+      "forbidden": "Your role does not allow this.",
+      "crystal_taken": "The server names a crystal of this device as its own. The connection is refused and nothing was sent. Tell the administrator of the server."
+    },
+    "mark": "Team crystal at {{url}}",
+    "roles": {
+      "reader": "reader",
+      "member": "member",
+      "admin": "administrator"
+    },
+    "state": {
+      "in_sync": "Everything is sent and received.",
+      "pending": "Some records are not sent yet. They go with the next exchange.",
+      "exchanging": "An exchange with the server runs.",
+      "waiting": "No exchange yet.",
+      "partial": "The copy is incomplete.",
+      "offline": "No connection to the server. Records stay here and go when the connection is back.",
+      "revoked": "Access is revoked. The copy is readable. New records in it are not allowed.",
+      "other_server": "Another server answers at this address. The exchange stopped. The copy is kept.",
+      "history_changed": "The server was restored from a backup. The exchange stopped. The copy is kept.",
+      "format_newer": "The server is newer than this amemo. The exchange stopped.",
+      "conflict": "The exchange stopped: the answer of the server did not fit.",
+      "detached": "The crystal is disconnected. The copy is kept.",
+      "off": "Synchronisation is off. The records of the crystal are not here."
+    },
+    "do": {
+      "parked_one": "{{count}} document of the server is set aside: {{reason}}.",
+      "parked_few": "{{count}} documents of the server are set aside: {{reason}}.",
+      "parked_many": "{{count}} documents of the server are set aside: {{reason}}.",
+      "parked_other": "{{count}} documents of the server are set aside: {{reason}}.",
+      "parked_retry": "The exchange tries them again with each new page.",
+      "lost_one": "{{count}} revision is not on the server. It is kept here.",
+      "lost_few": "{{count}} revisions are not on the server. They are kept here.",
+      "lost_many": "{{count}} revisions are not on the server. They are kept here.",
+      "lost_other": "{{count}} revisions are not on the server. They are kept here.",
+      "resend_lost": "Send again",
+      "resent": "The revisions are sent again.",
+      "revoked": "To keep the records, move them to a personal crystal. To get access back, ask for a new invitation and connect the crystal again.",
+      "reconnect": "Connect the crystal again with a new invitation. The copy is kept.",
+      "format_newer": "Update amemo: Settings → Profile → Updates.",
+      "conflict": "Reason: {{error}}. The exchange tries again. If the error stays, tell the administrator of the server.",
+      "detached": "To continue the exchange, connect the crystal again.",
+      "off": "Turn synchronisation on to get the records."
+    },
+    "unsent_one": "{{count}} record not sent",
+    "unsent_few": "{{count}} records not sent",
+    "unsent_many": "{{count}} records not sent",
+    "unsent_other": "{{count}} records not sent",
+    "menu": "Actions for the crystal “{{name}}”",
+    "now": "Exchange now",
+    "sync_on": "Turn synchronisation on",
+    "sync_off": "Turn synchronisation off",
+    "reconnect": "Connect again",
+    "disconnect": "Disconnect",
+    "team_open": "Team",
+    "synced": "The exchange is done.",
+    "record": {
+      "unsent": "Not sent",
+      "unsent_tip": "The record is only here. It goes to the server with the next exchange.",
+      "sent": "Waits for the server",
+      "sent_tip": "The record is sent. The server has not answered yet.",
+      "rejected": "Not accepted",
+      "rejected_tip": "The server did not accept the record: {{reason}}",
+      "rejected_text": "The server did not accept the record. Reason: {{reason}}",
+      "rejected_no_reason": "no reason given",
+      "diverged": "Divergence",
+      "diverged_tip": "The record was changed here and on the server at the same time. Choose the text.",
+      "lost": "Not on the server",
+      "lost_tip": "The server lost this revision. It is kept here.",
+      "edit_resend": "Correct",
+      "resend": "Send again",
+      "move_personal": "Move to a personal crystal",
+      "compare": "Compare the texts",
+      "needs_server": "No connection to the team server. This record can change only with a connection.",
+      "revoked": "Access to the crystal is revoked. Its records cannot change.",
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
+    },
+    "publish": {
+      "menu": "Publish to a crystal…",
+      "link_offer": "A team record cannot refer to the personal record “{{label}}”.",
+      "link_do": "Publish it to the crystal…"
+    },
+    "section": {
+      "title": "Team",
+      "last_admin": "This is the last administrator. Make another member an administrator first."
+    },
+    "unfinished": "The connection is not finished: the crystal is not set up here. Nothing was sent.",
+    "finish": "Finish"
   }
 }

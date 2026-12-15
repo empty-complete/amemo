@@ -42,6 +42,8 @@ OWNER = ("an owner-only feature of a personal crystal (splits, groups, kind over
 DEVICE = "drafts and dictation belong to the device of a local service, not to a team server"
 RUNS = ("one-run maintenance credentials exist only while maintenance runs, and maintenance is off on a team server "
         "(link review history belongs to Catalyst)")
+LOCAL = ("connecting a team crystal, its exchange and the team section of a connected crystal are done by the "
+         "member's own amemo, not by the team server")
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
 
 
@@ -60,12 +62,15 @@ def _r(role: int, **kw) -> Rule:
 R, M, A = _r(READER), _r(MEMBER), _r(ADMIN, person=True)
 PUBLIC = _r(NONE)
 CAT, OWN, DEV, RUN = _r(OFF, why=CATALYST), _r(OFF, why=OWNER), _r(OFF, why=DEVICE), _r(OFF, why=RUNS)
+LOC = _r(OFF, why=LOCAL)
 V = "/api/v1"
 
 HTTP: dict[tuple[str, str], Rule] = {
     # без входа: живость, статика интерфейса, страница и API приглашения
     ("GET", "/health"): PUBLIC, ("GET", "/"): PUBLIC, ("GET", "/ui"): PUBLIC, ("GET", "/ui/{path:path}"): PUBLIC,
     ("GET", "/join"): PUBLIC, ("POST", f"{V}/join"): PUBLIC,
+    # что даст приглашение, не тратя код: тот же счётчик отказов, что у POST /join
+    ("POST", f"{V}/join/preview"): PUBLIC,
     # читать, искать, карта и история
     ("GET", f"{V}/session"): R, ("GET", f"{V}/search"): R, ("POST", f"{V}/thought-suggestions"): R,
     ("GET", f"{V}/similar"): R, ("GET", f"{V}/crystals"): R, ("GET", f"{V}/folders"): R, ("GET", f"{V}/records"): R,
@@ -149,9 +154,44 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/speech/transcribe"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
+    # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
+    # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
+    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/invitations"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/invitations"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/invitations/{{iid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/tokens"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
 }
+
+# Что интерфейс прячет на сервере команды: имя возможности → маршрут таблицы HTTP, который её даёт. Session.off — те
+# возможности, в которых таблица отказывает вошедшему (decide); интерфейс не показывает их вовсе, а не падает по
+# нажатию. Тест сверяет, что каждый маршрут здесь есть в HTTP.
+FEATURES: dict[str, tuple[str, str]] = {
+    "catalyst": ("GET", f"{V}/chat/agents"), "maintenance": ("GET", f"{V}/maintenance"),
+    "drafts": ("GET", f"{V}/drafts"), "speech": ("GET", f"{V}/speech"), "link_review": ("GET", f"{V}/link-proposals"),
+    "link_withdraw": ("POST", f"{V}/links/{{id}}/withdraw"), "split": ("POST", f"{V}/records/{{ref}}/split"),
+    "molecules": ("POST", f"{V}/molecules"), "kind_override": ("PUT", f"{V}/records/{{ref}}/kind"),
+    "enrichment": ("GET", f"{V}/enrichment/proposals"), "write": ("POST", f"{V}/submit"),
+    "upload": ("POST", f"{V}/objects"), "review": ("POST", f"{V}/review/items/{{id}}/resolve"),
+    "folders_move": ("PATCH", f"{V}/records/{{ref}}/folder"), "folders_edit": ("POST", f"{V}/folders"),
+    "crystals_edit": ("POST", f"{V}/crystals"), "crystals_move": ("POST", f"{V}/crystals/{{id}}/atoms"),
+    "kinds_edit": ("PUT", f"{V}/packs/mine/templates/{{code}}"), "bundles_import": ("POST", f"{V}/bundles/import"),
+    "migrations": ("POST", f"{V}/migrations"), "updates": ("GET", f"{V}/updates"), "backups": ("GET", f"{V}/backups"),
+    "team_admin": ("GET", f"{V}/team/members"), "team_log": ("GET", f"{V}/team/log"),
+    "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
+    "publish": ("POST", f"{V}/crystals/{{id}}/publish"),
+}
+
+
+def off_features(principal: team.Principal | None, *, model: bool) -> list[str]:
+    """Возможности (FEATURES), в которых таблица ролей отказывает этому входу на сервере команды — по алфавиту."""
+    return sorted(name for name, key in FEATURES.items()
+                  if decide(HTTP.get(key), principal, model=model, what=name) is not None)
 
 TOOLS: dict[str, Rule] = {
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",

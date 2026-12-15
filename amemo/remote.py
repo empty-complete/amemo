@@ -60,12 +60,12 @@ def base_url(value: str) -> str:
     host = parts.hostname or ""
     if parts.scheme not in ("http", "https") or not host or parts.path or parts.query or parts.fragment \
             or parts.username or parts.password:
-        raise RemoteError(f"the address {value!r}: https://host or https://host:port is required")
+        raise RemoteError(f"the address {value!r}: https://host or https://host:port is required", code="bad_address")
     from .service.server import loopback
 
     if parts.scheme == "http" and not loopback(host):
         raise RemoteError(f"the address {value!r}: a team server is reached only over https (an invitation code "
-                          f"and a token must not travel in plain text)")
+                          f"and a token must not travel in plain text)", code="not_https")
     return f"{parts.scheme}://{parts.netloc.lower()}"
 
 
@@ -101,17 +101,132 @@ def _name(value: str | None, fallback: str) -> str:
     return name
 
 
+def taken(conn: psycopg.Connection, url: str, crystal_id) -> str | None:
+    """Почему этот сервер не может стать кристаллом id здесь, или None. Сервер сам называет id своего кристалла, а id
+    кристаллов не секрет (base_id, .amemo.toml): сервер, назвавший id кристалла этого устройства, получил бы его записи
+    первым же обменом. Подключение берёт только кристалл, которого здесь ещё нет, или копию этого же адреса (её
+    подключают снова); основной, личный кристалл и копию другого сервера — нет."""
+    if not crystal_id:
+        return None
+    held = conn.execute("SELECT url FROM remote WHERE crystal = %s", (str(crystal_id),)).fetchone()
+    if held is not None:
+        return None if held[0] == url else "it is the copy of another team server's crystal on this device"
+    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (str(crystal_id),)).fetchone() is not None:
+        return "it is a crystal of this device, not a copy of this server's crystal"
+    return None
+
+
+def _refuse_taken(conn, url: str, crystal_id) -> None:
+    why = taken(conn, url, crystal_id)
+    if why:
+        raise RemoteError(f"the server names the crystal {crystal_id}, but {why}: this invitation is refused, nothing "
+                          "was sent", code="crystal_taken", status=409)
+
+
+def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -> dict:
+    """Что даст приглашение сервера address, не тратя код (POST /api/v1/join/preview): кристалл, роль, приглашение
+    ли это устройства, срок; и что из этого следует здесь — имя, которое кристалл получит (свободное), подключён ли он
+    уже. Сервер без предпросмотра (старее этой версии) — server_old; формат обмена новее своего — update_required."""
+    from . import sync
+
+    url = base_url(address)
+    try:
+        seen = _request("POST", f"{url}/api/v1/join/preview", body={"code": (code or "").strip()}, opener=opener)
+    except RemoteError as e:
+        if e.status in (404, 405) and e.code in ("not_found", "http_404", "http_405"):
+            raise RemoteError("the server runs an older amemo without this check: ask its administrator to update "
+                              "it", code="server_old", status=409) from None
+        raise
+    if seen.get("format") != sync.FORMAT:
+        raise RemoteError(f"the server exchanges records in a newer format ({seen.get('format')}): update amemo",
+                          code="update_required", status=409)
+    crystal = seen.get("crystal") or {}
+    _refuse_taken(conn, url, crystal.get("id"))
+    held = conn.execute("SELECT name, sync_state FROM remote WHERE crystal = %s", (crystal.get("id"),)).fetchone() \
+        if crystal.get("id") else None
+    wanted = _name(None, crystal.get("name") or urlsplit(url).hostname or "team")
+    final, n = wanted, 1
+    while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
+        n += 1
+        final = f"{wanted[:60]}-{n}"
+    if held is not None:
+        row = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal.get("id"),)).fetchone()
+        label = row[0] if row else crystal.get("name") or final
+    else:
+        label = free_label(conn, crystal.get("name") or final)
+    return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
+            "label": label,
+            "device": bool(seen.get("device")), "expires_at": seen.get("expires_at"),
+            "name": held[0] if held else final,
+            # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
+            # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
+            "connected": held is not None and held[1] not in sync.STOPPED,
+            "detached": held is not None and held[1] in sync.STOPPED}
+
+
+def free_label(conn: psycopg.Connection, wanted: str) -> str:
+    """Имя кристалла здесь: wanted, а если его носит другой действующий кристалл — «wanted (2)», «(3)», …"""
+    from . import crystals
+
+    wanted = crystals.check_name(wanted[:crystals.NAME_MAX])
+    final, n = wanted, 1
+    while True:
+        try:
+            crystals._free(conn, final)
+            return final
+        except crystals.CrystalError:
+            n += 1
+            final = f"{wanted[:crystals.NAME_MAX - 6]} ({n})"
+
+
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
-        device: str | None = None, opener=None) -> dict:
+        device: str | None = None, opener=None, previewed: bool = False) -> dict:
     """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл."""
     url = base_url(address)
     if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
         raise RemoteError(f"the name {name!r} is taken: amemo remote list", code="exists", status=409)
     me = identity.show(conn, agent)
+    # до того, как код потрачен: сервер не может назвать кристалл этого устройства (taken). Сервер без предпросмотра
+    # (старее) проверяется после входа и ещё раз при первом обмене (sync.attach)
+    try:
+        if not previewed:                     # api.remote_connect уже спросил предпросмотр тем же кодом
+            preview(conn, url, code, opener=opener)
+    except RemoteError as e:
+        if e.code != "server_old":
+            raise
     made = _request("POST", f"{url}/api/v1/join", opener=opener,
                     body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
                           "device": device or platform.node() or "amemo"})
+    named = (made.get("crystal") or {}).get("id")
+    before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
+    try:
+        return _store(conn, url, made, name)
+    except Exception as e:
+        # код уже потрачен, а подключение здесь не записано: токен этого входа отзывается на сервере, здесь не
+        # остаётся ничего наполовину. Новая строка удаляется; отключённая копия, которую подключали снова,
+        # возвращается в прежнее состояние (её записи не трогаются)
+        if not conn.autocommit:
+            conn.rollback()
+        if before is not None:
+            conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
+                         "state = 'removed' WHERE name = %s AND token = %s", (before[0], made.get("token")))
+        else:
+            conn.execute("DELETE FROM remote WHERE token = %s", (made.get("token"),))
+        try:
+            _request("DELETE", f"{url}/api/v1/team/tokens/{made.get('token_id')}", token=made["token"], opener=opener)
+        except RemoteError:
+            pass
+        if isinstance(e, RemoteError):
+            raise
+        raise RemoteError(f"the server accepted the invitation, but this device could not record the connection "
+                          f"({type(e).__name__}): nothing is kept here and the new device token is revoked; the "
+                          "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
+
+
+def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None) -> dict:
+    """Запомнить подключение после входа (код уже потрачен): новая строка или копия того же кристалла снова."""
     crystal = made.get("crystal") or {}
+    _refuse_taken(conn, url, crystal.get("id"))      # сервер назвал при входе не тот кристалл, что в предпросмотре
     wanted = _name(name, crystal.get("name") or urlsplit(url).hostname or "team")
     final, n = wanted, 1
     while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
@@ -126,7 +241,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         # первая порция подтверждает то, что у сервера есть, а неподтверждённое копия не удаляет никогда
         with conn.transaction():
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
-                         "member = %s, checked_at = now(), state = 'connected', sync = true, base = NULL, cursor = 0, "
+                         "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
                          "cursor_mark = NULL, sync_state = NULL, sync_error = NULL WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
                           member.get("uid"), old[0]))

@@ -13,6 +13,7 @@ import { handlersF } from "./handlers-f";
 import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
+import { handlersTeam } from "./team";
 
 const pdf = async () => {
   const b = readFileSync(resolve(process.cwd(), "src/mocks/fixtures/manual.pdf"));
@@ -25,6 +26,7 @@ export const server = setupServer(
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   }),
   ...handlersU,
+  ...handlersTeam,
   ...handlersCrystals,
   ...chatHandlers(),
   ...handlersLinking,
