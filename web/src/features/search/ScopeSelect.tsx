@@ -10,17 +10,20 @@ export function ScopeSelect({
   value,
   onChange,
   className,
+  label,
 }: {
   value: Scope;
   onChange: (scope: Scope) => void;
   className?: string;
+  /** The accessible name where another author choice is on the same screen (the library tree). */
+  label?: string;
 }) {
   const { t } = useTranslation();
   // «ИИ» from an older address stays readable until another scope is chosen
   const choices: readonly Scope[] = value === "ai" ? [...SCOPE_CHOICES, "ai"] : SCOPE_CHOICES;
   return (
     <PillSelect
-      label={t("search.scope")}
+      label={label ?? t("search.scope")}
       className={className ? `scopesel ${className}` : "scopesel"}
       // as tall as the buttons beside it (the map header), without another stylesheet
       style={HEIGHT}

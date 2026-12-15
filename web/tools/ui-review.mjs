@@ -1842,12 +1842,32 @@ const scenes = {
       entry: await page.locator("#sidebar .library__drafts").count(),
     });
   },
+  // 40. библиотека с тремя кристаллами: кристаллы — верхний уровень дерева, папки внутри; выбор автора над деревом
+  // меняет счётчики; узел «Каталист» — под деревом (в образце заметок Каталиста нет — узла нет). Дерево с одним
+  // кристаллом снимает 10-nav-tree: до сцен 30-… кристалл в образце один.
+  async "40-library-crystals"(page) {
+    await ensureCrystals(page);
+    await open(page, "/ui/records");
+    if (phone) await openMenu(page);
+    const branch = page.locator("#sidebar .crystal-branch");
+    await branch.first().waitFor();
+    await page.getByRole("button", { name: "Раскрыть «Obsidian»", exact: true }).click();
+    await page.waitForTimeout(600);
+    await shot(page, "40-library-crystals", { crystals: await branch.count() });
+    await page
+      .locator("#sidebar")
+      .getByRole("combobox", { name: t("library.author") })
+      .selectOption("agents");
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "40-library-crystals-agents");
+  },
 
-  // 40–42. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
+  // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).
   // amemo.effects.still=1 держит каждый эффект одним неподвижным кадром, чтобы снимок не зависел от времени.
   ...fxScenes("all"),
-  "40-fx-dictation-calm": fxScenes("calm")["40-fx-dictation-calm"],
+  "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
 };
 
@@ -1965,23 +1985,23 @@ async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]
 
 function fxScenes(level) {
   return {
-    async [`40-fx-dictation-${level}`](page) {
+    async [`41-fx-dictation-${level}`](page) {
       const speech = await fxSpeech(page);
       await open(page, "/ui/");
       const field = page.locator(".thought-composer");
       await field.waitFor();
-      await fxSteady(`40-fx-dictation-${level}`, field, async () => {
+      await fxSteady(`41-fx-dictation-${level}`, field, async () => {
         await page.getByRole("button", { name: t("speech.idle") }).click();
         await page.getByRole("button", { name: t("speech.recording") }).waitFor();
         await page.waitForTimeout(900);
       });
-      await shot(page, `40-fx-dictation-${level}-listening`);
+      await shot(page, `41-fx-dictation-${level}-listening`);
       await page.evaluate(() => {
         window.__fxGain.gain.value = 0.5;
       });
       // the line under the ring: the recording so far is transcribed every few seconds
       await page.waitForTimeout(4200);
-      await shot(page, `40-fx-dictation-${level}-speaking`, {
+      await shot(page, `41-fx-dictation-${level}-speaking`, {
         state: await page.locator(".fx-voice").getAttribute("data-state"),
         drawn: await page.locator(".fx-voice").getAttribute("data-fx"),
       });
@@ -1989,16 +2009,16 @@ function fxScenes(level) {
       await page.getByRole("button", { name: t("speech.recording") }).click();
       await page.getByText(t("speech.status_transcribing")).waitFor();
       await page.waitForTimeout(700);
-      await shot(page, `40-fx-dictation-${level}-processing`);
+      await shot(page, `41-fx-dictation-${level}-processing`);
     },
-    async [`41-fx-save-${level}`](page) {
+    async [`42-fx-save-${level}`](page) {
       await open(page, "/ui/");
       const input = page.locator("textarea[data-home-input]");
       await input.click();
       await page.keyboard.type(lines[0]);
       const field = page.locator(".thought-composer");
       await fxSteady(
-        `41-fx-save-${level}`,
+        `42-fx-save-${level}`,
         field,
         async () => {
           await page.locator(".thought-submit").click();
@@ -2008,7 +2028,7 @@ function fxScenes(level) {
         // the field may get shorter once it is empty; it must not move
         ["x", "y", "width"],
       );
-      await shot(page, `41-fx-save-${level}`, {
+      await shot(page, `42-fx-save-${level}`, {
         wave: await page.locator("main > canvas").count(),
       });
       // the next thought types at once, wave or not
@@ -2016,7 +2036,7 @@ function fxScenes(level) {
       if ((await input.inputValue()) !== "Следующая")
         throw new Error("поле не принимает ввод после сохранения");
     },
-    async [`42-fx-catalyst-${level}`](page) {
+    async [`43-fx-catalyst-${level}`](page) {
       await fxCatalyst(page);
       await open(page, "/ui/");
       if (phone) await openMenu(page);
@@ -2027,7 +2047,7 @@ function fxScenes(level) {
       await page.locator("#agent-chat-panel .chat-compose textarea").press("Enter");
       await page.locator("#agent-chat-panel .fx-reply--waiting").waitFor();
       await page.waitForTimeout(1200);
-      await shot(page, `42-fx-catalyst-${level}`, {
+      await shot(page, `43-fx-catalyst-${level}`, {
         thinking: await page.locator(".fx-thinking").getAttribute("data-fx"),
       });
     },
@@ -2040,10 +2060,10 @@ const STORAGE = {
   "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" },
   ...Object.fromEntries(
     ["all", "off"].flatMap((level) =>
-      ["40-fx-dictation", "41-fx-save", "42-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
+      ["41-fx-dictation", "42-fx-save", "43-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
     ),
   ),
-  "40-fx-dictation-calm": FX("calm"),
+  "41-fx-dictation-calm": FX("calm"),
 };
 
 for (const [name, scene] of Object.entries(scenes)) {

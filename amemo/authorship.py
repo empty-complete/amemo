@@ -16,7 +16,8 @@ Until such a channel exists, a model's verbatim copy of a dictation is classed a
 Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
 agent (any other model:…), person (another human) and unknown.
 Scopes: all — every visible record; mine — class owner; agents — class agent (models and agents except the keeper);
-keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility).
+keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility);
+library — every visible record except the keeper's own notes (the library tree gives those a node of their own).
 A scope is a condition inside each search channel and list query, so it applies before ranking, the limit and
 counting."""
 from __future__ import annotations
@@ -24,7 +25,7 @@ from __future__ import annotations
 import psycopg
 
 CLASSES = ("owner", "agent", "keeper", "person", "unknown")
-SCOPES = ("all", "mine", "agents", "keeper", "ai")
+SCOPES = ("all", "library", "mine", "agents", "keeper", "ai")
 # The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
 KEEPER_AGENT = "model:keeper"
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
@@ -129,7 +130,7 @@ def classify(origin: str | None, owner: str | None) -> str:
 
 
 def check_scope(value) -> str:
-    """all, mine, agents, keeper or ai; None and an empty string — all."""
+    """all, library, mine, agents, keeper or ai; None and an empty string — all."""
     if value in (None, ""):
         return "all"
     if value not in SCOPES:
@@ -153,6 +154,9 @@ def scope_condition(table: str, record: str, scope: str | None, owner: str | Non
     elif scope == "keeper":
         params["author_keeper"] = KEEPER_AGENT
         conditions.append(f"{origin} = %(author_keeper)s")
+    elif scope == "library":
+        params["author_keeper"] = KEEPER_AGENT
+        conditions.append(f"{origin} IS DISTINCT FROM %(author_keeper)s")
     elif scope == "agents":
         params["author_model"], params["author_keeper"] = "model:%", KEEPER_AGENT
         conditions.append(f"coalesce({origin} LIKE %(author_model)s AND {origin} <> %(author_keeper)s, false)")

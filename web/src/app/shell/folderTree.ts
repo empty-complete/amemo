@@ -154,3 +154,20 @@ export const treePick = {
 };
 
 export const useTreePick = () => useSyncExternalStore(pickSub, () => picked);
+
+/** Whose records the library tree counts and lists (the author choice above it): all, mine, agents or Catalyst's. */
+export type LibraryAuthor = "all" | "mine" | "agents" | "keeper";
+const AUTHOR = "amemo.library.author";
+const AUTHORS: readonly LibraryAuthor[] = ["all", "mine", "agents", "keeper"];
+let author: LibraryAuthor = ((a) => (AUTHORS.includes(a) ? a : "all"))(read<LibraryAuthor>(AUTHOR, "all"));
+
+export function useLibraryAuthor(): [LibraryAuthor, (a: LibraryAuthor) => void] {
+  return [
+    useSyncExternalStore(subscribe, () => author),
+    (a: LibraryAuthor) => {
+      author = AUTHORS.includes(a) ? a : "all";
+      write(AUTHOR, author);
+      emit();
+    },
+  ];
+}
