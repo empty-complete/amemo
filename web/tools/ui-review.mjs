@@ -1966,7 +1966,11 @@ async function crystalScene(page) {
       await page.waitForTimeout(300);
       await page
         .getByTestId("crystal-grid")
-        .screenshot({ path: join(out, `45-crystal-grid-${theme}-${viewportName}.png`) });
+        // сетка — неподвижные формы; на телефоне вытянутое окно не даёт сетке «устояться» без этого
+        .screenshot({
+          path: join(out, `45-crystal-grid-${theme}-${viewportName}.png`),
+          animations: "disabled",
+        });
       await page.setViewportSize(size);
       console.log("45-crystal-grid");
       // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути
