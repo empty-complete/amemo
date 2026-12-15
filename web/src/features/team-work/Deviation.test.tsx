@@ -8,6 +8,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
+import { deviationStartFrom } from "./handoff";
 import { RecordParts, ReplacementChain, SupersededBar } from "./RecordParts";
 
 type View = components["schemas"]["RecordView"];
@@ -217,4 +218,16 @@ test("отклонение пишется в кристалл «было», а �
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.crystal).toBe(TEAM);
   vi.useRealTimers();
+});
+
+test("из общей формы: «было» — только related, «о чём» — «к чему относится», текст — «не прошло»", () => {
+  expect(
+    deviationStartFrom({
+      about: "atm:node",
+      draft: { label: "Кронштейн не встал", body: "Отверстия не совпали с закладной." },
+    }),
+  ).toEqual({ was: undefined, about: "atm:node", failed: "Отверстия не совпали с закладной." });
+  expect(
+    deviationStartFrom({ related: "atm:old", about: "atm:node", draft: { label: "Заголовок", body: "" } }),
+  ).toEqual({ was: "atm:old", about: "atm:node", failed: "Заголовок" });
 });

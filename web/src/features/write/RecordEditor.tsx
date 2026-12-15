@@ -51,7 +51,7 @@ const refsOf = (value: unknown): string[] =>
 export interface RecordEditorProps {
   initial: Draft;
   /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
-  onKind?: (code: string) => boolean;
+  onKind?: (code: string, draft: Draft) => boolean;
   labels?: Record<string, string>;
   recordId?: string | null;
   base?: Record<string, unknown>;
@@ -441,7 +441,7 @@ export function RecordEditor(p: RecordEditorProps) {
           onConfigure={p.onConfigure}
           kinds={p.recordId ? undefined : allowed}
           onChange={(nt: Template) => {
-            if (!p.recordId && p.onKind?.(nt.code)) return;
+            if (!p.recordId && p.onKind?.(nt.code, d)) return;
             // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
             const keep = Object.fromEntries(
               Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),

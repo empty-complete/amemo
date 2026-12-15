@@ -13,6 +13,7 @@ import type { FieldIssues } from "./proposal";
 let rejected: { key: string; issues: FieldIssues } | null = null;
 
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { deviationStartFrom, handOver } from "../team-work/handoff";
 import { emptyDraft, NEW_REF } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import "../record/record.css";
@@ -71,7 +72,7 @@ export function NewRecord({
     return (
       <article className="note note--new">
         <Suspense fallback={<RegionState state="loading" />}>
-          <DeviationForm was={was} />
+          <DeviationForm was={was} about={subject} />
         </Suspense>
       </article>
     );
@@ -136,9 +137,11 @@ function GenericNew({
         extraLinks={related ? [{ src: NEW_REF, dst: related, rel: "see_also" }] : []}
         folder={folder === undefined ? undefined : folder === "-" ? "" : folder}
         issues={issuesNow ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
-        onKind={(code) => {
+        onKind={(code, draft) => {
           if (code !== "deviation") return false;
-          void navigate({ to: "/new", search: { kind: "deviation", was: related ?? about } });
+          const start = deviationStartFrom({ related, about, draft });
+          handOver(start.failed);
+          void navigate({ to: "/new", search: { kind: "deviation", was: start.was, about: start.about } });
           return true;
         }}
         onQueued={back}

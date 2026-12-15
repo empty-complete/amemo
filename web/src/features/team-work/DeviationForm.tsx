@@ -15,6 +15,7 @@ import { recordPath } from "../records/RecordList";
 import type { LinkProposal, Proposal } from "../write/proposal";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
+import { takeOver } from "./handoff";
 import "./team-work.css";
 
 type Picked = { ref: string; label: string } | null;
@@ -198,7 +199,7 @@ function Area({
 let rejected: { was?: string; input: DeviationInput; text: boolean; issues: string[] } | null = null;
 
 /** /new?kind=deviation[&was=<ref>] — форма отклонения. */
-export function DeviationForm({ was: wasRef }: { was?: string }) {
+export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; about?: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
@@ -210,8 +211,24 @@ export function DeviationForm({ was: wasRef }: { was?: string }) {
     if (rejected && rejected === back0) rejected = null;
   }, [back0]);
   const [v, setV] = useState<DeviationInput>(
-    back0?.input ?? { was: null, wasText: "", failed: "", decided: "", about: null, label: "" },
+    () =>
+      back0?.input ?? {
+        was: null,
+        wasText: "",
+        failed: takeOver() ?? "",
+        decided: "",
+        about: null,
+        label: "",
+      },
   );
+  // «к чему относится» из общей формы (её «о чём»)
+  const aboutSource = useQuery({ ...q.record(aboutRef ?? ""), enabled: !!aboutRef && !wasRef });
+  useEffect(() => {
+    const rec = aboutSource.data;
+    if (!rec) return;
+    const label = pickText((rec.payload as { label?: LangString }).label, lang) || rec.ref;
+    setV((x) => ({ ...x, about: x.about ?? { ref: rec.ref, label } }));
+  }, [aboutSource.data, lang]);
   const [textMode, setTextMode] = useState(back0?.text ?? false);
   const [labelEdited, setLabelEdited] = useState(!!back0?.input.label);
   const [issues, setIssues] = useState<string[]>(back0?.issues ?? []);
