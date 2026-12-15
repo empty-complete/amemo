@@ -495,3 +495,9 @@ def test_a_replace_goes_only_while_the_file_holds_the_text_that_was_shown(env, h
 def test_http_replace_needs_the_shown_hash(app):
     bad = app.post(f"{V1}/connections/connect", json={"program": "codex", "replace": True}, headers=PERSON)
     assert bad.status_code == 400 and "shown" in bad.json()["detail"]
+
+
+def test_kimi_code_is_found_in_kimi_code_home(env, tmp_path):
+    folder = tmp_path / "kimi-home"
+    folder.mkdir()
+    assert connections.row(connections.BY_ID["kimi"], {**env, "KIMI_CODE_HOME": str(folder)}).installed

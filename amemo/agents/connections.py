@@ -111,6 +111,9 @@ def _found(program: Program, env: Mapping[str, str]) -> bool:
     if program.id == "claude-desktop":
         plain, msix = platforms.desktop_configs(env)
         return bool(msix is not None or (plain is not None and plain.parent.is_dir()))
+    if program.id == "kimi":                      # its folder: KIMI_CODE_HOME, else ~/.kimi-code (platforms.layout)
+        folder = (env.get("KIMI_CODE_HOME") or "").strip()
+        return (Path(folder).expanduser() if folder else home / ".kimi-code").is_dir()
     if program.id == "claude-app":
         plain, msix = platforms.desktop_configs(env)
         return bool(msix is not None or (plain is not None and plain.parent.is_dir()) or account_plugins(env))
