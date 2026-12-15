@@ -110,6 +110,7 @@ export const handlersE = [
           recommend: rec?.recommend,
           why: rec?.reason,
           label: i.label,
+          recommendation: REC_ID,
         };
       });
     return HttpResponse.json({ items, count: items.length });
