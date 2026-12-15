@@ -1,5 +1,6 @@
 // Условия, которые кристалл проверяет перед движением: уровень эффектов, видимость окна, WebGL2, неподвижный кадр.
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { useEffectsLevel } from "../motion/effects";
 
 export type CrystalMotion = "all" | "calm" | "off";
 
@@ -22,13 +23,9 @@ function subscribeReduce(f: () => void) {
  */
 export function useCrystalMotion(): CrystalMotion {
   const env = useContext(CrystalEnv);
-  const reduce = useSyncExternalStore(
-    subscribeReduce,
-    () => !!reduceQuery()?.matches,
-    () => false,
-  );
-  if (env.motion) return env.motion;
-  return reduce ? "calm" : "all";
+  // настройка «Эффекты» (feat/motion в main); без выбора «уменьшить движение» в системе выбирает «спокойные»
+  const level = useEffectsLevel();
+  return env.motion ?? level;
 }
 
 /** Окно показано; скрытое — отрисовка остановлена, холст отпущен. */

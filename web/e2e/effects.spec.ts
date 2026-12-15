@@ -1,0 +1,153 @@
+import { expect, test } from "@playwright/test";
+
+// Motion effects in the built app (projects «effects-webgl» and «effects-no-webgl» in playwright.config.ts): with
+// WebGL2 the ring and the save wave draw; without it the same moments use the static forms. Capture, dictation and
+// chat work the same in both, and no effect throws into the page.
+
+/** The page's fetch, wrapped before the app starts: the crystal's owner, dictation set up, a connected Catalyst
+ * that never answers; and a microphone made of a 220 Hz tone. */
+function fakeServices() {
+  const real = window.fetch.bind(window);
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+  const agent = {
+    slot: "linker",
+    connected: true,
+    client: "claude-code",
+    model: "opus",
+    source: "settings",
+    available: true,
+    reason: null,
+  };
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const path = url.pathname;
+    if (path.endsWith("/api/v1/session")) {
+      const response = await real(input, init);
+      return json({ ...(await response.json()), owner: true, can_write: true });
+    }
+    if (path.endsWith("/api/v1/speech") && method === "GET")
+      return json({
+        model: "tiny",
+        language: "auto",
+        runtime: true,
+        downloading: null,
+        failure: null,
+        models: [{ id: "tiny", label: "Tiny", installed: true, size_mb: 78 }],
+      });
+    if (path.endsWith("/api/v1/speech/transcribe")) return json({ text: "Проверить мачту", language: "ru" });
+    if (path.endsWith("/api/v1/chat/agents") && method === "GET")
+      return json({
+        enabled: true,
+        paused: false,
+        independent_review: false,
+        activity: { state: "idle", reason: null },
+        agents: [agent, { ...agent, slot: "reviewer", connected: false, available: false }],
+      });
+    if (path.includes("/api/v1/chat/conversations/"))
+      return method === "POST" ? new Promise<Response>(() => {}) : json({ thread: null, turns: [] });
+    return real(input, init);
+  };
+  navigator.mediaDevices.getUserMedia = async () => {
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.value = 0.5;
+    osc.connect(gain);
+    const dest = ctx.createMediaStreamDestination();
+    gain.connect(dest);
+    osc.start();
+    return dest.stream;
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  // the built app is served on its own origin, which the shared Russian profile does not cover
+  await page.addInitScript(() => {
+    localStorage.setItem("amemo.locale", "ru");
+    // CI draws WebGL in software (SwiftShader), where the app leaves the save wave out; run it anyway here
+    localStorage.setItem("amemo.effects.anygl", "1");
+  });
+  await page.addInitScript(fakeServices);
+});
+
+test("dictation, saving and Catalyst work, with the effects or their static forms", async ({
+  page,
+}, info) => {
+  const webgl = info.project.name === "effects-webgl";
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("./");
+  const field = page.locator("textarea[data-home-input]");
+  await expect(field).toBeVisible();
+  expect(await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"))).toBe(webgl);
+
+  // dictation: the card turns into the scene (the spectrum is 2D; voice-ring needs WebGL2, else a plain ring)
+  const card = page.locator(".thought-composer");
+  const before = await card.boundingBox();
+  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await expect(card).toHaveAttribute("data-scene", "");
+  await expect(page.locator(".fx-scene__canvas")).toBeVisible();
+  await expect(page.locator(".fx-scene__ring canvas")).toHaveCount(webgl ? 1 : 0);
+  await expect(page.locator(".fx-voice")).toHaveAttribute("data-state", "speaking");
+  // the text so far appears under the ring while the person speaks
+  await expect(page.locator(".fx-scene__text")).toHaveText("Проверить мачту", { timeout: 8000 });
+  expect(await card.boundingBox()).toEqual(before);
+  await page.getByRole("button", { name: "Закончить диктовку" }).click();
+  await expect(field).toHaveValue(/Проверить мачту/);
+  await expect(page.locator(".fx-scene")).toHaveCount(0);
+  await expect(card).not.toHaveAttribute("data-scene");
+
+  // saving: the record is saved first; the wave only with WebGL2; the next thought types at once
+  await page.locator(".thought-submit").click();
+  await expect(page.locator(".capture-receipt")).toBeVisible();
+  if (webgl) await expect(page.locator("main > canvas")).toHaveCount(1);
+  else {
+    await expect(page.locator(".capture-flight")).toHaveCount(1);
+    await expect(page.locator("main > canvas")).toHaveCount(0);
+  }
+  await field.pressSequentially("Следующая");
+  await expect(field).toHaveValue("Следующая");
+  // the wave goes away on its own
+  await expect(page.locator("main > canvas")).toHaveCount(0, { timeout: 15000 });
+
+  // Catalyst: the orbs are 2D canvas, they draw either way; the avatar is the still crystal glyph
+  await page.locator(".sidebar__keeper").click();
+  const panel = page.locator("#agent-chat-panel");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
+  await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "orb");
+  await expect(panel.locator(".fx-orb canvas")).toBeVisible();
+  await expect(panel.getByRole("status").filter({ hasText: /./ }).first()).toBeAttached();
+  await expect(panel.locator(".chat-header .fx-avatar")).toHaveAttribute("data-state", "working");
+
+  expect(errors).toEqual([]);
+});
+
+test("Esc stops dictation from the scene", async ({ page }) => {
+  await page.goto("./");
+  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await expect(page.locator(".fx-scene")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("textarea[data-home-input]")).toHaveValue(/Проверить мачту/);
+});
+
+test("«Выключены» leaves only the static forms", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("amemo.effects", "off"));
+  await page.goto("./");
+  await page.getByRole("button", { name: "Продиктовать мысль" }).click();
+  await expect(page.locator(".fx-voice")).toHaveAttribute("data-fx", "meter");
+  await expect(page.locator(".fx-scene")).toHaveCount(0);
+  await page.getByRole("button", { name: "Закончить диктовку" }).click();
+  await page.locator(".thought-submit").click();
+  await expect(page.locator(".capture-receipt")).toBeVisible();
+  await expect(page.locator("main > canvas")).toHaveCount(0);
+  await page.locator(".sidebar__keeper").click();
+  const panel = page.locator("#agent-chat-panel");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
+  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
+  await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "text");
+  await expect(panel.locator(".fx-avatar svg").first()).toBeVisible();
+  await expect(panel.locator("canvas")).toHaveCount(0);
+});
