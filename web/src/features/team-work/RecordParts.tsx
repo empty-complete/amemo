@@ -121,7 +121,7 @@ export function RecordParts({ view }: { view: View }) {
 export function SupersededBar({ view }: { view: View }) {
   const { t } = useTranslation();
   const links = useQuery({ ...q.links(view.ref), enabled: view.status === "superseded" });
-  if (view.status !== "superseded") return null;
+  if (view.status !== "superseded" || links.isPending) return null;
   const by = (links.data ?? []).find((l) => l.rel === "supersedes" && l.direction === "in");
   return (
     <p className="tw-band tw-band--warn" role="note">
