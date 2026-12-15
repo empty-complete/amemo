@@ -37,9 +37,9 @@
       "reason": null,
       "label": null
     },
-    "catalyst_verifies": true,
+    "catalyst_verifies": false,
     "verification": {
-      "enabled": true,
+      "enabled": false,
       "budget": 100,
       "open_semantic": 0,
       "open_other": 0,
@@ -125,9 +125,9 @@
       "reason": null,
       "label": null
     },
-    "catalyst_verifies": true,
+    "catalyst_verifies": false,
     "verification": {
-      "enabled": true,
+      "enabled": false,
       "budget": 100,
       "open_semantic": 586,
       "open_other": 310,
@@ -190,9 +190,9 @@
       "reason": null,
       "label": null
     },
-    "catalyst_verifies": true,
+    "catalyst_verifies": false,
     "verification": {
-      "enabled": true,
+      "enabled": false,
       "budget": 100,
       "open_semantic": 586,
       "open_other": 310,
@@ -278,9 +278,9 @@
       "reason": null,
       "label": null
     },
-    "catalyst_verifies": true,
+    "catalyst_verifies": false,
     "verification": {
-      "enabled": true,
+      "enabled": false,
       "budget": 100,
       "open_semantic": 586,
       "open_other": 310,
@@ -354,9 +354,9 @@
       "reason": "model_unattested",
       "label": "Checking by another model needs both models confirmed by their runs (Claude Code or the OpenAI API). Proposals wait."
     },
-    "catalyst_verifies": true,
+    "catalyst_verifies": false,
     "verification": {
-      "enabled": true,
+      "enabled": false,
       "budget": 100,
       "open_semantic": 586,
       "open_other": 310,
@@ -426,9 +426,9 @@
       "reason": null,
       "label": null
     },
-    "catalyst_verifies": true,
+    "catalyst_verifies": false,
     "verification": {
-      "enabled": true,
+      "enabled": false,
       "budget": 100,
       "open_semantic": 586,
       "open_other": 310,

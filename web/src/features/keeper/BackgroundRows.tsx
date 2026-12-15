@@ -8,6 +8,7 @@ import { q } from "../../api/queries";
 import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
+import { VerifyOffer } from "../review/VerifyOffer";
 import { Row, Switch } from "../settings/Row";
 import { CatalystMemory } from "./CatalystMemory";
 
@@ -101,6 +102,7 @@ export function BackgroundRows() {
             </span>
           </Row>
         )}
+        <VerifyOffer />
         {owner && <CatalystMemory />}
       </section>
       <section className="kcard" aria-labelledby="keeper-background">

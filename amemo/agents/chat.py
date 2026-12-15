@@ -429,7 +429,9 @@ def _large_queue_offer(conn) -> str:
     if row and row[0]:
         return ("offer two actions: open the review queue, or start a pass so you check model drafts against their "
                 "sources and advise on the rest; the owner decides every other item. Offer no other action for it.")
-    return "offer one action: open the review queue. Offer no other action for it."
+    return ("offer two actions: open the review queue, or turn on your record verification (off now): you would check "
+            "model drafts against their sources; every verdict is shown as yours and the owner can undo it. Offer no "
+            "other action for it.")
 
 
 def _statistics(conn):

@@ -3,7 +3,7 @@ ALTER TABLE maintenance_run DROP CONSTRAINT maintenance_run_role_check;
 ALTER TABLE maintenance_run ADD CONSTRAINT maintenance_run_role_check CHECK (role IN ('linker', 'reviewer', 'verifier'));
 ALTER TABLE run_credential DROP CONSTRAINT run_credential_role_check;
 ALTER TABLE run_credential ADD CONSTRAINT run_credential_role_check CHECK (role IN ('linker', 'reviewer', 'verifier'));
-ALTER TABLE maintenance_state ADD COLUMN catalyst_verifies boolean NOT NULL DEFAULT true;
+ALTER TABLE maintenance_state ADD COLUMN catalyst_verifies boolean NOT NULL DEFAULT false;   -- выключено: включает человек
 ALTER TABLE maintenance_state ADD COLUMN verify_budget integer NOT NULL DEFAULT 100
     CHECK (verify_budget BETWEEN 1 AND 500);
 

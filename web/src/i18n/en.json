@@ -1164,7 +1164,10 @@
       "no_fragment": "Catalyst's verdict was not applied: the source has no fragment the check found.",
       "quote_not_in_fragment": "Catalyst's verdict was not applied: the quoted words are not in the fragment.",
       "source_changed": "Catalyst's verdict was not applied: the source file changed."
-    }
+    },
+    "offer": "Catalyst can check drafts against their sources: {{n}}.",
+    "offer_info": "Every verdict is shown as Catalyst's and can be undone; on the rest it only advises, you decide.",
+    "offer_on": "Turn on"
   },
   "basepage": {
     "scope": "Entire crystal",

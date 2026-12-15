@@ -16,6 +16,7 @@ import { RecPanel } from "./Recommendation";
 import { ReviewItemPane } from "./ReviewItem";
 import { aboutEdit, batchable, forPerson, REASON_ICON, REASONS } from "./reasons";
 import { type Outcome, useDecision, usePendingDecisions } from "./useDecision";
+import { VerifyOffer } from "./VerifyOffer";
 import "../record/record.css";
 import "../write/write.css";
 import "./review.css";
@@ -338,6 +339,7 @@ export function ReviewPage({
           </p>
         )}
         {filters}
+        {state === "open" && <VerifyOffer />}
         {state === "open" && who !== "model" && batches.length > 0 && (
           <fieldset className="rbatchbar">
             <legend className="rbatchbar__lead">

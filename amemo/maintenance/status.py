@@ -89,7 +89,7 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
     return {
         "enabled": st["enabled"], "paused": st["paused"], "allow_clarity": st["allow_clarity"],
         "keeper_writes": st.get("keeper_writes", True),
-        "catalyst_verifies": st.get("catalyst_verifies", True),
+        "catalyst_verifies": st.get("catalyst_verifies", False),
         "verification": verify.progress(conn),
         "independent_review": st["independent_review"], "state": _state(st),
         "checkpoint": _iso(st["checkpoint"]), "last_success": _iso(st["last_success"]),
@@ -123,8 +123,8 @@ def synthetic(kind: str) -> dict:
                  "reviewer": {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
-    out = {"allow_clarity": False, "keeper_writes": True, "catalyst_verifies": True,
-           "verification": {"enabled": True, "budget": 100, "open_semantic": 586 if kind != "off" else 0,
+    out = {"allow_clarity": False, "keeper_writes": True, "catalyst_verifies": False,
+           "verification": {"enabled": False, "budget": 100, "open_semantic": 586 if kind != "off" else 0,
                             "open_other": 310 if kind != "off" else 0, "last_handled": 0, "last_runs": 0}, "independent_review": kind == "waiting", "enabled": kind != "off",
            "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",
            "checkpoint": None, "last_success": None, "last_run": None, "executors": executors, "pending": {},

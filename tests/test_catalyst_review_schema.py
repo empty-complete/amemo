@@ -9,7 +9,7 @@ from amemo.ids import uuid7
 def test_verifier_role_and_settings(pg):
     db.prepare(pg)
     st = pg.execute("SELECT catalyst_verifies, verify_budget FROM maintenance_state WHERE id = 1").fetchone()
-    assert st == (True, 100)
+    assert st == (False, 100)       # проверка записей выключена, пока человек её не включит
     pg.execute("INSERT INTO maintenance_run (id, role, client) VALUES (%s, 'verifier', 'claude-code')", (uuid7(),))
     with pytest.raises(psycopg.errors.CheckViolation):
         pg.execute("INSERT INTO maintenance_run (id, role, client) VALUES (%s, 'judge', 'claude-code')", (uuid7(),))

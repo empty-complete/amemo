@@ -3,6 +3,7 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useMaintenance, useMaintenanceActions } from "../maintenance/api";
+import { VerifyOffer } from "../review/VerifyOffer";
 import { settingsWindow } from "../settings/store";
 import type { Turn } from "./api";
 
@@ -23,7 +24,8 @@ function RunReview() {
   const m = useMaintenance();
   const act = useMaintenanceActions();
   const s = m.data;
-  if (!s?.catalyst_verifies) return null;
+  if (!s) return null;
+  if (!s.catalyst_verifies) return <VerifyOffer className="verifyoffer--chat" />;
   if (act.run.isSuccess) return <span className="muted">{t("keeper.run_started")}</span>;
   return (
     <button

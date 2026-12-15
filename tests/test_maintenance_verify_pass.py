@@ -23,7 +23,7 @@ def kb(pg, monkeypatch):
     monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
     monkeypatch.setattr(verify, "CHUNK", 10)
     db.prepare(pg)
-    runs.set_flags(pg, enabled=True)
+    runs.set_flags(pg, enabled=True, catalyst_verifies=True)
     return pg
 
 
@@ -141,4 +141,23 @@ def test_a_large_queue_in_chat_offers_a_pass_while_verification_is_on(kb):
     from amemo.agents import chat
     assert "start a pass so you check model drafts against their sources" in chat._large_queue_offer(kb)
     runs.set_flags(kb, catalyst_verifies=False)
-    assert chat._large_queue_offer(kb) == "offer one action: open the review queue. Offer no other action for it."
+    off = chat._large_queue_offer(kb)
+    assert off.startswith("offer two actions: open the review queue, or turn on your record verification (off now)")
+    assert "every verdict is shown as yours and the owner can undo it" in off
+
+
+def test_off_by_default_a_pass_changes_no_status(pg, store, docs, monkeypatch):
+    """После обновления проверка записей выключена: обход ничего не меняет в статусах, остаётся только предложение."""
+    monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    db.prepare(pg)
+    runs.set_flags(pg, enabled=True)
+    fill(pg, store, docs, semantic=3, warnings=2)
+    before = counts(pg)
+    agent = Agent(pg)
+    out = go(pg, agent)
+    assert [s["role"] for s in agent.seen] == ["linker", "reviewer"]
+    assert out["verifier"]["reason"] == "verification_off" and counts(pg) == before
+    assert pg.execute("SELECT count(*) FROM catalyst_verdict").fetchone()[0] == 0
+    view = status.status(pg, {"PATH": "/usr/bin"}, executors=FakeExecutors(), windows=False)
+    assert view["catalyst_verifies"] is False and view["verification"]["open_semantic"] == 3

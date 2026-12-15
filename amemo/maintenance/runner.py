@@ -341,7 +341,7 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
     порция не закончилась неудачей или не разобрала ни одного пункта. Выключено владельцем — ничего не запускается."""
     from . import verify
 
-    if not st.get("catalyst_verifies", True):
+    if not st.get("catalyst_verifies", False):
         return {"state": "skipped", "reason": "verification_off", "runs": [], "handled": 0}
     if linker.problem:
         return {"state": "skipped", "reason": linker.problem, "runs": [], "handled": 0}

@@ -492,3 +492,26 @@
   justify-content: flex-end;
   gap: var(--s-xs);
 }
+
+/* предложение включить проверку записей Каталистом (выключена по умолчанию) */
+.verifyoffer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  margin: 0 var(--s-md) var(--s-xs);
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+  font-size: var(--t-meta);
+}
+.verifyoffer > svg {
+  color: var(--accent);
+}
+.verifyoffer > p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+.verifyoffer--chat {
+  margin: var(--s-xs) 0 0;
+}

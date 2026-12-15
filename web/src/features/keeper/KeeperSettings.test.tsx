@@ -341,7 +341,7 @@ test("строка Claude говорит, что ключ из настроек 
   ).toBeInTheDocument();
 });
 
-test("«Каталист проверяет записи» включено; служебная память и заметки не по правилам — владельцу", async () => {
+test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   const moved: string[] = [];
@@ -353,10 +353,10 @@ test("«Каталист проверяет записи» включено; с�
   );
   await renderWithApp(<KeeperSettings />);
   const verifies = await screen.findByRole("switch", { name: "Каталист проверяет записи" });
-  expect(verifies).toBeChecked();
+  expect(verifies).not.toBeChecked();
   await user.click(verifies);
   await waitFor(() =>
-    expect(calls).toContainEqual({ path: "/maintenance", body: { catalyst_verifies: false } }),
+    expect(calls).toContainEqual({ path: "/maintenance", body: { catalyst_verifies: true } }),
   );
   expect(await screen.findByText("Заметки не по правилам: 1")).toBeInTheDocument();
   expect(screen.getByText("имя инструмента · \\n в тексте")).toBeInTheDocument();
