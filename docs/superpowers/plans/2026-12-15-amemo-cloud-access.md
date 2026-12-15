@@ -278,3 +278,21 @@ local amemo. Own plan section and own security review.
 - **Known limit, unchanged:** any program running as the person on this computer can get the person's cookie
   with one request (session.py docstring). Such a program could approve its own sign-in if it can also read the
   sign-in page. An OS-level confirmation would close it; it is not built.
+- **Crystals (P1-1).** A grant names its crystals (`oauth_grant.crystals`); the consent row lists them with the
+  main one ticked and team crystals marked «в нём записи других людей». Every cloud MCP call goes through
+  `amemo/cloud_scope.py`: arguments may name only granted crystals and records; answers lose every element that
+  names a record outside the grant or a private record, mentions in text become `atm:hidden`, and an answer that
+  still names something outside is refused (`outside_grant`). Cloud tools are an explicit list
+  (`access.CLOUD_TOOLS`): read — search, similar, timeline, get, card, browse, explore, explorer_view, graph_roles,
+  graph_bridge (without totals), vocab, news; write — submit, helpful, move. Never: review queue, file intake,
+  tasks and object status (local files), hook, maintenance, Каталист. No MCP tool is person-only today; any such
+  action would be off for cloud by the same list.
+- **Proxied requests (P2-1).** On a personal service, forwarding headers or the public host on the main port are
+  never local: cloud path when access is on, otherwise 403 `forwarded_request` naming the header (this also answers
+  the P3 note about a browser extension that adds `X-Forwarded-For`).
+- **Client documents (P2-2).** Read outside any DB connection, total deadline 8 s, two at a time, failures cached
+  5 minutes, waiting cap checked first.
+- **Backups (P2-3).** Tokens and codes are never dumped; restore revokes every grant and turns access off.
+- **P3.** Limits keyed by client; expired genuine token → 401; 3 waiting sign-ins per client; refresh retry within
+  30 s replaces a lost pair; refresh needs `client_id`; a fresh registration gets error pages, not redirects; the
+  cloud port stays held after «off»; Origin is not checked on cloud routes (no cookies there).
