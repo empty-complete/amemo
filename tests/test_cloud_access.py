@@ -1175,3 +1175,23 @@ def test_an_edit_by_a_hidden_record_id_changes_nothing(svc, kb):
             assert seen.get("isError"), seen
             assert json.dumps(seen).replace(rid, nowhere) == json.dumps(absent)
     assert {ref: _rows(kb, ref) for ref in hidden} == before
+
+
+def test_the_explorer_treats_another_crystal_like_a_missing_note(kb):
+    """NEW-4: inside a cloud call the explorer cannot tell a team-crystal note from a note that does not exist."""
+    from amemo import crystals, visibility
+    from amemo.service import mcp_explorer
+
+    team = crystals.create(kb, "Team", agent="person:ann")["id"]
+    theirs = _note(kb, "explorer team note", crystal=team)
+    nowhere = "atm:0190a000-0000-7000-8000-0000000000cd"
+
+    def answer(ref):
+        try:
+            return ("ok", mcp_explorer.browse(kb, ref=ref, revision=None, query=None, provider=lambda: None,
+                                              agent="model:cloud-x"))
+        except Exception as e:                       # noqa: BLE001 — the kind and text of the refusal are compared
+            return (type(e).__name__, str(e).replace(ref, "REF"))
+
+    with visibility.using([_main(kb)]):
+        assert answer(theirs) == answer(nowhere)
