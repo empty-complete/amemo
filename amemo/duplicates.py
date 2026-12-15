@@ -329,10 +329,14 @@ def _citers(conn, record_id) -> set:
     return {r[0] for r in rows}
 
 
-def _evidence(conn, a, b, pa: dict, pb: dict) -> bool:
-    """Общее независимое свидетельство: одна папка, общая цель «о чём», общий источник или прямая связь."""
+FOLDER_NOT_ENOUGH = ("document", "edition")    # у документов и людей одна папка — не свидетельство (D1 перепроверки)
+
+
+def _evidence(conn, a, b, pa: dict, pb: dict, *, folder_counts: bool = True) -> bool:
+    """Общее независимое свидетельство: одна папка (не у документов и людей), общая цель «о чём», общий источник или
+    прямая связь."""
     folders = conn.execute("SELECT folder FROM atom WHERE id = ANY(%s::uuid[])", ([str(a), str(b)],)).fetchall()
-    if len(folders) == 2 and folders[0][0] and folders[0][0] == folders[1][0]:
+    if folder_counts and len(folders) == 2 and folders[0][0] and folders[0][0] == folders[1][0]:
         return True
     if set(pa.get("about") or []) & set(pb.get("about") or []):
         return True
@@ -341,6 +345,14 @@ def _evidence(conn, a, b, pa: dict, pb: dict) -> bool:
         return True
     return conn.execute("SELECT 1 FROM link WHERE retired_at IS NULL AND rel <> 'merged_into' AND ((src_atom = %s AND "
                         "dst_atom = %s) OR (src_atom = %s AND dst_atom = %s))", (a, b, b, a)).fetchone() is not None
+
+
+def _source_objects(payload: dict) -> set[str]:
+    """Объекты-файлы, на которые запись ссылается: источники, вложения и obj: в «о чём»."""
+    out = {s.get("object") for s in payload.get("sources") or [] if isinstance(s, dict)}
+    out |= {f.get("object") for f in payload.get("attachments") or [] if isinstance(f, dict)}
+    out |= {r for r in payload.get("about") or [] if isinstance(r, str) and r.startswith("obj:")}
+    return out - {None}
 
 
 def payload_blocker(pa: dict, pb: dict, naming: str) -> str | None:
@@ -355,9 +367,22 @@ def payload_blocker(pa: dict, pb: dict, naming: str) -> str | None:
     da, db = _digests(pa), _digests(pb)
     if da and db and da != db:
         return "files"
+    # разные источники-файлы и разные «о чём», где бы они ни были записаны, — разные вещи (D1 перепроверки)
+    sa, sb = _source_objects(pa), _source_objects(pb)
+    if sa and sb and sa != sb:
+        return "sources"
+    aa, ab = set(pa.get("about") or []), set(pb.get("about") or [])
+    if aa and ab and aa != ab:
+        return "about"
     if naming == "person" and not any(len(x.split()) >= 2 for x in common):
         return "name_words"
     return None
+
+
+def _org_links(conn, record_id) -> set:
+    """Куда человек входит (действующие связи part_of от него): организация, отдел, проект."""
+    return {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
+                                       "AND retired_at IS NULL", (record_id,))}
 
 
 def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
@@ -381,8 +406,12 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     conflicts = merges.plan(pa, pb, f"atm:{older}", f"atm:{newer}")["conflicts"]
     if conflicts:
         return f"conflict:{conflicts[0]['field']}"
-    if not _evidence(conn, older, newer, pa, pb):
+    naming = vocab.naming(conn, ka)
+    if not _evidence(conn, older, newer, pa, pb, folder_counts=naming != "person" and ka not in FOLDER_NOT_ENOUGH):
         return "evidence"
+    if naming == "person" and _org_links(conn, older) and _org_links(conn, newer) \
+            and _org_links(conn, older) != _org_links(conn, newer):
+        return "organization"           # у людей разные организации (связи part_of) — разные люди
     if _citers(conn, older) != _citers(conn, newer):
         return "cited"
     if distinct(conn, older, newer):

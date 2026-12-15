@@ -272,3 +272,49 @@ def test_m4_the_scan_stops_after_its_limit_and_says_so(kb, monkeypatch):
     assert first["pairs"] == 2 and first["stopped"] is True
     second = duplicates.scan(kb)
     assert second["pairs"] == 1 and second["stopped"] is False
+
+
+# --- D1 перепроверки: разные файлы и одна папка ---
+
+def _in_folder(kb, record_id, folder="Встречи"):
+    from amemo import api
+    api.record_folder(kb, f"atm:{record_id}", folder, agent=PERSON)
+
+
+def test_d1_two_documents_with_other_source_files_are_not_clear():
+    doc = {"kind": "document", "label": {"ru": "Протокол совещания"}}
+    one = {**doc, "sources": [{"object": "obj:a", "object_version": 1}]}
+    two = {**doc, "sources": [{"object": "obj:b", "object_version": 1}]}
+    assert duplicates.payload_blocker(one, two, "thing") == "sources"
+    in_about = {**doc, "about": ["obj:c"]}
+    assert duplicates.payload_blocker(one, in_about, "thing") == "sources"
+    assert duplicates.payload_blocker(one, dict(one), "thing") is None
+
+
+def test_d1_records_about_different_things_are_not_clear():
+    a = {"kind": "person", "label": {"ru": "Иван Петров"}, "about": ["atm:x"]}
+    b = {"kind": "person", "label": {"ru": "Иван Петров"}, "about": ["atm:y"]}
+    assert duplicates.payload_blocker(a, b, "person") == "about"
+
+
+def test_d1_one_folder_is_not_evidence_for_documents_and_people(kb):
+    a = put(kb, {"kind": "document", "label": {"ru": "Протокол совещания"}})
+    b = put(kb, {"kind": "document", "label": {"ru": "Протокол совещания"}})
+    c = put(kb, {"kind": "person", "label": {"ru": "Иван Петров"}})
+    d = put(kb, {"kind": "person", "label": {"ru": "Иван Петров"}})
+    e = put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
+    f = put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
+    for x in (a, b, c, d, e, f):
+        _in_folder(kb, x)
+    assert duplicates.clear_blocker(kb, a, b) == "evidence"
+    assert duplicates.clear_blocker(kb, c, d) == "evidence"
+    assert duplicates.clear_blocker(kb, e, f) is None                 # у прочих вещей папка — свидетельство
+
+
+def test_d1_people_of_different_organisations_are_not_clear(kb):
+    a, b = pair(kb)
+    org1 = put(kb, {"kind": "organization", "label": {"ru": "СМУ-1"}})
+    org2 = put(kb, {"kind": "organization", "label": {"ru": "СМУ-2"}})
+    link(kb, "part_of", a, org1)
+    link(kb, "part_of", b, org2)
+    assert duplicates.clear_blocker(kb, a, b) == "organization"
