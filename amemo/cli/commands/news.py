@@ -48,6 +48,11 @@ def run_news(ctx, args) -> int:
     answers = [api.crystal_news(conn, target, owner=owner, agent=ctx.agent, everything=args.all, topic=args.topic,
                                 limit=args.limit) for target in targets]
     if args.read:
+        hidden = sum(a["unread"] - len(a["events"]) for a in answers)
+        if hidden > 0:
+            # «прочитано» отмечает до конца, поэтому непоказанное отмечалось бы тоже
+            raise api.BadRequest(f"{hidden} new event(s) are not shown: list them all (--limit 100) before marking "
+                                 "them read")
         for answer in answers:
             api.crystal_read(conn, answer["crystal"], owner=owner, agent=ctx.agent, up_to=answer["cursor"])
     ctx.emit({"crystals": answers}, lambda d: "\n".join(line for a in d["crystals"] for line in _lines(a, names)))

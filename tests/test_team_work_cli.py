@@ -37,7 +37,7 @@ def test_amemo_project_bind_and_show(run, kb, tmp_path, monkeypatch):
     assert binding.read(root).crystal == __import__("uuid").UUID(target)
     code, out, err = run("project", "show", "--json")
     assert code == 0 and js(out)["state"] == "bound" and js(out)["crystal"] == target
-    assert js(out)["rules"].startswith('This project is bound to the amemo crystal "Манипулятор"')
+    assert js(out)["rules"].startswith(f"This project is bound to the amemo crystal {target}.")
     other = api.crystal_create(kb, "Другой", agent="person:ann")["id"]
     code, _, err = run("project", "bind", other)
     assert code == 2 and "--force" in err
@@ -85,3 +85,17 @@ def test_amemo_project_trust_and_untrust(run, kb, tmp_path, monkeypatch):
     assert run("project", "untrust", extra={"CLAUDECODE": "1"})[0] != 0
     assert run("project", "untrust")[0] == 0
     assert js(run("project", "show", "--json")[1])["state"] == "untrusted"
+
+
+def test_amemo_news_read_refuses_a_truncated_list(run, kb, store, docs, tmp_path, monkeypatch):
+    from amemo import api
+
+    crystal = main_crystal(kb)
+    for i in range(3):
+        api.submit(kb, store, docs, agent="person:boris", proposals=[{"target": "atom", "payload": {
+            "ref": "@d", "kind": "decision", "label": {"ru": f"Решение {i}"}, "summary_plain": {"ru": "Решение."},
+            "basis": "author"}}])
+    monkeypatch.chdir(tmp_path)
+    code, _, err = run("news", crystal, "--limit", "1", "--read")
+    assert code == 2 and "not shown" in err
+    assert "3 new" in run("news", crystal)[1]                     # ничего не отмечено
