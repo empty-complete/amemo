@@ -2701,7 +2701,314 @@ const scenes = {
   ...fxScenes("all"),
   "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
+
+  // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
+  // пустое и без связи; форма отклонения пустая, с ошибкой и заполненная; страница отклонения; заменённая запись
+  // с цепочкой; закрытый вопрос; виды записей у администратора, у участника и подтверждение выключения.
+  async "60-news-events"(page) {
+    await newsMocks(page, { events: NEWS_EVENTS });
+    await open(page, "/ui/news");
+    await page.locator(".tw-news__row").first().waitFor();
+    await shot(page, "60-news-events");
+    if (phone) {
+      await openMenu(page);
+      await shot(page, "60-news-sidebar");
+    }
+  },
+  async "61-news-empty"(page) {
+    await newsMocks(page, { events: [], mark: "2026-12-14T17:20:00+00:00" });
+    await open(page, "/ui/news");
+    await page.locator(".tw-news__empty").waitFor();
+    await shot(page, "61-news-empty");
+  },
+  async "62-news-offline"(page) {
+    await newsMocks(page, { events: NEWS_EVENTS.slice(0, 3), offline: true });
+    await open(page, "/ui/news");
+    await page.locator(".tw-band--warn").waitFor();
+    await shot(page, "62-news-offline");
+  },
+  async "63-deviation-empty"(page) {
+    await open(page, "/ui/new?kind=deviation");
+    await page.locator(".tw-form").waitFor();
+    await shot(page, "63-deviation-empty");
+  },
+  async "64-deviation-error"(page) {
+    await open(page, "/ui/new?kind=deviation");
+    await page.getByRole("button", { name: t("teamwork.deviation.was_text") }).click();
+    await page.getByLabel(t("teamwork.deviation.was"), { exact: true }).fill("Мачта 2 м по проекту");
+    await page
+      .getByLabel(t("teamwork.deviation.failed"), { exact: true })
+      .fill("Грунт на площадке не держит анкер мачты.");
+    await page.locator(".tw-form__missing").waitFor();
+    await shot(page, "64-deviation-error");
+  },
+  async "65-deviation-filled"(page) {
+    const was = await find("Ставим мачту");
+    await open(page, `/ui/new?kind=deviation&was=${encodeURIComponent(was)}`);
+    await page.locator(".tw-form__chip").first().waitFor();
+    await page
+      .getByLabel(t("teamwork.deviation.failed"), { exact: true })
+      .fill("Грунт на площадке не держит анкер мачты: пробное вытягивание дало 40 % от расчёта.");
+    await page
+      .getByLabel(t("teamwork.deviation.decided"), { exact: true })
+      .fill("Поставили мачту на 1,5 м на бетонном основании. Датчик ветра перенесли на крышу павильона.");
+    await shot(page, "65-deviation-filled");
+  },
+  async "66-deviation-page"(page) {
+    await open(page, "/ui/");
+    const made = await teamWorkRecords(page);
+    await open(page, `/ui/atom/${encodeURIComponent(made.deviation)}`);
+    await page.locator(".tw-part").first().waitFor();
+    await shot(page, "66-deviation-page");
+  },
+  async "67-superseded-chain"(page) {
+    await open(page, "/ui/");
+    const made = await teamWorkRecords(page);
+    await open(page, `/ui/atom/${encodeURIComponent(made.original)}`);
+    await page.locator(".tw-band--warn").waitFor();
+    await page.locator(".tw-chain").waitFor();
+    await shot(page, "67-superseded");
+    await page.locator(".tw-chain").scrollIntoViewIfNeeded();
+    await shot(page, "67-superseded-chain");
+  },
+  async "68-question-closed"(page) {
+    await open(page, "/ui/");
+    const made = await teamWorkRecords(page);
+    await open(page, `/ui/atom/${encodeURIComponent(made.question)}`);
+    await page.locator(".tw-state").waitFor();
+    await shot(page, "68-question-closed");
+  },
+  async "69-kinds-admin"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
+    await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
+    await openKinds(page, NAMES[0]);
+    await shot(page, "69-kinds-admin");
+    // вид с записями: подтверждение; «Отмена» — список не меняется
+    await page.getByRole("switch", { name: /^Решение:/ }).click({ force: true });
+    await page.getByRole("alertdialog").waitFor();
+    await shot(page, "69-kinds-confirm");
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: t("team.cancel") })
+      .click();
+  },
+  async "69-kinds-member"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync" }] });
+    await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
+    await openKinds(page, NAMES[0]);
+    await shot(page, "69-kinds-member");
+  },
+  async "69-kinds-personal"(page) {
+    await openKinds(page, null);
+    await shot(page, "69-kinds-personal");
+  },
 };
+
+const NEWS_BY = { uid: "0193b7c2-0000-7000-8000-00000000b001", name: "Борис Ким", agent: "person:boris" };
+const NEWS_MODEL = {
+  uid: "0193b7c2-0000-7000-8000-00000000b002",
+  name: "Вера Петрова",
+  agent: "model:claude-code",
+};
+const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+const NEWS_EVENTS = [
+  {
+    event: "divergence",
+    kind: "decision",
+    ref: "atm:0193b7c2-0000-7000-8000-0000000e0001",
+    label: "Утеплитель павильона — минвата 150 мм",
+    by: NEWS_BY,
+    at: ago(5),
+    related: null,
+  },
+  {
+    event: "created",
+    kind: "deviation",
+    ref: "atm:0193b7c2-0000-7000-8000-0000000e0002",
+    label: "Мачту поставили на 1,5 м на бетонном основании",
+    by: NEWS_BY,
+    at: ago(30),
+    related: { ref: "atm:0193b7c2-0000-7000-8000-0000000e0003", label: "Ставим мачту на 2 м" },
+  },
+  {
+    event: "created",
+    kind: "decision",
+    ref: "atm:0193b7c2-0000-7000-8000-0000000e0004",
+    label: "Датчик ветра — на крыше павильона, 10 м над землёй",
+    by: NEWS_MODEL,
+    at: ago(90),
+    related: null,
+  },
+  {
+    event: "question_closed",
+    kind: "question",
+    ref: "atm:0193b7c2-0000-7000-8000-0000000e0005",
+    label: "Как часто снимать показания зимой?",
+    by: NEWS_BY,
+    at: ago(60 * 26),
+    related: { ref: "atm:0193b7c2-0000-7000-8000-0000000e0006", label: "Зимой — раз в 30 минут" },
+  },
+  {
+    event: "created",
+    kind: "question",
+    ref: "atm:0193b7c2-0000-7000-8000-0000000e0007",
+    label:
+      "Нужен ли обогрев датчика осадков при морозе ниже −25 °C и сильном ветре с позёмкой у самой мачты?",
+    by: NEWS_BY,
+    at: ago(60 * 27),
+    related: null,
+  },
+  {
+    event: "superseded",
+    kind: "decision",
+    ref: "atm:0193b7c2-0000-7000-8000-0000000e0003",
+    label: "Ставим мачту на 2 м",
+    by: NEWS_BY,
+    at: ago(60 * 50),
+    related: {
+      ref: "atm:0193b7c2-0000-7000-8000-0000000e0002",
+      label: "Мачту поставили на 1,5 м на бетонном основании",
+    },
+  },
+];
+
+/** «Новое» без сервера команды: ответы news и read подставлены, счётчик колонки — из них. */
+async function newsMocks(page, { events, offline = false, mark = null }) {
+  // события — у основного кристалла; у остальных «Нового» нет
+  let main = null;
+  await page.route(
+    (u) => u.pathname === "/api/v1/crystals",
+    async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const real = await (await route.fetch()).json();
+      main = real.crystals.find((c) => c.main)?.id ?? null;
+      real.crystals = real.crystals.map((c) => ({ ...c, unread: c.main ? events.length : 0 }));
+      return json(route, real);
+    },
+  );
+  await page.route(
+    (u) => /^\/api\/v1\/crystals\/[^/]+\/news$/.test(u.pathname),
+    (route) => {
+      const id = new URL(route.request().url()).pathname.split("/")[4];
+      const mine = id === main ? events : [];
+      return json(route, {
+        crystal: id,
+        all: false,
+        topic: null,
+        unread: mine.length,
+        events: mine,
+        cursor: offline ? "" : "42",
+        mark,
+        ...(offline ? { offline: true, fetched_at: ago(95) } : {}),
+      });
+    },
+  );
+  await page.route(
+    (u) => /^\/api\/v1\/crystals\/[^/]+\/read$/.test(u.pathname),
+    (route) => json(route, { crystal: "x", mark: "42" }),
+  );
+}
+
+/** Решение, отклонение, которое его заменяет, и закрытый вопрос — настоящие записи образца, один раз за прогон. */
+let teamWorkMade = null;
+async function teamWorkRecords(page) {
+  if (teamWorkMade) return teamWorkMade;
+  const submit = (body) =>
+    page.evaluate(async (b) => {
+      const r = await fetch("/api/v1/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(b),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 400));
+      return j.records.map((x) => x.ref ?? `atm:${x.record_id}`);
+    }, body);
+  const text = (ru) => ({ ru });
+  const atom = (payload) => ({ target: "atom", record_id: null, payload: { basis: "author", ...payload } });
+  const [original] = await submit({
+    proposals: [
+      atom({
+        ref: "@d",
+        kind: "decision",
+        label: text("Анкер мачты — М10 в грунт"),
+        summary_plain: text("Мачту крепим анкерами М10 прямо в грунт."),
+        body: text("Мачту крепим четырьмя анкерами М10 прямо в грунт площадки."),
+      }),
+    ],
+    links: [],
+  });
+  const [deviation] = await submit({
+    proposals: [
+      atom({
+        ref: "@x",
+        kind: "deviation",
+        label: text("Анкер М10 заменили бетонным основанием"),
+        summary_plain: text("Грунт не держит анкер М10."),
+        body: text("Пробное вытягивание дало 40 % от расчёта: грунт площадки не держит анкер М10."),
+        description: text("Залили бетонное основание 600 × 600 мм и крепим мачту к закладной."),
+        about: [original],
+      }),
+    ],
+    links: [{ rel: "supersedes", src: "@x", dst: original }],
+  });
+  const [question, answer] = await submit({
+    proposals: [
+      atom({
+        ref: "@q",
+        kind: "question",
+        label: text("Сколько сохнет основание мачты?"),
+        summary_plain: text("Когда можно ставить мачту на новое основание."),
+      }),
+      atom({
+        ref: "@a",
+        kind: "decision",
+        label: text("Мачту ставим через 7 дней после заливки"),
+        summary_plain: text("Бетон набирает 70 % прочности за 7 дней."),
+      }),
+    ],
+    links: [{ rel: "answers", src: "@a", dst: "@q" }],
+  });
+  teamWorkMade = { original, deviation, question, answer };
+  return teamWorkMade;
+}
+
+async function kindsMock(page, crystal, allowed) {
+  await page.route(
+    (u) => u.pathname === `/api/v1/crystals/${crystal}/kinds`,
+    (route) =>
+      json(route, {
+        crystal,
+        restricted: true,
+        stored: false,
+        allowed,
+        personal: ["person"],
+        team: true,
+        changed_at: null,
+        upgraded_at: null,
+        defaults: { allowed: ["decision", "deviation", "question", "note"], personal: ["person"] },
+        counts: { decision: 14, deviation: 3, question: 6, note: 41 },
+      }),
+  );
+}
+
+/** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
+async function openKinds(page, name) {
+  await open(page, "/ui/");
+  await openSettings(page);
+  await page
+    .locator(".setview__sec")
+    .filter({ hasText: t("settings.s_storage") })
+    .first()
+    .click();
+  await page.locator(".crylist").waitFor();
+  const row = name
+    ? page.locator(".cryrow__item").filter({ hasText: name })
+    : page.locator(".cryrow__item").first();
+  await row.getByRole("button", { name: t("teamwork.kinds.button") }).click();
+  await page.locator(".tw-kinds").waitFor();
+  await page.waitForTimeout(400);
+}
 
 /** Снимок по рамке элемента, без ожидания «устойчивости»: неподвижный кадр кристалла стоит, а проверка Playwright
  * на телефоне иногда так и не дожидается его. */

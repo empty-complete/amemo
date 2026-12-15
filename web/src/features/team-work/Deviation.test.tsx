@@ -11,7 +11,7 @@ import { RecordParts, ReplacementChain, SupersededBar } from "./RecordParts";
 
 type View = components["schemas"]["RecordView"];
 
-const view = (over: Partial<View> & { payload: Record<string, unknown> }): View =>
+const view = (over: Omit<Partial<View>, "payload"> & { payload: Record<string, unknown> }): View =>
   ({
     ref: "atm:x1",
     target: "atom",
