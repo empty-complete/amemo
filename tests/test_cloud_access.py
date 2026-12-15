@@ -1095,3 +1095,47 @@ def test_a_replaced_pair_revokes_the_chain_when_it_is_used(svc):
     assert used.status_code == 400
     assert _mcp(svc, INIT, stolen.json()["access_token"]).status_code == 401
     assert svc.get(f"{API}/grants").json()["grants"] == []
+
+
+def _rows(kb, ref: str) -> tuple:
+    """Everything a write could change about a record: revisions, status, crystal, folder log, its links and the
+    sync outbox entries that name it."""
+    rid = ref.split(":")[1]
+    revisions = kb.execute("SELECT count(*), max(n) FROM atom_revision WHERE atom_id = %s", (rid,)).fetchone()
+    atom = kb.execute("SELECT status, crystal, kind FROM atom WHERE id = %s", (rid,)).fetchone()
+    folders = kb.execute("SELECT count(*) FROM folder_log WHERE record_id = %s", (rid,)).fetchone()
+    links = kb.execute("SELECT count(*), count(retired_at) FROM link WHERE src_atom = %s OR dst_atom = %s",
+                       (rid, rid)).fetchone()
+    outbox = kb.execute("SELECT count(*) FROM sync_outbox WHERE %s::uuid = ANY(records)", (rid,)).fetchone()
+    return (tuple(revisions), tuple(atom), tuple(folders), tuple(links), tuple(outbox))
+
+
+def test_an_edit_by_a_hidden_record_id_changes_nothing(svc, kb):
+    """NEW-1: amemo_submit with the record_id of a team or private record answers like a missing id and writes
+    nothing; the same holds for a link to it."""
+    from amemo import crystals
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    hidden = [_note(kb, "edit target team", crystal=team), _note(kb, "edit target private",
+                                                                  scope={"visibility": "private"})]
+    before = {ref: _rows(kb, ref) for ref in hidden}
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    nowhere = "0190a000-0000-7000-8000-00000000beef"
+    payload = {"kind": "note", "label": {"en": "overwritten"}, "body": {"en": "overwritten"}, "basis": "author"}
+    for ref in hidden:
+        rid = ref.split(":")[1]
+        for args, missing in (
+                ({"proposals": [{"target": "atom", "record_id": rid, "base_revision": 1, "payload": payload}]},
+                 {"proposals": [{"target": "atom", "record_id": nowhere, "base_revision": 1, "payload": payload}]}),
+                ({"proposals": [{"target": "atom", "payload": {**payload, "label": {"en": "linker"}}}],
+                  "links": [{"rel": "related_to", "src": "atm:" + rid, "dst": "atm:" + rid}]},
+                 {"proposals": [{"target": "atom", "payload": {**payload, "label": {"en": "linker"}}}],
+                  "links": [{"rel": "related_to", "src": "atm:" + nowhere, "dst": "atm:" + nowhere}]})):
+            seen = _tool(svc, token, sid, "amemo_submit", args)
+            absent = _tool(svc, token, sid, "amemo_submit", missing)
+            assert seen.get("isError"), seen
+            assert json.dumps(seen).replace(rid, nowhere) == json.dumps(absent)
+    assert {ref: _rows(kb, ref) for ref in hidden} == before

@@ -80,9 +80,9 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
 
 
 def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -> None:
-    """Аргументы облачного вызова. Записи сюда не проверяются: их разрешение под visibility.using уже не видит
-    чужого. Здесь — кристалл: невыданный и несуществующий отвечают одинаково («нет такого кристалла»); у
-    amemo_submit без кристалла основной должен быть выдан."""
+    """Аргументы облачного вызова. Первый рубеж — разрешение и проверки записей под visibility.using (чужое для
+    них не существует); здесь — второй: кристалл (невыданный и несуществующий отвечают одинаково), у amemo_submit
+    без кристалла основной должен быть выдан, и id записи на местах ссылок (RECORD_KEYS) — только видимой."""
     from .service import problems
 
     arguments = arguments if isinstance(arguments, dict) else {}
@@ -97,6 +97,38 @@ def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -
     elif tool == "amemo_submit" and crystals_.main_id(conn) not in scope.crystals:
         raise problems.Problem(400, "bad_request", "name the crystal: this chat may write only to "
                                + ", ".join(sorted(str(c) for c in scope.crystals)))
+    # второй рубеж (повтор ревью NEW-1): id записи в аргументах — только видимой записи. Невидимая и
+    # несуществующая отвечают одинаково, поэтому проверка не выдаёт, есть ли запись вне выдачи
+    named = _record_ids(arguments)
+    if named:
+        from . import visibility
+
+        seen = {str(r[0]) for r in conn.execute(
+            f"SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')}", (sorted(named),))}
+        if named - seen:
+            raise problems.Problem(404, "not_found", "no such record")
+
+
+_RECORD_UUID = re.compile(rf"(?<![A-Za-z]:)(?<!obj:)(?:(?:atm|ent):)?({UUID})", re.IGNORECASE)   # не obj: (файл)
+RECORD_KEYS = frozenset({"record_id", "ref", "refs", "src", "dst", "about", "distinct_from", "base", "into"})
+
+
+def _record_ids(arguments) -> set[str]:
+    """UUID в аргументах на местах ссылок на записи (RECORD_KEYS, на любой глубине): голые и atm:/ent:."""
+    found: set[str] = set()
+
+    def walk(value, under: bool) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, under or key in RECORD_KEYS)
+        elif isinstance(value, list):
+            for item in value:
+                walk(item, under)
+        elif under and isinstance(value, str):
+            found.update(m.group(1).lower() for m in _RECORD_UUID.finditer(value))
+
+    walk(arguments, False)
+    return found
 
 
 def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:

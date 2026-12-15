@@ -775,8 +775,11 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
         if not new:
             record_id = as_uuid(item.record_id, f"items[{i}].record_id")
             label = ref or f"{PREFIX[item.target]}:{record_id}"
-            if conn.execute("SELECT 1 FROM atom WHERE id = %s", (record_id,)).fetchone() is None:
-                if not keep_ids:
+            from . import visibility
+            # облачный вызов: правка записи вне выдачи — как правка несуществующей (visibility, повтор ревью NEW-1)
+            if conn.execute(f"SELECT 1 FROM atom WHERE id = %s AND {visibility.sql('atom')}",
+                            (record_id,)).fetchone() is None:
+                if not keep_ids or visibility.current() is not None:
                     raise RecordError(f"{label}: no such record")
                 _check_new_id(conn, item.target, record_id, label)
                 new = True
