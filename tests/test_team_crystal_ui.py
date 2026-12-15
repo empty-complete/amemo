@@ -383,3 +383,66 @@ def test_a_failure_setting_the_crystal_up_leaves_a_visible_unfinished_connection
     monkeypatch.setattr(sync, "attach", attach_ok)
     done = api.remote_finish(pg2, row["name"], agent="person:gleb")
     assert done["crystal"]["id"] == str(created["id"]) and api.crystal_list(pg2)["unfinished"] == []
+
+
+# --- M2: только человек приложения (cookie его сессии), какой бы заголовок ни пришёл ---
+
+UID = "0193b7c2-0000-7000-8000-00000000a001"
+PERSON_ROUTES = [
+    ("POST", "/remotes/preview", {"url": URL, "code": "x" * 64}),
+    ("POST", "/remotes", {"url": URL, "code": "x" * 64}),
+    ("POST", "/remotes/finish", {"name": "team"}),
+    ("DELETE", "/crystals/{id}/remote", None),
+    ("POST", "/crystals/{id}/sync", {"action": "disable", "confirm": True}),
+    ("POST", "/crystals/{id}/sync", {"action": "enable"}),
+    ("POST", "/crystals/{id}/sync", {"action": "resend", "refs": ["atm:x"]}),
+    ("POST", "/crystals/{id}/sync", {"action": "resend_lost"}),
+    ("POST", "/crystals/{id}/publish", {"refs": ["atm:x"]}),
+    ("GET", "/crystals/{id}/team/members", None),
+    ("PATCH", "/crystals/{id}/team/members/" + UID, {"role": "reader"}),
+    ("DELETE", "/crystals/{id}/team/members/" + UID, None),
+    ("GET", "/crystals/{id}/team/invitations", None),
+    ("POST", "/crystals/{id}/team/invitations", {"role": "member"}),
+    ("DELETE", "/crystals/{id}/team/invitations/" + UID, None),
+    ("GET", "/crystals/{id}/team/tokens", None),
+    ("DELETE", "/crystals/{id}/team/tokens/" + UID, None),
+    ("GET", "/crystals/{id}/team/log", None),
+]
+
+
+def _refused(response) -> bool:
+    return response.status_code == 403 and response.json().get("code") == "person_required"
+
+
+@pytest.mark.parametrize("method,path,body", PERSON_ROUTES, ids=[f"{m} {p} {b and b.get('action')}"
+                                                                for m, p, b in PERSON_ROUTES])
+def test_only_the_person_of_the_app_connects_syncs_publishes_and_manages_the_team(local, two, method, path, body):
+    a = two["a"]
+    url = V1 + path.format(id=a.crystal)
+    kw = {"json": body} if body is not None else {}
+    with_agent = local.request(method, url, headers={**PERSON, "X-Amemo-Agent": "model:helper"}, **kw)
+    assert _refused(with_agent), with_agent.text
+    local.cookies.clear()                                    # the same request without the app's session: a model
+    without = local.request(method, url, headers=PERSON, **kw)
+    assert _refused(without), without.text
+
+
+def test_exchange_now_stays_open_to_a_model(local, two):
+    local.cookies.clear()
+    response = local.post(f"{V1}/crystals/{two['a'].crystal}/sync", json={"action": "now"}, headers=PERSON)
+    assert response.status_code == 200, response.text
+
+
+def test_only_the_person_of_the_app_resolves_a_divergence(local, two):
+    a, b = two["a"], two["b"]
+    rid = a.write(doc("Общая"))["records"][0]["ref"][4:]
+    a.exchange()
+    b.exchange()
+    b.write(records=[(rid, 1, doc("Правка Беллы"))])
+    a.write(records=[(rid, 1, doc("Правка Алекса"))])
+    a.exchange()
+    item = a.conn.execute("SELECT id FROM review_item WHERE reason = 'divergence'").fetchone()[0]
+    url = f"{V1}/review/items/{item}/resolve"
+    assert _refused(local.post(url, json={"outcome": "refuted"}, headers={**PERSON, "X-Amemo-Agent": "model:x"}))
+    local.cookies.clear()
+    assert _refused(local.post(url, json={"outcome": "refuted"}, headers=PERSON))

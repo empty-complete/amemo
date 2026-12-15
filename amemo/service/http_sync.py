@@ -18,7 +18,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Route
 
 from .. import api, sync_docs
-from . import problems
+from . import problems, session
 from .app import API, connection
 from .http_v1 import _call, _stream
 
@@ -147,6 +147,8 @@ async def sync_push(request: Request) -> JSONResponse:
 async def crystal_sync(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
+    if body.get("action") != "now":                 # обменяться сейчас может и модель; остальное — только человек
+        session.person_only(request, "turning synchronisation on or off and sending records again")
     store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: api.crystal_sync(
         conn, request.path_params["id"], agent=request.state.agent, action=body.get("action"),
@@ -154,6 +156,7 @@ async def crystal_sync(request: Request) -> JSONResponse:
 
 
 async def crystal_publish(request: Request) -> JSONResponse:
+    session.person_only(request, "publishing records into a team crystal")
     from .http_v1 import _body
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
@@ -163,6 +166,7 @@ async def crystal_publish(request: Request) -> JSONResponse:
 
 async def remote_preview(request: Request) -> JSONResponse:
     """Что даст приглашение сервера, не тратя код. Код — только в теле, в ответе его нет; в журнал он не пишется."""
+    session.person_only(request, "connecting a team crystal")
     from .http_v1 import _body
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.remote_preview(
@@ -185,6 +189,7 @@ def _first_exchange(app, name: str) -> None:
 
 async def remote_connect(request: Request) -> JSONResponse:
     """Подключить командный кристалл: принять приглашение, завести кристалл и начать первый обмен в фоне."""
+    session.person_only(request, "connecting a team crystal")
     import threading
 
     from .. import sync
@@ -200,6 +205,7 @@ async def remote_connect(request: Request) -> JSONResponse:
 
 async def remote_finish(request: Request) -> JSONResponse:
     """Завершить незавершённое подключение и начать первый обмен в фоне."""
+    session.person_only(request, "connecting a team crystal")
     import threading
 
     from .. import sync
@@ -213,6 +219,7 @@ async def remote_finish(request: Request) -> JSONResponse:
 
 
 async def remote_disconnect(request: Request) -> JSONResponse:
+    session.person_only(request, "disconnecting a team crystal")
     return JSONResponse(await _call(request, lambda conn: api.remote_disconnect(
         conn, request.path_params["id"], agent=request.state.agent)))
 
@@ -236,6 +243,7 @@ async def crystal_publish_preview(request: Request) -> JSONResponse:
 def _team_proxy(path: str):
     """Обработчик раздела «Команда» подключённого кристалла: тот же путь сервера /api/v1/team/<path>."""
     async def handler(request: Request) -> Response:
+        session.person_only(request, "managing a team")
         from .http_v1 import _body
         body = await _body(request) if request.method in ("POST", "PATCH") else None
         tail = path.format(**request.path_params)

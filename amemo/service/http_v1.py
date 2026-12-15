@@ -495,9 +495,18 @@ def get_review_item(request: Request) -> JSONResponse:
 
 async def resolve_review_item(request: Request) -> JSONResponse:
     body = await _body(request)
-    return JSONResponse(await _call(request, lambda conn: api.review_resolve(
-        conn, request.path_params["id"], agent=request.state.agent, outcome=body.get("outcome"),
-        note=body.get("note"), confidence=body.get("confidence"), store=request.app.state.store)))
+
+    def run(conn):
+        # расхождение командной записи на своём устройстве решает только человек приложения (person_only): решение
+        # уходит на сервер команды его токеном
+        if not request.app.state.team and conn.execute(
+                "SELECT 1 FROM review_item WHERE id::text = %s AND reason = 'divergence'",
+                (str(request.path_params["id"]),)).fetchone():
+            session.person_only(request, "resolving a divergence")
+        return api.review_resolve(conn, request.path_params["id"], agent=request.state.agent,
+                                  outcome=body.get("outcome"), note=body.get("note"),
+                                  confidence=body.get("confidence"), store=request.app.state.store)
+    return JSONResponse(await _call(request, run))
 
 
 async def revert_changeset(request: Request) -> JSONResponse:
