@@ -171,3 +171,17 @@ def test_limits_of_the_news_arguments(kb):
     with pytest.raises(api.BadRequest):
         api.crystal_news(kb, main, owner=None, agent="person:ann", topic="x" * (news.TOPIC_MAX + 1))
     assert uuid.UUID(api.crystal_news(kb, main, owner=None, agent="person:ann")["crystal"]) == main
+
+
+
+def test_a_revoked_member_keeps_no_news_cache(two):
+    a, b, server = two["a"], two["b"], two["server"]
+    b.write(record("decision", "Решение до исключения"))
+    b.exchange(), a.exchange()
+    assert a.conn.execute("SELECT news FROM remote").fetchone()[0]["unread"] >= 1
+    team.remove(server, uuid.UUID(a.uid), actor=uuid.UUID(two["world"]["admin"]["uid"]))
+    with pytest.raises(Exception):
+        a.exchange()
+    assert a.conn.execute("SELECT sync_state, news FROM remote").fetchone() == ("revoked", None)
+    listed = {c["id"]: c for c in api.crystal_list(a.conn)["crystals"]}
+    assert listed[str(a.crystal)]["unread"] is None

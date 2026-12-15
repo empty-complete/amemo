@@ -1396,7 +1396,8 @@ def crystal_list(conn: psycopg.Connection) -> dict:
             from . import sync
             c["remote"] = sync.summary(conn, c["id"])
             if c["remote"] is not None:
-                cached = conn.execute("SELECT news FROM remote WHERE crystal = %s", (c["id"],)).fetchone()
+                cached = conn.execute("SELECT news FROM remote WHERE crystal = %s AND sync_state IS DISTINCT FROM "
+                                      "'revoked' AND sync_state IS DISTINCT FROM 'detached'", (c["id"],)).fetchone()
                 unread = (cached[0] or {}).get("unread") if cached else None
                 c["unread"] = unread if isinstance(unread, int) else None
                 continue
