@@ -2474,10 +2474,203 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/cloud-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Access from cloud chats (OAuth, amemo/service/http_cloud.py): on or off, its state and the connector address to paste into Claude or ChatGPT. state — off, starting, needs_sign_in, needs_approval (the Tailscale helper; open action_url), on, error (detail says why). 404 — cloud access is not available on this service (a team server, a shared-token service, a non-loopback address): hide the step */
+        get: operations["getCloudAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open amemo to cloud chats and check the public address. Idempotent. Only the person signed in to the app */
+        post: operations["startCloudAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close amemo to cloud chats: the OAuth addresses and the cloud port stop answering; granted access stays and works again after start. Only the person */
+        post: operations["stopCloudAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the public address by hand (https://name, port 443, no path) or clear it (null) and check it. A new address ends every granted token (another resource). Errors: bad_address (400). Only the person */
+        put: operations["putCloudAccessAddress"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check that this very amemo answers at the public address (GET <address>/oauth/instance). Only the person */
+        post: operations["checkCloudAccess"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign-ins of cloud chats that wait for the person's decision; the chat page shows the same confirm code */
+        get: operations["listCloudSignIns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let a cloud chat in or not. write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person */
+        post: operations["decideCloudSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Access granted to cloud chats and not revoked */
+        get: operations["listCloudGrants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/cloud-access/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke the access of a cloud chat at once: every token of it stops working. Only the person */
+        delete: operations["revokeCloudGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CloudAccess: {
+            enabled: boolean;
+            /** @enum {string} */
+            state: "off" | "starting" | "needs_sign_in" | "needs_approval" | "on" | "error";
+            /** @description The public https:// address */
+            address: string | null;
+            /** @description address + /mcp: the line to paste into Claude or ChatGPT */
+            connector_url: string | null;
+            /** @description A page to open in the browser (needs_sign_in, needs_approval) */
+            action_url: string | null;
+            detail: string | null;
+            /** @description Cloud chats with access */
+            grants: number;
+        };
+        CloudSignIn: {
+            id: string;
+            /** @description The code the chat page shows, XXX-XXX */
+            confirm: string;
+            client_name: string;
+            /** @description The host of the client's metadata document; null for a registered client */
+            client_host: string | null;
+            /** @description Where the code goes after approval */
+            redirect_host: string;
+            write_requested: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        CloudGrant: {
+            id: string;
+            client_name: string;
+            /** @description model:cloud-… — the author of its records */
+            agent: string;
+            write: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_used_at: string | null;
+        };
         SyncState: {
             /** @constant */
             format: "amem.sync/1";
@@ -9338,6 +9531,221 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SyncPushed"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCloudAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startCloudAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopCloudAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putCloudAccessAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    address: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkCloudAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudAccess"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCloudSignIns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        requests: components["schemas"]["CloudSignIn"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideCloudSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "deny";
+                    write?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        /** @enum {string} */
+                        decision: "approved" | "denied";
+                        grant?: string;
+                        scope?: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCloudGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        grants: components["schemas"]["CloudGrant"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeCloudGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

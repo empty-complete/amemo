@@ -25,6 +25,7 @@ import {
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { BundleTabs } from "../bundles/BundlesPage";
+import { CloudSection } from "../cloud/CloudSection";
 import { useMigrationOpen } from "../crystals/MigrationFlow";
 import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
@@ -465,6 +466,12 @@ function useSections(onMine: () => void): Section[] {
       ],
     },
     {
+      id: "cloud",
+      icon: "link",
+      title: t("cloud.title"),
+      items: [{ id: "cloud", label: t("cloud.item"), wide: true, render: () => <CloudSection /> }],
+    },
+    {
       id: "keeper",
       icon: "chat",
       title: t("keeper.title"),
@@ -509,7 +516,8 @@ function withoutOff(off: Set<string>, teamServer: boolean, sections: Section[]):
   const gone = (id: string) =>
     (id === "speech" && off.has("speech")) ||
     (id === "keeper" && off.has("catalyst")) ||
-    (id === "updates" && off.has("updates"));
+    (id === "updates" && off.has("updates")) ||
+    (id === "cloud" && teamServer);
   const out = sections
     .filter((x) => !gone(x.id))
     .map((x) => ({ ...x, items: x.items.filter((i) => !gone(i.id)) }));

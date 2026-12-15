@@ -2317,5 +2317,43 @@
     },
     "unfinished": "The connection is not finished: the crystal is not set up here. Nothing was sent.",
     "finish": "Finish"
+  },
+  "cloud": {
+    "title": "Cloud chats",
+    "item": "Access from cloud chats",
+    "loading": "Loading…",
+    "offline": "No connection to amemo. Try again later.",
+    "unavailable": "This service has no cloud access. Only amemo on your computer has it.",
+    "switch": "Open amemo to cloud chats",
+    "switch_hint": "Claude and ChatGPT on the web and on the phone can read the crystal. You let each chat in.",
+    "state_on": "The address answers. Chats can connect.",
+    "detail": {
+      "no_address": "Set the public address.",
+      "not_checked": "The address is not checked. Press Check.",
+      "not_answering": "Another amemo answers at the address. Check the address.",
+      "port_busy": "The cloud port is busy. Free it and restart amemo.",
+      "unknown": "Access does not work."
+    },
+    "address": "Public address",
+    "save": "Save",
+    "check": "Check",
+    "address_hint": "An https address without a path. The tunnel must lead to 127.0.0.1:8768.",
+    "connector": "Address for the chat",
+    "copy": "Copy",
+    "connector_hint": "Paste it into Claude or ChatGPT as your own connector.",
+    "while_on": "The chat works while the computer is on and amemo runs.",
+    "waiting": "Waiting for permission",
+    "code": "Code",
+    "returns_to": "returns to {{host}}",
+    "allow_read": "Let in: read",
+    "allow_write": "Let in: read and write",
+    "deny": "Refuse",
+    "granted": "Access granted",
+    "scope_read": "Read only",
+    "scope_write": "Read and write",
+    "since": "since {{day}}",
+    "used": "used {{day}}",
+    "never_used": "not used yet",
+    "revoke": "Revoke"
   }
 }

@@ -1,0 +1,99 @@
+/* «Облачные чаты» в настройках: строки как у кристаллов, обе темы — через токены, ширина телефона — перенос строк. */
+.cloud-set {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-md);
+  min-width: 0;
+}
+.cloud-set__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.cloud-set__row > span,
+.cloud-item__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cloud-set__name {
+  margin: 0;
+  font-size: var(--t-label);
+  font-weight: 500;
+  line-height: 20px;
+}
+.cloud-set__state {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+  color: var(--ink-2);
+}
+.cloud-set__state--on {
+  color: var(--foreground);
+}
+.cloud-set__address {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.cloud-set__line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.cloud-set__line .fld {
+  flex: 1;
+  min-width: 0;
+}
+.cloud-set__url {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--s-xs);
+  border-radius: 8px;
+  background: var(--surface-secondary);
+  font-size: var(--t-meta);
+}
+.cloud-set__note {
+  margin: 0;
+}
+.cloud-set__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+}
+.cloud-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cloud-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs) var(--s-md);
+  min-height: 49px;
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+}
+.cloud-item__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cloud-item__code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.08em;
+}
+.cloud-item__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  margin-left: auto;
+}
