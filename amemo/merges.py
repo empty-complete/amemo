@@ -494,12 +494,13 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             plan = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=m["crystal"])
             records._prepare_body(conn, plan, {})
             records._write_revision(conn, plan, cs, agent, reason, at)
-        records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
-        records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
+        # переадресация выводится этим же пакетом, до смены статуса (иначе её вывела бы смена статуса своим пакетом)
         redirect = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
                                                "AND retired_at IS NULL", (REDIRECT, b, a))]
         made = [x["to"] for x in m["moved"] if x["how"] == "moved"]
         _retire(conn, redirect + [uuid.UUID(x) for x in made], cs, at, "merge_undone")
+        records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
+        records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
         symmetric = _symmetric(conn)
         restored = 0
         originals = [uuid.UUID(x["from"]) for x in m["moved"]]

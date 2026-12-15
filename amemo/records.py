@@ -143,9 +143,6 @@ class Preset:
 
 
 _PRESET: contextvars.ContextVar[Preset | None] = contextvars.ContextVar("amemo_preset", default=None)
-# ссылки тела и концы связей — ровно как названы, без переадресации объединённых записей: так пишут подборки (keep_ids)
-# и отправка участника (Preset) — их тела уже записаны в другой базе, и хэш тела должен сойтись
-_EXACT: contextvars.ContextVar[bool] = contextvars.ContextVar("amemo_exact_refs", default=False)
 
 
 @contextlib.contextmanager
@@ -281,9 +278,11 @@ REDIRECT_HOPS = 8          # переадресаций merged_into подряд
 
 
 def merged_into(conn: psycopg.Connection, record_id) -> uuid.UUID | None:
-    """Запись, с которой объединена эта (действующая связь merged_into, amemo/merges.py); не объединена — None."""
-    row = conn.execute("SELECT dst_atom FROM link WHERE rel = 'merged_into' AND src_atom = %s AND retired_at IS NULL "
-                       "ORDER BY created_at DESC LIMIT 1", (record_id,)).fetchone()
+    """Запись, с которой объединена эта (действующая связь merged_into, amemo/merges.py); не объединена или уже не
+    заменена — None."""
+    row = conn.execute("SELECT l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom AND a.status = 'superseded' "
+                       "WHERE l.rel = 'merged_into' AND l.src_atom = %s AND l.retired_at IS NULL "
+                       "ORDER BY l.created_at DESC LIMIT 1", (record_id,)).fetchone()
     return None if row is None else row[0]
 
 
@@ -335,7 +334,9 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crysta
         if not UUID7.fullmatch(rest) or conn.execute("SELECT 1 FROM object WHERE id = %s", (rest,)).fetchone() is None:
             raise RecordError(f"{ref}: no such object")
         return ref
-    target, record_id = resolve(conn, ref, crystal, follow_merge=not _EXACT.get())
+    # ссылки пишутся ровно как названы: переадресация объединённой записи — только при чтении (M1 рецензии), поэтому
+    # отмена объединения и восстановление записи ничего в телах не оставляют переписанным
+    target, record_id = resolve(conn, ref, crystal)
     return f"{PREFIX[target]}:{record_id}"
 
 
@@ -797,12 +798,8 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
     created = [p.record_id for p in planned if p.new]
     if len(set(created)) < len(created):
         raise RecordError("a new record with the same id twice in one batch")
-    exact = _EXACT.set(keep_ids or _PRESET.get() is not None)
-    try:
-        return _commit_planned(conn, planned, links, refs, created, agent=agent, activity=activity, reason=reason,
-                               check_report=check_report, keep_ids=keep_ids, crystal=crystal)
-    finally:
-        _EXACT.reset(exact)
+    return _commit_planned(conn, planned, links, refs, created, agent=agent, activity=activity, reason=reason,
+                           check_report=check_report, keep_ids=keep_ids, crystal=crystal)
 
 
 def _commit_planned(conn, planned: list[_Planned], links, refs: dict, created: list, *, agent: str, activity,
@@ -858,6 +855,21 @@ def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
     _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
+    if current[0] == "superseded":
+        _end_redirect(conn, record_id, agent=agent, at=at)
+
+
+def _end_redirect(conn, record_id: uuid.UUID, *, agent: str, at: datetime) -> None:
+    """Запись снова не заменена: её переадресация merged_into выводится из оборота отдельным пакетом (M1 рецензии) —
+    иначе обращения к живой записи вели бы на другую, а встречное объединение дало бы цикл."""
+    live = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = 'merged_into' AND src_atom = %s "
+                                       "AND retired_at IS NULL", (record_id,))]
+    if not live:
+        return
+    cs = _new_changeset(conn, agent=agent, activity=None, reason=f"atm:{record_id} is no longer superseded: its "
+                        "merge redirect ends", state="approved", check_report=None, at=at)
+    conn.execute("UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s WHERE id = ANY(%s::uuid[])",
+                 (at, cs, live))
 
 
 def set_status(conn: psycopg.Connection, target: Target, record_id: uuid.UUID, status: str, *, agent: str,

@@ -50,16 +50,32 @@ def test_records_about_the_retired_record_are_about_the_survivor(kb):
     assert body["about"] == [f"atm:{b}"]                                  # тело ревизии не переписано
 
 
-def test_new_reference_to_the_retired_key_points_at_the_survivor(kb, store):
+def test_a_new_reference_to_the_retired_key_is_kept_and_read_through_the_redirect(kb, store):
+    """M1 рецензии: ссылка пишется как названа (atm:B); «о чём A» её находит, а после отмены она снова о B."""
     a, b = owner_pair(kb)
-    merges.merge(kb, a, b, agent=PERSON)
-    done = api.submit(kb, store, None, agent=MODEL, proposals=[{"target": "atom", "payload": {
+    done = merges.merge(kb, a, b, agent=PERSON)
+    made = api.submit(kb, store, None, agent=MODEL, proposals=[{"target": "atom", "payload": {
         "kind": "note", "label": {"ru": "Звонок"}, "summary_plain": {"ru": "Сроки."},
         "body": {"ru": "Договорились о сроках."}, "basis": "assumed",
         "about": ["atm:palchikovsky"]}}])
-    rid = done["records"][0]["record_id"]
+    rid = made["records"][0]["record_id"]
     body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
-    assert body["about"] == [f"atm:{a}"]
+    assert body["about"] == [f"atm:{b}"]
+    assert f"atm:{rid}" in [r["ref"] for r in lookup.list_records(kb, about=f"atm:{a}")["items"]]
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert f"atm:{rid}" not in [r["ref"] for r in lookup.list_records(kb, about=f"atm:{a}")["items"]]
+    assert f"atm:{rid}" in [r["ref"] for r in lookup.list_records(kb, about=f"atm:{b}")["items"]]
+
+
+def test_a_restored_record_no_longer_redirects_and_no_loop_appears(kb):
+    a, b = owner_pair(kb)
+    merges.merge(kb, a, b, agent=PERSON)
+    records.set_status(kb, "atom", b, "draft", agent=PERSON)              # восстановили без отмены
+    assert records.merged_into(kb, b) is None
+    assert records.resolve(kb, f"atm:{b}", follow_merge=True) == ("atom", b)
+    merges.merge(kb, b, a, agent=PERSON)                                  # встречное объединение
+    assert records.resolve(kb, f"atm:{a}", follow_merge=True) == ("atom", b)
+    assert records.resolve(kb, f"atm:{b}", follow_merge=True) == ("atom", b)
 
 
 def test_labels_of_the_retired_record_name_the_survivor(kb):
