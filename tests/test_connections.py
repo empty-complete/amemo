@@ -229,6 +229,14 @@ def test_wizard_opens_once(tmp_path):
     (tmp_path / connections.WIZARD_FILE).write_text(json.dumps({"wizard": 0}))
     assert connections.wizard_due(tmp_path)                 # a newer wizard opens once more
 
+    connections.wizard_done(tmp_path, {})                   # nothing to offer: seen quietly for this amemo
+    assert not connections.wizard_due(tmp_path)
+    saved = json.loads((tmp_path / connections.WIZARD_FILE).read_text())
+    assert saved["quiet"] is True
+    saved["amemo"] = "0.0.1"                                 # after an amemo update it is offered once more
+    (tmp_path / connections.WIZARD_FILE).write_text(json.dumps(saved))
+    assert connections.wizard_due(tmp_path)
+
 
 # --- CLI ---
 

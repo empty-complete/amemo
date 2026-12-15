@@ -134,6 +134,8 @@ export const handlersConnections = [
     const ok = st.programs.find((r) => r.id === program)?.state === "connected";
     return HttpResponse.json({ program, ok, reason: ok ? "ok" : "service_down", detail: null });
   }),
+  // доступа из облака в этом контракте нет: служба без него отвечает 404, и шаг мастера скрыт
+  http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })),
   http.post("/api/v1/connections/wizard", () => {
     st = { ...st, wizard_due: false };
     return HttpResponse.json({ wizard_due: false });

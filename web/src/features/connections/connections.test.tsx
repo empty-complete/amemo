@@ -135,3 +135,18 @@ test("нечего подключать — кнопки «Подключить 
   expect(await screen.findByText("amemo не нашёл программ, которые можно подключить.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
 });
+
+test("мастер не открывается, когда шагов нет, и отмечается как увиденный", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  resetConnections({ wizard_due: true, programs: [] });
+  let marked = false;
+  server.use(
+    http.post("/api/v1/connections/wizard", () => {
+      marked = true;
+      return HttpResponse.json({ wizard_due: false });
+    }),
+  );
+  await renderWithApp(<WithSession />);
+  await waitFor(() => expect(marked).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

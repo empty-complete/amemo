@@ -292,22 +292,28 @@ WIZARD_FILE = "connections-wizard.json"
 
 
 def wizard_due(state_dir: Path | None) -> bool:
-    """Мастер показывается при первом запуске и один раз после обновления до версии, где он появился (или новее)."""
+    """Мастер показывается при первом запуске и один раз после обновления до версии, где он появился (или новее).
+    Мастер, отмеченный тихо (интерфейсу нечего было предложить: ни программы, ни доступа из облака), снова
+    предлагается один раз после обновления amemo: новая версия может найти больше."""
     if state_dir is None:
         return False
     try:
         data = json.loads((Path(state_dir) / WIZARD_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return True
-    return not isinstance(data, dict) or not isinstance(data.get("wizard"), int) or data["wizard"] < WIZARD
+    if not isinstance(data, dict) or not isinstance(data.get("wizard"), int) or data["wizard"] < WIZARD:
+        return True
+    return bool(data.get("quiet")) and data.get("amemo") != __version__
 
 
 def wizard_done(state_dir: Path, steps: Mapping[str, str] | None = None) -> None:
-    """Мастер пройден (каждый шаг принят или пропущен): больше сам не показывается; открывается из «Подключений»."""
+    """Мастер пройден (каждый шаг принят или пропущен) или, без шагов, тихо отмечен как увиденный: сам больше не
+    показывается в этой версии amemo; открывается из «Подключений»."""
     folder = Path(state_dir)
     folder.mkdir(parents=True, exist_ok=True)
-    body = {"wizard": WIZARD, "at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "steps": {str(k): str(v) for k, v in (steps or {}).items() if v in ("accepted", "skipped")}}
+    answers = {str(k): str(v) for k, v in (steps or {}).items() if v in ("accepted", "skipped")}
+    body = {"wizard": WIZARD, "amemo": __version__, "quiet": not answers,
+            "at": datetime.now().astimezone().isoformat(timespec="seconds"), "steps": answers}
     install.write_atomic(folder / WIZARD_FILE, json.dumps(body, ensure_ascii=False) + "\n", 0o600)
 
 
