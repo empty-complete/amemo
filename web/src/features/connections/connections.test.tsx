@@ -180,3 +180,35 @@ test("amemo не запускается вместе с системой — о�
   await renderWithApp(<ConnectionsSection />);
   expect(await screen.findByText(/не запускается вместе с Windows/)).toBeInTheDocument();
 });
+
+test("мастер, открытый вручную, ждёт проверку доступа из облака: быстрое нажатие не пропускает шаг", async () => {
+  let answer: (r: Response) => void = () => {};
+  server.use(
+    http.get(
+      "/api/v1/cloud-access",
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    ),
+  );
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  expect(await screen.findByRole("button", { name: "Пропустить" })).toBeDisabled();
+  answer(
+    new HttpResponse(
+      JSON.stringify({
+        enabled: false,
+        state: "off",
+        address: null,
+        connector_url: null,
+        action_url: null,
+        detail: null,
+        grants: 0,
+      }),
+      { headers: { "content-type": "text/plain" } },
+    ) as unknown as Response,
+  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Пропустить" })).toBeEnabled());
+  await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
+  expect(await screen.findByText(/Открыть amemo облачным чатам/)).toBeInTheDocument();
+});

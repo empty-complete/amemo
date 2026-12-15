@@ -39,6 +39,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   // every program found on this computer: those already connected are shown with a check and stay as they are
   const found = (list.data?.programs ?? []).filter((p) => p.kind === "agent" && p.installed);
   const hasCloud = cloud.data != null;
+  // the cloud check decides whether the cloud step exists: the buttons wait for it, so a quick press does not
+  // skip the step or finish the wizard before the answer (opened by hand, the gate did not wait for it)
   const first: Step = programs.length ? "connect" : hasCloud ? "cloud" : "done";
   const [step, setStep] = useState<Step | null>(null);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
@@ -105,11 +107,16 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 <Button
                   variant="ghost"
                   onPress={() => next("connect", "skipped")}
-                  isDisabled={act.connect.isPending}
+                  isDisabled={act.connect.isPending || cloud.isPending}
                 >
                   {t("connections.wizard.skip")}
                 </Button>
-                <Button autoFocus isPending={act.connect.isPending} onPress={acceptConnect}>
+                <Button
+                  autoFocus
+                  isPending={act.connect.isPending}
+                  isDisabled={cloud.isPending}
+                  onPress={acceptConnect}
+                >
                   {t("connections.wizard.accept")}
                 </Button>
               </div>
@@ -233,7 +240,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 </p>
               ))}
               <div className="connwiz__actions">
-                <Button autoFocus onPress={finish}>
+                <Button autoFocus isDisabled={cloud.isPending} onPress={finish}>
                   {t("connections.wizard.close")}
                 </Button>
               </div>
