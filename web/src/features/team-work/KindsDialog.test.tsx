@@ -6,7 +6,7 @@ import { MAIN_CRYSTAL } from "../../mocks/db";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import type { Crystal } from "../crystals/choice";
-import { useAllowedKinds } from "./allowed";
+import { mayDeviate, useAllowedKinds } from "./allowed";
 import { mayEditKinds } from "./KindsButton";
 import { KindsDialog } from "./KindsDialog";
 
@@ -72,4 +72,14 @@ test("поле записи: только разрешённые виды кри
   teamWorkMock.state.kinds.clear();
   await renderWithApp(<Allowed />, "/");
   expect(await screen.findByText("все")).toBeInTheDocument();
+});
+
+test("«Записать отклонение» — только когда в кристалл записи можно писать новое", () => {
+  const base = { person: true, live: true, kind: "decision", create: null };
+  expect(mayDeviate(base)).toBe(true);
+  expect(mayDeviate({ ...base, create: "reader" })).toBe(false);
+  expect(mayDeviate({ ...base, create: "revoked" })).toBe(false);
+  expect(mayDeviate({ ...base, person: false })).toBe(false);
+  expect(mayDeviate({ ...base, kind: "deviation" })).toBe(false);
+  expect(mayDeviate({ ...base, live: false })).toBe(false);
 });

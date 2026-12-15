@@ -12,3 +12,14 @@ export function useAllowedKinds(): string[] | undefined {
   if (!kinds.data?.restricted) return undefined;
   return kinds.data.allowed ?? undefined;
 }
+
+/** «Записать отклонение» на странице записи: человек, запись в обороте и не сама отклонение, а в её кристалл можно
+ * писать новое (читатель командного кристалла, отозванная или отключённая связь — нельзя: create не null). */
+export function mayDeviate(o: {
+  person: boolean;
+  live: boolean;
+  kind: string;
+  create: string | null;
+}): boolean {
+  return o.person && o.live && o.kind !== "deviation" && o.create === null;
+}
