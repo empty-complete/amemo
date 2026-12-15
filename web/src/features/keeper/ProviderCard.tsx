@@ -10,6 +10,7 @@ import { errorText } from "../../api/errors";
 import { IconButton } from "../../ui/IconButton";
 import { InfoTip } from "../../ui/InfoTip";
 import { ProviderMark } from "../../ui/ProviderMark";
+import { UsageFigure } from "../statusbar/UsageFigure";
 import { type Account, type Provider, useAccounts } from "./api";
 
 const plan = (p: string) => p.charAt(0).toUpperCase() + p.slice(1);
@@ -107,6 +108,7 @@ function AccountRow({
         <span className="kacc__line">{line}</span>
       </span>
       <span className="kacc__acts">
+        {account.kind === "system" && <UsageFigure provider={provider.id} />}
         {action}
         {!account.active && canUse && (
           <Button

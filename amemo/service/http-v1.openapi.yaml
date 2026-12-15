@@ -1584,6 +1584,20 @@ paths:
         "200": { description: Providers, content: { application/json: { schema: { $ref: "#/components/schemas/AgentProviders" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/usage:
+    get:
+      operationId: getProviderUsage
+      summary: Usage of each signed-in provider account against its limits; only the signed-in vault owner.
+      description: >-
+        Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json`
+        (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are
+        unsupported. A read is kept 5 minutes; refresh=true reads again.
+      parameters:
+        - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+      responses:
+        "200": { description: Usage, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderUsageList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/providers/{provider}/models:
     parameters:
       - { name: provider, in: path, required: true, schema: { type: string } }
@@ -3817,6 +3831,34 @@ components:
       properties:
         opened: { type: boolean, description: "true — a terminal with the sign-in opened on the service computer (Windows); false — run command yourself" }
         command: { type: string }
+    ProviderUsageList:
+      type: object
+      required: [providers]
+      properties:
+        providers: { type: array, items: { $ref: "#/components/schemas/ProviderUsage" } }
+    ProviderUsage:
+      type: object
+      required: [provider, name, client, state, windows, read_at]
+      properties:
+        provider: { type: string }
+        name: { type: string }
+        client: { type: string }
+        state:
+          type: string
+          enum: [ok, unsupported, unavailable]
+          description: unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+        windows:
+          type: array
+          items:
+            type: object
+            required: [kind, percent, resets_at, minutes, scope]
+            properties:
+              kind: { type: string, enum: [session, week, model, other], description: "session — the short window (5 hours); week — the weekly window; model — the weekly window of one model (scope)" }
+              percent: { type: integer, minimum: 0, maximum: 100 }
+              resets_at: { type: [string, "null"], format: date-time }
+              minutes: { type: [integer, "null"], description: Window length }
+              scope: { type: [string, "null"], description: The model of a model window }
+        read_at: { type: [string, "null"], format: date-time }
     AgentProviders:
       type: object
       required: [providers]

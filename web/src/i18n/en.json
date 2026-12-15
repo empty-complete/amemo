@@ -1815,8 +1815,6 @@
     "h_memory": "Memory",
     "writes": "Catalyst writes its own notes",
     "writes_info": "Catalyst saves its conclusions and agreements with you. It uses them in conversation and in background work. It does not change your notes.",
-    "merges": "Catalyst merges clear duplicates",
-    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review.",
     "h_background": "Background work",
     "background": "Background work",
     "on": "On",
@@ -1848,7 +1846,9 @@
       "linker": "Linking",
       "reviewer": "Checking"
     },
-    "settings_link": "Catalyst settings"
+    "settings_link": "Catalyst settings",
+    "merges": "Catalyst merges clear duplicates",
+    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review."
   },
   "titleProposal": {
     "title": "Catalyst suggests a title",
@@ -2091,6 +2091,43 @@
       "member": "member",
       "admin": "administrator"
     }
+  },
+  "statusbar": {
+    "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",
+    "model_tip": "Catalyst model: {{provider}}, {{model}}. Open Catalyst settings",
+    "used": "Used",
+    "usage_tip": "{{provider}} limit usage",
+    "usage_stale": "The client did not answer: figures from the last read",
+    "window_session": "Session",
+    "window_week": "Week",
+    "window_model": "Week, {{model}}",
+    "window_other": "Window",
+    "window": "{{name}}: {{percent}}%",
+    "window_reset": "{{name}}: {{percent}}%, resets in {{time}}",
+    "d": "{{n}}d",
+    "h": "{{n}}h",
+    "m": "{{n}}m",
+    "refresh": "Refresh limit usage",
+    "review": "Waiting for review: {{count}}. Open review",
+    "update_available": "Update {{version}} available. Open updates",
+    "update_ready": "Update {{version}} installed: restart needed. Open updates",
+    "update_failed": "The update did not install. Open updates",
+    "migration": "{{percent}}%: moving notes into “{{name}}”, {{done}} of {{total}}. Open crystals",
+    "crystal_in_sync": "“{{name}}”: in sync",
+    "crystal_unsent": "“{{name}}”: {{count}} not sent",
+    "crystal_diverged": "“{{name}}”: {{count}} diverged",
+    "crystal_partial": "“{{name}}”: received in part",
+    "crystal_offline": "“{{name}}”: no connection to the server",
+    "crystal_revoked": "“{{name}}”: access revoked",
+    "crystal_stopped": "“{{name}}”: exchange stopped",
+    "polling": "Limit usage in the status bar",
+    "polling_hint": "amemo asks Claude Code and Codex every 5 minutes. API keys and OpenCode have no figures.",
+    "resets_in": "resets in {{time}}",
+    "catalyst": "Catalyst",
+    "pass_requested": "Pass requested",
+    "pass_running": "Pass in progress",
+    "pass_linker": "Finding links",
+    "pass_reviewer": "Checking links"
   },
   "merge": {
     "menu": "Merge with…",

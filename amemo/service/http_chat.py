@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api, derived
-from ..agents import accounts, chat, providers
+from ..agents import accounts, chat, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -142,6 +142,20 @@ async def provider_models(request: Request) -> JSONResponse:
     return JSONResponse(out)
 
 
+async def provider_usage(request: Request) -> JSONResponse:
+    """Расход лимитов по провайдерам (agents.usage): из кэша или, по refresh=true, прочитанный заново. Клиенты
+    отвечают до TIMEOUT секунд — чтение идёт в пуле потоков, не держит цикл событий."""
+    _owner(request)
+    refresh = request.query_params.get("refresh") == "true"
+
+    def keyed(conn):
+        return frozenset(p for p, rows in accounts.listing(conn).items()
+                         if any(r["active"] and r["id"] != accounts.SYSTEM for r in rows))
+    chosen = await _call(request, keyed)
+    env = accounts.drop_private(os.environ)
+    return JSONResponse(await run_in_threadpool(lambda: usage.summary(env, refresh=refresh, keyed=chosen)))
+
+
 async def provider_accounts(request: Request) -> JSONResponse:
     """POST — add an API-key account {label, key} (it becomes active); PUT — choose the active account {active}."""
     _owner(request)
@@ -186,6 +200,7 @@ async def provider_login(request: Request) -> JSONResponse:
 
 ROUTES = [Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
           Route(API + "/chat/providers", provider_list, methods=["GET"]),
+          Route(API + "/chat/usage", provider_usage, methods=["GET"]),
           Route(API + "/chat/providers/{provider}/models", provider_models, methods=["GET"]),
           Route(API + "/chat/providers/{provider}/accounts", provider_accounts, methods=["POST", "PUT"]),
           Route(API + "/chat/providers/{provider}/accounts/{account}", provider_account, methods=["DELETE"]),
