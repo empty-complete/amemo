@@ -14,6 +14,10 @@
   padding: 0;
   list-style: none;
 }
+/* the group heading sits right on its first row: the grid gap and the row padding already part them */
+.conn__sub {
+  margin: var(--s-xs) 0 calc(-1 * var(--s-sm));
+}
 .conn__list > li + li {
   border-top: 1px solid var(--separator);
 }

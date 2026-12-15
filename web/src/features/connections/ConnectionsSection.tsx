@@ -186,7 +186,7 @@ export function ConnectionsSection() {
           )}
         </div>
       )}
-      <h3 className="settings__sub">{t("connections.cloud")}</h3>
+      <h3 className="settings__sub conn__sub">{t("connections.cloud")}</h3>
       <ul className="conn__list">
         {cloud.map((r) => (
           <ProgramRow key={r.id} row={r} />
