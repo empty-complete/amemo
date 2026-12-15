@@ -11,8 +11,28 @@ CREATE TABLE crystal_kinds (
     allowed    text[] NOT NULL CHECK (cardinality(allowed) BETWEEN 1 AND 200),
     personal   text[] NOT NULL CHECK (cardinality(personal) <= 200),
     changed_at timestamptz NOT NULL DEFAULT now(),
-    changed_by text
+    changed_by text,
+    -- список выставлен при обновлении (или при amemo team init на базе с записями): записи, созданные раньше этого
+    -- момента (уже стоящие в очереди устройств), не отклоняются за вид — team_kinds.refusals
+    upgraded_at timestamptz
 );
+
+-- Кристалл сервера команды, в котором до этой версии уже были записи, принимает умолчание и все виды, которые в нём
+-- уже есть: обновление не сужает то, что команда писала. Зовут эта миграция и team.init (база с записями становится
+-- сервером команды). Строку, которая уже есть, не трогает.
+CREATE FUNCTION amemo_seed_crystal_kinds() RETURNS void LANGUAGE sql AS $$
+    INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at, changed_by, upgraded_at)
+    SELECT c.id,
+           ARRAY['decision', 'deviation', 'question', 'note']
+           || coalesce((SELECT array_agg(k ORDER BY k) FROM (
+                  SELECT DISTINCT a.kind AS k FROM atom a WHERE a.crystal = c.id AND a.kind IS NOT NULL
+                  AND a.kind NOT IN ('decision', 'deviation', 'question', 'note') LIMIT 196) used), '{}'),
+           ARRAY['person'], now(), 'amemo-upgrade', now()
+    FROM crystal c
+    WHERE EXISTS (SELECT 1 FROM meta WHERE key = 'team') AND EXISTS (SELECT 1 FROM atom a WHERE a.crystal = c.id)
+    ON CONFLICT (crystal) DO NOTHING
+$$;
+SELECT amemo_seed_crystal_kinds();
 
 -- 2. Отметка «прочитано до сих пор» (amemo/news.py), одна на (кристалл, человек). На сервере команды — у командного
 --    кристалла, seq — номер sync_log: одна на все устройства участника. В своём amemo — у личных кристаллов, at —

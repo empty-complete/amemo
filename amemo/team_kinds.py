@@ -42,10 +42,11 @@ class KindsError(ValueError):
 
 @dataclass(frozen=True)
 class Rules:
-    allowed: tuple[str, ...]
+    allowed: tuple[str, ...] | None          # None — по виду не ограничено
     personal: tuple[str, ...]
     team: bool                     # командный кристалл: правило личных видов действует
     stored: bool                   # список задан (строка crystal_kinds), а не умолчание
+    upgraded_at: object = None     # список выставлен обновлением: записи старше — без отказа за вид
 
 
 def _has_table(conn: psycopg.Connection, name: str) -> bool:
@@ -71,10 +72,16 @@ def effective(conn: psycopg.Connection, crystal: uuid.UUID | None) -> Rules | No
     if crystal is None or not _has_table(conn, "crystal_kinds"):
         return None
     team = is_team(conn, crystal)
-    row = conn.execute("SELECT allowed, personal FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
+    row = conn.execute("SELECT allowed, personal, upgraded_at FROM crystal_kinds WHERE crystal = %s",
+                       (crystal,)).fetchone()
     if row is not None:
-        return Rules(tuple(row[0]), tuple(dict.fromkeys([*DEFAULT_PERSONAL, *row[1]])), team, True)
+        return Rules(tuple(row[0]), tuple(dict.fromkeys([*DEFAULT_PERSONAL, *row[1]])), team, True, row[2])
     if team:
+        from . import team as team_
+        if not team_.initialised(conn):
+            # копия на устройстве, сервер списка не прислал (прежний выпуск): по виду не ограничивать — решает
+            # сервер; правило личных видов для модели остаётся
+            return Rules(None, DEFAULT_PERSONAL, True, False)
         return Rules(DEFAULT_ALLOWED, DEFAULT_PERSONAL, True, False)
     return None
 
@@ -82,10 +89,13 @@ def effective(conn: psycopg.Connection, crystal: uuid.UUID | None) -> Rules | No
 def view(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
     """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений)."""
     rules = effective(conn, crystal)
-    row = conn.execute("SELECT changed_at FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
-    return {"crystal": str(crystal), "restricted": rules is not None, "stored": bool(rules and rules.stored),
-            "allowed": list(rules.allowed) if rules else None, "personal": list(rules.personal) if rules else [],
-            "team": bool(rules and rules.team), "changed_at": row[0].isoformat() if row else None,
+    row = conn.execute("SELECT changed_at, upgraded_at FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
+    allowed = rules.allowed if rules else None
+    return {"crystal": str(crystal), "restricted": allowed is not None, "stored": bool(rules and rules.stored),
+            "allowed": list(allowed) if allowed is not None else None,
+            "personal": list(rules.personal) if rules else [], "team": bool(rules and rules.team),
+            "changed_at": row[0].isoformat() if row else None,
+            "upgraded_at": row[1].isoformat() if row and row[1] else None,
             "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)}}
 
 
@@ -120,6 +130,8 @@ def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, 
 def as_state(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
     """Поле kinds ответа GET /sync/state (amem.sync/1): действующий список командного кристалла сервера."""
     rules = effective(conn, crystal) or Rules(DEFAULT_ALLOWED, DEFAULT_PERSONAL, True, False)
+    if rules.allowed is None:
+        rules = Rules(DEFAULT_ALLOWED, rules.personal, True, False)
     row = conn.execute("SELECT changed_at FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
     return {"allowed": list(rules.allowed), "personal": list(rules.personal),
             "changed_at": row[0].isoformat() if row else None}
@@ -160,7 +172,8 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         rules = cache[home]
         if rules is None or not kind:
             continue
-        if (record_id is None or kind != old_kind) and kind not in rules.allowed:
+        if (record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed \
+                and not _queued_before(label, record_id, rules):
             out.append(("kind_not_allowed", label,
                         f"The kind {kind} is not allowed in this crystal; allowed: {', '.join(rules.allowed)}. Its "
                         "administrator chooses the kinds", {"kind": kind, "allowed": list(rules.allowed)}))
@@ -169,6 +182,20 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
                         f"Records of kind {kind} stay in the personal crystal: a model does not write them into a "
                         "team crystal", {"kind": kind, "personal": list(rules.personal)}))
     return out
+
+
+def _queued_before(label: str, record_id, rules: Rules) -> bool:
+    """Новая запись push, созданная на устройстве раньше, чем обновление выставило список (её id — UUIDv7 со
+    временем создания): за вид не отклоняется. Время — устройства (известный предел: участник может его подделать)."""
+    from . import records
+
+    if record_id is not None or rules.upgraded_at is None:
+        return False
+    preset = records._PRESET.get()
+    made = preset.records.get(label) if preset is not None else None
+    if made is None or made.version != 7:
+        return False
+    return int(made.hex[:12], 16) < rules.upgraded_at.timestamp() * 1000
 
 
 def check(conn: psycopg.Connection, batch, report, *, crystal: uuid.UUID | None, agent: str) -> None:

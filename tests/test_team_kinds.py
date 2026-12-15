@@ -322,3 +322,70 @@ def test_a_restored_record_stays_restored(kb, store, docs):
     records_.set_status(kb, "atom", uuid.UUID(x[4:]), "verified", agent=PERSON, reason="restored by a person")
     _edit(kb, store, docs, d, x)
     assert status(kb, x) == "verified"
+
+
+# --- H2: обновление не сужает виды существующего сервера; устройство без списка от сервера не ограничено ---
+
+def test_an_existing_team_server_keeps_its_kinds_after_the_upgrade(pg, migrations_before, monkeypatch):
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    with migrations_before("0038_team_work.sql"):
+        db.prepare(pg)
+        team.init(pg)
+        records_.commit(pg, [records_.Item("atom", {"kind": "fact", "label": text("Ветровой район II")}),
+                             records_.Item("atom", {"kind": "document", "label": text("СП 20")})],
+                        agent="person:anna")
+    db.prepare(pg)
+    crystal = uuid.UUID(team.crystal(pg)["id"])
+    allowed = team_kinds.effective(pg, crystal).allowed
+    assert set(allowed) == {*team_kinds.DEFAULT_ALLOWED, "fact", "document"}
+    shown = team_kinds.view(pg, crystal)
+    assert shown["stored"] and shown["upgraded_at"] is not None          # администратор видит список обновления
+
+
+def test_team_init_on_a_base_with_records_keeps_their_kinds(kb, store, docs):
+    write(kb, store, docs, node())
+    team.init(kb)
+    crystal = uuid.UUID(team.crystal(kb)["id"])
+    assert "document" in team_kinds.effective(kb, crystal).allowed
+
+
+def test_a_unit_queued_before_the_upgrade_is_not_refused_for_its_kind(two):
+    a, server = two["a"], two["server"]
+    crystal = server.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    queued = ref(a.write(node("Записано до обновления сервера")))
+    # сервер обновился после того, как запись встала в очередь: его список — умолчание
+    server.execute("UPDATE crystal_kinds SET allowed = %s, upgraded_at = now() + interval '1 hour' "
+                   "WHERE crystal = %s", (list(team_kinds.DEFAULT_ALLOWED), crystal))
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (uuid.UUID(queued[4:]),)).fetchone()
+    # запись после обновления — отказ сервера той же причиной
+    server.execute("UPDATE crystal_kinds SET upgraded_at = now() - interval '1 hour' WHERE crystal = %s", (crystal,))
+    a.conn.execute("UPDATE crystal_kinds SET allowed = array_append(allowed, 'document') WHERE crystal = %s",
+                   (a.crystal,))
+    a.transport.rewrite = _without_kinds
+    late = ref(a.write({**node("Записано после обновления"), "ref": "@m"}))
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (uuid.UUID(late[4:]),)).fetchone() is None
+    assert "kind_not_allowed" in str(a.conn.execute("SELECT reason FROM sync_outbox WHERE state = 'rejected'")
+                                     .fetchall())
+
+
+def _without_kinds(method, path, answer):
+    """Прежний сервер: в /sync/state нет поля kinds."""
+    if path.endswith("/sync/state"):
+        body = answer.json()
+        body.pop("kinds", None)
+        return sync.Answer(answer.status, json.dumps(body).encode(), answer.content_type)
+    return answer
+
+
+def test_a_device_with_an_older_server_does_not_restrict_by_kind(two):
+    a, server = two["a"], two["server"]
+    a.transport.rewrite = _without_kinds
+    a.conn.execute("DELETE FROM crystal_kinds WHERE crystal = %s", (a.crystal,))
+    a.exchange()
+    made = ref(a.write({"ref": "@f", "kind": "fact", "label": text("Факт с прежним сервером"),
+                        "summary_plain": text("Факт."), "basis": "author"}))
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (uuid.UUID(made[4:]),)).fetchone()
+    assert api.crystal_kinds(a.conn, a.crystal)["restricted"] is False

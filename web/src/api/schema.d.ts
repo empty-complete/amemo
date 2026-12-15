@@ -2422,7 +2422,7 @@ export interface components {
         CrystalKinds: {
             /** Format: uuid */
             crystal: string;
-            /** @description false — every kind is accepted (a personal crystal without a list) */
+            /** @description false — every kind is accepted (a personal crystal without a list, or a connected crystal whose server sends no list) */
             restricted: boolean;
             /** @description The list was chosen; false — the default */
             stored: boolean;
@@ -2432,6 +2432,11 @@ export interface components {
             team: boolean;
             /** Format: date-time */
             changed_at: string | null;
+            /**
+             * Format: date-time
+             * @description The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. Records created before this moment (units queued on devices) are not refused for their kind
+             */
+            upgraded_at: string | null;
             defaults: {
                 allowed: string[];
                 personal: string[];
