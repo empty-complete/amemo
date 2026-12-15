@@ -26,6 +26,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { useCopy } from "../../ui/useCopy";
 import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
+import "./i18n/load";
 import "./team-dialogs.css";
 
 const ROLES: TeamRole[] = ["reader", "member", "admin"];

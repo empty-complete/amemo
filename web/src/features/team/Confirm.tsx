@@ -5,6 +5,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { teamError } from "./words";
+import "./i18n/load";
 import "./team-dialogs.css";
 
 export function Confirm({

@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import type { Crystal } from "./state";
+import "./i18n/load";
 import "./team-dialogs.css";
 
 const SHOWN = 8;

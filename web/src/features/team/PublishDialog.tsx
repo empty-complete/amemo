@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { publishTargets, useCrystalList } from "./state";
+import "./i18n/load";
 import "./team-dialogs.css";
 
 type Mode = "only" | "chain" | "hand";

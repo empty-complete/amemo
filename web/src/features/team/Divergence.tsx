@@ -16,6 +16,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { wordDiff } from "../review/diff";
 import { teamError } from "./words";
+import "./i18n/load";
 import "./team-dialogs.css";
 
 type View = components["schemas"]["ReviewItemView"];

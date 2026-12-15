@@ -1,7 +1,20 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import ru from "../../i18n/ru.json";
+import main from "../../i18n/ru.json";
+import dialogs from "./i18n/ru.json";
+
+// the dictionary as the app has it once the dialogs are loaded: the main one with the dialogs' words merged in
+const ru = {
+  ...main,
+  team: {
+    ...main.team,
+    ...dialogs.team,
+    publish: { ...main.team.publish, ...dialogs.team.publish },
+    section: { ...main.team.section, ...dialogs.team.section },
+  },
+};
+
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";

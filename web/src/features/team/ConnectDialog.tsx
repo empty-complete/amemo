@@ -12,6 +12,7 @@ import { type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/te
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { roleName } from "./words";
+import "./i18n/load";
 import "./team-dialogs.css";
 
 /** Where to read how to set up a team server: the app cannot create one. */
