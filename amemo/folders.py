@@ -286,27 +286,63 @@ def _order(path: str) -> tuple:
     return tuple((segment.casefold().replace("ё", "е"), segment) for segment in path.split("/"))
 
 
-def tree(conn: psycopg.Connection) -> dict:
+def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: str | None = None,
+         owner: str | None = None) -> dict:
     """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a).
 
-    Ответ: folders (path, name, count, children — по имени), unfiled — записи без папки, total — все записи."""
-    # одним запросом — один снимок: реестр и счётчики не расходятся
+    Ответ: folders (path, name, count, children — по имени), unfiled — записи без папки, total — все записи,
+    keeper — заметки Каталиста (у них свой узел в библиотеке).
+
+    crystal — дерево одного кристалла (amemo.crystals): папки с его записями; папки, где нет записей ни одного
+    кристалла, — у основного. author — all / library / mine / agents / keeper / ai (amemo.authorship): счётчики
+    по исходному автору; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
+    from . import authorship                                      # authorship читает записи; folders — ниже по слою
+
+    scope = authorship.check_scope(author)
+    where, params = [], {}
+    if crystal is not None:
+        where.append("a.crystal = %(crystal)s")
+        params["crystal"] = crystal
+    counted = list(where)
+    authorship.scope_condition("atom", "a.id", scope, owner, counted, params)
+    params["keeper"] = authorship.KEEPER_AGENT
+    keeper = f"{authorship.origin_sql('atom', 'a.id')} = %(keeper)s"
+    on = " AND ".join(where) or "true"
+    # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром
+    # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла
     rows = conn.execute(
-        "SELECT path, 0::bigint FROM folder UNION ALL "
-        "SELECT folder, count(*) FROM (SELECT folder FROM atom) r GROUP BY folder"
+        "SELECT path, 0::bigint, false, false FROM folder UNION ALL "
+        f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(counted) or 'true'}), bool_or({on}), true "
+        "FROM atom a GROUP BY a.folder",
+        params,
     ).fetchall()
+    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {on} AND {keeper}", params).fetchone()[0]
+    main = crystal is None or conn.execute("SELECT %s = amemo_main_crystal()", (crystal,)).fetchone()[0]
     counts: dict[str, int] = {}
+    here: set[str] = set()          # папки с записями этого кристалла (и их родители)
+    anywhere: set[str] = set()      # папки с записями любого кристалла
     unfiled = total = 0
-    for path, n in rows:
+    for path, n, mine, used in rows:
         total += n
         if path is None:
             unfiled += n
             continue
         for p in _ancestors(path):
             counts[p] = counts.get(p, 0) + n
-    nodes = {p: {"path": p, "name": _name(p), "count": counts[p], "children": []} for p in sorted(counts, key=_order)}
+            if mine:
+                here.add(p)
+            if used:
+                anywhere.add(p)
+    shown = [p for p in counts if crystal is None or p in here or (main and not any(
+        a in anywhere for a in _below(p, counts)))]
+    nodes = {p: {"path": p, "name": _name(p), "count": counts[p], "children": []} for p in sorted(shown, key=_order)}
     roots = []
     for p, node in nodes.items():
         parent = p.rpartition("/")[0]
-        (nodes[parent]["children"] if parent else roots).append(node)
-    return {"folders": roots, "unfiled": unfiled, "total": total}
+        (nodes[parent]["children"] if parent in nodes else roots).append(node)
+    return {"folders": roots, "unfiled": unfiled, "total": total, "keeper": keepers}
+
+
+def _below(path: str, paths: Iterable[str]) -> list[str]:
+    """Папка и все вложенные в неё из paths."""
+    return [p for p in paths if p == path or p.startswith(f"{path}/")]

@@ -14,7 +14,7 @@
 только человек — по одному или группой (`review_batch`, отмена одним действием). Правила заметок — один модуль
 `amemo/agents/note_rules.py`, его зовёт `agents.memory.write`; уроки — таблица `catalyst_memory`, вне атомов.
 
-**Tech Stack:** PostgreSQL (миграция 0040), psycopg 3, Starlette, MCP (FastMCP), pytest (только в CI), React 19 +
+**Tech Stack:** PostgreSQL (миграция 0043), psycopg 3, Starlette, MCP (FastMCP), pytest (только в CI), React 19 +
 HeroUI v3, TanStack Query, vitest, Playwright (ui-review).
 
 Спецификация: `docs/superpowers/specs/2026-12-15-amemo-catalyst-review-design.md`, разделы 1–5 (раздел 6 —
@@ -28,7 +28,7 @@ HeroUI v3, TanStack Query, vitest, Playwright (ui-review).
 ### Р1. Проверка записей — третья роль прохода `verifier`
 
 - **Роль.** Не часть рецензента: у рецензента другая задача (предложения связей) и другой набор инструментов. Новая
-  роль `verifier` в `maintenance_run.role` и `run_credential.role` (миграция 0040). Клиент и модель — те же, что у
+  роль `verifier` в `maintenance_run.role` и `run_credential.role` (миграция 0043). Клиент и модель — те же, что у
   связывателя (это и есть Каталист, источник `keeper`), уровень усилия — тоже его.
 - **Инструменты ключа `verifier`.** Только три новых: `amemo_verify_queue` (выдать следующую порцию),
   `amemo_verify_record` (поставить вердикт по смысловому пункту), `amemo_review_recommend` (поставить рекомендацию
@@ -178,14 +178,14 @@ opencode → opencode) у остальных моделей, ничего у ч�
 
 ### Р10. Номер миграции
 
-`0040_catalyst_review.sql`. Заняты: 0038 (`feat/catalyst-chat-v2`, `feat/team-work`), 0039 (`feat/duplicates`).
+`0043_catalyst_review.sql`. Заняты: 0038 (`feat/team-work`), 0041 (main, ветка чата), 0042 (`feat/duplicates`).
 Перед каждой отправкой — `git fetch` и проверка `amemo/sql/` на main и открытых ветках.
 
 ---
 
 ## Файлы
 
-- Create: `amemo/sql/0040_catalyst_review.sql` — роль, настройки, столбцы `verification`, четыре таблицы.
+- Create: `amemo/sql/0043_catalyst_review.sql` — роль, настройки, столбцы `verification`, четыре таблицы.
 - Create: `amemo/agents/note_rules.py` — правила заметок, заглушки причин, тексты отказов и правил.
 - Create: `amemo/agents/lessons.py` — служебная память: запись, список, удаление, подача в подсказку, перенос.
 - Create: `amemo/maintenance/verify.py` — стадия проверки: очередь порции, постановка вердикта и рекомендации,
@@ -209,14 +209,14 @@ opencode → opencode) у остальных моделей, ничего у ч�
 `python3 tools/check_commits.py --revs origin/main..HEAD`, после — `git push` и `gh pr checks --watch`.
 Тесты запускаются только в CI.
 
-### Задача 1: миграция 0040
+### Задача 1: миграция 0043
 
-**Files:** Create `amemo/sql/0040_catalyst_review.sql`; Test `tests/test_catalyst_review_schema.py`.
+**Files:** Create `amemo/sql/0043_catalyst_review.sql`; Test `tests/test_catalyst_review_schema.py`.
 
 - [ ] **Step 1: тест**
 
 ```python
-"""Миграция 0040: роль verifier, настройки проверки, столбцы verification, таблицы Каталиста."""
+"""Миграция 0043: роль verifier, настройки проверки, столбцы verification, таблицы Каталиста."""
 from amemo import db
 
 

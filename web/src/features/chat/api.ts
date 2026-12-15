@@ -9,6 +9,7 @@ export type ChatSlot = components["schemas"]["ChatSlot"];
 export type Connections = components["schemas"]["ChatAgents"];
 export type Agent = Connections["agents"][number];
 export type Turn = components["schemas"]["ChatTurn"];
+export type Thread = components["schemas"]["ChatThread"];
 
 export type KeeperTask = "ask" | "statistics" | "organize";
 export const keeperOf = (connections?: Connections) =>
@@ -47,6 +48,29 @@ export function useConnections() {
 
 export const profileOf = (agent: Agent) => `${agent.client}:${agent.model}`;
 
-export function historyParams(slot: ChatSlot, profile: string) {
-  return { path: { slot }, query: { profile } };
+export function historyParams(slot: ChatSlot, profile: string, thread: string) {
+  return { path: { slot }, query: { profile, thread } };
+}
+
+/** Чаты этого человека с Каталистом (свежие первыми). */
+export function useThreads(slot: ChatSlot, scope: unknown[], enabled: boolean) {
+  const key = ["chat-threads", ...scope, slot];
+  const query = useQuery({
+    queryKey: key,
+    queryFn: async () => data(await api.GET("/chat/threads/{slot}", { params: { path: { slot } } })),
+    enabled,
+    retry: false,
+  });
+  return { query, key };
+}
+
+/** Первые вопросы пустого чата: служба выбирает их по состоянию кристалла, без модели. */
+export function useStarters(scope: unknown[], enabled: boolean) {
+  return useQuery({
+    queryKey: ["chat-starters", ...scope],
+    queryFn: async () => data(await api.GET("/chat/starters")),
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+  });
 }

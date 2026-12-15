@@ -131,7 +131,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Дерево папок (scope.folder) со счётчиками */
+        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит) */
         get: operations["getFolders"];
         put?: never;
         /** folders.create: пустая папка в реестре вместе с родителями; уже есть — 409 folder_exists, неверный путь — 422 folder_invalid; структуру папок меняет только человек (person:), модель — 403 forbidden */
@@ -1269,13 +1269,75 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the latest 40 exchanges for this login and agent profile. */
+        /** Read the latest 40 exchanges of one chat of this login. Without thread — an empty new chat. */
         get: operations["getAgentConversation"];
         put?: never;
-        /** Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings. */
+        /**
+         * Ask the vault keeper to find notes, interpret a statistics snapshot, or suggest groupings.
+         * @description The model receives only the exchanges of this chat. Without thread the exchange starts a new chat titled by the question; the oldest chat beyond 50 and chats without a message for 365 days are deleted. 409 thread_full — the chat has 100 exchanges. The reply's follow-up questions come from the same model turn (a <followups> block that the service removes from the answer).
+         */
         post: operations["askAgent"];
-        /** Clear this login's conversation with the selected agent. */
-        delete: operations["clearAgentConversation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/threads/{slot}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+            };
+            cookie?: never;
+        };
+        /** This login's chats with the keeper, newest first. Local only, never synchronised. */
+        get: operations["listAgentThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/threads/{slot}/{thread_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete one chat of this login with all its exchanges. */
+        delete: operations["deleteAgentThread"];
+        options?: never;
+        head?: never;
+        /** Rename one chat of this login. */
+        patch: operations["renameAgentThread"];
+        trace?: never;
+    };
+    "/chat/starters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
+         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+         */
+        get: operations["getAgentStarters"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2673,8 +2735,12 @@ export interface components {
         };
         FolderTree: {
             folders: components["schemas"]["Folder"][];
+            /** @description Records without a folder, under the author filter */
             unfiled: number;
+            /** @description Records of the tree, under the author filter */
             total: number;
+            /** @description The vault keeper's own notes in the crystal (or every crystal), whatever the author filter: the library shows them as a node of their own */
+            keeper: number;
         };
         SourceView: {
             object: string;
@@ -3024,7 +3090,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "mine" | "agents" | "keeper" | "ai";
+            scope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
             /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
             snapshot: string;
             /** @description Semantic link types that make pairs */
@@ -3077,7 +3143,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "mine" | "agents" | "keeper" | "ai";
+            scope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
             snapshot: string;
             ref: string;
             parts_after_removal: number;
@@ -3597,6 +3663,15 @@ export interface components {
         ChatTurn: {
             /** Format: uuid */
             id: string;
+            /** @enum {string} */
+            task: "ask" | "statistics" | "organize";
+            /**
+             * Format: uuid
+             * @description The chat of this exchange
+             */
+            thread: string;
+            /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
+            followups: string[];
             /** Format: date-time */
             created_at: string;
             question: string;
@@ -3615,7 +3690,17 @@ export interface components {
             } | null;
             statistics?: {
                 atoms: number;
-                entities: number;
+                /**
+                 * @deprecated
+                 * @description Only in exchanges saved before entities became atoms (0029); always 0
+                 */
+                entities?: number;
+                /** @description Open review items by reason */
+                review_reasons?: {
+                    [key: string]: number;
+                };
+                /** @description Age of the oldest open review item in days */
+                review_oldest_days?: number | null;
                 objects: number;
                 links: number;
                 review_open: number;
@@ -3629,7 +3714,27 @@ export interface components {
             }[];
         };
         ChatHistory: {
+            thread: components["schemas"]["ChatThread"] | null;
             turns: components["schemas"]["ChatTurn"][];
+        };
+        ChatThread: {
+            /** Format: uuid */
+            id: string;
+            /** @description The first question shortened to 60 characters, or the owner's name for the chat */
+            title: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description Time of the last exchange
+             */
+            updated_at: string;
+        };
+        ChatThreads: {
+            threads: components["schemas"]["ChatThread"][];
+        };
+        ChatStarters: {
+            starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
         };
         MaintenanceStatus: {
             enabled: boolean;
@@ -4158,8 +4263,8 @@ export interface components {
         Ref: string;
         /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
         Crystal: string;
-        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
-        AuthorScope: "all" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        AuthorScope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
         ObjectId: string;
         VersionN: number;
         ItemId: string;
@@ -4167,7 +4272,7 @@ export interface components {
         FolderPath: string;
         Kind: string[];
         /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
-        RoleScope: "all" | "mine" | "agents" | "keeper" | "ai";
+        RoleScope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
         StatusFilter: components["schemas"]["Status"][];
         /**
          * @deprecated
@@ -4354,7 +4459,7 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -4422,7 +4527,7 @@ export interface operations {
                 ref?: string;
                 q?: string;
                 limit?: number;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -4447,7 +4552,12 @@ export interface operations {
     };
     getFolders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4681,7 +4791,7 @@ export interface operations {
                 about?: string;
                 limit?: number;
                 cursor?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -6694,6 +6804,7 @@ export interface operations {
         parameters: {
             query: {
                 profile: string;
+                thread?: string;
             };
             header?: never;
             path: {
@@ -6736,6 +6847,11 @@ export interface operations {
                      */
                     task?: "ask" | "statistics" | "organize";
                     message: string;
+                    /**
+                     * Format: uuid
+                     * @description The open chat; omitted — start a new chat
+                     */
+                    thread?: string;
                 };
             };
         };
@@ -6752,11 +6868,9 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    clearAgentConversation: {
+    listAgentThreads: {
         parameters: {
-            query: {
-                profile: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 slot: components["schemas"]["ChatSlot"];
@@ -6765,13 +6879,88 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Empty conversation */
+            /** @description Chats */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChatHistory"];
+                    "application/json": components["schemas"]["ChatThreads"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAgentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Remaining chats */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThreads"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameAgentThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Chat */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentStarters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Starter ids */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatStarters"];
                 };
             };
             default: components["responses"]["Problem"];

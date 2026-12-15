@@ -16,6 +16,8 @@ export const Route = createFileRoute("/records")({
     status: list.optional(),
     about: z.string().optional(),
     crystal: crystalParam,
+    /** Whose records, from the library tree: library, mine, agents or keeper (Catalyst's own notes). */
+    author: z.enum(["library", "mine", "agents", "keeper"]).optional().catch(undefined),
   }),
   component: Records,
 });
@@ -27,7 +29,13 @@ function Records() {
   const navigate = Route.useNavigate();
   const { folder } = s;
   const title =
-    folder === "-" ? t("folders.unfiled") : folder ? (folder.split("/").pop() ?? folder) : t("folders.all");
+    folder === "-"
+      ? t("folders.unfiled")
+      : folder
+        ? (folder.split("/").pop() ?? folder)
+        : s.author === "keeper"
+          ? t("library.catalyst")
+          : t("folders.all");
   const target = s.kind?.length ? s.target : undefined;
   const vocab = useQuery({ ...q.vocab("kind"), enabled: !!target });
   const kind = target && s.kind?.length === 1 ? s.kind[0] : undefined;
@@ -37,6 +45,7 @@ function Records() {
     kind: s.kind,
     status: s.status,
     about: s.about,
+    author: s.author,
   } as RecordFilter;
   return (
     <RecordList
@@ -48,6 +57,7 @@ function Records() {
           search: (prev) => ({
             folder: prev.folder,
             crystal: prev.crystal,
+            author: prev.author,
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,

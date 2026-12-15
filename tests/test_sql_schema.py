@@ -81,7 +81,7 @@ NOT_ENUM = {
     ("invitation", "role"),
     ("access_log", "action"),
     ("remote", "role"),
-    # Каталист разбирает очередь (0040): вид и итог его вердикта, состояние, откуда урок, решение по заметке.
+    # Каталист разбирает очередь (0043): вид и итог его вердикта, состояние, откуда урок, решение по заметке.
     ("catalyst_verdict", "kind"),
     ("catalyst_verdict", "outcome"),
     ("catalyst_verdict", "recommend"),

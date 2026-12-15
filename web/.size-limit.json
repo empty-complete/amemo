@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста)",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -22,17 +22,28 @@
       "!python/amemo_web/dist/assets/DocxView-*.js",
       "!python/amemo_web/dist/assets/Settings*-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
+      "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
-      "!python/amemo_web/dist/assets/shell-demo-*.js"
+      "!python/amemo_web/dist/assets/shell-demo-*.js",
+      "!python/amemo_web/dist/assets/AgentChat-*.js"
     ],
     "limit": "491 kB",
     "gzip": true
   },
   {
     "name": "Лениво: текст записи (Markdown и очистка HTML)",
-    "path": "python/amemo_web/dist/assets/markdownRenderer-*.js",
+    "path": [
+      "python/amemo_web/dist/assets/markdownRenderer-*.js",
+      "python/amemo_web/dist/assets/markdown-*.js"
+    ],
     "limit": "55 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: панель Каталиста (переписка, чаты, вопросы, карточки записей)",
+    "path": "python/amemo_web/dist/assets/AgentChat-*.js",
+    "limit": "40 kB",
     "gzip": true
   },
   {
@@ -115,7 +126,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "45 kB",
+    "limit": "47 kB",
     "gzip": true
   }
 ]

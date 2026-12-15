@@ -1,4 +1,4 @@
-"""Миграция 0040: роль verifier, настройки проверки, столбцы verification, таблицы Каталиста."""
+"""Миграция 0043: роль verifier, настройки проверки, столбцы verification, таблицы Каталиста."""
 import psycopg
 import pytest
 
