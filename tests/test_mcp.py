@@ -838,3 +838,25 @@ def test_skills_extension_is_declared_to_a_2026_client(env, kb):
             prompts = {p.name for p in (await client.list_prompts()).prompts}
             assert {"search", "remember"} <= prompts
     sync(main)
+
+
+def test_connections_log_skips_probes_and_keeps_the_client_name(env, kb, monkeypatch):
+    """«Проверить» (AMEMO_PROBE) is not a call of the program; a real call is noted with the MCP client's name."""
+    from amemo.agents import seen
+
+    state = settings.load(env).state
+    seen.forget()
+    monkeypatch.setenv(seen.PROBE_ENV, "1")
+
+    async def search():
+        async with connect(env) as client:
+            error, _ = await call(client, "amemo_search", query="кронштейн")
+            assert not error
+
+    sync(search)
+    assert not any(k.startswith(AGENT) for k in seen.read(state))
+    monkeypatch.delenv(seen.PROBE_ENV)
+    seen.forget()
+    sync(search)
+    keys = [k for k in seen.read(state) if k.startswith(AGENT)]
+    assert len(keys) == 1 and "@" in keys[0]          # the SDK client sends its clientInfo name

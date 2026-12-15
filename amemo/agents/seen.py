@@ -20,6 +20,8 @@ from ..portable import file_lock
 
 FILENAME = "connections-seen.json"
 PLUGIN_HEADER = "x-amemo-plugin"
+PROBE_HEADER = "x-amemo-probe"        # проверка «Подключений» по адресу: не обращение программы
+PROBE_ENV = "AMEMO_PROBE"             # то же для команды (amemo mcp)
 EVERY = 60.0                        # с между записями одного агента в одном процессе
 KEPT = 64                           # агентов в файле; старые вытесняются
 
@@ -49,17 +51,25 @@ def plugin_api(header: str | None) -> int | None:
     return value if 0 < value < 1000 else None
 
 
-def record(state: Path | None, agent: str, plugin: int | None = None, *, now: float | None = None,
-           clock=time.monotonic) -> bool:
+def key(agent: str, client: str | None = None) -> str:
+    """Ключ журнала: агент и имя клиента MCP («model:cowork@claude-code»): один плагин в Claude Code и в приложении
+    Claude даёт разные строки."""
+    return f"{agent}@{client}" if client else agent
+
+
+def record(state: Path | None, agent: str, plugin: int | None = None, *, client: str | None = None,
+           now: float | None = None, clock=time.monotonic) -> bool:
     """Отметить обращение агента; True — записано, False — пропущено (рано, нет папки или ошибка)."""
     if state is None or not agent.startswith("model:"):
         return False
-    key = f"{agent}|{plugin}"
+    client = client.strip()[:64] if isinstance(client, str) and client.strip() else None
+    agent = key(agent, client)
+    key_ = f"{agent}|{plugin}"
     tick = clock()
     with _lock:
-        if key in _last and tick - _last[key] < EVERY:
+        if key_ in _last and tick - _last[key_] < EVERY:
             return False
-        _last[key] = tick
+        _last[key_] = tick
     try:
         folder = Path(state)
         folder.mkdir(parents=True, exist_ok=True)

@@ -168,10 +168,26 @@ def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
     return found
 
 
+CLAUDE_CODE_CLIENT = "claude-code"      # clientInfo.name of Claude Code (the Claude app sends another name)
+
+
+def _belongs(program: Program, entry_key: str) -> bool:
+    """Строка журнала (агент@клиент) — этой программы. Один плагин (model:cowork) в Claude Code и в приложении Claude
+    различается именем клиента MCP: claude-code — Claude Code, иное или без имени — приложение."""
+    agent, _, client = entry_key.partition("@")
+    if agent not in program.agents:
+        return False
+    if agent == f"model:{cowork.MODEL}":
+        is_code = client.startswith(CLAUDE_CODE_CLIENT)
+        return is_code if program.id == "claude-code" else not is_code
+    return True
+
+
 def _last_seen(program: Program, log: dict[str, dict]) -> tuple[str | None, int | None]:
     best, api = None, None
-    for agent in program.agents:
-        entry = log.get(agent) or {}
+    for entry_key, entry in log.items():
+        if not isinstance(entry, dict) or not _belongs(program, entry_key):
+            continue
         at = entry.get("at")
         if isinstance(at, str) and (best is None or at > best):
             best, api = at, entry.get("plugin")
@@ -545,7 +561,8 @@ def check_stdio(command: list[str], extra_env: Mapping[str, str], env: Mapping[s
     lines = "\n".join(json.dumps(m) for m in (INIT, {"jsonrpc": "2.0", "method": "notifications/initialized"},
                                               SEARCH)) + "\n"
     try:
-        done = subprocess.run(command, input=lines, env={**env, **extra_env}, capture_output=True, text=True,
+        done = subprocess.run(command, input=lines, env={**env, **extra_env, seen.PROBE_ENV: "1"}, capture_output=True,
+                              text=True,
                               encoding="utf-8", errors="replace", timeout=timeout)
     except FileNotFoundError:
         return "not_configured", f"the command does not exist: {command[0]}"
@@ -584,7 +601,8 @@ def _post(url: str, body: dict, headers: Mapping[str, str], timeout: float) -> t
 
 
 def check_url(url: str, headers: Mapping[str, str], timeout: float = CHECK_TIMEOUT) -> tuple[str, str | None]:
-    """Обратиться по адресу, как программа: initialize и один поиск по HTTP."""
+    """Обратиться по адресу, как программа: initialize и один поиск по HTTP. X-Amemo-Probe — не обращение программы."""
+    headers = {**headers, "X-Amemo-Probe": "1"}
     try:
         _, got = _post(url, INIT, headers, timeout)
         sid = {k.lower(): v for k, v in got.items()}.get("mcp-session-id")

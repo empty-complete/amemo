@@ -317,3 +317,26 @@ def test_http_refuses_a_model_and_an_agent_header(app):
     assert app.get(f"{V1}/connections").status_code == 403
     refused = app.post(f"{V1}/connections/check", json={"program": "codex"})
     assert refused.status_code == 403 and refused.json()["code"] == "person_required"
+
+
+def test_one_plugin_in_claude_code_and_in_the_claude_app_has_separate_last_calls(env, tmp_path):
+    seen.forget()
+    assert seen.record(tmp_path, "model:cowork", 2, client="claude-code")
+    log = seen.read(tmp_path)
+    code = connections._last_seen(connections.BY_ID["claude-code"], log)
+    app = connections._last_seen(connections.BY_ID["claude-app"], log)
+    assert code[0] and code[1] == 2 and app == (None, None)
+    assert seen.record(tmp_path, "model:cowork", 2, client="claude-ai")
+    assert connections._last_seen(connections.BY_ID["claude-app"], seen.read(tmp_path))[0]
+
+
+def test_check_tells_the_server_that_it_is_a_probe(env, home, tmp_path):
+    script = tmp_path / "server.py"
+    marker = tmp_path / "probe.txt"
+    script.write_text(SERVER.replace("import json, sys", f"import json, os, sys\nopen({str(marker)!r}, 'w')"
+                                     f".write(os.environ.get('AMEMO_PROBE', ''))"))
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"mcpServers": {"amemo": {"command": sys.executable, "args": [str(script), "ok"]}}}))
+    assert connections.check("cursor", env).reason == "ok"
+    assert marker.read_text() == "1"
