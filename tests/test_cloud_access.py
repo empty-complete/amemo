@@ -778,3 +778,35 @@ def test_turning_access_off_keeps_the_cloud_port_held(svc):
     assert svc.post(f"{API}/stop").json()["state"] == "off"
     assert listener.stopped == 0 and listener.listening is True
     assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource").status_code == 404
+
+
+def test_limits_are_per_client_and_an_expired_token_is_not_a_guess(svc, kb):
+    """P3: one caller cannot spend the owner's limits; a genuine expired token gets 401, never 429."""
+    svc.open_()
+    for _ in range(10):
+        svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": ["https://flood.example/cb"]})
+    assert svc.post(f"{CLOUD}/oauth/register",
+                    json={"redirect_uris": ["https://flood.example/cb"]}).status_code == 429
+    signed = _sign_in(svc)                                        # claude.ai registers fine meanwhile
+    flood = [_token(svc, grant_type="refresh_token", refresh_token="amor_x", client_id="amcl_flood").status_code
+             for _ in range(61)]
+    assert flood[-1] == 429
+    fresh = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
+                   client_id=signed["client_id"])
+    assert fresh.status_code == 200, fresh.text                   # another client's flood does not block this one
+    for _ in range(31):
+        _mcp(svc, INIT, "amo_" + "y" * 43)                         # wrong tokens fill the failure limit
+    kb.execute("UPDATE oauth_token SET expires_at = now() - interval '1 minute' WHERE kind = 'access'")
+    expired = _mcp(svc, INIT, fresh.json()["access_token"])
+    assert expired.status_code == 401 and 'error="invalid_token"' in expired.headers["www-authenticate"]
+
+
+def test_one_client_cannot_fill_the_waiting_list(svc):
+    svc.open_()
+    client_id = _register(svc)
+    for _ in range(3):
+        assert _authorize(svc, client_id).status_code == 200
+    fourth = _authorize(svc, client_id)
+    assert fourth.status_code == 400 and "location" not in fourth.headers
+    assert _authorize(svc, _register(svc, uris=("https://chatgpt.com/connector_platform_oauth_redirect",)),
+                      redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect").status_code == 200

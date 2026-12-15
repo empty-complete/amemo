@@ -100,6 +100,11 @@ async def register(request: Request) -> JSONResponse:
     _cloud(request)
     from .http_v1 import _body
     body = await _body(request)
+    uris = body.get("redirect_uris")
+    first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
+    refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
+    if refused is not None:
+        return refused
     try:
         made = await _db(request, lambda conn: oauth.register(conn, body))
     except oauth.OAuthError as e:
@@ -124,6 +129,9 @@ async def authorize(request: Request) -> Response:
     if params is None:
         return _page(language, "error", detail=TEXT[language]["repeated"], status=400)
     client_id = params.get("client_id")
+    refused = limited(request, "authorize", client_id)
+    if refused is not None:
+        return refused
     try:
         # документ клиента (CIMD) читается вне соединения с базой: медленный чужой сервер не держит пул службы
         found = await _db(request, lambda conn: (oauth.room(conn), oauth.known_client(conn, client_id))[1])
@@ -149,6 +157,9 @@ async def wait(request: Request) -> Response:
     cloud = _cloud(request)
     language = _lang(request)
     handle = request.query_params.get("request")
+    refused = limited(request, "wait", oauth.digest(handle) if isinstance(handle, str) else "-")
+    if refused is not None:
+        return refused
     found = await _db(request, lambda conn: oauth.wait(conn, handle, cloud))
     if found["state"] == "redirect":
         return RedirectResponse(found["location"], status_code=303, headers=NO_STORE)
@@ -179,6 +190,9 @@ async def token(request: Request) -> JSONResponse:
     form = await _form(request)
     if form is None:
         return _oauth_error(oauth.OAuthError("invalid_request", "a parameter is repeated or not ASCII"))
+    refused = limited(request, "token", form.get("client_id"))
+    if refused is not None:
+        return refused
     try:
         issued = await _db(request, lambda conn: oauth.token(conn, form, cloud))
     except oauth.OAuthError as e:
@@ -427,12 +441,29 @@ def redact_access_log() -> None:
         logger.addFilter(RedactOAuthQuery())
 
 
+GLOBAL_BUCKETS = frozenset({"meta", "revoke"})     # общий порог на маршрут; прочие — по клиенту (limited)
+
+
 def limits() -> dict[str, access.Limiter]:
-    """Частота облачных запросов — по маршруту, не по адресу: за туннелем все приходят с 127.0.0.1."""
-    return {"meta": access.Limiter(120, 60.0), "register": access.Limiter(10, 600.0),
-            "authorize": access.Limiter(30, 60.0), "wait": access.Limiter(240, 60.0),
-            "token": access.Limiter(60, 60.0), "revoke": access.Limiter(30, 60.0),
-            "bearer_fail": access.Limiter(30, 300.0)}
+    """Частота облачных запросов. За туннелем все приходят с 127.0.0.1, поэтому ключ — не адрес: у регистрации —
+    адрес возврата, у входа и токенов — client_id, у страницы ожидания — её ручка; flood — общий потолок от потока."""
+    return {"flood": access.Limiter(1200, 60.0), "meta": access.Limiter(120, 60.0),
+            "revoke": access.Limiter(60, 60.0), "register": access.Limiter(10, 600.0),
+            "authorize": access.Limiter(30, 60.0), "wait": access.Limiter(60, 60.0),
+            "token": access.Limiter(60, 60.0), "bearer_fail": access.Limiter(30, 300.0)}
+
+
+def limited(request: Request, bucket: str, key) -> Response | None:
+    """Порог bucket по ключу клиента: превышен — ответ 429, иначе None (попытка засчитана)."""
+    limiter = request.app.state.cloud_limits[bucket]
+    name = key if isinstance(key, str) and key else "-"
+    name = name[:512]
+    wait = limiter.blocked(name)
+    if wait is not None:
+        return problems.response(429, "too_many_requests", f"too many requests from this client: try again in "
+                                 f"{wait} s", headers={"Retry-After": str(wait)})
+    limiter.hit(name)
+    return None
 
 
 ROUTES = [

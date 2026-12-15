@@ -336,16 +336,24 @@ class Guard:
                 return problems.response(415, "unsupported_media_type", "only application/json")
         limits = app_state.cloud_limits
         if bucket != "mcp":
-            wait = limits[bucket].blocked("all")
-            if wait is not None:
-                return _too_many(wait, "too many requests to this address")
-            limits[bucket].hit("all")
+            # общий потолок — высокий, только от потока; свои пороги регистрации, входа, ожидания и токенов —
+            # по клиенту, в обработчиках (http_cloud.limited): чужой клиент не исчерпает их владельцу
+            for name in ("flood", bucket) if bucket in http_cloud.GLOBAL_BUCKETS else ("flood",):
+                wait = limits[name].blocked("all")
+                if wait is not None:
+                    return _too_many(wait, "too many requests to this address")
+                limits[name].hit("all")
             return None
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip() if scheme.lower() == "bearer" else ""
         principal = None
         if bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
             principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        if principal is None and bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128 \
+                and await anyio.to_thread.run_sync(_cloud_known, scope["app"], bearer):
+            # токен этой службы, но истёк: 401 без счёта отказов — клиент обновит его, порог ему не мешает
+            return problems.response(401, "auth_required", "the access token expired: refresh it",
+                                     headers={"WWW-Authenticate": http_cloud.challenge(cloud, invalid=True)})
         if principal is None:
             if bearer:                       # предъявленный неверный токен; верный не блокируется никогда
                 wait = limits["bearer_fail"].blocked("all")
@@ -489,6 +497,16 @@ def _cloud_principal(app, secret: str, cloud):
             return oauth.authenticate(conn, secret, cloud)
     except Exception:                       # база недоступна: нет доказательства — нет входа
         return None
+
+
+def _cloud_known(app, secret: str) -> bool:
+    from .. import oauth
+
+    try:
+        with app.state.pool.connection() as conn:
+            return oauth.known_token(conn, secret)
+    except Exception:                       # noqa: BLE001
+        return False
 
 
 def _model_owner(app, principal, model: str):

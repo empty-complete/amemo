@@ -40,7 +40,8 @@ REFRESH_TTL = timedelta(days=30)
 CODE_TTL = timedelta(minutes=5)
 REQUEST_TTL = timedelta(minutes=10)
 CIMD_TTL = timedelta(hours=24)
-MAX_WAITING = 20                  # ожидающих решения запросов входа одновременно: больше — отказ
+MAX_WAITING = 50                  # ожидающих решения запросов входа одновременно: больше — отказ
+MAX_WAITING_CLIENT = 3            # из них — от одного клиента: чужой клиент не займёт все места
 LAST_USED_EVERY = timedelta(minutes=1)
 # повтор того же обновления в этом окне — клиент не получил ответ (сеть): выдаётся новая пара вместо потерянной, если
 # её ещё не использовали; иначе повтор — отзыв всей цепочки
@@ -452,6 +453,10 @@ def authorize(conn: psycopg.Connection, params, cloud: Cloud, *, found: Client |
     resource = get("resource")
     if resource is not None and not resource_ok(resource, cloud):
         raise fail("invalid_target", "resource names another server")
+    mine = conn.execute("SELECT count(*) FROM oauth_request WHERE client = %s AND decision IS NULL "
+                        "AND expires_at > now()", (found.id,)).fetchone()[0]
+    if mine >= MAX_WAITING_CLIENT:
+        raise fail("temporarily_unavailable", "this client already has sign-ins waiting for the person")
     handle = HANDLE_PREFIX + secrets.token_urlsafe(32)
     confirm = "".join(secrets.choice(CONFIRM_ALPHABET) for _ in range(6))
     confirm = f"{confirm[:3]}-{confirm[3:]}"
@@ -801,6 +806,14 @@ def authenticate(conn: psycopg.Connection, value, cloud: Cloud) -> Principal | N
         conn.execute("UPDATE oauth_grant SET last_used_at = now() WHERE id = %s", (row[0],))
     return Principal(grant_id=row[0], agent=row[1], client_name=row[2], write=WRITE in row[3].split(),
                      crystals=frozenset(row[6]))
+
+
+def known_token(conn: psycopg.Connection, value) -> bool:
+    """Токен доступа этой службы — в том числе истёкший (его хэш хранится до чистки): отказ ему — не подбор."""
+    if not isinstance(value, str) or not value.startswith(ACCESS_PREFIX) or len(value) > 128:
+        return False
+    return conn.execute("SELECT 1 FROM oauth_token t JOIN oauth_grant g ON g.id = t.grant_id WHERE t.hash = %s "
+                        "AND t.kind = 'access' AND g.revoked_at IS NULL", (digest(value),)).fetchone() is not None
 
 
 # --- выданный доступ и чистка ---
