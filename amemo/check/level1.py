@@ -135,12 +135,14 @@ class _Link:
     symmetric: bool
 
 
-def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None) -> Batch:
+def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
+          redirects: bool = False) -> Batch:
     """Уровень 1 над пачкой: замечания — в report, разобранная пачка — уровням 2–4. В базу ничего не пишет.
 
     proposals — check.Proposal (target, payload, record_id), links — тела связей LinkPayload. agent — кто пишет
     (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются."""
     run = _Level1(conn, report, agent)
+    run.redirects = redirects             # подборка переносит объединения как есть (M5 рецензии)
     for i, proposal in enumerate(proposals):
         run.prepare(i, proposal)
     for item in run.items:
@@ -497,7 +499,7 @@ class _Level1:
                      f"The link {rel} is set by the atom field {concept['via_field']}, not by a separate link.",
                      rel=rel, via_field=concept["via_field"])
             concept = None
-        elif rel == REDIRECT:
+        elif rel == REDIRECT and not getattr(self, "redirects", False):
             self.add("violation", "link_not_allowed", f"{label}: rel",
                      f"The link {rel} is written only by merging two records, not by a batch.", rel=rel)
             concept = None

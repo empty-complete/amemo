@@ -1142,3 +1142,22 @@ def test_bundle_of_the_previous_format_imports_without_persons(pg, pg2, store, s
     bundle.import_(pg2, store2, folder, agent=OTHER)
     assert authorship.origin_persons(pg2, refs) == {ref: None for ref in refs}
     assert pg2.execute("SELECT count(*) FROM person WHERE agent IS NULL").fetchone()[0] == 0
+
+
+def test_m5_a_bundle_with_a_merge_round_trips(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """Рецензия PR #197, M5: подборка базы с объединением (связь merged_into) загружается в другую базу."""
+    from amemo import merges
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    one = {"kind": "person", "label": {"ru": "Пальчиковский В.В."}, "tags": ["shared"]}
+    a = records.commit(pg, [records.Item("atom", {**one, "summary_plain": {"ru": "Инженер."}})],
+                       agent=PERSON).revisions[0].record_id
+    b = records.commit(pg, [records.Item("atom", {**one, "summary_plain": {"ru": "Подписал акт."}})],
+                       agent=PERSON).revisions[0].record_id
+    merges.merge(pg, a, b, agent=PERSON)
+    bundle.export(pg, store=store, folder=tmp_path / "b", agent=PERSON,
+                  selection=bundle.Selection(refs=(f"atm:{a}", f"atm:{b}"),
+                                             statuses=tuple(bundle.STATUSES)))
+    done = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    assert done.complete
+    assert pg2.execute("SELECT count(*) FROM link WHERE rel = 'merged_into' AND src_atom = %s AND dst_atom = %s "
+                       "AND retired_at IS NULL", (b, a)).fetchone()[0] == 1

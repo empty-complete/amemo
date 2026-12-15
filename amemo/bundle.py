@@ -1466,7 +1466,9 @@ def _level1(conn, recs: list[_Rec], links: list[dict]):
         else:
             proposals.append(Proposal(r.target, payload, record_id=r.record_id))
     report = Report()
-    level1.check(conn, proposals, [_swap({k: v for k, v in l.items() if k != "id"}, names) for l in links], report)
+    # связи merged_into подборки — следы объединений базы-источника: переносятся как есть (M5 рецензии)
+    level1.check(conn, proposals, [_swap({k: v for k, v in l.items() if k != "id"}, names) for l in links], report,
+                 redirects=True)
     return report, {v: k for k, v in names.items() if k.startswith("atm:")}
 
 
