@@ -3,6 +3,7 @@
 // ?measure=1 — замер времени кадра полного вида в window.__crystalStats. В меню страницы нет.
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { useContext } from "react";
 import { z } from "zod";
 import { api } from "../api/client";
 import type { MaintenanceProgress } from "../api/queries";
@@ -52,9 +53,17 @@ const SAMPLE_PASS: MaintenanceProgress = {
 
 function PassLab({ still }: { still: boolean }) {
   const qc = useQueryClient();
+  const env = useContext(CrystalEnv);
   return (
     <section className="crlab__pass" data-testid="crystal-pass">
-      {still ? <CatalystPass data={SAMPLE_PASS} /> : <CatalystPass />}
+      {still ? (
+        // общий холст стекла один — в неподвижном кадре он у большого кристалла сверху, здесь упрощённый вид
+        <CrystalEnv.Provider value={{ ...env, glass: false }}>
+          <CatalystPass data={SAMPLE_PASS} />
+        </CrystalEnv.Provider>
+      ) : (
+        <CatalystPass />
+      )}
       {!still && (
         <button
           type="button"
