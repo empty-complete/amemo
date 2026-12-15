@@ -152,6 +152,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/drafts"): DEV, ("PUT", f"{V}/drafts/{{id}}"): DEV, ("DELETE", f"{V}/drafts/{{id}}"): DEV,
     ("GET", f"{V}/speech"): DEV, ("PUT", f"{V}/speech"): DEV, ("POST", f"{V}/speech/models"): DEV,
     ("POST", f"{V}/speech/transcribe"): DEV,
+    # выключено: программы этой машины и их подключение к amemo (amemo/service/http_connections.py)
+    ("GET", f"{V}/connections"): DEV, ("POST", f"{V}/connections/connect"): DEV,
+    ("POST", f"{V}/connections/check"): DEV, ("POST", f"{V}/connections/wizard"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,

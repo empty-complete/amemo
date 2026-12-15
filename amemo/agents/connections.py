@@ -1,0 +1,582 @@
+"""Экран «Подключения» и «Подключить всё» (спецификация 2026-12-15: части 1 и 2, изменение вечера п. 1 и 6, мастер).
+
+Одна строка на программу (PROGRAMS): найдена ли она на машине, чем подключена (плагин, прямая установка, команда,
+адрес), состояние, версии, когда последний раз обращалась к amemo (amemo/agents/seen.py) и что можно сделать.
+Тексты для человека строит интерфейс по кодам (state, problems, reason); здесь — только коды и пояснения ошибок.
+
+Состояния (STATES): connected — подключена; not_connected — найдена, не подключена; old_version — подключена
+плагином старой обвязки; never_called — настроена, но ни разу не обращалась; broken — настройки программы не читаются;
+not_installed — программы на машине нет; unavailable — подключить нельзя (облачный чат без доступа из облака или
+программа без MCP), с причиной.
+
+Особые случаи (problems): several_plugins — в аккаунте Claude несколько плагинов amemo; plugin_and_direct — плагин и
+прямая установка сразу; two_servers — в config.toml Codex второе описание amemo вне блока.
+
+connect(program) — подключить лучшим способом (таблица в docs/superpowers/plans/2026-12-15-amemo-connections.md):
+Claude Code — плагин amemo@amemo из каталога в репозитории amemo с автообновлением (`claude plugin marketplace add`,
+`claude plugin install`, autoUpdate в extraKnownMarketplaces), прямая установка тогда снимается; без команды claude —
+прямая установка. Приложение Claude — zip плагина (загружает человек: один оставшийся шаг). Остальные — установщик
+amemo/agents/install.py. connect_all() — все найденные и не подключённые.
+
+check(program) — настоящий вызов так, как его делает программа: её команда MCP (stdio) или адрес службы; initialize
+и один amemo_search; итог — reason: ok | service_down | not_configured | old_version | failed.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import urllib.error
+import urllib.request
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Mapping
+
+from .. import __version__
+from ..portable import home as home_
+from . import cowork, install, platforms, seen
+
+STATES = ("connected", "not_connected", "old_version", "never_called", "broken", "not_installed", "unavailable")
+CHECK_TIMEOUT = 30.0                 # с на initialize и поиск
+CLI_TIMEOUT = 120                    # с на `claude plugin …` (клонирует каталог)
+
+
+@dataclass(frozen=True)
+class Program:
+    id: str
+    name: str
+    kind: str                        # agent — программа на этой машине; cloud — облачный чат
+    commands: tuple[str, ...] = ()   # имена программ в PATH, по которым она находится
+    dirs: tuple[str, ...] = ()       # папки от HOME, по которым она находится
+    agents: tuple[str, ...] = ()     # model:… в журнале обращений
+    reason: str | None = None        # у unavailable: needs_cloud | no_mcp
+
+
+PROGRAMS = (
+    Program("claude-code", "Claude Code", "agent", ("claude",), (".claude",), ("model:claude-code", "model:cowork")),
+    Program("claude-app", "Claude", "agent", (), (), ("model:cowork",)),
+    Program("claude-desktop", "Claude Desktop", "agent", (), (), ("model:claude-desktop",)),
+    Program("codex", "Codex", "agent", ("codex",), (".codex",), ("model:codex",)),
+    Program("gemini", "Gemini CLI", "agent", ("gemini",), (".gemini",), ("model:gemini",)),
+    Program("cursor", "Cursor", "agent", ("cursor",), (".cursor",), ("model:cursor",)),
+    Program("kimi", "Kimi Code", "agent", ("kimi",), (".kimi-code",), ("model:kimi",)),
+    Program("opencode", "OpenCode", "agent", ("opencode",), (".config/opencode",), ("model:opencode",)),
+    Program("chatgpt", "ChatGPT", "cloud", reason="needs_cloud"),
+    Program("claude-web", "Claude (claude.ai)", "cloud", reason="needs_cloud"),
+    Program("alice", "Алиса AI", "cloud", reason="needs_cloud"),
+    Program("kimi-chat", "Kimi", "cloud", reason="no_mcp"),
+    Program("gigachat", "GigaChat", "cloud", reason="no_mcp"),
+)
+BY_ID = {p.id: p for p in PROGRAMS}
+AUTO = ("claude-code", "claude-desktop", "codex", "gemini", "cursor", "kimi", "opencode")   # «Подключить всё» сам
+
+
+@dataclass
+class Row:
+    id: str
+    name: str
+    kind: str
+    installed: bool
+    state: str
+    way: str | None = None                       # plugin | direct | command | address | upload
+    problems: list[str] = field(default_factory=list)
+    detail: str | None = None                    # пояснение ошибки настроек (англ.)
+    plugin_version: str | None = None
+    plugin_api: int | None = None
+    amemo_version: str = __version__
+    last_seen: str | None = None
+    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | check
+    reason: str | None = None
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+
+# --- что стоит на машине ---
+
+def _which(name: str, env: Mapping[str, str]) -> str | None:
+    return shutil.which(name, path=env.get("PATH"))
+
+
+def _found(program: Program, env: Mapping[str, str]) -> bool:
+    home = home_(env)
+    if program.id == "claude-desktop":
+        plain, msix = platforms.desktop_configs(env)
+        return bool(msix is not None or (plain is not None and plain.parent.is_dir()))
+    if program.id == "claude-app":
+        plain, msix = platforms.desktop_configs(env)
+        return bool(msix is not None or (plain is not None and plain.parent.is_dir()) or account_plugins(env))
+    return any(_which(c, env) for c in program.commands) or any((home / d).is_dir() for d in program.dirs)
+
+
+def _plugin_info(root: Path) -> dict | None:
+    """Папка плагина amemo: версия из plugin.json, версия обвязки из .mcp.json (заголовок X-Amemo-Plugin; без него —
+    1, плагин до тонкого)."""
+    try:
+        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        if manifest.get("name") != cowork.NAME:
+            return None
+        server = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"][platforms.SERVER]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    headers = server.get("headers") if isinstance(server, dict) else None
+    api = seen.plugin_api(str((headers or {}).get(cowork.PLUGIN_HEADER, ""))) or 1
+    return {"path": str(root), "version": manifest.get("version"), "api": api,
+            "by_url": isinstance(server, dict) and "url" in server}
+
+
+def account_plugins(env: Mapping[str, str]) -> list[dict]:
+    """Плагины amemo из аккаунта Claude, которые Claude синхронизировал на эту машину:
+    ~/.claude/plugins/synced/<id>/amemo, amemo~g2, … (у каждого .claude-plugin/plugin.json)."""
+    base = home_(env) / ".claude" / "plugins" / "synced"
+    found = []
+    try:
+        folders = sorted(base.glob(f"*/{cowork.NAME}*"))
+    except OSError:
+        return []
+    for folder in folders:
+        if folder.is_dir() and (folder.name == cowork.NAME or folder.name.startswith(f"{cowork.NAME}~")):
+            info = _plugin_info(folder)
+            if info is not None:
+                found.append(info)
+    return found
+
+
+def claude_plugins(env: Mapping[str, str]) -> list[dict] | None:
+    """Включённые плагины amemo в Claude Code (`claude plugin list --json`); None — команды claude нет."""
+    claude = _which("claude", env)
+    if claude is None:
+        return None
+    try:
+        done = subprocess.run([claude, "plugin", "list", "--json"], env=dict(env), capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=install.CLAUDE_TIMEOUT,
+                              stdin=subprocess.DEVNULL)
+        items = json.loads(done.stdout) if done.returncode == 0 else []
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return []
+    found = []
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict) and str(item.get("id", "")).startswith(f"{cowork.NAME}@") and item.get("enabled"):
+            info = _plugin_info(Path(str(item.get("installPath") or ""))) or {"version": item.get("version"), "api": 1}
+            found.append({**info, "id": item["id"]})
+    return found
+
+
+def _last_seen(program: Program, log: dict[str, dict]) -> tuple[str | None, int | None]:
+    best, api = None, None
+    for agent in program.agents:
+        entry = log.get(agent) or {}
+        at = entry.get("at")
+        if isinstance(at, str) and (best is None or at > best):
+            best, api = at, entry.get("plugin")
+    return best, api
+
+
+# --- строки ---
+
+def rows(env: Mapping[str, str], state_dir: Path | None = None) -> list[Row]:
+    log = seen.read(state_dir) if state_dir is not None else {}
+    return [row(program, env, log) for program in PROGRAMS]
+
+
+def row(program: Program, env: Mapping[str, str], log: dict[str, dict] | None = None) -> Row:
+    log = log or {}
+    if program.kind == "cloud":
+        return Row(program.id, program.name, program.kind, True, "unavailable", reason=program.reason)
+    installed = _found(program, env)
+    last, api_seen = _last_seen(program, log)
+    out = Row(program.id, program.name, program.kind, installed, "not_installed", last_seen=last)
+    if not installed:
+        return out
+    if program.id == "claude-app":
+        return _account_row(out, env)
+    if program.id == "claude-code":
+        return _claude_code_row(out, env)
+    return _installer_row(out, program.id, env)
+
+
+def _settle(out: Row, configured: bool) -> Row:
+    """Состояние настроенной программы: обращалась — connected, нет — never_called; «Проверить» есть всегда."""
+    if out.state in ("broken", "old_version"):
+        pass
+    elif configured:
+        out.state = "connected" if out.last_seen else "never_called"
+    else:
+        out.state = "not_connected"
+        out.actions.insert(0, "connect")
+    if configured:
+        out.actions.append("check")
+    return out
+
+
+def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
+    try:
+        found = install.inspect(agent, env)
+    except (OSError, install.InstallError) as e:
+        out.state, out.detail = "broken", str(e)
+        out.actions.append("fix")
+        return out
+    if agent == "codex":
+        lay = platforms.layout("codex", env)
+        try:
+            text = install._read(lay.mcp_toml) if lay.mcp_toml else None
+        except install.InstallError:
+            text = None
+        if install.outside_tables(text):
+            out.problems.append("two_servers")
+    if found is not None and found.status == "fail":
+        out.state, out.detail = "broken", found.detail
+        out.actions.append("fix")
+    elif found is not None and found.status == "warn":
+        out.detail = found.detail
+        out.actions.append("fix")
+    if "two_servers" in out.problems and "fix" not in out.actions:
+        out.actions.append("fix")
+    out.way = "address" if agent in ("gemini", "cursor", "kimi") else "command"
+    return _settle(out, found is not None)
+
+
+def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
+    plugins = claude_plugins(env) or []
+    try:
+        direct = install.inspect("claude-code", env)
+    except (OSError, install.InstallError):
+        direct = None
+    if len(plugins) > 1:
+        out.problems.append("several_plugins")
+    if plugins and direct is not None:
+        out.problems.append("plugin_and_direct")
+        out.actions.append("fix")
+    if plugins:
+        newest = max(plugins, key=lambda p: p.get("api") or 1)
+        out.way, out.plugin_version, out.plugin_api = "plugin", newest.get("version"), newest.get("api")
+        if any((p.get("api") or 1) < cowork.MIN_PLUGIN_API for p in plugins):
+            out.state = "old_version"
+            out.actions.append("update_plugin")
+        return _settle(out, True)
+    if direct is not None:
+        out.way = "direct"
+        if direct.status == "fail":
+            out.state, out.detail = "broken", direct.detail
+            out.actions.append("fix")
+        out.actions.append("connect")          # плагин из каталога лучше прямой установки
+        return _settle(out, True)
+    return _settle(out, False)
+
+
+def _account_row(out: Row, env: Mapping[str, str]) -> Row:
+    plugins = account_plugins(env)
+    out.way = "upload"
+    if len(plugins) > 1:
+        out.problems.append("several_plugins")
+    if not plugins:
+        out.state = "not_connected"
+        out.actions.append("plugin_zip")
+        return out
+    newest = max(plugins, key=lambda p: (p.get("api") or 1, str(p.get("version") or "")))
+    out.plugin_version, out.plugin_api = newest.get("version"), newest.get("api")
+    old = any((p.get("api") or 1) < cowork.MIN_PLUGIN_API for p in plugins)
+    if old:
+        out.state = "old_version"
+    if old or len(plugins) > 1:
+        out.actions.append("plugin_zip")
+    return _settle(out, True)
+
+
+# --- мастер подключения (решение владельца 15 декабря) ---
+
+WIZARD = 1                                       # версия мастера: новая — мастер показывается ещё раз
+WIZARD_FILE = "connections-wizard.json"
+
+
+def wizard_due(state_dir: Path | None) -> bool:
+    """Мастер показывается при первом запуске и один раз после обновления до версии, где он появился (или новее)."""
+    if state_dir is None:
+        return False
+    try:
+        data = json.loads((Path(state_dir) / WIZARD_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    return not isinstance(data, dict) or not isinstance(data.get("wizard"), int) or data["wizard"] < WIZARD
+
+
+def wizard_done(state_dir: Path, steps: Mapping[str, str] | None = None) -> None:
+    """Мастер пройден (каждый шаг принят или пропущен): больше сам не показывается; открывается из «Подключений»."""
+    folder = Path(state_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    body = {"wizard": WIZARD, "at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "steps": {str(k): str(v) for k, v in (steps or {}).items() if v in ("accepted", "skipped")}}
+    install.write_atomic(folder / WIZARD_FILE, json.dumps(body, ensure_ascii=False) + "\n", 0o600)
+
+
+# --- подключение ---
+
+@dataclass
+class Result:
+    program: str
+    ok: bool
+    changed: bool = False
+    left: str | None = None                      # один оставшийся шаг в чужом приложении: upload_plugin | restart
+    error: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+    def to_json(self) -> dict:
+        return asdict(self)
+
+
+def _run(argv: list[str], env: Mapping[str, str]) -> tuple[int, str]:
+    try:
+        done = subprocess.run(argv, env=dict(env), capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=CLI_TIMEOUT, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+    return done.returncode, (done.stderr or done.stdout or "").strip()
+
+
+def marketplace_settings(data: dict) -> dict:
+    """~/.claude/settings.json с каталогом amemo и автообновлением (extraKnownMarketplaces.amemo.autoUpdate):
+    у сторонних каталогов оно выключено по умолчанию, а marketplace.json включить его не может."""
+    data = json.loads(json.dumps(data))
+    known = data.get("extraKnownMarketplaces")
+    if known is None:
+        known = data["extraKnownMarketplaces"] = {}
+    if not isinstance(known, dict):
+        raise install.InstallError("extraKnownMarketplaces is not a JSON object")
+    entry = known.get(cowork.MARKETPLACE)
+    entry = dict(entry) if isinstance(entry, dict) else {}
+    entry["source"] = {"source": "github", "repo": cowork.MARKETPLACE_REPO}
+    entry["autoUpdate"] = True
+    known[cowork.MARKETPLACE] = entry
+    return data
+
+
+def _claude_settings(env: Mapping[str, str]) -> Path:
+    lay = platforms.layout("claude-code", env)
+    return lay.hooks_json                                    # ~/.claude/settings.json (или CLAUDE_CONFIG_DIR)
+
+
+def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Result:
+    """Плагин amemo@amemo из каталога с автообновлением; прямая установка снимается. Без claude — прямая установка."""
+    claude = _which("claude", env)
+    if claude is None:
+        report = install.install("claude-code", env, dry_run=dry_run)
+        return Result("claude-code", True, bool(report.changes or report.commands),
+                      notes=["claude is missing from PATH: amemo used the direct installation."])
+    path = _claude_settings(env)
+    change = install._json_change(path, marketplace_settings, 0o600, removing=False)
+    if dry_run:
+        return Result("claude-code", True, True)
+    if change is not None:
+        install._apply(change)
+    code, text = _run([claude, "plugin", "marketplace", "add", cowork.MARKETPLACE_REPO, "--scope", "user"], env)
+    if code != 0 and "already" not in text.lower():
+        return Result("claude-code", False, change is not None, error=f"claude plugin marketplace add: {text}")
+    code, text = _run([claude, "plugin", "install", cowork.MARKETPLACE_ID, "--scope", "user"], env)
+    if code != 0 and "already" not in text.lower():
+        return Result("claude-code", False, True, error=f"claude plugin install: {text}")
+    removed = install.uninstall("claude-code", env)
+    notes = ["Run /reload-plugins in an open Claude Code session or start a new one."]
+    if removed.changes or removed.commands:
+        notes.append("The direct installation was removed: the plugin replaces it.")
+    return Result("claude-code", True, True, notes=notes)
+
+
+def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = True) -> Result:
+    """Подключить одну программу её лучшим способом. Ошибка — Result(ok=False, error=…), а не исключение."""
+    if program not in BY_ID or BY_ID[program].kind == "cloud":
+        return Result(program, False, error="this program cannot be connected from this computer")
+    try:
+        if program == "claude-code":
+            return connect_claude_code(env, dry_run=dry_run)
+        if program == "claude-app":
+            report = cowork.build(env, dry_run=dry_run)
+            return Result(program, True, report.action is not None, left="upload_plugin", notes=[str(report.path)])
+        report = install.install(program, env, dry_run=dry_run, replace=replace and program == "codex")
+        left = "restart" if program == "claude-desktop" else None
+        return Result(program, True, bool(report.changes or report.commands), left=left)
+    except (install.InstallError, install.AgentCommandError, OSError) as e:
+        return Result(program, False, error=str(e))
+
+
+def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
+    """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
+    и zip плагина для приложения Claude, если плагина в аккаунте нет или он старый."""
+    results = []
+    for current in rows(env, state_dir):
+        if not current.installed or current.kind == "cloud":
+            continue
+        wants = "connect" in current.actions or "update_plugin" in current.actions or "two_servers" in current.problems
+        if current.id in AUTO and (wants or current.state == "broken"):
+            results.append(connect(current.id, env, dry_run=dry_run))
+        elif current.id == "claude-app" and "plugin_zip" in current.actions:
+            results.append(connect("claude-app", env, dry_run=dry_run))
+    return results
+
+
+# --- проверка ---
+
+@dataclass
+class Check:
+    program: str
+    reason: str                                  # ok | service_down | not_configured | old_version | failed
+    detail: str | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.reason == "ok"
+
+    def to_json(self) -> dict:
+        return {"program": self.program, "ok": self.ok, "reason": self.reason, "detail": self.detail}
+
+
+INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                   "clientInfo": {"name": "amemo-connections-check", "version": __version__}}}
+SEARCH = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+          "params": {"name": "amemo_search", "arguments": {"query": "amemo"}}}
+
+
+def _server_of(program: str, env: Mapping[str, str]) -> dict | None:
+    """Запись сервера amemo в настройках программы; None — не настроена."""
+    lay = platforms.layout(program, env)
+    if lay.servers_json is not None:
+        data = install._load_json(lay.servers_json, install._read(lay.servers_json))
+        return (data.get("mcpServers") or {}).get(platforms.SERVER)
+    if lay.mcp_toml is not None:
+        return (install._parse_toml(lay.mcp_toml, install._read(lay.mcp_toml)).get("mcp_servers") or {}).get(
+            platforms.SERVER)
+    if lay.mcp_json is not None:
+        return (install._load_json(lay.mcp_json, install._read(lay.mcp_json)).get("mcpServers") or {}).get(
+            platforms.SERVER)
+    if lay.opencode_json is not None:
+        found = install._opencode_servers(install._load_json(lay.opencode_json, install._read(lay.opencode_json)))
+        entry = found.get(platforms.SERVER)
+        if isinstance(entry, dict) and isinstance(entry.get("command"), list) and entry["command"]:
+            return {"command": entry["command"][0], "args": entry["command"][1:],
+                    "env": entry.get("environment") or {}}
+    return None
+
+
+def _answer_ok(body: dict) -> str | None:
+    """Ответ tools/call: None — поиск прошёл, иначе пояснение."""
+    if "error" in body:
+        return str(body["error"].get("message") or body["error"])
+    result = body.get("result") or {}
+    if result.get("isError"):
+        content = result.get("content") or [{}]
+        return str(content[0].get("text") or "the search returned an error")[:300]
+    return None
+
+
+def check_stdio(command: list[str], extra_env: Mapping[str, str], env: Mapping[str, str],
+                timeout: float = CHECK_TIMEOUT) -> tuple[str, str | None]:
+    """Запустить команду MCP программы, как её запускает программа: initialize и один поиск по stdio."""
+    lines = "\n".join(json.dumps(m) for m in (INIT, {"jsonrpc": "2.0", "method": "notifications/initialized"},
+                                              SEARCH)) + "\n"
+    try:
+        done = subprocess.run(command, input=lines, env={**env, **extra_env}, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout)
+    except FileNotFoundError:
+        return "not_configured", f"the command does not exist: {command[0]}"
+    except subprocess.TimeoutExpired:
+        return "failed", f"no answer in {int(timeout)} s"
+    except OSError as e:
+        return "failed", str(e)
+    answers = {}
+    for line in done.stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(message, dict) and "id" in message:
+            answers[message["id"]] = message
+    if 2 not in answers:
+        tail = (done.stderr or "").strip().splitlines()[-1:] or ["the server did not answer"]
+        return "failed", tail[0][:300]
+    problem = _answer_ok(answers[2])
+    return ("failed", problem) if problem else ("ok", None)
+
+
+def _post(url: str, body: dict, headers: Mapping[str, str], timeout: float) -> tuple[dict, Mapping[str, str]]:
+    request = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "Accept": "application/json, text/event-stream", **headers})
+    with urllib.request.urlopen(request, timeout=timeout) as response:      # noqa: S310 — адрес из настроек amemo
+        raw = response.read().decode("utf-8", "replace")
+        got = dict(response.headers.items())
+    if raw.lstrip().startswith("{"):
+        return json.loads(raw), got
+    for line in raw.splitlines():                                          # text/event-stream: строка data:
+        if line.startswith("data:"):
+            return json.loads(line[5:].strip()), got
+    return {}, got
+
+
+def check_url(url: str, headers: Mapping[str, str], timeout: float = CHECK_TIMEOUT) -> tuple[str, str | None]:
+    """Обратиться по адресу, как программа: initialize и один поиск по HTTP."""
+    try:
+        _, got = _post(url, INIT, headers, timeout)
+        sid = {k.lower(): v for k, v in got.items()}.get("mcp-session-id")
+        more = {**headers, **({"Mcp-Session-Id": sid} if sid else {})}
+        _post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, more, timeout)
+        answer, _ = _post(url, SEARCH, more, timeout)
+    except urllib.error.HTTPError as e:
+        return "failed", f"HTTP {e.code}"
+    except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+        return "service_down", str(getattr(e, "reason", e))
+    except ValueError as e:
+        return "failed", f"not an MCP answer: {e}"
+    problem = _answer_ok(answer)
+    return ("failed", problem) if problem else ("ok", None)
+
+
+def _expand(value: str, env: Mapping[str, str]) -> str:
+    """${VAR:-default} и ${VAR} из адреса плагина."""
+    import re
+
+    return re.sub(r"\$\{([A-Z_][A-Z0-9_]*)(?::-([^}]*))?\}", lambda m: env.get(m.group(1)) or (m.group(2) or ""),
+                  value)
+
+
+def check(program: str, env: Mapping[str, str], state_dir: Path | None = None) -> Check:
+    """«Проверить»: настоящий вызов так, как его делает программа."""
+    if program not in BY_ID or BY_ID[program].kind == "cloud":
+        return Check(program, "not_configured", "this program is not set up on this computer")
+    if program in ("claude-code", "claude-app"):
+        plugins = (claude_plugins(env) or []) if program == "claude-code" else account_plugins(env)
+        if plugins:
+            if any((p.get("api") or 1) < cowork.MIN_PLUGIN_API for p in plugins):
+                return Check(program, "old_version", "the amemo plugin is older than this amemo")
+            reason, detail = check_url(_expand(cowork.SERVER_URL, env),
+                                       {"X-Amemo-Agent": f"model:{cowork.MODEL}",
+                                        cowork.PLUGIN_HEADER: str(cowork.PLUGIN_API)})
+            return Check(program, reason, detail)
+        if program == "claude-app":
+            return Check(program, "not_configured", "no amemo plugin in your Claude account")
+    try:
+        server = _server_of(program, env)
+    except (install.InstallError, ValueError) as e:
+        return Check(program, "not_configured", str(e))
+    if not isinstance(server, dict):
+        return Check(program, "not_configured", "amemo is not in the program's settings")
+    url = server.get("url") or server.get("httpUrl")
+    if isinstance(url, str):
+        headers = {str(k): str(v) for k, v in (server.get("headers") or {}).items()}
+        return Check(program, *check_url(_expand(url, env), headers))
+    command = [str(server.get("command") or ""), *map(str, server.get("args") or [])]
+    extra = {str(k): str(v) for k, v in (server.get("env") or {}).items()}
+    return Check(program, *check_stdio(command, extra, env))
+
+
+def summary(env: Mapping[str, str], state_dir: Path | None = None) -> dict:
+    """Ответ GET /connections и `amemo connect --json` без действия."""
+    return {"amemo_version": __version__, "plugin_api": cowork.PLUGIN_API, "min_plugin_api": cowork.MIN_PLUGIN_API,
+            "wizard_due": wizard_due(state_dir), "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "programs": [r.to_json() for r in rows(env, state_dir)]}
+
+
+def environment() -> dict[str, str]:
+    """Окружение для поиска программ из службы: окружение процесса."""
+    return dict(os.environ)

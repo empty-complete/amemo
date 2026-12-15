@@ -47,6 +47,54 @@ def register(sub, shared) -> None:
                                 "then remove the direct installation")
 
 
+    p = add(sub, shared, "connect", "Show the programs on this computer and connect them to amemo.", run_connect)
+    p.add_argument("program", metavar="PROGRAM", nargs="?",
+                   help="a program to connect (claude-code, claude-app, claude-desktop, codex, gemini, cursor, kimi, "
+                        "opencode), or all; without it — the list")
+    p.add_argument("--check", action="store_true", help="call amemo the way PROGRAM does: initialize and one search")
+    p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
+
+
+def run_connect(ctx, args) -> int:
+    from ...agents import connections
+
+    state = ctx.settings.state
+    if args.program is None:
+        data = connections.summary(ctx.env, state)
+        ctx.emit(data, lambda d: "\n".join(_connection_line(row) for row in d["programs"]))
+        return 0
+    if args.program != "all" and args.program not in connections.BY_ID:
+        raise CliError(f"unknown program {args.program!r}: one of {', '.join(connections.BY_ID)} or all", exit=USAGE,
+                       code="connect")
+    if args.check:
+        if args.program == "all":
+            raise CliError("--check takes one program", exit=USAGE, code="connect")
+        result = connections.check(args.program, ctx.env, state)
+        ctx.emit(result.to_json(), lambda d: f"{d['program']}: {d['reason']}" + (f" — {d['detail']}" if d["detail"] else ""))
+        return 0 if result.ok else ENV
+    results = connections.connect_all(ctx.env, state, dry_run=args.dry_run) if args.program == "all" else \
+        [connections.connect(args.program, ctx.env, dry_run=args.dry_run)]
+    data = {"results": [r.to_json() for r in results], "dry_run": args.dry_run}
+    ctx.emit(data, lambda d: "\n".join(_result_line(r) for r in d["results"]) or "Nothing to connect.")
+    return 0 if all(r.ok for r in results) else ENV
+
+
+def _connection_line(row: dict) -> str:
+    extra = [row["way"]] if row["way"] else []
+    extra += row["problems"]
+    if row["last_seen"]:
+        extra.append(f"last call {row['last_seen']}")
+    return f"{row['id']:<15} {row['state']:<14} {', '.join(extra)}".rstrip()
+
+
+def _result_line(result: dict) -> str:
+    if not result["ok"]:
+        return f"{result['program']}: failed — {result['error']}"
+    left = {"upload_plugin": " — upload the plugin ZIP in the Claude app: Customize → Plugins → Upload",
+            "restart": " — restart the program"}.get(result["left"] or "", "")
+    return f"{result['program']}: {'connected' if result['changed'] else 'already connected'}{left}"
+
+
 def run_hook(ctx, args) -> int:
     from ...agents import hooks
 

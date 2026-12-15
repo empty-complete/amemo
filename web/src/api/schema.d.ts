@@ -56,6 +56,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Programs found on this computer, how each one reaches amemo, versions and last call (owner) */
+        get: operations["getConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Connect one program, or every program found ("all"), the best way for it (person in the app) */
+        post: operations["connectPrograms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Call amemo the way the program does (its MCP command or address), initialize and one search (person in the app) */
+        post: operations["checkConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/wizard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The connection wizard is done; it no longer opens by itself (person in the app) */
+        post: operations["finishConnectionWizard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/session": {
         parameters: {
             query?: never;
@@ -2570,6 +2638,51 @@ export interface components {
                 }[];
             }[];
         };
+        Connections: {
+            amemo_version: string;
+            plugin_api: number;
+            min_plugin_api: number;
+            /** @description the connection wizard opens by itself: first run, or once after an update that brought it */
+            wizard_due: boolean;
+            checked_at: string;
+            programs: components["schemas"]["ConnectionRow"][];
+        };
+        ConnectionRow: {
+            id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "agent" | "cloud";
+            installed: boolean;
+            /** @enum {string} */
+            state: "connected" | "not_connected" | "old_version" | "never_called" | "broken" | "not_installed" | "unavailable";
+            /** @enum {string|null} */
+            way: "plugin" | "direct" | "command" | "address" | "upload" | null;
+            problems: ("several_plugins" | "plugin_and_direct" | "two_servers")[];
+            detail: string | null;
+            plugin_version: string | null;
+            plugin_api: number | null;
+            amemo_version: string;
+            last_seen: string | null;
+            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "check")[];
+            /** @enum {string|null} */
+            reason: "needs_cloud" | "no_mcp" | null;
+        };
+        ConnectionResult: {
+            program: string;
+            ok: boolean;
+            changed: boolean;
+            /** @enum {string|null} */
+            left: "upload_plugin" | "restart" | null;
+            error: string | null;
+            notes: string[];
+        };
+        ConnectionCheck: {
+            program: string;
+            ok: boolean;
+            /** @enum {string} */
+            reason: "ok" | "service_down" | "not_configured" | "old_version" | "failed";
+            detail: string | null;
+        };
         SpeechSettings: {
             model: string | null;
             /** @enum {string} */
@@ -4812,6 +4925,114 @@ export interface operations {
                     "application/json": {
                         text: string;
                         language: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connections"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    connectPrograms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    program: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connections"] & {
+                        results: components["schemas"]["ConnectionResult"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    program: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionCheck"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishConnectionWizard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    steps?: {
+                        [key: string]: "accepted" | "skipped";
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        wizard_due: boolean;
                     };
                 };
             };

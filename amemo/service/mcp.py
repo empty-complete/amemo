@@ -55,7 +55,7 @@ from starlette.types import Receive, Scope, Send
 from .. import __version__, api, crystals, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
-from ..agents import hook_tool
+from ..agents import hook_tool, seen
 from ..ids import uuid7
 from . import mcp_explorer, mcp_skills, problems
 
@@ -995,6 +995,9 @@ class HttpMcp:
             return
         state = scope.setdefault("state", {})
         state["mcp_agent"] = agent
+        if team_principal is None:                  # журнал «Подключений» — у личной службы, не у сервера команды
+            plugin = seen.plugin_api(Headers(scope=scope).get(seen.PLUGIN_HEADER))
+            await anyio.to_thread.run_sync(seen.record, self.settings.state, agent, plugin)
         # вход и агент — «пользователь» SDK: на initialize он привязывает к нему сессию, чужому с её id отвечает 404
         # на любой метод (и DELETE), а при закрытии сессии забывает привязку
         principal = _principal(state, agent)
@@ -1074,6 +1077,7 @@ class StdioRuntime(Runtime):
 
     def caller(self, ctx: Context) -> Caller:
         if not self.run_credential:
+            seen.record(self.settings.state, self.agent)       # журнал «Подключений»: не чаще раза в минуту
             return Caller(self.agent, True, self.label, owner=self.settings.agent, bindable=True)
         from ..maintenance import runs
 

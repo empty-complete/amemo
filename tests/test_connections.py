@@ -1,0 +1,284 @@
+"""Экран «Подключения» и «Подключить всё» (amemo/agents/connections.py, amemo/service/http_connections.py) и журнал
+обращений (amemo/agents/seen.py). Спецификация 2026-12-15: части 1 и 2, мастер.
+
+Всё — на временном HOME; программы — заглушки в PATH; настоящие Claude, Codex и прочие не запускаются.
+"""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from amemo import cli
+from amemo.agents import connections, cowork, install, seen
+
+V1 = "/api/v1"
+PERSON = {"Sec-Fetch-Site": "same-origin"}
+
+CLAUDE = """#!{python}
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a", encoding="utf-8") as log:
+    log.write(json.dumps(args) + "\\n")
+if args[:3] == ["plugin", "list", "--json"]:
+    print(os.environ.get("STUB_PLUGINS", "[]"))
+sys.exit(int(os.environ.get("STUB_EXIT", "0")))
+"""
+
+SERVER = """import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    if msg["method"] == "initialize":
+        result = {"protocolVersion": "2025-06-18", "capabilities": {}, "serverInfo": {"name": "amemo", "version": "x"}}
+    else:
+        result = {"content": [{"type": "text", "text": "{}"}], "isError": sys.argv[1] == "fail"}
+    print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+"""
+
+
+@pytest.fixture
+def home(tmp_path):
+    folder = tmp_path / "home"
+    folder.mkdir()
+    return folder
+
+
+@pytest.fixture
+def env(home, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "amemo"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    seen.forget()
+    return {"HOME": str(home), "USERPROFILE": str(home), "PATH": str(bin_dir), "STUB_LOG": str(tmp_path / "stub.log")}
+
+
+@pytest.fixture
+def claude(env):
+    path = Path(env["PATH"]) / "claude"
+    path.write_text(CLAUDE.format(python=sys.executable), encoding="utf-8")
+    path.chmod(0o755)
+    log = Path(env["STUB_LOG"])
+    return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def by_id(rows) -> dict:
+    return {r.id: r for r in rows}
+
+
+def plugin_dir(root: Path, api: int | None, version: str = "0.1.0a18") -> Path:
+    (root / ".claude-plugin").mkdir(parents=True)
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "amemo", "version": version}))
+    headers = {"X-Amemo-Agent": "model:cowork", **({"X-Amemo-Plugin": str(api)} if api else {})}
+    (root / ".mcp.json").write_text(json.dumps({"mcpServers": {"amemo": {"type": "http", "url": "http://x/mcp",
+                                                                         "headers": headers}}}))
+    return root
+
+
+# --- строки ---
+
+def test_empty_machine_lists_every_program_folded_and_cloud_chats_with_reasons(env):
+    rows = by_id(connections.rows(env))
+    assert set(rows) == {p.id for p in connections.PROGRAMS}
+    for program in connections.AUTO:
+        assert rows[program].installed is False and rows[program].state == "not_installed"
+    assert rows["chatgpt"].state == "unavailable" and rows["chatgpt"].reason == "needs_cloud"
+    assert rows["gigachat"].reason == "no_mcp" and rows["kimi-chat"].reason == "no_mcp"
+    assert all(r.state in connections.STATES for r in rows.values())
+
+
+def test_found_program_goes_from_not_connected_to_never_called_to_connected(env, home, tmp_path):
+    (home / ".codex").mkdir()
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert (row.installed, row.state, row.actions) == (True, "not_connected", ["connect"])
+    result = connections.connect("codex", env)
+    assert result.ok and result.changed
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.state == "never_called" and row.way == "command" and row.actions == ["check"]
+    state = tmp_path / "state"
+    assert seen.record(state, "model:codex")
+    row, = [r for r in connections.rows(env, state) if r.id == "codex"]
+    assert row.state == "connected" and row.last_seen
+
+
+def test_codex_duplicate_and_broken_settings_are_named(env, home):
+    (home / ".codex").mkdir()
+    install.install("codex", env)
+    config = home / ".codex" / "config.toml"
+    config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert "two_servers" in row.problems and row.state == "broken" and "fix" in row.actions
+    assert connections.connect("codex", env).ok                        # «Исправить» заменяет вставленное вручную
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.problems == [] and row.state == "never_called"
+
+
+def test_account_plugins_several_and_old_are_named(env, home):
+    synced = home / ".claude" / "plugins" / "synced" / "01abc"
+    plugin_dir(synced / "amemo", None, "0.1.0a11")
+    plugin_dir(synced / "amemo~g2", None)
+    plugin_dir(synced / "amemo~g3", cowork.PLUGIN_API)
+    (synced / "other").mkdir()
+    assert len(connections.account_plugins(env)) == 3
+    row = connections.row(connections.BY_ID["claude-app"], env)
+    assert row.installed and row.state == "old_version" and "several_plugins" in row.problems
+    assert "plugin_zip" in row.actions and row.way == "upload" and row.plugin_api == cowork.PLUGIN_API
+    assert connections.check("claude-app", env).reason == "old_version"
+
+
+def test_claude_code_plugin_and_direct_install_at_once(env, home, claude):
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])}
+    install.install("claude-code", env)                     # a direct installation as well
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert row.way == "plugin" and "plugin_and_direct" in row.problems and "fix" in row.actions
+    assert row.state == "never_called"
+
+
+def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the_direct_install(env, home, claude):
+    install.install("claude-code", env)
+    settings = home / ".claude" / "settings.json"
+    data = json.loads(settings.read_text())
+    data["model"] = "opus"
+    settings.write_text(json.dumps(data))
+    result = connections.connect("claude-code", env)
+    assert result.ok, result.error
+    calls = claude()
+    assert ["plugin", "marketplace", "add", "empty-complete/amemo", "--scope", "user"] in calls
+    assert ["plugin", "install", "amemo@amemo", "--scope", "user"] in calls
+    after = json.loads(settings.read_text())
+    assert after["model"] == "opus"
+    assert after["extraKnownMarketplaces"]["amemo"] == {"source": {"source": "github", "repo": "empty-complete/amemo"},
+                                                        "autoUpdate": True}
+    assert "hooks" not in after or not any(install.is_our_hook(h) for groups in after["hooks"].values()
+                                           for g in groups for h in g.get("hooks", []))
+    assert install.inspect("claude-code", env) is None or "MCP" not in install.inspect("claude-code", env).detail
+
+
+def test_connect_claude_code_reports_a_failing_cli(env, claude):
+    result = connections.connect("claude-code", {**env, "STUB_EXIT": "1"})
+    assert not result.ok and "marketplace add" in result.error
+
+
+def test_connect_all_connects_every_found_program_once_and_builds_the_account_zip(env, home):
+    for folder in (".codex", ".cursor", ".gemini"):
+        (home / folder).mkdir()
+    synced = home / ".claude" / "plugins" / "synced" / "x"
+    plugin_dir(synced / "amemo", None)
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert {"codex", "cursor", "gemini", "claude-code", "claude-app"} <= set(results)
+    assert all(r.ok for r in results.values()), results
+    assert results["claude-app"].left == "upload_plugin" and (home / cowork.FILENAME).exists()
+    again = {r.program for r in connections.connect_all(env)}
+    assert not again & {"codex", "cursor", "gemini"}
+
+
+def test_cloud_programs_cannot_be_connected(env):
+    assert not connections.connect("gigachat", env).ok
+    assert connections.check("chatgpt", env).reason == "not_configured"
+
+
+# --- проверка ---
+
+def test_check_runs_the_programs_own_command(env, home, tmp_path):
+    script = tmp_path / "server.py"
+    script.write_text(SERVER)
+    path = home / ".cursor" / "mcp.json"
+    path.parent.mkdir()
+    for mode, reason in (("ok", "ok"), ("fail", "failed")):
+        path.write_text(json.dumps({"mcpServers": {"amemo": {"command": sys.executable, "args": [str(script), mode]}}}))
+        # Cursor itself gets an address from amemo; a command entry is read the same way
+        assert connections.check("cursor", env).reason == reason
+    path.write_text(json.dumps({"mcpServers": {"amemo": {"command": str(tmp_path / "nowhere")}}}))
+    assert connections.check("cursor", env).reason == "not_configured"
+    path.write_text(json.dumps({"mcpServers": {}}))
+    assert connections.check("cursor", env).reason == "not_configured"
+
+
+def test_check_by_address_tells_that_the_service_is_down(env):
+    install.install("gemini", {**env, "AMEMO_URL": "http://127.0.0.1:9"})
+    result = connections.check("gemini", env)
+    assert result.reason == "service_down" and not result.ok
+
+
+# --- журнал обращений и мастер ---
+
+def test_seen_record_is_throttled_and_keeps_no_request_data(tmp_path):
+    seen.forget()
+    ticks = iter([0.0, 10.0, 100.0])
+    assert seen.record(tmp_path, "model:codex", clock=lambda: next(ticks))
+    assert not seen.record(tmp_path, "model:codex", clock=lambda: next(ticks))
+    assert seen.record(tmp_path, "model:codex", 2, clock=lambda: next(ticks))
+    assert not seen.record(tmp_path, "person:ann")
+    data = seen.read(tmp_path)
+    assert set(data) == {"model:codex"} and data["model:codex"]["plugin"] == 2 and data["model:codex"]["at"]
+    assert seen.plugin_api("2") == 2 and seen.plugin_api("x") is None and seen.plugin_api(None) is None
+    (tmp_path / seen.FILENAME).write_text("{broken")
+    assert seen.read(tmp_path) == {}
+
+
+def test_wizard_opens_once(tmp_path):
+    assert connections.wizard_due(tmp_path)
+    connections.wizard_done(tmp_path, {"connect": "accepted", "cloud": "skipped", "x": "maybe"})
+    assert not connections.wizard_due(tmp_path)
+    saved = json.loads((tmp_path / connections.WIZARD_FILE).read_text())
+    assert saved["steps"] == {"connect": "accepted", "cloud": "skipped"}
+    (tmp_path / connections.WIZARD_FILE).write_text(json.dumps({"wizard": 0}))
+    assert connections.wizard_due(tmp_path)                 # a newer wizard opens once more
+
+
+# --- CLI ---
+
+def test_cli_lists_connects_and_checks(env, home, capsys):
+    (home / ".cursor").mkdir()
+    assert cli.main(["connect", "--json"], env=env) == 0
+    rows = {r["id"]: r for r in json.loads(capsys.readouterr().out)["programs"]}
+    assert rows["cursor"]["state"] == "not_connected"
+    assert cli.main(["connect", "cursor"], env=env) == 0
+    assert "cursor: connected" in capsys.readouterr().out
+    assert cli.main(["connect", "cursor", "--check", "--json"], env={**env, "AMEMO_URL": "http://127.0.0.1:9"}) != 0
+    assert cli.main(["connect", "nothing"], env=env) == 2
+
+
+# --- HTTP ---
+
+@pytest.fixture
+def app(serve, pg, docs, tmp_path, env, monkeypatch):
+    monkeypatch.setattr(connections, "environment", lambda: dict(env))
+    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get(f"{V1}/session", headers=PERSON)               # the person's cookie
+    return client
+
+
+def test_http_lists_and_connects_for_the_person_only(app, home):
+    from contract import check as contract_check
+
+    (home / ".cursor").mkdir()
+    listed = contract_check(app.get(f"{V1}/connections", headers=PERSON), "/connections", "get")
+    assert listed["wizard_due"] is True
+    assert {r["id"]: r for r in listed["programs"]}["cursor"]["state"] == "not_connected"
+    done = contract_check(app.post(f"{V1}/connections/connect", json={"program": "all"}, headers=PERSON),
+                          "/connections/connect", "post")
+    assert [r["program"] for r in done["results"] if r["program"] == "cursor"] == ["cursor"]
+    assert {r["id"]: r for r in done["programs"]}["cursor"]["state"] == "never_called"
+    checked = contract_check(app.post(f"{V1}/connections/check", json={"program": "cursor"}, headers=PERSON),
+                             "/connections/check", "post")
+    assert checked["reason"] in ("ok", "service_down", "failed")
+    wizard = app.post(f"{V1}/connections/wizard", json={"steps": {"connect": "accepted"}}, headers=PERSON)
+    assert wizard.json() == {"wizard_due": False}
+    assert app.get(f"{V1}/connections", headers=PERSON).json()["wizard_due"] is False
+    bad = app.post(f"{V1}/connections/connect", json={"program": "nothing"}, headers=PERSON)
+    assert bad.status_code == 400
+
+
+def test_http_refuses_a_model_and_an_agent_header(app):
+    with_agent = app.post(f"{V1}/connections/connect", json={"program": "all"},
+                          headers={**PERSON, "X-Amemo-Agent": "model:helper"})
+    assert with_agent.status_code == 403 and with_agent.json()["code"] == "person_required"
+    app.cookies.clear()
+    assert app.get(f"{V1}/connections").status_code == 403
+    refused = app.post(f"{V1}/connections/check", json={"program": "codex"})
+    assert refused.status_code == 403 and refused.json()["code"] == "person_required"
