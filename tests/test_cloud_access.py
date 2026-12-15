@@ -257,7 +257,7 @@ def test_foreign_redirect_and_unknown_client_get_a_page_not_a_redirect(svc):
 
 def test_pkce_s256_is_required_and_errors_go_back_to_the_client(svc):
     svc.open_()
-    client_id = _register(svc)
+    client_id = _sign_in(svc)["client_id"]             # a client with a live grant gets errors back by redirect
     for extra in ({"code_challenge_method": "plain"}, {"code_challenge": "short"}, {"response_type": "token"},
                   {"resource": "https://other.example/mcp"}):
         back = _authorize(svc, client_id, **extra)
@@ -740,3 +740,13 @@ def test_a_refresh_retried_in_the_grace_window_replaces_the_lost_pair(svc):
     theft = _token(svc, **form)                         # the successor was used: this is a replay, not a retry
     assert theft.status_code == 400
     assert _mcp(svc, INIT, used.json()["access_token"]).status_code == 401
+
+
+
+def test_a_fresh_registration_gets_an_error_page_not_a_redirect(svc):
+    """P3: anyone can register a client with any https redirect; its errors must not turn the public address into
+    an open redirector."""
+    svc.open_()
+    client_id = _register(svc, uris=("https://evil.example/cb",))
+    page = _authorize(svc, client_id, redirect_uri="https://evil.example/cb", response_type="token")
+    assert page.status_code == 400 and "location" not in page.headers
