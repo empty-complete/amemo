@@ -263,3 +263,17 @@ test("мастер не называет подключённой програм
   expect(within(kimi).getByText("добавьте запись сами")).toBeInTheDocument();
   expect(within(kimi).queryByText("уже подключена")).toBeNull();
 });
+
+test("мастер: то, что подключит «Принять», идёт первым с пометкой, остальное — приглушено", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  const list = await screen.findByRole("list", { name: "Программы на этом компьютере" });
+  const items = within(list).getAllByRole("listitem");
+  const first = items[0] as HTMLElement;
+  expect(within(first).getByText("будет подключена")).toBeInTheDocument();
+  expect(first).toHaveAttribute("data-dim", "false");
+  const code = items.find((li) => li.textContent?.includes("Claude Code")) as HTMLElement;
+  expect(code).toHaveAttribute("data-dim", "true");
+  const order = items.map((li) => li.getAttribute("data-dim"));
+  expect(order).toEqual([...order].sort());
+});

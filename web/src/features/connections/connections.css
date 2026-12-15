@@ -133,6 +133,12 @@
   color: var(--foreground);
   font-size: var(--t-label);
 }
+.connwiz__mark[data-dim="true"] {
+  opacity: 0.6;
+}
+.connwiz__will {
+  color: var(--success);
+}
 .connwiz__note {
   display: inline-flex;
   align-items: center;

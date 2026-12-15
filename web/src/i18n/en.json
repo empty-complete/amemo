@@ -2589,7 +2589,8 @@
       "already": "already connected",
       "will_fix": "settings will be fixed",
       "decide": "needs your decision",
-      "by_hand": "add the entry yourself"
+      "by_hand": "add the entry yourself",
+      "will_connect": "will be connected"
     },
     "replace": {
       "title": "Replace the amemo entry in {{name}}?",

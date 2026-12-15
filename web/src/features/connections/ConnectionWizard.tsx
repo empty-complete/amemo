@@ -37,7 +37,12 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const programs = toConnect(list.data?.programs ?? []);
   const decide = toDecide(list.data?.programs ?? []);
   // every program found on this computer: those already connected are shown with a check and stay as they are
-  const found = (list.data?.programs ?? []).filter((p) => p.kind === "agent" && p.installed);
+  // what «Принять» connects comes first and says so; the other found programs follow, dimmed
+  const found = (list.data?.programs ?? [])
+    .filter((p) => p.kind === "agent" && p.installed)
+    .sort(
+      (a, b) => Number(programs.some((x) => x.id === b.id)) - Number(programs.some((x) => x.id === a.id)),
+    );
   const hasCloud = cloud.data != null;
   // the cloud check decides whether the cloud step exists: the buttons wait for it, so a quick press does not
   // skip the step or finish the wizard before the answer (opened by hand, the gate did not wait for it)
@@ -77,26 +82,33 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               <p id="connwiz-text">{t("connections.wizard.connect")}</p>
               <ul className="connwiz__marks" aria-label={t("connections.found")}>
                 {found.map((p) => {
+                  const will = programs.some((x) => x.id === p.id);
                   const ready =
                     (p.state === "connected" || p.state === "never_called") &&
-                    !programs.some((x) => x.id === p.id) &&
+                    !will &&
                     !decide.some((x) => x.id === p.id);
                   return (
-                    <li key={p.id} className="connwiz__mark" data-ready={ready}>
+                    <li key={p.id} className="connwiz__mark" data-dim={!will}>
                       <ProviderMark id={markOf(p.id)} size={20} />
                       <span>{p.name}</span>
-                      {ready ? (
+                      {will ? (
+                        <span className="connwiz__note connwiz__will">
+                          {t(
+                            p.state === "broken"
+                              ? "connections.wizard.will_fix"
+                              : "connections.wizard.will_connect",
+                          )}
+                        </span>
+                      ) : ready ? (
                         <span className="connwiz__note muted">
                           <Icon name="check" size={13} />
                           {t("connections.wizard.already")}
                         </span>
                       ) : decide.some((x) => x.id === p.id) ? (
                         <span className="connwiz__note muted">{t("connections.wizard.decide")}</span>
-                      ) : p.state === "manual_entry" ? (
-                        <span className="connwiz__note muted">{t("connections.wizard.by_hand")}</span>
                       ) : (
-                        p.state === "broken" && (
-                          <span className="connwiz__note muted">{t("connections.wizard.will_fix")}</span>
+                        p.state === "manual_entry" && (
+                          <span className="connwiz__note muted">{t("connections.wizard.by_hand")}</span>
                         )
                       )}
                     </li>
