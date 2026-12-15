@@ -132,6 +132,19 @@ def _merge_text(va, vb):
     return out
 
 
+def _value_name(v) -> str:
+    """Имя величины в споре: свойство и уточнения, например load@temperature=20Cel."""
+    if not isinstance(v, dict):
+        return _key(v)
+    parts = [str(v.get("property"))]
+    for q in v.get("qualifiers") or []:
+        if isinstance(q, dict):
+            parts.append(f"{q.get('property')}={q.get('amount', q.get('value'))}{q.get('unit') or ''}")
+        else:
+            parts.append(_key(q))
+    return "@".join(parts)
+
+
 def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) -> dict:
     """План объединения тел: body — объединённое тело; conflicts — [{field, survivor, retired}] одиночных значений,
     которые различаются и ещё не выбраны (choices: {поле: "survivor" | "retired"}); changes — поля, которые у
@@ -201,17 +214,22 @@ def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) 
                 for v in mine_values:
                     by_key_a.setdefault(vkey(v), []).append(v)
                 merged_values = list(mine_values)
+                seen = {_key(x) for x in merged_values}
+                new_by_key: dict[str, list] = {}
                 for v in other_values:
-                    k = vkey(v)
-                    if _key(v) in {_key(x) for x in merged_values}:
-                        continue
+                    if _key(v) not in seen:
+                        new_by_key.setdefault(vkey(v), []).append(v)
+                for k, vs in new_by_key.items():
                     if k in by_key_a and len(by_key_a[k]) == 1:
-                        prop = v.get("property") if isinstance(v, dict) else k
-                        chosen = single(f"content.values[{prop}]", by_key_a[k][0], v)
-                        if _key(chosen) != _key(by_key_a[k][0]):
-                            merged_values[merged_values.index(by_key_a[k][0])] = chosen
+                        # спор называется свойством вместе с уточнениями (E2) и выбирается отдельно; выбор «retired»
+                        # берёт все значения выбывающей с этим ключом
+                        mine = by_key_a[k][0]
+                        theirs = vs[0] if len(vs) == 1 else vs
+                        if single(f"content.values[{_value_name(mine)}]", mine, theirs) is not mine:
+                            at = merged_values.index(mine)
+                            merged_values[at:at + 1] = vs
                         continue
-                    merged_values.append(v)
+                    merged_values.extend(vs)
                 if merged_values:
                     out["values"] = merged_values
                 for part in ("formula", "table"):

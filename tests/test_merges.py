@@ -219,6 +219,27 @@ def test_d3_only_the_same_property_and_qualifiers_with_another_value_is_a_confli
     a = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.5, 20), _v(3.1, 40)]}}
     b = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.6, 20)]}}
     [c] = merges.plan(a, b, "atm:a", "atm:b")["conflicts"]
-    assert c == {"field": "content.values[load]", "survivor": _v(3.5, 20), "retired": _v(3.6, 20)}
-    chosen = merges.plan(a, b, "atm:a", "atm:b", {"content.values[load]": "retired"})["body"]["content"]["values"]
+    assert c == {"field": "content.values[load@temperature=20Cel]", "survivor": _v(3.5, 20), "retired": _v(3.6, 20)}
+    chosen = merges.plan(a, b, "atm:a", "atm:b", {"content.values[load@temperature=20Cel]": "retired"})["body"]["content"]["values"]
     assert chosen == [_v(3.6, 20), _v(3.1, 40)]
+
+
+
+# --- E2 второй перепроверки: спор называется свойством с уточнениями ---
+
+def test_e2_each_qualifier_variant_is_its_own_choice():
+    a = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.5, 20), _v(3.1, 40)]}}
+    b = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.6, 20), _v(3.0, 40)]}}
+    names = [c["field"] for c in merges.plan(a, b, "atm:a", "atm:b")["conflicts"]]
+    assert names == ["content.values[load@temperature=20Cel]", "content.values[load@temperature=40Cel]"]
+    chosen = merges.plan(a, b, "atm:a", "atm:b", {names[0]: "retired", names[1]: "survivor"})
+    assert chosen["conflicts"] == [] and chosen["body"]["content"]["values"] == [_v(3.6, 20), _v(3.1, 40)]
+
+
+def test_e2_choosing_the_retired_record_for_two_values_of_one_key_keeps_both():
+    a = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.5, 20)]}}
+    b = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.6, 20), _v(3.7, 20)]}}
+    [c] = merges.plan(a, b, "atm:a", "atm:b")["conflicts"]
+    assert c["retired"] == [_v(3.6, 20), _v(3.7, 20)]
+    done = merges.plan(a, b, "atm:a", "atm:b", {c["field"]: "retired"})
+    assert done["body"]["content"]["values"] == [_v(3.6, 20), _v(3.7, 20)]
