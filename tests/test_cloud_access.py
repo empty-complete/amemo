@@ -947,58 +947,94 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
 
 MARK = "quokka"            # the probe word the chat sends
 SECRET = "zephyrine"       # a word only hidden records carry: it must never come back
+OWN = f"{MARK} {SECRET} own"   # the label a write canary gives its own new record (its echo is allowed)
 
 
-def _canary_args(name: str, hidden: list[str]) -> list[dict]:
-    """Marker-bearing arguments for one cloud tool: text probes and hidden refs."""
+def _canary_args(name: str, hidden: list[str], bridge: str) -> list[dict]:
+    """Probe arguments for one cloud tool: text probes, hidden refs (atm: and bare), hidden text refs, and the
+    visible record that links to and mentions every hidden one."""
     panel = "0190a000-0000-7000-8000-0000000000aa"
-    note = {"kind": "note", "label": {"en": f"{MARK} probe"}, "body": {"en": f"{MARK} probe"}, "basis": "author"}
+    bare = [ref.split(":")[1] for ref in hidden]
+    note = {"kind": "note", "label": {"en": OWN}, "body": {"en": OWN}, "basis": "author"}
+    edit = {"kind": "note", "label": {"en": "overwritten"}, "body": {"en": "overwritten"}, "basis": "author"}
     return {
-        "amemo_search": [{"query": MARK}, {"query": SECRET}],
-        "amemo_similar": [{"query": f"{MARK} {SECRET}"}, {"ref": hidden[0]}, {"ref": MARK}],
-        "amemo_timeline": [{"ref": MARK}, {"ref": hidden[0]}, {"ref": hidden[1]}],
-        "amemo_get": [{"refs": hidden}, {"refs": [MARK]}],
-        "amemo_card": [{"ref": MARK}, {"ref": hidden[1]}],
-        "amemo_browse": [{"query": MARK}, {"ref": hidden[0]}],
+        "amemo_search": [{"query": MARK}, {"query": SECRET}, {"query": bridge}],
+        "amemo_similar": [{"query": f"{MARK} {SECRET}"}, {"ref": hidden[0]}, {"ref": MARK}, {"ref": bridge}],
+        "amemo_timeline": [{"ref": MARK}, {"ref": hidden[0]}, {"ref": hidden[1]}, {"ref": bridge}],
+        "amemo_get": [{"refs": hidden}, {"refs": bare}, {"refs": [MARK]}, {"refs": [bridge]}],
+        "amemo_card": [{"ref": MARK}, {"ref": hidden[1]}, {"ref": bridge}],
+        "amemo_browse": [{"query": MARK}, {"ref": hidden[0]}, {"ref": bridge}],
         "amemo_explore": [{}],
-        "amemo_explorer_view": [{"panel": panel, "query": MARK}, {"panel": panel, "ref": hidden[0]}],
+        "amemo_explorer_view": [{"panel": panel, "query": MARK}, {"panel": panel, "ref": hidden[0]},
+                                {"panel": panel, "ref": bridge}],
         "amemo_graph_roles": [{}, {"ref": hidden[0]}],
         "amemo_graph_bridge": [{"ref": hidden[0]}],
         "amemo_vocab": [{"scheme": "kind"}],
         "amemo_news": [{}, {"topic": MARK}],
         "amemo_submit": [{"proposals": [{"target": "atom", "payload": note}]},
-                         {"proposals": [{"target": "atom", "payload": {**note, "label": {"en": f"{MARK} {SECRET}"}}}],
-                          "links": [{"rel": "related_to", "src": "@new", "dst": hidden[0]}]}],
+                         {"proposals": [{"target": "atom", "record_id": bare[0], "base_revision": 1,
+                                         "payload": edit}]},
+                         {"proposals": [{"target": "atom", "record_id": bare[1], "base_revision": 1,
+                                         "payload": edit}]},
+                         {"proposals": [{"target": "atom", "payload": {**note, "about": [hidden[0]]}}]},
+                         {"proposals": [{"target": "atom", "payload": {
+                             **note, "body": {"en": f"{OWN} [[{hidden[1]}]]"}}}]},
+                         {"proposals": [{"target": "atom", "payload": note}],
+                          "links": [{"rel": "depends_on", "src": bridge, "dst": hidden[0]}]}],
         "amemo_helpful": [{"retrieval_id": panel, "refs": hidden}],
-        "amemo_move": [{"ref": MARK, "folder": "Inbox"}, {"ref": hidden[0], "folder": "Inbox"}],
+        "amemo_move": [{"ref": MARK, "folder": "Inbox"}, {"ref": hidden[0], "folder": "Inbox"},
+                       {"ref": bare[1], "folder": "Inbox"}, {"ref": f"{SECRET} {MARK} team", "folder": "Inbox"}],
     }[name]
 
 
+def _arg_strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for item in value.values() for s in _arg_strings(item)]
+    if isinstance(value, list):
+        return [s for item in value for s in _arg_strings(item)]
+    return []
+
+
 @pytest.mark.parametrize("name", sorted(access.CLOUD_TOOLS))
-def test_canary_no_cloud_tool_ever_shows_hidden_records(svc, kb, name):
-    """N3: a team crystal and private records carry SECRET; every cloud tool, called with probes and hidden refs,
-    never answers with SECRET, a hidden UUID or a hidden label — in a result, an error or a count."""
-    from amemo import crystals, folders
+def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name):
+    """N3 and NEW-2: a team crystal and a private record carry SECRET; a visible record links to and mentions each
+    of them. Every cloud tool, called with probes, hidden refs (atm: and bare) and hidden text refs, never answers
+    with a hidden UUID in any form or with SECRET — in a result, an error or a count — and never changes a hidden
+    record, its links, its folder log or the sync outbox. Nothing is stripped from the answer before the check."""
+    from amemo import crystals, folders, records
+    from amemo.records import Item
 
     svc.open_()
     team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
     hidden = [_note(kb, f"{SECRET} {MARK} team", crystal=team, body=f"{SECRET} team body"),
               _note(kb, f"{SECRET} {MARK} private", scope={"visibility": "private"}, body=f"{SECRET} private body")]
+    made = records.commit(kb, [Item("atom", {"kind": "note", "ref": "@bridge", "label": {"en": "bridge note"},
+                                             "body": {"en": f"see {hidden[0]} and {hidden[1]}"},
+                                             "summary_plain": {"en": "bridge note"}, "basis": "author"})],
+                          [{"rel": "depends_on", "src": "@bridge", "dst": hidden[0]},
+                           {"rel": "depends_on", "src": "@bridge", "dst": hidden[1]}], agent="person:ann")
+    bridge = made.refs["@bridge"]
     folders.create(kb, "Inbox", agent="person:ann")
+    before = {ref: _rows(kb, ref) for ref in hidden}
     signed = _sign_in(svc, write=True)
     token = signed["access_token"]
     sid = _open_mcp(svc, token)
     uuids = [ref.split(":")[1] for ref in hidden]
-    for args in _canary_args(name, hidden):
+    for args in _canary_args(name, hidden, bridge):
         answer = _mcp(svc, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                             "params": {"name": name, "arguments": args}}, token, sid)
         text = answer.text
-        for ref in hidden:                              # the caller's own arguments may come back: drop them
-            text = text.replace(ref, "")
-        assert SECRET not in text.lower().replace(f"{MARK} {SECRET}", ""), (name, args, text[:400])
-        assert not any(u in text for u in uuids), (name, args, text[:400])
-        if name == "amemo_search":
+        assert not any(u in text.lower() for u in uuids), (name, args, text[:600])      # nothing stripped first
+        echoed = text.lower()
+        for value in sorted(_arg_strings(args), key=len, reverse=True):   # the caller's own words may come back
+            if not any(u in value.lower() for u in uuids):
+                echoed = echoed.replace(json.dumps(value)[1:-1].lower(), "").replace(value.lower(), "")
+        assert SECRET not in echoed, (name, args, text[:600])
+        if name == "amemo_search" and args["query"] in (MARK, SECRET):
             assert answer.json()["result"]["structuredContent"]["items"] == [], (args, text[:400])
+        assert {ref: _rows(kb, ref) for ref in hidden} == before, (name, args)
 
 
 def test_every_mcp_tool_and_resource_has_a_cloud_decision(svc):
