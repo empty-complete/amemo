@@ -24,7 +24,8 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
-      "!python/amemo_web/dist/assets/TeamDialogs-*.js"
+      "!python/amemo_web/dist/assets/TeamDialogs-*.js",
+      "!python/amemo_web/dist/assets/shell-demo-*.js"
     ],
     "limit": "485 kB",
     "gzip": true
@@ -59,6 +60,12 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
+    "limit": "16 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: страница-образец аморфной оболочки (/ui/shell-demo, шаг 1; уходит в основной кусок в шаге 2)",
+    "path": ["python/amemo_web/dist/assets/shell-demo-*.js", "python/amemo_web/dist/assets/shell-demo-*.css"],
     "limit": "16 kB",
     "gzip": true
   },
@@ -116,7 +123,8 @@
     "path": [
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
-      "!python/amemo_web/dist/assets/TeamDialogs-*.css"
+      "!python/amemo_web/dist/assets/TeamDialogs-*.css",
+      "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
     "limit": "43 kB",
     "gzip": true

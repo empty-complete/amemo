@@ -1,5 +1,17 @@
 name: commits
-on: [push, pull_request]
+# main and tags on push; a branch only through its pull request, so a PR commit is tested once
+on:
+  push:
+    branches: [main]
+    tags: ["**"]
+  pull_request:
+
+# A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
+# get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
+# the same workflow run directly for the same pull request.
+concurrency:
+  group: commits-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   commits:
