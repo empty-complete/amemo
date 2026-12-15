@@ -189,16 +189,29 @@ def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) 
         elif rule == "content":
             if isinstance(vb, dict):
                 out = dict(va) if isinstance(va, dict) else {}
-                values = {}
-                for v in list(out.get("values") or []) + list(vb.get("values") or []):
-                    values.setdefault(v.get("property") if isinstance(v, dict) else _key(v), []).append(v)
-                merged_values = []
-                for prop, vs in values.items():
-                    distinct_ = _union([], vs)
-                    if len(distinct_) > 1:
-                        merged_values.append(single(f"content.values[{prop}]", distinct_[0], distinct_[1]))
-                    else:
-                        merged_values.append(distinct_[0])
+                # величина — по свойству вместе с уточнениями (D3 перепроверки): нагрузка при 20 °C и при 40 °C — два
+                # значения, оба остаются; спор — только два разных значения одного свойства с одними уточнениями
+                def vkey(v):
+                    if not isinstance(v, dict):
+                        return _key(v)
+                    return _key([v.get("property"), v.get("qualifiers") or []])
+                mine_values = _union([], out.get("values") or [])
+                other_values = _union([], vb.get("values") or [])
+                by_key_a: dict[str, list] = {}
+                for v in mine_values:
+                    by_key_a.setdefault(vkey(v), []).append(v)
+                merged_values = list(mine_values)
+                for v in other_values:
+                    k = vkey(v)
+                    if _key(v) in {_key(x) for x in merged_values}:
+                        continue
+                    if k in by_key_a and len(by_key_a[k]) == 1:
+                        prop = v.get("property") if isinstance(v, dict) else k
+                        chosen = single(f"content.values[{prop}]", by_key_a[k][0], v)
+                        if _key(chosen) != _key(by_key_a[k][0]):
+                            merged_values[merged_values.index(by_key_a[k][0])] = chosen
+                        continue
+                    merged_values.append(v)
                 if merged_values:
                     out["values"] = merged_values
                 for part in ("formula", "table"):

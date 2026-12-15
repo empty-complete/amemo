@@ -198,3 +198,27 @@ def test_a_person_merge_names_the_author_of_the_taken_text(kb):
     done = merges.merge(kb, a, b, agent=PERSON)
     reason = kb.execute("SELECT reason FROM changeset WHERE id = %s", (done["changeset_id"],)).fetchone()[0]
     assert reason == f"merge atm:{b} into atm:{a}; the text taken from atm:{b} was written by {MODEL}"
+
+
+# --- D3 перепроверки: значения одного свойства с разными уточнениями ---
+
+def _v(amount, t):
+    return {"property": "load", "amount": amount, "unit": "kN",
+            "qualifiers": [{"property": "temperature", "amount": t, "unit": "Cel"}]}
+
+
+def test_d3_values_of_one_property_with_other_qualifiers_are_all_kept():
+    a = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.5, 20), _v(3.1, 40)]}}
+    b = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.5, 20), _v(2.8, 60)]}}
+    p = merges.plan(a, b, "atm:a", "atm:b")
+    assert p["conflicts"] == []
+    assert p["body"]["content"]["values"] == [_v(3.5, 20), _v(3.1, 40), _v(2.8, 60)]
+
+
+def test_d3_only_the_same_property_and_qualifiers_with_another_value_is_a_conflict():
+    a = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.5, 20), _v(3.1, 40)]}}
+    b = {"kind": "parameter", "label": {"ru": "Анкер"}, "content": {"values": [_v(3.6, 20)]}}
+    [c] = merges.plan(a, b, "atm:a", "atm:b")["conflicts"]
+    assert c == {"field": "content.values[load]", "survivor": _v(3.5, 20), "retired": _v(3.6, 20)}
+    chosen = merges.plan(a, b, "atm:a", "atm:b", {"content.values[load]": "retired"})["body"]["content"]["values"]
+    assert chosen == [_v(3.6, 20), _v(3.1, 40)]
