@@ -4,7 +4,7 @@
 // после подтверждения: записи остаются, новые не принимаются.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -42,6 +42,10 @@ export function KindsDialog({
   const [asking, setAsking] = useState<string | null>(null);
   const codes = useMemo(() => (vocab.data ?? []).map((v) => v.code), [vocab.data]);
   const allowed = new Set(kinds.data?.restricted ? (kinds.data.allowed ?? []) : codes);
+  // разрешённые — сверху, по списку на момент открытия: переключатель не двигает строку под курсором
+  const first = useRef<Set<string> | null>(null);
+  if (!first.current && kinds.data && vocab.data) first.current = new Set(allowed);
+  const top = first.current;
   const rows = useMemo(() => {
     const by = new Intl.Collator(lang);
     return (vocab.data ?? [])
@@ -50,8 +54,10 @@ export function KindsDialog({
         label: kindLabel(vocab.data, v.code, lang),
         meaning: pickText(v.definition, lang),
       }))
-      .sort((a, b) => by.compare(a.label, b.label));
-  }, [vocab.data, lang]);
+      .sort(
+        (a, b) => Number(!!top?.has(b.code)) - Number(!!top?.has(a.code)) || by.compare(a.label, b.label),
+      );
+  }, [vocab.data, lang, top]);
   const counts = (kinds.data?.counts ?? {}) as Record<string, number>;
 
   const save = async (code: string, on: boolean) => {
