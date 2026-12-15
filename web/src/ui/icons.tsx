@@ -182,7 +182,6 @@ const paths = {
     </>
   ),
   zip: <path d="M4 2h5l3 3v9H4ZM7 4.5h1.6M7 7h1.6M7 9.5h1.6" />,
-<<<<<<< HEAD
   /* team crystals: the team mark, no connection, access revoked, another server, synchronisation off, not sent */
   team: (
     <>
@@ -205,10 +204,8 @@ const paths = {
   device: <path d="M3 4h10v6.4H3ZM1.6 12.4h12.8" />,
   pause: <path d="M6 3.6v8.8M10 3.6v8.8" />,
   upload: <path d="M8 10.4V2.8M4.6 6 8 2.6 11.4 6M3 10.6v2.6h10v-2.6" />,
-=======
   /** Удалить: корзина. */
   trash: <path d="M2.8 4.3h10.4M6.4 4.3V2.6h3.2v1.7M4.3 4.3l.6 9.1h6.2l.6-9.1M6.8 6.9v4M9.2 6.9v4" />,
->>>>>>> origin/main
 } as const;
 
 export type IconName = keyof typeof paths;
