@@ -144,60 +144,10 @@
 .keeper-tools button:disabled {
   opacity: 0.55;
 }
-.keeper-status {
-  display: flex;
-  align-items: center;
-  border-block-start: 1px solid var(--separator);
-  background: var(--background);
-  min-width: 0;
-  padding-inline: var(--s-lg);
-}
-.keeper-status__line {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  min-height: 1.8rem;
-  padding: 0.15rem 0;
-  color: var(--muted);
-  font-size: 0.76rem;
-  line-height: 1.2;
-}
-.keeper-status__name {
-  color: var(--foreground);
-  font-weight: 600;
-}
-.keeper-status__client::after {
-  content: "·";
-  margin-inline-start: 0.45rem;
-}
-.keeper-status__light {
-  display: inline-block;
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: var(--muted);
-}
-.keeper-status:is(
-    [data-state="working"],
-    [data-state="searching"],
-    [data-state="organizing"],
-    [data-state="reviewing"],
-    [data-state="statistics"]
-  )
-  .keeper-status__light {
-  background: var(--accent);
-}
-.keeper-status[data-state="error"] .keeper-status__light {
-  background: var(--danger);
-}
 .keeper-run-info {
   margin: 0;
   color: var(--muted);
   font-size: 0.8rem;
-}
-.keeper-status[data-state="background_error"] .keeper-status__light {
-  background: var(--danger);
 }
 .chat-empty {
   display: grid;

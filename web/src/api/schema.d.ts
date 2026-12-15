@@ -1173,6 +1173,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage of each signed-in provider account against its limits; only the signed-in vault owner.
+         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again.
+         */
+        get: operations["getProviderUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/providers/{provider}/models": {
         parameters: {
             query?: never;
@@ -3406,6 +3426,35 @@ export interface components {
             /** @description true — a terminal with the sign-in opened on the service computer (Windows); false — run command yourself */
             opened: boolean;
             command: string;
+        };
+        ProviderUsageList: {
+            providers: components["schemas"]["ProviderUsage"][];
+        };
+        ProviderUsage: {
+            provider: string;
+            name: string;
+            client: string;
+            /**
+             * @description unsupported — the provider or the chosen account has no supported way to read usage; unavailable — the client did not answer (windows are the last read)
+             * @enum {string}
+             */
+            state: "ok" | "unsupported" | "unavailable";
+            windows: {
+                /**
+                 * @description session — the short window (5 hours); week — the weekly window; model — the weekly window of one model (scope)
+                 * @enum {string}
+                 */
+                kind: "session" | "week" | "model" | "other";
+                percent: number;
+                /** Format: date-time */
+                resets_at: string | null;
+                /** @description Window length */
+                minutes: number | null;
+                /** @description The model of a model window */
+                scope: string | null;
+            }[];
+            /** Format: date-time */
+            read_at: string | null;
         };
         AgentProviders: {
             providers: components["schemas"]["AgentProvider"][];
@@ -6390,6 +6439,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentProviders"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProviderUsage: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usage */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderUsageList"];
                 };
             };
             default: components["responses"]["Problem"];
