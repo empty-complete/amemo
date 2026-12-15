@@ -14,6 +14,7 @@ export const REASON_ICON: Record<Reason, IconName> = {
   calibration: "ruler",
   imported: "inbox",
   divergence: "pencil",
+  duplicate: "merge",
 };
 
 export const REASONS = Object.keys(REASON_ICON) as Reason[];

@@ -32,6 +32,7 @@ from .. import api, bundle, db, embed, graph_roles, link_review, mine, objects, 
 from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
+from ..merges import MergeError
 from ..folders import FolderError
 from ..migrate import MigrationError
 from ..packs import PackError
@@ -153,6 +154,9 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, FolderError):
         status, code = FOLDER.get(exc.code, (422, "folder_invalid"))
         return Problem(status, code, message)
+    if isinstance(exc, MergeError):
+        return Problem(exc.status, exc.code, message, **({"why": exc.why} if exc.why else {}),
+                       **({"conflicts": exc.conflicts} if exc.conflicts else {}))
     if isinstance(exc, CrystalError):
         status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
         return Problem(status, code, message)

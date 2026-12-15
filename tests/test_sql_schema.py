@@ -54,6 +54,7 @@ NOT_ENUM = {
     ("maintenance_run", "state"),
     ("maintenance_state", "last_result"),
     ("run_credential", "role"),
+    ("record_merge", "rule"),  # признак объединения дубликатов (amemo/merges.py: RULES)
     ("link_run", "role"),
     ("link_run", "model_source"),
     # Проверка машинной связи: разрешённое подмножество словаря rel, заявка и решение рецензента.

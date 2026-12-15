@@ -234,7 +234,10 @@ def _revision_filters(t: Target, tag, about_id, source_id) -> list[str]:
     if tag:
         where.append("r.payload->'tags' @> %(tag)s")
     if about_id:
-        where.append("EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND ab.about_id = %(about)s)")
+        # о записи — и о записях, объединённых с ней (merged_into, amemo/merges.py): тела ревизий не переписываются
+        where.append("EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND (ab.about_id = %(about)s "
+                     "OR ab.about_id IN (SELECT m.src_atom FROM link m WHERE m.rel = 'merged_into' "
+                     "AND m.dst_atom = %(about)s AND m.retired_at IS NULL)))")
     if source_id:
         where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.{t}_revision_id = r.id AND so.object_id = %(object)s)")
     return where
@@ -435,11 +438,34 @@ def labels(conn: psycopg.Connection, refs: Iterable[str], *, lang: str | None = 
            f"FROM atom rec JOIN atom_revision r ON r.atom_id = rec.id AND {_shown('atom')} "
            "WHERE rec.id = ANY(%(atom_ids)s::uuid[]) OR rec.key = ANY(%(atom_keys)s::text[])")
     out: dict[str, dict] = {}
-    for target, record_id, key, code, status, text in conn.execute(sql, params):
+    rows = conn.execute(sql, params).fetchall()
+    merged = _merged_targets(conn, [row[1] for row in rows if row[4] == "superseded"], label)
+    for target, record_id, key, code, status, text in rows:
         info = {"label": text, "kind": code, "status": status}
+        if record_id in merged:                 # упоминание объединённой записи ведёт на остающуюся
+            info["merged_into"] = merged[record_id]
         for ref in by_id.get((target, record_id), []) + by_key.get((target, key), []):
             out[ref] = dict(info)
     return out
+
+
+def _merged_targets(conn, ids: list, label_sql: str) -> dict:
+    """Объединённые записи из ids → {ref, label} остающейся (действующая merged_into)."""
+    if not ids:
+        return {}
+    rows = conn.execute(
+        f"SELECT m.src_atom, rec.id, {label_sql} FROM link m JOIN atom rec ON rec.id = m.dst_atom "
+        f"JOIN atom_revision r ON r.atom_id = rec.id AND {_shown('atom')} "
+        "WHERE m.rel = 'merged_into' AND m.retired_at IS NULL AND m.src_atom = ANY(%s::uuid[])", (ids,)).fetchall()
+    return {src: {"ref": f"atm:{dst}", "label": text} for src, dst, text in rows}
+
+
+def merged_family(conn: psycopg.Connection, record_id) -> list[uuid.UUID]:
+    """Запись и записи, объединённые с ней (действующие merged_into на неё): «о чём A» — это и «о чём B»."""
+    rid = as_uuid(record_id)
+    return [rid] + [r[0] for r in conn.execute(
+        "SELECT src_atom FROM link WHERE rel = 'merged_into' AND dst_atom = %s AND retired_at IS NULL ORDER BY src_atom",
+        (rid,))]
 
 
 def editions_in_force(conn: psycopg.Connection, edition_of: uuid.UUID | str, on: date) -> list[uuid.UUID]:

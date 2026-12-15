@@ -8,6 +8,9 @@ russian, слоты en — english; запрос идёт на обеих (lang.
 en: у записи без en он тот же, что до появления слота en в индексе, и векторы не пересчитываются. Фрагмент находки
 строится из текста на языке выдачи (shown_text). PROJECTION — версия проекции: db.prepare перестраивает поиск
 базы, у которой meta.search_projection меньше (ensure_projection).
+
+Вместе с поиском строятся названия записи для поиска дубликатов (record_name, amemo/names.py: keys): кандидаты
+одного вида находятся одним запросом по индексу.
 """
 from __future__ import annotations
 
@@ -19,11 +22,12 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang as lang_, sources
+from . import authorship, lang as lang_, names, sources
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
-PROJECTION = UNICODE_CASE_PROJECTION
+RECORD_NAME_PROJECTION = 5           # с этой версии проекция пишет и названия записей (record_name, дубликаты)
+PROJECTION = RECORD_NAME_PROJECTION
 PROJECTION_LOCK = 0x616D656D00000005  # pg_advisory_xact_lock перестройки при старте: «amemo» + 5 (1–4 заняты)
 Target = Literal["atom"]          # запись одна — атом; "entity" принимается как устаревшее имя (до 0.3.0)
 _UUID = re.compile(r"(?:atm:|ent:|obj:)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
@@ -137,6 +141,22 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
+def _name_keys(conn: psycopg.Connection, payload: dict) -> set[str]:
+    """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
+    from . import vocab
+    kind = payload.get("kind") or payload.get("entity_class")
+    naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
+    if naming == "none":
+        return set()
+    return {k for k in names.keys(payload) if naming == "person" or k.startswith("n:")}
+
+
+def _has_record_name(conn: psycopg.Connection) -> bool:
+    """Есть ли таблица record_name (0042): база, подготовленная до неё (миграция ещё не применена), пишет поиск без
+    названий — их построит перестройка после миграции (PROJECTION)."""
+    return conn.execute("SELECT to_regclass('record_name')").fetchone()[0] is not None
+
+
 def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
     """Проекция одной записи из её текущей ревизии; вызывается в транзакции записи и при перестройке."""
     if target not in ("atom", "entity"):
@@ -146,6 +166,9 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         row = conn.execute(
             "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
             (record_id,)).fetchone()
+        names_ = _has_record_name(conn)
+        if names_:
+            conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
         if row is None:
             conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
             conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = %s", (target, record_id))
@@ -177,6 +200,9 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         with conn.cursor() as cur:
             cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)",
                             [(target, record_id, code) for code in text.codes])
+            if names_:
+                cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                                [(record_id, key) for key in sorted(_name_keys(conn, payload))])
 
 
 def projection_version(conn: psycopg.Connection) -> int:
@@ -205,6 +231,8 @@ def rebuild_search(conn: psycopg.Connection) -> int:
             "SELECT atom_id FROM atom_current ORDER BY atom_id").fetchall()]
         conn.execute("DELETE FROM search_code")
         conn.execute("DELETE FROM search_document")
+        if _has_record_name(conn):
+            conn.execute("DELETE FROM record_name")
         for target, record_id in rows:
             refresh_record(conn, target, record_id)
         return len(rows)
@@ -260,9 +288,12 @@ SCOPE_DEPTH = 3                    # уровней part_of вниз от объ
 
 def object_scope(conn: psycopg.Connection, entity_id) -> list:
     """Запись и её части (связи part_of к ней, вниз до SCOPE_DEPTH уровней): «в пределах объекта» — это записи
-    о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска."""
+    о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска.
+    Записи, объединённые с ним (merged_into), — тоже он: тела ревизий о них не переписываются."""
     rows = conn.execute(
         "WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 UNION "
+        "SELECT m.src_atom, 0 FROM link m WHERE m.rel = 'merged_into' AND m.dst_atom = %(root)s "
+        "AND m.retired_at IS NULL UNION "
         "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
         "WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND s.depth < %(depth)s) "
         "SELECT DISTINCT id FROM scope", {"root": entity_id, "depth": SCOPE_DEPTH}).fetchall()

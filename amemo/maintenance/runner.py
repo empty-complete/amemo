@@ -1,6 +1,7 @@
 """One background pass (plan 2026-12-04-amemo-linking-agents, section 4), first to last.
 
-lease → paused / disabled → executors → reconcile → linker run → reviewer run → result. Each run is one child
+lease → paused / disabled → duplicates (amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run →
+result. Each run is one child
 process with its own one-run credential, passed only in the child's environment. After the process ends the
 runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
 completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
@@ -285,6 +286,20 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             "observed_model": row["observed_model"]}
 
 
+def _duplicates(conn) -> dict:
+    """Задача обхода «дубликаты» (спецификация 2026-12-15-amemo-duplicates-design): пары признаков 1–3, явные
+    объединяются (настройка auto_merge), остальные — в очередь. Сбой не останавливает обход: он в итоге."""
+    from .. import duplicates, team
+    if team.initialised(conn):                  # Каталист на сервере команды выключен; пары там ставит человек
+        return {"skipped": "team"}
+    try:
+        found = duplicates.scan(conn)
+    except Exception as e:                       # noqa: BLE001 — итог прохода, а не падение
+        return {"error": type(e).__name__}
+    return {"pairs": found["pairs"], "merged": len(found["merged"]), "queued": len(found["queued"]),
+            "clear": found["clear"]}
+
+
 def _finish(conn, out: dict, *, record: bool = True, started_at=None) -> dict:
     out["reasons"] = list(dict.fromkeys(r for r in out.get("reasons", []) if r))
     out["label"] = label(out)
@@ -334,11 +349,12 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
             return _finish(conn, {"result": "paused", "reasons": ["paused"]})
         if scheduled and not st["enabled"]:
             return _finish(conn, {"result": "skipped", "reasons": ["disabled"]}, record=False)
+        dups = _duplicates(conn)                  # до агентов: работает и без подключённого Каталиста
         roles = configured(conn, env, executors=executors, st=st)
         strict = bool(st.get("independent_review"))
         pub = publication(roles, executors=executors, independent=strict)
         linker, reviewer = roles["linker"], roles["reviewer"]
-        base = {"executors": {k: v.to_json() for k, v in roles.items()}, "publication": pub}
+        base = {"executors": {k: v.to_json() for k, v in roles.items()}, "publication": pub, "duplicates": dups}
         if pub["reason"] in ("executor_unsupported", "model_unpinned", "same_model", "agent_not_connected") or (
                 not st.get("explicit_agents") and pub["reason"] == "model_unattested" and linker.client not in
                 getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)):

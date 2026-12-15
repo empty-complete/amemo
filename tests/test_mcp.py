@@ -61,7 +61,7 @@ def test_tools_list_matches_spec(env, kb, mode):
         async with connect(env, mode=mode) as client:
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
-        assert len(mcp.TOOLS) == 35
+        assert len(mcp.TOOLS) == 36
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}
@@ -435,6 +435,8 @@ def test_http_mcp_agent_header_is_model_only(http, kb, docs):
     client = http()
     refused = client.mcp(INIT, **{"X-Amemo-Agent": PERSON})
     assert refused.status_code == 400 and refused.json()["code"] == "bad_agent"
+    program = client.mcp(INIT, **{"X-Amemo-Agent": "model:amemo-catalyst"})          # D4 перепроверки
+    assert program.status_code == 400 and program.json()["code"] == "bad_agent"
     sid = _open(client, **{"X-Amemo-Agent": "model:installer"})
     body = {"proposals": [{"target": "atom", "payload": fact()}]}
     done = _tool(client, sid, "amemo_submit", body, **{"X-Amemo-Agent": "model:installer"})

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Suspense, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
@@ -21,6 +21,9 @@ import { DivergenceView } from "../team/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
+
+// дубликаты грузятся при первом показе: в основном куске их нет (бюджет size-limit)
+const DuplicatePair = lazy(() => import("./DuplicatePair").then((m) => ({ default: m.DuplicatePair })));
 
 type View = components["schemas"]["ReviewItemView"];
 // details пункта в форме ядра (check._details): issues — коды замечаний, risk — коды риска, candidates —
@@ -249,6 +252,15 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
             ))}
           </ul>
         </section>
+      )}
+      {item.reason === "duplicate" && v.data.pair && (
+        <Suspense fallback={null}>
+          <DuplicatePair
+            pair={v.data.pair}
+            record={record}
+            claim={(item.details as { claim?: { id: string; agent: string; reason: string } } | null)?.claim}
+          />
+        </Suspense>
       )}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
       {item.reason === "divergence" && (

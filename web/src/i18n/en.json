@@ -465,7 +465,8 @@
       "audit": "spot check",
       "calibration": "calibration",
       "imported": "came with a bundle",
-      "divergence": "divergence"
+      "divergence": "divergence",
+      "duplicate": "duplicate"
     },
     "basis": {
       "author": "author's word",
@@ -496,7 +497,8 @@
       "answers": "answers",
       "refines": "refines",
       "example_of": "example of",
-      "depends_on": "depends on"
+      "depends_on": "depends on",
+      "merged_into": "merged into"
     },
     "foot": "revision {{revision}}",
     "source_view": "Record source",
@@ -1064,7 +1066,8 @@
       "audit": "audit",
       "calibration": "calibration",
       "imported": "import",
-      "divergence": "divergence"
+      "divergence": "divergence",
+      "duplicate": "duplicate"
     },
     "q": {
       "semantic": "Meaning check: does the claim agree with the crystal?",
@@ -1076,7 +1079,8 @@
       "audit": "Spot check: is the record right?",
       "calibration": "Calibration: your decision is compared with the model's. Is this right?",
       "imported": "Came with a bundle: accept into the crystal?",
-      "divergence": "Edited from an older revision while the server moved on: take this edit?"
+      "divergence": "Edited from an older revision while the server moved on: take this edit?",
+      "duplicate": "These look like one record: merge them?"
     },
     "by": "{{who}} · {{when}}",
     "issues": "Check issues",
@@ -1931,7 +1935,9 @@
       "linker": "Linking",
       "reviewer": "Checking"
     },
-    "settings_link": "Catalyst settings"
+    "settings_link": "Catalyst settings",
+    "merges": "Catalyst merges clear duplicates",
+    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review."
   },
   "titleProposal": {
     "title": "Catalyst suggests a title",
@@ -2224,6 +2230,109 @@
     "pass_running": "Pass in progress",
     "pass_linker": "Finding links",
     "pass_reviewer": "Checking links"
+  },
+  "merge": {
+    "menu": "Merge with…",
+    "title": "Merge records",
+    "intro": "“{{label}}” and another record of the same kind become one. The other is not deleted: it becomes superseded and leads to this one.",
+    "find": "Find a record of the same kind",
+    "none": "No records of the same kind found.",
+    "keep": "Keep",
+    "other_superseded": "“{{label}}” becomes superseded.",
+    "name": "Name",
+    "aliases": "Other names, one per line",
+    "text": "Description",
+    "body": "Text",
+    "cancel": "Cancel",
+    "do": "Merge",
+    "into": "Merged into:",
+    "from": "Merged into this one:",
+    "by_catalyst": "merged by Catalyst",
+    "undo": "Undo the merge",
+    "why": {
+      "already_undone": "The merge is already undone",
+      "merged_again": "Cannot undo: the record was merged again",
+      "edited_later": "Cannot undo: the record was edited since",
+      "status_changed": "Cannot undo: the record's status changed"
+    },
+    "choose": "The records hold different values: choose which stays",
+    "from_kept": "from the one that stays",
+    "from_other": "from the other",
+    "changes": "Changes on the record that stays",
+    "left": "Stays only in the other record's history"
+  },
+  "dup": {
+    "title": "Duplicate",
+    "stays": "Stays",
+    "goes": "Becomes superseded",
+    "same": "Same",
+    "differs": "Differs",
+    "merge": "Merge",
+    "different": "Different",
+    "later": "Later",
+    "after_merge": "Merge — one record with both texts; the other becomes superseded. You can undo it.",
+    "after_different": "Different — the pair is not proposed again.",
+    "done_merged": "The records are merged.",
+    "done_different": "Noted: these are different records.",
+    "already": "Already here",
+    "rule": {
+      "same_name": "One name",
+      "other_name": "One's name is another name of the other",
+      "initials": "One surname, matching initials",
+      "meaning": "Catalyst thinks these are one thing"
+    },
+    "f": {
+      "label": "name",
+      "aliases": "other names",
+      "summary_plain": "description",
+      "body": "text",
+      "tags": "tags",
+      "about": "about",
+      "sources": "sources",
+      "codes": "codes",
+      "key": "key",
+      "provenance": "provenance",
+      "attachments": "files",
+      "content": "values",
+      "valid_from": "valid from",
+      "valid_to": "valid to",
+      "external_ids": "external codes",
+      "edition_of": "edition of",
+      "description": "description",
+      "retrieval_context": "search context",
+      "qualifiers": "qualifiers",
+      "rank": "rank",
+      "scope": "scope",
+      "basis": "basis",
+      "confidence": "confidence",
+      "derived_from": "derived from"
+    },
+    "after_later": "Later — the item stays in the queue; you can come back to it.",
+    "clear_title": "Clear duplicates",
+    "clear_head_one": "{{count}} clear duplicate pair",
+    "clear_head_other": "{{count}} clear duplicate pairs",
+    "clear_show": "Show",
+    "clear_hide": "Hide",
+    "clear_after": "Each pair becomes one record; the other becomes superseded. Any merge can be undone.",
+    "clear_merge_one": "Merge {{count}} pair",
+    "clear_merge_other": "Merge {{count}} pairs",
+    "clear_done_one": "{{count}} pair merged.",
+    "clear_done_other": "{{count}} pairs merged.",
+    "clear_undo": "Undo",
+    "clear_head_few": "{{count}} clear duplicate pairs",
+    "clear_head_many": "{{count}} clear duplicate pairs",
+    "clear_merge_few": "Merge {{count}} pairs",
+    "clear_merge_many": "Merge {{count}} pairs",
+    "clear_done_few": "{{count}} pairs merged.",
+    "clear_done_many": "{{count}} pairs merged.",
+    "marked_other": "Marked as not the same as",
+    "withdraw": "Withdraw the mark",
+    "clear_open": "Compare",
+    "clear_out": "Take out of the group",
+    "clear_sources_one": "{{count}} source",
+    "clear_sources_few": "{{count}} sources",
+    "clear_sources_many": "{{count}} sources",
+    "clear_sources_other": "{{count}} sources"
   },
   "team": {
     "connect": "Connect a crystal",

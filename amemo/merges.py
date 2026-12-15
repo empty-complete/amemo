@@ -1,0 +1,632 @@
+"""Объединение двух записей одной вещи и его отмена (спецификация 2026-12-15-amemo-duplicates-design, «Объединить»;
+план 2026-12-15-amemo-duplicates, решения 5 и 6).
+
+Объединение — один пакет изменений (changeset) от того, кто объединил:
+1. остающаяся запись A получает новую ревизию с объединённым текстом (proposal — тело A, названия и тексты B, которых в
+   A нет; человек правит названия, другие названия и текст до подтверждения), если он отличается от текущего;
+2. вторая запись B получает статус superseded; её ревизии не трогаются;
+3. каждая действующая связь B выводится из оборота и создаётся заново с A вместо B — тот же вид, заметка, уверенность,
+   автор исходной связи (утверждение его), пакет — объединения; связь между A и B не переносится (dropped), такая же
+   действующая связь у A уже есть — повтор схлопнут (collapsed);
+4. связь merged_into B → A — переадресация: ключ и id B ведут на A (records.resolve(follow=True)), списки «о чём A»
+   включают записи о B (lookup.merged_family);
+5. пункты очереди B закрываются (статус superseded), пункты duplicate этой пары — done или obsolete;
+6. строка record_merge хранит всё для отмены.
+
+Ничего не удаляется и ни одна ревизия не переписывается: объединение видно в истории обеих записей и в ленте
+изменений с автором. Объединяются только две действующие записи одного вида и одного кристалла, не своей копии
+командного кристалла (её меняет только сервер команды).
+
+Отмена (undo) — новым пакетом: ревизия A с телом ревизии «до», прежний статус B, merged_into и созданные связи
+выводятся, исходные связи B создаются заново. Возможна, пока объединение не отменено, текущая ревизия A — та, что
+записало объединение, у A нет ждущих ревизий новее, A действующая и B всё ещё заменена этим объединением.
+"""
+from __future__ import annotations
+
+import json
+import uuid
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from . import duplicates, legacy_entities, names, records, review, search, verbatim
+from .ids import uuid7
+
+LIVE = duplicates.LIVE
+REDIRECT = "merged_into"
+EDITABLE = ("label", "aliases", "summary_plain", "body")      # что человек правит в объединённом тексте
+RULES = ("same_name", "other_name", "initials", "meaning", "chosen")
+CATALYST = "model:amemo-catalyst"      # агент самой программы (identity.SERVICE_PREFIX): клиент им не назовётся
+# порядок статусов по проверенности: объединение моделью не поднимает статус остающейся выше меньшего из двух
+RANK = {"draft": 0, "needs_review": 1, "auto_verified": 2, "verified": 3}
+MODEL_OK = ("auto_verified", "verified")      # объединяет модель только уже проверенное (решение 7, C1 рецензии)
+
+
+class MergeError(ValueError):
+    """Объединение или отмена невозможны. code — для служб: merge_self, merge_missing, merge_kind, merge_crystal,
+    merge_retired, merge_in_team_copy, merge_not_found, merge_not_undoable (why — почему), merge_text."""
+
+    STATUS = {"merge_missing": 404, "merge_not_found": 404, "merge_text": 400, "merge_self": 400}
+
+    def __init__(self, message: str, *, code: str, why: str | None = None, conflicts: list | None = None):
+        super().__init__(message)
+        self.code, self.why, self.conflicts = code, why, conflicts
+        self.status = self.STATUS.get(code, 409)
+
+
+def _uuid(conn, value, what: str) -> uuid.UUID:
+    """atm:<UUID или ключ> или UUID → id записи (без переадресации: объединяют ровно названную запись)."""
+    if isinstance(value, str) and ":" in value:
+        try:
+            return records.resolve(conn, value)[1]
+        except records.RecordError as e:
+            raise MergeError(f"{what}: {e}", code="merge_missing") from None
+    try:
+        return records.as_uuid(value, what)
+    except records.RecordError as e:
+        raise MergeError(str(e), code="merge_missing") from None
+
+
+def _current(conn, record_id: uuid.UUID) -> tuple[int, uuid.UUID, dict] | None:
+    row = conn.execute("SELECT n, id, payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
+    return None if row is None else (row[0], row[1], row[2])
+
+
+# --- предложенный текст ---
+
+def _key(value) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _union(first: list, second: list) -> list:
+    out, seen = [], set()
+    for v in list(first) + list(second):
+        k = _key(v)
+        if k not in seen:
+            seen.add(k)
+            out.append(v)
+    return out
+
+
+# Как каждое поле тела атома (model_v1.AtomPayload) входит в объединённое тело (H2 рецензии): ни одно поле второй
+# записи не пропадает молча. tests/test_merges.py сверяет этот словарь со схемой: новое поле без правила — ошибка теста.
+FIELD_RULES: dict[str, str] = {
+    "ref": "skip",                  # @имя пачки, в хранимом теле его нет
+    "key": "survivor",              # ключ второй записи остаётся у неё и ведёт на остающуюся
+    "kind": "same",                 # объединяются только записи одного вида
+    "label": "label",               # название остающейся; названия второй — в другие названия
+    "aliases": "union", "codes": "union", "tags": "union", "about": "union", "sources": "union",
+    "attachments": "union", "derived_from": "union", "qualifiers": "union",
+    "summary_plain": "text", "body": "text", "description": "text", "retrieval_context": "text",
+    "content": "content",           # величины — объединение, одна величина с разными значениями — выбор человека
+    "external_ids": "map",          # ключи — объединение, один ключ с разными значениями — выбор человека
+    "edition_of": "single", "valid_from": "single", "valid_to": "single", "rank": "single", "scope": "single",
+    "basis": "single", "confidence": "single",
+    "provenance": "survivor",       # происхождение остающейся; происхождение второй остаётся в её истории
+}
+EMPTY = (None, [], {}, "")
+
+
+def _text_slots(value) -> dict:
+    """LangString или прежняя строка (устаревшая форма) — как {слот: текст}."""
+    if isinstance(value, str):
+        return {"ru": value} if value.strip() else {}
+    return {k: v for k, v in (value or {}).items() if isinstance(v, str) and v.strip()} if isinstance(value, dict) \
+        else {}
+
+
+def _merge_text(va, vb):
+    """Текст по языкам: текст A, затем через пустую строку текст B, если точно такого текста в A нет (сравнение
+    как есть: «-5 °C» и «5 C» — разные тексты)."""
+    ta, tb = _text_slots(va), _text_slots(vb)
+    if not tb:
+        return va
+    out = dict(ta)
+    for slot, text in tb.items():
+        mine = out.get(slot)
+        if not mine:
+            out[slot] = text
+        elif text.strip() not in mine:
+            out[slot] = f"{mine}\n\n{text}"
+    return out
+
+
+def _value_name(v) -> str:
+    """Имя величины в споре: свойство и уточнения, например load@temperature=20Cel."""
+    if not isinstance(v, dict):
+        return _key(v)
+    parts = [str(v.get("property"))]
+    for q in v.get("qualifiers") or []:
+        if isinstance(q, dict):
+            parts.append(f"{q.get('property')}={q.get('amount', q.get('value'))}{q.get('unit') or ''}")
+        else:
+            parts.append(_key(q))
+    return "@".join(parts)
+
+
+def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) -> dict:
+    """План объединения тел: body — объединённое тело; conflicts — [{field, survivor, retired}] одиночных значений,
+    которые различаются и ещё не выбраны (choices: {поле: "survivor" | "retired"}); changes — поля, которые у
+    остающейся изменятся; left — поля второй записи, которые останутся только в её истории (ключ, происхождение)."""
+    choices = choices or {}
+    body = {k: v for k, v in a.items() if k != "ref"}
+    conflicts: list[dict] = []
+
+    def single(field, va, vb):
+        if vb in EMPTY or va == vb:
+            return va
+        if va in EMPTY:
+            return vb
+        pick = choices.get(field)
+        if pick == "retired":
+            return vb
+        if pick != "survivor":
+            conflicts.append({"field": field, "survivor": va, "retired": vb})
+        return va
+
+    for field, rule in FIELD_RULES.items():
+        va, vb = a.get(field), b.get(field)
+        if rule in ("skip", "same", "survivor"):
+            continue
+        if rule == "label":
+            seen = set(names.labels(a)) | set(names.aliases(a))
+            aliases = list(a.get("aliases") or [])
+            labels_b = list(vb.values()) if isinstance(vb, dict) else ([vb] if isinstance(vb, str) else [])
+            for name in labels_b + list(b.get("aliases") or []):
+                if isinstance(name, str) and names.norm(name) and names.norm(name) not in seen:
+                    seen.add(names.norm(name))
+                    aliases.append(name)
+            if aliases:
+                body["aliases"] = aliases
+        elif rule == "union":
+            if field == "aliases":
+                continue                                # собраны вместе с названиями
+            merged = _union(va or [], vb or [])
+            if field == "about":
+                merged = [r for r in merged if r not in (a_ref, b_ref)]
+            if merged:
+                body[field] = merged
+            else:
+                body.pop(field, None)
+        elif rule == "text":
+            out = _merge_text(va, vb)
+            if out not in EMPTY:
+                body[field] = out
+        elif rule == "map":
+            if isinstance(vb, dict):
+                out = dict(va) if isinstance(va, dict) else {}
+                for k, v in vb.items():
+                    out[k] = single(f"{field}.{k}", out.get(k), v)
+                body[field] = out
+        elif rule == "content":
+            if isinstance(vb, dict):
+                out = dict(va) if isinstance(va, dict) else {}
+                # величина — по свойству вместе с уточнениями (D3 перепроверки): нагрузка при 20 °C и при 40 °C — два
+                # значения, оба остаются; спор — только два разных значения одного свойства с одними уточнениями
+                def vkey(v):
+                    if not isinstance(v, dict):
+                        return _key(v)
+                    return _key([v.get("property"), v.get("qualifiers") or []])
+                mine_values = _union([], out.get("values") or [])
+                other_values = _union([], vb.get("values") or [])
+                by_key_a: dict[str, list] = {}
+                for v in mine_values:
+                    by_key_a.setdefault(vkey(v), []).append(v)
+                merged_values = list(mine_values)
+                seen = {_key(x) for x in merged_values}
+                new_by_key: dict[str, list] = {}
+                for v in other_values:
+                    if _key(v) not in seen:
+                        new_by_key.setdefault(vkey(v), []).append(v)
+                for k, vs in new_by_key.items():
+                    if k in by_key_a and len(by_key_a[k]) == 1:
+                        # спор называется свойством вместе с уточнениями (E2) и выбирается отдельно; выбор «retired»
+                        # берёт все значения выбывающей с этим ключом
+                        mine = by_key_a[k][0]
+                        theirs = vs[0] if len(vs) == 1 else vs
+                        if single(f"content.values[{_value_name(mine)}]", mine, theirs) is not mine:
+                            at = merged_values.index(mine)
+                            merged_values[at:at + 1] = vs
+                        continue
+                    merged_values.extend(vs)
+                if merged_values:
+                    out["values"] = merged_values
+                for part in ("formula", "table"):
+                    value = single(f"content.{part}", out.get(part), vb.get(part))
+                    if value not in EMPTY:
+                        out[part] = value
+                body[field] = out
+        elif rule == "single":
+            value = single(field, va, vb)
+            if value not in EMPTY:
+                body[field] = value
+    changes = [f for f in FIELD_RULES if f != "ref" and _key(body.get(f)) != _key(a.get(f))]
+    left = [f for f in ("key", "provenance") if b.get(f) not in EMPTY and _key(b.get(f)) != _key(a.get(f))]
+    return {"body": body, "conflicts": conflicts, "changes": changes, "left": left}
+
+
+def merged_body(a: dict, b: dict, a_ref: str, b_ref: str) -> dict:
+    """Объединённое тело без выбора человека (одиночные значения — остающейся): для предложения и проверок."""
+    return plan(a, b, a_ref, b_ref)["body"]
+
+
+def _with_text(body: dict, text: dict) -> dict:
+    """Правка человека поверх предложенного: label, aliases, summary_plain, body (None или пусто — поля нет)."""
+    if not isinstance(text, dict) or set(text) - set(EDITABLE):
+        raise MergeError(f"text: an object with only {', '.join(EDITABLE)} is required", code="merge_text")
+    out = dict(body)
+    for field, value in text.items():
+        if value in (None, [], {}, ""):
+            out.pop(field, None)
+        else:
+            out[field] = value
+    if not out.get("label"):
+        raise MergeError("text: the merged record needs a name (label)", code="merge_text")
+    return out
+
+
+def proposal(conn: psycopg.Connection, survivor, retired) -> dict:
+    """Предложенное объединённое тело для экрана: {survivor, retired, body, same, differs} без записи в базу."""
+    a, b = _uuid(conn, survivor, "survivor"), _uuid(conn, retired, "retired")
+    ca, cb = _current(conn, a), _current(conn, b)
+    if ca is None or cb is None:
+        raise MergeError("both records need a current revision", code="merge_missing")
+    pa = verbatim.overlay(conn, "atom", ca[1], ca[2])
+    pb = verbatim.overlay(conn, "atom", cb[1], cb[2])
+    same, differs = compare(pa, pb)
+    p = plan(pa, pb, f"atm:{a}", f"atm:{b}")
+    return {"survivor": f"atm:{a}", "retired": f"atm:{b}", "revision": ca[0], "body": p["body"], "same": same,
+            "differs": differs, "conflicts": p["conflicts"], "changes": p["changes"], "left": p["left"]}
+
+
+COMPARED = tuple(f for f in FIELD_RULES if f not in ("ref", "kind"))
+
+
+def compare(a: dict, b: dict) -> tuple[list[str], list[str]]:
+    """Поля, равные и различные у двух тел (из COMPARED, только заполненные хотя бы у одного)."""
+    same, differs = [], []
+    for field in COMPARED:
+        va, vb = a.get(field), b.get(field)
+        if va in (None, [], {}) and vb in (None, [], {}):
+            continue
+        (same if _key(va) == _key(vb) else differs).append(field)
+    return same, differs
+
+
+# --- объединение ---
+
+def _check_pair(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
+    for record_id in (a, b):
+        if record_id not in rows:
+            raise MergeError(f"atm:{record_id}: no such record", code="merge_missing")
+    (_, kind_a, home_a, status_a), (_, kind_b, home_b, status_b) = rows[a], rows[b]
+    if kind_a != kind_b:
+        raise MergeError(f"atm:{a} is a {kind_a} and atm:{b} is a {kind_b}: only records of one kind are merged",
+                         code="merge_kind")
+    if home_a != home_b:
+        raise MergeError("the records are in different crystals: only records of one crystal are merged",
+                         code="merge_crystal")
+    for record_id, status in ((a, status_a), (b, status_b)):
+        if status not in LIVE:
+            raise MergeError(f"atm:{record_id} is not live (status {status}): only live records are merged",
+                             code="merge_retired")
+    if duplicates.team_copy(conn, home_a):
+        raise MergeError("the records belong to a connected team crystal: merge them on the team server",
+                         code="merge_in_team_copy")
+
+
+def _open_items(conn, a: uuid.UUID, b: uuid.UUID) -> list[dict]:
+    """Открытые пункты очереди обеих записей и пункты duplicate, где одна из них — пара: что объединение может
+    закрыть."""
+    rows = conn.execute("SELECT id, record_id, reason, details, changeset_id, created_by FROM review_item "
+                        "WHERE state IN ('queued', 'claimed') AND (record_id = ANY(%(ids)s::uuid[]) OR "
+                        "(reason = 'duplicate' AND details->>'pair' = ANY(%(refs)s)))",
+                        {"ids": [str(a), str(b)], "refs": [f"atm:{a}", f"atm:{b}"]}).fetchall()
+    return [{"id": str(r[0]), "record_id": str(r[1]), "reason": r[2], "details": r[3],
+             "changeset_id": str(r[4]) if r[4] else None, "created_by": r[5]} for r in rows]
+
+
+def _reopen(conn, items: list[dict], at) -> int:
+    """Вернуть в очередь закрытые объединением пункты: новые пункты той же причины и с теми же сведениями на
+    текущей ревизии записи (закрытый пункт не открывается — таблица это запрещает)."""
+    count = 0
+    for i in items:
+        cur = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (i["record_id"],)).fetchone()
+        if cur is None:
+            continue
+        made = review.insert_item(conn, "atom", uuid.UUID(i["record_id"]), cur[0], i["reason"],
+                                  changeset_id=uuid.UUID(i["changeset_id"]) if i["changeset_id"] else None,
+                                  details=i["details"] or {}, agent=i["created_by"], at=at)
+        count += made is not None
+    return count
+
+
+def _check_model_merge(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
+    """Объединение моделью (C1 рецензии): только уже проверенные записи (verified или auto_verified), ни у одной нет
+    открытого пункта очереди любой причины и ревизии, ждущей решения; иначе пара только предлагается человеку."""
+    for record_id in (a, b):
+        if rows[record_id][3] not in MODEL_OK:
+            raise MergeError(f"atm:{record_id} is not checked yet (status {rows[record_id][3]}): a model only proposes "
+                             "this merge", code="merge_not_clear", why="unchecked")
+    if conn.execute("SELECT 1 FROM review_item WHERE record_id = ANY(%s::uuid[]) AND state IN ('queued', 'claimed')",
+                    ([str(a), str(b)],)).fetchone():
+        raise MergeError("a record of the pair waits in the review queue: a model only proposes this merge",
+                         code="merge_not_clear", why="review_item")
+    if conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = ANY(%s::uuid[]) AND review_state = 'pending'",
+                    ([str(a), str(b)],)).fetchone():
+        raise MergeError("a record of the pair has a revision waiting for a decision: a model only proposes this merge",
+                         code="merge_not_clear", why="pending")
+
+
+def _symmetric(conn) -> set[str]:
+    return {code for (code,) in conn.execute(
+        "SELECT code FROM concept WHERE scheme = 'rel' AND (data->>'symmetric')::boolean IS TRUE")}
+
+
+def _insert_link(conn, link_id, rel, src, dst, note, qualifiers, confidence, cs, agent, at) -> None:
+    conn.execute("INSERT INTO link (id, rel, src_atom, dst_atom, note, qualifiers, confidence, changeset_id, agent, "
+                 "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (link_id, rel, src, dst, None if note is None else Jsonb(note),
+                  None if qualifiers is None else Jsonb(qualifiers), confidence, cs, agent, at))
+
+
+def _retire(conn, link_ids: list, cs, at, why: str) -> None:
+    if link_ids:
+        conn.execute("UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s "
+                     "WHERE id = ANY(%s::uuid[]) AND retired_at IS NULL", (at, cs, [str(x) for x in link_ids]))
+        records._unpublish(conn, link_ids, why, at)
+
+
+def _move_links(conn, a: uuid.UUID, b: uuid.UUID, cs, at) -> list[dict]:
+    """Действующие связи B → такие же с A (решение 5, п. 3); ответ — [{from, to, how}] для отмены."""
+    sql = "SELECT id FROM link WHERE retired_at IS NULL AND (src_atom = %s OR dst_atom = %s)"
+    records._lock_published(conn, sql, (b, b))
+    rows = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, agent FROM link "
+                        "WHERE retired_at IS NULL AND (src_atom = %s OR dst_atom = %s) ORDER BY id FOR UPDATE",
+                        (b, b)).fetchall()
+    symmetric = _symmetric(conn)
+    _retire(conn, [r[0] for r in rows], cs, at, "merged")
+    moved = []
+    for link_id, rel, src, dst, note, qualifiers, confidence, agent in rows:
+        new_src, new_dst = (a if src == b else src), (a if dst == b else dst)
+        if new_src == new_dst:
+            moved.append({"from": str(link_id), "to": None, "how": "dropped"})
+            continue
+        ends = [(new_src, new_dst)] + ([(new_dst, new_src)] if rel in symmetric else [])
+        existing = records._active_link(conn, rel, ends)
+        if existing is not None:
+            moved.append({"from": str(link_id), "to": str(existing), "how": "collapsed"})
+            continue
+        new_id = uuid7()
+        _insert_link(conn, new_id, rel, new_src, new_dst, note, qualifiers, confidence, cs, agent, at)
+        moved.append({"from": str(link_id), "to": str(new_id), "how": "moved"})
+    return moved
+
+
+def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
+    """Пункт, из которого объединили, — done; другие открытые пункты duplicate этой пары или с B — obsolete."""
+    open_ = list(review.OPEN)
+    if review_item is not None:
+        conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
+                     "WHERE id = %s AND state = ANY(%s)", (at, records.as_uuid(review_item, "review_item"), open_))
+    conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE reason = 'duplicate' "
+                 "AND state = ANY(%s) AND (record_id = ANY(%s::uuid[]) OR details->>'pair' = ANY(%s))",
+                 (at, open_, [str(a), str(b)], [f"atm:{a}", f"atm:{b}"]))
+
+
+def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
+          rule: str = "chosen", review_item=None, choices: dict | None = None) -> dict:
+    """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
+    auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
+    changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved."""
+    records._require_autocommit(conn)
+    a, b = _uuid(conn, survivor, "survivor"), _uuid(conn, retired, "retired")
+    if a == b:
+        raise MergeError("a record cannot be merged with itself", code="merge_self")
+    if rule not in RULES:
+        raise MergeError(f"rule {rule!r}: one of {', '.join(RULES)}", code="merge_text")
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        last = records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
+        at = max(records._now(), last)
+        rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status FROM atom WHERE id = ANY(%s::uuid[])",
+                                              ([str(a), str(b)],))}
+        _check_pair(conn, rows, a, b)
+        if auto:
+            _check_model_merge(conn, rows, a, b)
+        ca, cb = _current(conn, a), _current(conn, b)
+        if ca is None or cb is None:
+            raise MergeError("both records need a current revision", code="merge_missing")
+        reason = (f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}" if auto
+                  else f"merge atm:{b} into atm:{a}")
+        author_b = conn.execute("SELECT c.agent FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
+                                "WHERE r.atom_id = %s", (b,)).fetchone()[0]
+        if author_b != agent:                 # текст второй записи — её автора, а не того, кто объединил
+            reason += f"; the text taken from atm:{b} was written by {author_b}"
+        cs = records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
+                                    check_report=None, at=at)
+        pa = verbatim.overlay(conn, "atom", ca[1], ca[2])
+        pb = verbatim.overlay(conn, "atom", cb[1], cb[2])
+        p = plan(pa, pb, f"atm:{a}", f"atm:{b}", None if auto else choices)
+        if p["conflicts"]:
+            fields = ", ".join(c["field"] for c in p["conflicts"])
+            raise MergeError(f"the records differ in {fields}: choose which value stays (choices)",
+                             code="merge_choice_required", conflicts=p["conflicts"])
+        body = p["body"]
+        if text is not None:
+            body = _with_text(body, text)
+        body = legacy_entities.as_atom_payload(body)
+        planned = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=rows[a][2])
+        records._prepare_body(conn, planned, {})
+        rev = records._write_revision(conn, planned, cs, agent, reason, at)
+        records.set_status_locked(conn, "atom", b, "superseded", agent=agent, reason=f"merged into atm:{a}", at=at)
+        if auto and RANK[rows[b][3]] < RANK[rows[a][3]]:
+            # текст менее проверенной записи вошёл в остающуюся: её статус — не выше меньшего из двух
+            records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
+        moved = _move_links(conn, a, b, cs, at)
+        _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
+        open_before = _open_items(conn, a, b)
+        if not auto:                          # модель пункты очереди не закрывает и не решает
+            _close_items(conn, a, b, review_item, at)
+        merge_id = uuid7()
+        for record_id in (a, b):
+            records._refresh(conn, "atom", record_id)
+            search.refresh_record(conn, "atom", record_id)
+            if not auto:
+                review.close_stale(conn, "atom", record_id, at=at)
+        # пункты, которые объединение закрыло, — для отмены (M3 рецензии); пункт, из которого объединили, тоже
+        still = {r[0] for r in conn.execute("SELECT id FROM review_item WHERE id = ANY(%s::uuid[]) "
+                                            "AND state IN ('queued', 'claimed')", ([i["id"] for i in open_before],))}
+        closed = [i for i in open_before if uuid.UUID(i["id"]) not in still]
+        conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
+                     "survivor_after, retired_status, survivor_status, moved, closed_items, auto, rule, agent, "
+                     "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (merge_id, rows[a][2], rows[a][1], a, b, cs, ca[0], rev.n, rows[b][3], rows[a][3], Jsonb(moved),
+                      Jsonb(closed), auto, rule, agent, at))
+    return {"id": str(merge_id), "changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}",
+            "revision": rev.n, "moved": moved, "auto": auto}
+
+
+# --- отмена ---
+
+def _row(conn, merge_id, *, lock: bool = False) -> dict:
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("SELECT * FROM record_merge WHERE id = %s" + (" FOR UPDATE" if lock else ""),
+                          (records.as_uuid(merge_id, "merge"),)).fetchone()
+    if row is None:
+        raise MergeError(f"no merge {merge_id}", code="merge_not_found")
+    return row
+
+
+def _why_not(conn, m: dict) -> str | None:
+    """Почему отмена невозможна (решение 6): already_undone, merged_again, edited_later, status_changed; None — можно."""
+    if m["undone_at"] is not None:
+        return "already_undone"
+    a, b = m["survivor"], m["retired"]
+    status_a = conn.execute("SELECT status FROM atom WHERE id = %s", (a,)).fetchone()[0]
+    if status_a not in LIVE:
+        return "merged_again" if records.merged_into(conn, a) is not None else "status_changed"
+    current = _current(conn, a)
+    if current is None or current[0] != m["survivor_after"]:
+        return "edited_later"
+    newer = conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n > %s AND review_state = 'pending'",
+                         (a, m["survivor_after"])).fetchone()
+    if newer is not None:
+        return "edited_later"
+    status_b = conn.execute("SELECT status FROM atom WHERE id = %s", (b,)).fetchone()[0]
+    if status_b != "superseded" or records.merged_into(conn, b) != a:
+        return "status_changed"
+    return None
+
+
+UNDO_WHY = {"already_undone": "the merge is already undone",
+            "merged_again": "the remaining record was merged into another one since",
+            "edited_later": "the remaining record was edited since",
+            "status_changed": "the status of one of the records changed since"}
+
+
+def undoable(conn: psycopg.Connection, merge_id) -> tuple[bool, str | None]:
+    """Можно ли отменить объединение сейчас: (True, None) или (False, почему)."""
+    why = _why_not(conn, _row(conn, merge_id))
+    return why is None, why
+
+
+def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
+    """Отменить объединение новым пакетом (решение 6). Ответ: changeset_id отмены, survivor, retired, links —
+    сколько исходных связей создано заново."""
+    records._require_autocommit(conn)
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        m = _row(conn, merge_id)
+        a, b = m["survivor"], m["retired"]
+        last = records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
+        m = _row(conn, merge_id, lock=True)
+        why = _why_not(conn, m)
+        if why is not None:
+            raise MergeError(f"cannot undo: {UNDO_WHY[why]}", code="merge_not_undoable", why=why)
+        at = max(records._now(), last)
+        reason = f"undo merge atm:{b} into atm:{a}"
+        cs = records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
+                                    check_report=None, at=at)
+        if m["survivor_after"] != m["survivor_before"]:
+            before = conn.execute("SELECT id, payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                  (a, m["survivor_before"])).fetchone()
+            body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", before[0], before[1]))
+            plan = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=m["crystal"])
+            records._prepare_body(conn, plan, {})
+            records._write_revision(conn, plan, cs, agent, reason, at)
+        # переадресация выводится этим же пакетом, до смены статуса (иначе её вывела бы смена статуса своим пакетом)
+        redirect = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
+                                               "AND retired_at IS NULL", (REDIRECT, b, a))]
+        made = [x["to"] for x in m["moved"] if x["how"] == "moved"]
+        _retire(conn, redirect + [uuid.UUID(x) for x in made], cs, at, "merge_undone")
+        records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
+        records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
+        symmetric = _symmetric(conn)
+        restored = 0
+        originals = [uuid.UUID(x["from"]) for x in m["moved"]]
+        rows = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, agent FROM link "
+                            "WHERE id = ANY(%s::uuid[]) ORDER BY id", ([str(x) for x in originals],)).fetchall()
+        for _, rel, src, dst, note, qualifiers, confidence, link_agent in rows:
+            ends = [(src, dst)] + ([(dst, src)] if rel in symmetric else [])
+            if records._active_link(conn, rel, ends) is not None:
+                continue
+            _insert_link(conn, uuid7(), rel, src, dst, note, qualifiers, confidence, cs, link_agent, at)
+            restored += 1
+        conn.execute("UPDATE record_merge SET undone_at = %s, undone_by = %s WHERE id = %s", (at, cs, m["id"]))
+        for record_id in (a, b):
+            records._refresh(conn, "atom", record_id)
+            search.refresh_record(conn, "atom", record_id)
+            review.close_stale(conn, "atom", record_id, at=at)
+            records._hide_outdated_links(conn, "atom", record_id)
+        reopened = _reopen(conn, m["closed_items"], at)
+    return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored,
+            "items": reopened}
+
+
+def _of_copy(conn, rid: uuid.UUID) -> dict:
+    """Своя копия командного кристалла: строк record_merge нет (они на сервере), объединения видны по связям
+    merged_into; отменяет сервер (POST /records/{ref}/merge/undo пересылается ему), поэтому id нет (M2 рецензии)."""
+    def view(row, ref):
+        return {"id": None, "ref": ref, "auto": False, "at": row[1].isoformat(), "undoable": True, "why": None,
+                "agent": row[2]}
+    into = conn.execute("SELECT l.dst_atom, l.created_at, l.agent FROM link l JOIN atom a ON a.id = l.src_atom "
+                        "AND a.status = 'superseded' WHERE l.rel = 'merged_into' AND l.src_atom = %s "
+                        "AND l.retired_at IS NULL", (rid,)).fetchone()
+    merged = conn.execute("SELECT l.src_atom, l.created_at, l.agent FROM link l JOIN atom a ON a.id = l.src_atom "
+                          "AND a.status = 'superseded' WHERE l.rel = 'merged_into' AND l.dst_atom = %s "
+                          "AND l.retired_at IS NULL ORDER BY l.created_at", (rid,)).fetchall()
+    return {"into": view(into, f"atm:{into[0]}") if into else None,
+            "merged": [view(r, f"atm:{r[0]}") for r in merged]}
+
+
+def live_merge_of(conn: psycopg.Connection, retired) -> uuid.UUID:
+    """Действующее объединение, в котором эта запись — вторая; нет — MergeError merge_not_found."""
+    row = conn.execute("SELECT id FROM record_merge WHERE retired = %s AND undone_at IS NULL",
+                       (records.as_uuid(retired, "retired"),)).fetchone()
+    if row is None:
+        raise MergeError(f"atm:{retired} is not merged into another record", code="merge_not_found")
+    return row[0]
+
+
+def of_record(conn: psycopg.Connection, record_id) -> dict:
+    """Объединения записи для её страницы: into — во что она объединена (действующее объединение, где она вторая),
+    merged — что объединено в неё (действующие); у каждого — id, ref другой записи, auto, когда, undoable, why."""
+    rid = records.as_uuid(record_id, "record_id")
+    with conn.cursor(row_factory=dict_row) as cur:
+        rows = cur.execute("SELECT * FROM record_merge WHERE (retired = %s OR survivor = %s) AND undone_at IS NULL "
+                           "ORDER BY created_at, id", (rid, rid)).fetchall()
+    into, merged = None, []
+    if not rows and duplicates.team_copy(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s",
+                                                             (rid,)).fetchone()[0]):
+        return _of_copy(conn, rid)
+    for m in rows:
+        why = _why_not(conn, m)
+        view = {"id": str(m["id"]), "auto": m["auto"], "at": m["created_at"].isoformat(), "undoable": why is None,
+                "why": why, "agent": m["agent"]}
+        if m["retired"] == rid:
+            into = {**view, "ref": f"atm:{m['survivor']}"}
+        else:
+            merged.append({**view, "ref": f"atm:{m['retired']}"})
+    return {"into": into, "merged": merged}

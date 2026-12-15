@@ -421,7 +421,7 @@ def build(runtime: Runtime) -> MCPServer:
             out = []
             for ref in refs:
                 try:
-                    out.append(api.record(conn, api.pick(conn, ref)))
+                    out.append(api.record_for_agent(conn, api.pick(conn, ref)))
                 except api.Ambiguous as e:          # в ответе — какая из ссылок неоднозначна
                     e.ref = ref
                     raise
@@ -565,7 +565,7 @@ def build(runtime: Runtime) -> MCPServer:
         "вырезается. Атом: label до 80 знаков — предмет; утверждение с числами и LaTeX — в начало body; codes — "
         "обозначения; tags — сфера; объекты — в about. / Submit a batch through the check."))
     async def amemo_submit(
-            proposals: Annotated[list[dict[str, Any]], Field(description="[{target, payload, record_id?, base_revision?}]; base_revision — номер ревизии из amemo_get, от которой начата правка")],
+            proposals: Annotated[list[dict[str, Any]], Field(description="[{target, payload, record_id?, base_revision?, distinct_from?}]; base_revision — номер ревизии из amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same name is a different thing")],
             ctx: Context,
             links: Annotated[list[dict[str, Any]] | None, Field(description="тела связей")] = None,
             reason: Annotated[str | None, Field(description="причина пакета")] = None,
@@ -805,6 +805,17 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.enrich_propose(conn, principal=caller.run_principal, op=op,
                                                                        body=body))
 
+    @server.tool(annotations=WRITE, description=(
+        "Propose two live records of one named thing (one kind and crystal) that you are sure are duplicates though "
+        "their names differ, with one sentence why (linker only). The owner merges them or marks them different."))
+    async def amemo_duplicate_propose(
+            a: Annotated[str, Field(description="atm: of one record")],
+            b: Annotated[str, Field(description="atm: of the other record")],
+            why: Annotated[str, Field(description="one sentence: why they are one thing")],
+            ctx: Context) -> CallToolResult:
+        return await call(ctx, lambda conn, caller: api.duplicate_propose(conn, principal=caller.run_principal, a=a,
+                                                                          b=b, why=why))
+
     @server.tool(annotations=READ, description=(
         "Pending enrichment batches to judge, with the text of every pinned revision. Reviewer runs only; never "
         "your own run's."))
@@ -847,7 +858,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_review_resolve", "amemo_vocab", "amemo_tasks", "amemo_task_claim", "amemo_task_release",
          "amemo_task_done", "amemo_task_cancel", "amemo_link_propose", "amemo_link_review_claim",
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
-         "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
+         "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles", "amemo_graph_bridge",
          "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook", "amemo_news")
 
 
@@ -972,6 +983,9 @@ class HttpMcp:
         if not settings_.MODEL.fullmatch(header):
             return problems.Problem(400, "bad_agent", f"X-Amemo-Agent {header[:80]!r}: model:<name> is required "
                                     f"(lowercase Latin letters, digits, «_.-»); /mcp is always a model")
+        if header.startswith(identity.SERVICE_PREFIX):     # имена агентов самой программы — как на сервере команды
+            return problems.Problem(400, "bad_agent", f"X-Amemo-Agent {header[:80]!r}: the names "
+                                    f"{identity.SERVICE_PREFIX}… belong to amemo itself; give your model another name")
         if token_model is not None and header != token_model:
             return problems.Problem(403, "forbidden",
                                     f"X-Amemo-Agent {header}: the token was issued to the agent {token_model}")

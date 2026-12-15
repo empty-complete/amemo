@@ -879,8 +879,13 @@ def verify(source: Path, dsn: str, *, provider=None, scratch: Path | None = None
             cleanup = None
             if created:
                 try:
+                    # Plain DROP first: it cancels an autovacuum worker on the fresh copy itself, while
+                    # WITH (FORCE) must terminate that worker and a role without pg_signal_backend is refused.
                     with psycopg.connect(dsn, autocommit=True) as admin:
-                        admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+                        try:
+                            admin.execute(f'DROP DATABASE IF EXISTS "{name}"')
+                        except psycopg.errors.ObjectInUse:
+                            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
                 except psycopg.Error as e:
                     cleanup = e
                     left = f" (the temporary database {name} is left: {type(e).__name__})"

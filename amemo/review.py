@@ -31,7 +31,7 @@ CLOSING_STATUSES = ("rejected", "deprecated", "superseded")    # у такой �
 RETIRED = ("deprecated", "superseded")                          # выведенные из оборота: решение статус не меняет
 
 REASONS = ("semantic", "warning", "high_risk", "semantic_doubt", "edit", "source_changed", "audit", "calibration",
-           "imported", "divergence")
+           "imported", "divergence", "duplicate")
 MODEL_REASONS = frozenset({"semantic"})                         # модели решают только смысл (уровень 5)
 HUMAN_REASONS = frozenset(REASONS)                              # человек — всё, semantic тоже
 MANUAL_REASONS = ("calibration", "audit")                       # что человек ставит вручную (разд. 8.6)
@@ -363,6 +363,9 @@ def _check(item: dict, agent: str, method: str, now: datetime) -> None:
     if item["state"] == "claimed" and item["claimed_by"] != agent and item["claimed_until"] >= now:
         raise ReviewError(f"the item {item['id']} is claimed by {item['claimed_by']} until {item['claimed_until']}",
                           code="claimed")
+    if item["reason"] == "duplicate":
+        raise ReviewError(f"the item {item['id']} is a duplicate pair: merge the records (POST /merges) or mark them "
+                          "different (POST /duplicates/distinct)", code="invalid")
     if item["reason"] not in _allowed(agent):
         raise ReviewError(f"only a person (person:) resolves the item {item['id']} ({item['reason']})",
                           code="forbidden")
