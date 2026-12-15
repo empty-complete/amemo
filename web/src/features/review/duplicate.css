@@ -83,6 +83,39 @@
   display: grid;
   gap: 2px;
   margin: 0;
-  padding-left: var(--s-md);
+  padding: 0;
+  list-style: none;
   overflow-wrap: anywhere;
+}
+
+.clearpairs__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  padding: var(--s-2xs) 0;
+  border-top: 1px solid var(--border);
+}
+.clearpairs__sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  flex: 1;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.clearpairs__side {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.clearpairs__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clearpairs__acts {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
 }

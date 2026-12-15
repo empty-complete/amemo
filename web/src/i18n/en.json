@@ -2277,6 +2277,12 @@
     "clear_done_few": "{{count}} pairs merged.",
     "clear_done_many": "{{count}} pairs merged.",
     "marked_other": "Marked as not the same as",
-    "withdraw": "Withdraw the mark"
+    "withdraw": "Withdraw the mark",
+    "clear_open": "Compare",
+    "clear_out": "Take out of the group",
+    "clear_sources_one": "{{count}} source",
+    "clear_sources_few": "{{count}} sources",
+    "clear_sources_many": "{{count}} sources",
+    "clear_sources_other": "{{count}} sources"
   }
 }

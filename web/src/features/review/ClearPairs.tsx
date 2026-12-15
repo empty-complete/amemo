@@ -2,12 +2,36 @@
 // с отменой. Каждая пара — своё объединение; остальные пары разбираются по одной в очереди.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { dup, mergeClear, refreshAfterMerge, undoMerge } from "../../api/queries/duplicates";
+import type { components } from "../../api/schema";
+import { formatDate } from "../../ui/format";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import "./duplicate.css";
+
+type Side = components["schemas"]["ClearSide"];
+
+/** Одна запись пары: что отличает её на взгляд — вид, первая строка, папка, когда создана, сколько источников. */
+function Side({ side, role }: { side: Side; role: string }) {
+  const { t, i18n } = useTranslation();
+  return (
+    <div className="clearpairs__side">
+      <span className="muted">{role}</span>
+      <span>
+        {side.label ?? side.ref} <span className="muted">· {side.kind}</span>
+      </span>
+      {side.first_line && <span className="clearpairs__line">{side.first_line}</span>}
+      <span className="muted">
+        {side.folder ?? t("folders.unfiled")} · {formatDate(side.created_at, i18n.language, true)} ·{" "}
+        {t("dup.clear_sources", { count: side.sources })}
+      </span>
+    </div>
+  );
+}
 
 export function ClearPairs() {
   const { t } = useTranslation();
@@ -17,7 +41,9 @@ export function ClearPairs() {
   const [done, setDone] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const items = group.data?.items ?? [];
+  // пару можно убрать из группы до объединения: она остаётся в очереди отдельным пунктом (D2 перепроверки)
+  const [out, setOut] = useState<Set<string>>(new Set());
+  const items = (group.data?.items ?? []).filter((i) => !out.has(i.item));
   if (!items.length && !done) return null;
   const merge = async () => {
     setBusy(true);
@@ -69,8 +95,21 @@ export function ClearPairs() {
             <>
               <ul className="clearpairs__list">
                 {items.map((i) => (
-                  <li key={i.item}>
-                    {i.retired.label ?? i.retired.ref} → {i.survivor.label ?? i.survivor.ref}
+                  <li key={i.item} className="clearpairs__pair">
+                    <div className="clearpairs__sides">
+                      <Side side={i.retired} role={t("dup.goes")} />
+                      <Side side={i.survivor} role={t("dup.stays")} />
+                    </div>
+                    <span className="clearpairs__acts">
+                      <Link to="/review/$itemId" params={{ itemId: i.item }} className="navlink">
+                        {t("dup.clear_open")}
+                      </Link>
+                      <IconButton
+                        icon="cross"
+                        label={t("dup.clear_out")}
+                        onPress={() => setOut((o) => new Set(o).add(i.item))}
+                      />
+                    </span>
                   </li>
                 ))}
               </ul>

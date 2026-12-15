@@ -557,13 +557,21 @@ def clear_group(conn: psycopg.Connection, *, lang_: str | None = None) -> list[d
         if older is None or clear_blocker(conn, older, newer) is not None:
             continue
         cur = {r[0]: r for r in conn.execute(
-            "SELECT atom_id, payload->'label', id FROM atom_current WHERE atom_id = ANY(%s::uuid[])",
-            ([str(older), str(newer)],))}
-        out.append({"item": str(item_id),
-                    "survivor": {"ref": f"atm:{older}", "label": lang.pick(cur[older][1], lang_)},
-                    "retired": {"ref": f"atm:{newer}", "label": lang.pick(cur[newer][1], lang_)},
+            "SELECT c.atom_id, c.payload, c.id, a.kind, a.folder, a.created_at FROM atom_current c "
+            "JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s::uuid[])", ([str(older), str(newer)],))}
+
+        def side(record_id):
+            """Чем записи пары различаются на взгляд (D2 перепроверки): вид, первая строка описания, папка, когда
+            создана, сколько источников."""
+            _, body, _, kind, folder, made = cur[record_id]
+            text = lang.pick(body.get("summary_plain"), lang_) or lang.pick(body.get("body"), lang_) or ""
+            return {"ref": f"atm:{record_id}", "label": lang.pick(body.get("label"), lang_), "kind": kind,
+                    "first_line": text.strip().splitlines()[0][:200] if text.strip() else None, "folder": folder,
+                    "created_at": made.isoformat(), "sources": len(body.get("sources") or [])}
+        out.append({"item": str(item_id), "survivor": side(older), "retired": side(newer),
                     # отпечаток пары: пункт и текущие ревизии обеих — изменилось что-то, и отпечаток другой (D5)
-                    "version": _fingerprint([str(item_id), str(cur[older][2]), str(cur[newer][2])])})
+                    "version": _fingerprint([str(item_id), str(cur[older][2]), str(cur[newer][2]),
+                                             str(cur[older][4]), str(cur[newer][4])])})
     return out
 
 

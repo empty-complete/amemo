@@ -2636,6 +2636,18 @@ export interface components {
             entity_class?: string;
             merged_into?: components["schemas"]["MergeTarget"];
         };
+        /** @description One record of a clear pair, with what tells the two apart at a glance */
+        ClearSide: {
+            ref: string;
+            label: string | null;
+            kind: string;
+            /** @description First line of the description or text */
+            first_line: string | null;
+            folder: string | null;
+            /** Format: date-time */
+            created_at: string;
+            sources: number;
+        };
         /** @description The record this one was merged into: a mention of the merged record leads there */
         MergeTarget: {
             ref: string;
@@ -6183,8 +6195,8 @@ export interface operations {
                             item: string;
                             /** @description Fingerprint of the pair as shown; send it back to merge it */
                             version: string;
-                            survivor: components["schemas"]["MergeTarget"];
-                            retired: components["schemas"]["MergeTarget"];
+                            survivor: components["schemas"]["ClearSide"];
+                            retired: components["schemas"]["ClearSide"];
                         }[];
                     };
                 };

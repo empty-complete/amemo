@@ -1165,8 +1165,8 @@ paths:
                       properties:
                         item: { type: string, format: uuid }
                         version: { type: string, description: "Fingerprint of the pair as shown; send it back to merge it" }
-                        survivor: { $ref: "#/components/schemas/MergeTarget" }
-                        retired: { $ref: "#/components/schemas/MergeTarget" }
+                        survivor: { $ref: "#/components/schemas/ClearSide" }
+                        retired: { $ref: "#/components/schemas/ClearSide" }
         default: { $ref: "#/components/responses/Problem" }
 
   /duplicates/clear/merge:
@@ -2966,6 +2966,19 @@ components:
         kind: { type: string }
         entity_class: { type: string }
         merged_into: { $ref: "#/components/schemas/MergeTarget" }
+
+    ClearSide:
+      type: object
+      description: "One record of a clear pair, with what tells the two apart at a glance"
+      required: [ref, label, kind, first_line, folder, created_at, sources]
+      properties:
+        ref: { type: string }
+        label: { type: [string, "null"] }
+        kind: { type: string }
+        first_line: { type: [string, "null"], description: "First line of the description or text" }
+        folder: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        sources: { type: integer }
 
     MergeTarget:
       type: object

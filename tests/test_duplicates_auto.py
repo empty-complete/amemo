@@ -343,3 +343,13 @@ def test_d5_only_the_shown_pairs_merge_and_a_changed_pair_refuses_all(kb):
     assert e.value.items == [shown[f"atm:{d}"]["item"]] and merged(kb) == 0
     done = duplicates.merge_clear(kb, agent=PERSON, items=[shown[f"atm:{b}"]])
     assert [m["retired"] for m in done["merged"]] == [f"atm:{b}"] and status(kb, d) != "superseded"
+
+
+def test_d2_each_pair_of_the_group_says_what_tells_the_two_apart(kb):
+    a, b = pair(kb)
+    duplicates.scan(kb)
+    [g] = duplicates.clear_group(kb)
+    assert g["survivor"]["first_line"] == "Главный инженер проекта."
+    assert g["retired"]["first_line"] == "Подписал акт приёмки."
+    assert g["retired"]["kind"] == "person" and g["retired"]["sources"] == 0
+    assert g["survivor"]["created_at"] <= g["retired"]["created_at"] and "folder" in g["retired"]

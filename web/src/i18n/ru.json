@@ -2277,6 +2277,12 @@
     "clear_done_other": "Объединено {{count}} пар.",
     "clear_undo": "Отменить",
     "marked_other": "Отмечена как не то же, что",
-    "withdraw": "Снять отметку"
+    "withdraw": "Снять отметку",
+    "clear_open": "Сравнить",
+    "clear_out": "Убрать из группы",
+    "clear_sources_one": "{{count}} источник",
+    "clear_sources_few": "{{count}} источника",
+    "clear_sources_many": "{{count}} источников",
+    "clear_sources_other": "{{count}} источников"
   }
 }
