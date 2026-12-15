@@ -115,6 +115,7 @@ class Principal:
     agent: str
     client_name: str
     write: bool
+    crystals: frozenset = frozenset()      # кристаллы выдачи (amemo/cloud_scope.py)
 
 
 def digest(secret: str) -> str:
@@ -552,7 +553,8 @@ def _same_code(typed, confirm: str) -> bool:
     return secrets.compare_digest(clean.encode(), confirm.replace("-", "").encode())
 
 
-def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False, confirm=None) -> dict:
+def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool = False, confirm=None,
+           crystals=None) -> dict:
     """Решение человека по запросу входа. Одобрение — только с кодом сверки со страницы входа (confirm): так
     одобряется именно тот вход, который человек начал сам; CONFIRM_TRIES неверных вводов отклоняют запрос.
     Доступ — только чтение или чтение и запись (запись — только если её просил клиент и её выбрал человек)."""
@@ -561,13 +563,50 @@ def decide(conn: psycopg.Connection, request_id, *, approve: bool, write: bool =
     except ValueError:
         raise LookupError("no such sign-in request") from None
     with conn.transaction():
-        outcome = _decide_step(conn, rid, approve=approve, write=write, confirm=confirm)
+        outcome = _decide_step(conn, rid, approve=approve, write=write, confirm=confirm, chosen=crystals)
     if isinstance(outcome, Exception):
         raise outcome
     return outcome
 
 
-def _decide_step(conn, rid, *, approve, write, confirm):
+def crystal_choices(conn: psycopg.Connection) -> list[dict]:
+    """Кристаллы для экрана согласия: основной первым (отмечен по умолчанию); team — подключённый командный
+    кристалл: в нём записи других людей."""
+    from . import crystals as crystals_
+
+    team = set()
+    if conn.execute("SELECT to_regclass('remote')").fetchone()[0] is not None:
+        team = {str(r[0]) for r in conn.execute("SELECT crystal FROM remote WHERE crystal IS NOT NULL")}
+    return [{"id": str(c["id"]), "name": c["name"], "main": bool(c["main"]), "team": str(c["id"]) in team}
+            for c in crystals_.listing(conn)]
+
+
+def granted_crystals(conn: psycopg.Connection, chosen) -> list[uuid.UUID]:
+    """Кристаллы выдачи: названные человеком действующие кристаллы; не названы — только основной."""
+    from . import crystals as crystals_
+
+    if chosen is None:
+        main = crystals_.main_id(conn)
+        if main is None:
+            raise LookupError("the base has no main crystal yet")
+        return [main]
+    if not isinstance(chosen, (list, tuple)) or not chosen or len(chosen) > 100:
+        raise ValueError("crystals: a list of 1 to 100 crystal ids")
+    out = []
+    active = {c["id"] for c in crystals_.listing(conn)}
+    for value in chosen:
+        try:
+            cid = uuid.UUID(str(value))
+        except ValueError:
+            raise ValueError(f"crystals: {value!r} is not a crystal id") from None
+        if str(cid) not in {str(a) for a in active}:
+            raise ValueError(f"crystals: {cid} is not an active crystal")
+        if cid not in out:
+            out.append(cid)
+    return out
+
+
+def _decide_step(conn, rid, *, approve, write, confirm, chosen=None):
     row = conn.execute(
         "SELECT r.client, c.name, r.scope, r.resource, r.confirm, r.confirm_tries, r.redirect_uri "
         "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
@@ -587,14 +626,19 @@ def _decide_step(conn, rid, *, approve, write, confirm):
             conn.execute("UPDATE oauth_request SET confirm_tries = %s WHERE id = %s", (tries, rid))
         return ConfirmError(max(CONFIRM_TRIES - tries, 0))
     granted = f"{READ} {WRITE}" if write and WRITE in scope.split() else READ
+    try:
+        crystal_ids = granted_crystals(conn, chosen)
+    except (ValueError, LookupError) as e:
+        return ValueError(str(e))
     grant_id = uuid7()
     host = _host(uri)
-    conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, resource) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                 (grant_id, client_id, name, host, agent_for(host, grant_id), granted, resource))
+    conn.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, resource) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                 (grant_id, client_id, name, host, agent_for(host, grant_id), granted, crystal_ids, resource))
     conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
                  (grant_id, rid))
-    return {"id": str(rid), "decision": "approved", "grant": str(grant_id), "scope": granted}
+    return {"id": str(rid), "decision": "approved", "grant": str(grant_id), "scope": granted,
+            "crystals": [str(c) for c in crystal_ids]}
 
 
 # --- токены ---
@@ -731,24 +775,26 @@ def authenticate(conn: psycopg.Connection, value, cloud: Cloud) -> Principal | N
             or cloud.resource is None:
         return None
     row = conn.execute(
-        "SELECT g.id, g.agent, g.client_name, g.scope, g.resource, g.last_used_at FROM oauth_token t "
+        "SELECT g.id, g.agent, g.client_name, g.scope, g.resource, g.last_used_at, g.crystals FROM oauth_token t "
         "JOIN oauth_grant g ON g.id = t.grant_id WHERE t.hash = %s AND t.kind = 'access' AND t.expires_at > now() "
         "AND g.revoked_at IS NULL", (digest(value),)).fetchone()
     if row is None or row[4] != cloud.resource:
         return None
     if row[5] is None or row[5] < _now() - LAST_USED_EVERY:
         conn.execute("UPDATE oauth_grant SET last_used_at = now() WHERE id = %s", (row[0],))
-    return Principal(grant_id=row[0], agent=row[1], client_name=row[2], write=WRITE in row[3].split())
+    return Principal(grant_id=row[0], agent=row[1], client_name=row[2], write=WRITE in row[3].split(),
+                     crystals=frozenset(row[6]))
 
 
 # --- выданный доступ и чистка ---
 
 def grants(conn: psycopg.Connection) -> list[dict]:
-    rows = conn.execute("SELECT id, client_name, client_host, agent, scope, created_at, last_used_at FROM oauth_grant "
-                        "WHERE revoked_at IS NULL ORDER BY created_at DESC").fetchall()
+    rows = conn.execute("SELECT id, client_name, client_host, agent, scope, created_at, last_used_at, crystals "
+                        "FROM oauth_grant WHERE revoked_at IS NULL ORDER BY created_at DESC").fetchall()
     return [{"id": str(r[0]), "client_name": r[1], "redirect_host": r[2], "known": r[2] in KNOWN_HOSTS,
              "name_unverified": name_unverified(r[1], r[2]), "agent": r[3], "write": WRITE in r[4].split(),
-             "created_at": r[5].isoformat(), "last_used_at": r[6].isoformat() if r[6] else None} for r in rows]
+             "created_at": r[5].isoformat(), "last_used_at": r[6].isoformat() if r[6] else None,
+             "crystals": [str(c) for c in r[7]]} for r in rows]
 
 
 def last_used(conn: psycopg.Connection) -> datetime | None:

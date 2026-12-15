@@ -96,11 +96,11 @@ def _token(client, **form):
     return client.post(f"{CLOUD}/oauth/token", content=urllib.parse.urlencode(form), headers=FORM)
 
 
-def _sign_in(client, *, write=False, scope="amemo.read amemo.write") -> dict:
+def _sign_in(client, *, write=False, scope="amemo.read amemo.write", crystals=None) -> dict:
     client_id = _register(client)
     page = _authorize(client, client_id, scope=scope)
     handle = _handle(page)
-    _approve(client, page, write=write)
+    _approve(client, page, write=write, extra={"crystals": crystals} if crystals is not None else None)
     code = _code(client, handle)
     issued = _token(client, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
                     code_verifier=VERIFIER, resource=RESOURCE)
@@ -352,12 +352,17 @@ def test_write_scope_needs_the_person_choice(svc):
     assert svc.get(f"{API}/grants").json()["grants"][0]["write"] is True
 
 
-def test_cloud_tool_table_follows_the_role_table():
-    reader = {n for n, r in access.TOOLS.items() if r.role == access.READER}
-    member = {n for n, r in access.TOOLS.items() if r.role == access.MEMBER}
-    assert {n for n, v in access.CLOUD_TOOLS.items() if v == "read"} == reader
-    assert {n for n, v in access.CLOUD_TOOLS.items() if v == "write"} == member
-    assert "amemo_submit" in member and "amemo_hook" not in reader | member
+def test_cloud_tool_table_is_an_explicit_allow_list():
+    """Only tools whose answers cloud_scope filters; writes are notes only (review P3: no review queue, no file
+    intake, no tasks); every cloud tool exists and reads or writes as the role table says."""
+    reads = {n for n, v in access.CLOUD_TOOLS.items() if v == "read"}
+    writes = {n for n, v in access.CLOUD_TOOLS.items() if v == "write"}
+    assert writes == {"amemo_submit", "amemo_helpful", "amemo_move"}
+    assert all(access.TOOLS[n].role == access.READER for n in reads)
+    assert all(access.TOOLS[n].role == access.MEMBER for n in writes)
+    for never in ("amemo_review_resolve", "amemo_review_claim", "amemo_mark_object", "amemo_task_claim",
+                  "amemo_tasks", "amemo_object_status", "amemo_hook"):
+        assert access.cloud_tool_refusal(never, write=True).code == "off_for_cloud", never
     assert access.cloud_tool_refusal("amemo_search", write=False) is None
     assert access.cloud_tool_refusal("amemo_submit", write=False).code == "insufficient_scope"
     assert access.cloud_tool_refusal("amemo_submit", write=True) is None
@@ -600,3 +605,106 @@ def test_lookalike_names_are_marked_and_the_author_comes_from_the_host(svc):
     assert grant["agent"].startswith("model:cloud-evil.example-") and grant["name_unverified"] is True
     assert oauth.name_unverified("Notes helper", "evil.example") is False
     assert oauth.name_unverified("ChatGPT", "chatgpt.com") is False
+
+
+
+def _note(kb, label, *, crystal=None, scope=None, body=None) -> str:
+    from amemo import records
+    from amemo.records import Item
+
+    made = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": label}, "body": {"en": body or label},
+                                             "summary_plain": {"en": label}, "scope": scope or {},
+                                             "basis": "author"})], agent="person:ann", crystal=crystal)
+    return f"atm:{made.revisions[0].record_id}"
+
+
+def _refused(result) -> str:
+    assert result.get("isError"), result
+    return result["structuredContent"]["code"]
+
+
+def test_a_grant_sees_only_its_crystals_and_no_private_records(svc, kb):
+    """P1-1: by default a grant reads only the main crystal; other crystals and private records stay hidden."""
+    from amemo import crystals
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    mine = _note(kb, "violet widget mine")
+    theirs = _note(kb, "violet widget theirs", crystal=team)
+    secret = _note(kb, "violet widget secret", scope={"visibility": "private"})
+    mention = _note(kb, "violet widget pointer", body=f"see {theirs} for details")
+    signed = _sign_in(svc)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    found = _tool(svc, token, sid, "amemo_search", {"query": "violet widget", "limit": 50})
+    refs = {item["ref"] for item in found["structuredContent"]["items"]}
+    assert mine in refs and theirs not in refs and secret not in refs
+    got = _tool(svc, token, sid, "amemo_get", {"refs": [mention]})
+    assert not got.get("isError"), got
+    text = json.dumps(got["structuredContent"])
+    assert theirs.split(":")[1] not in text and "atm:hidden" in text
+    assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [theirs]})) == "outside_grant"
+    assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [secret]})) == "outside_grant"
+    assert _refused(_tool(svc, token, sid, "amemo_timeline", {"ref": theirs})) == "outside_grant"
+    assert _refused(_tool(svc, token, sid, "amemo_search", {"query": "violet", "crystal": team})) == "outside_grant"
+    news = _tool(svc, token, sid, "amemo_news", {})
+    assert team not in json.dumps(news)
+    assert svc.get(f"{API}/grants").json()["grants"][0]["crystals"] == [str(_main(kb))]
+
+
+def test_a_grant_with_two_crystals_sees_both_and_writes_only_where_allowed(svc, kb):
+    from amemo import crystals
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    other = str(crystals.create(kb, "Other", agent="person:ann")["id"])
+    theirs = _note(kb, "amber gadget theirs", crystal=team)
+    signed = _sign_in(svc, write=True, crystals=[team])           # only the team crystal, not the main one
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    found = _tool(svc, token, sid, "amemo_search", {"query": "amber gadget"})
+    assert theirs in {item["ref"] for item in found["structuredContent"]["items"]}
+    proposal = [{"target": "atom", "payload": {"kind": "note", "label": {"en": "cloud note"},
+                                               "body": {"en": "cloud note"}, "basis": "author"}}]
+    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal})) == "outside_grant"
+    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal, "crystal": other})) == \
+        "outside_grant"
+    bad = svc.post(f"{API}/requests/x", json={"decision": "approve", "confirm": "AAA-AAA", "crystals": ["nope"]})
+    assert bad.status_code in (400, 404)
+
+
+def test_consent_lists_crystals_with_the_main_one_first_and_team_marked(svc, kb):
+    svc.open_()
+    _authorize(svc, _register(svc))
+    body = svc.get(f"{API}/requests").json()
+    assert body["crystals"][0]["main"] is True and body["crystals"][0]["team"] is False
+    page = _authorize(svc, _register(svc))
+    rid = [r for r in svc.get(f"{API}/requests").json()["requests"]][-1]["id"]
+    wrong = svc.post(f"{API}/requests/{rid}", json={"decision": "approve", "confirm": _confirm(page),
+                                                     "crystals": ["0190a000-0000-7000-8000-000000000000"]})
+    assert wrong.status_code == 400 and wrong.json()["code"] == "bad_crystals"
+
+
+def _main(kb):
+    from amemo import crystals
+
+    return crystals.main_id(kb)
+
+
+def test_scope_filter_drops_foreign_elements_and_masks_mentions(kb):
+    from amemo import cloud_scope, crystals
+
+    team = crystals.create(kb, "Team", agent="person:ann")["id"]
+    mine, theirs = _note(kb, "mine"), _note(kb, "theirs", crystal=team)
+    scope = cloud_scope.Scope(frozenset({_main(kb)}))
+    data = {"items": [{"ref": mine, "text": f"links to {theirs}"}, {"ref": theirs, "label": "secret title"}],
+            "blocks": [[mine, theirs]], "crystal": str(_main(kb))}
+    cleaned = cloud_scope.clean(kb, scope, data)
+    assert [i["ref"] for i in cleaned["items"]] == [mine] and "secret title" not in json.dumps(cleaned)
+    assert cleaned["items"][0]["text"] == "links to atm:hidden" and cleaned["blocks"] == [[mine]]
+    with pytest.raises(cloud_scope.OutsideGrant):
+        cloud_scope.clean(kb, scope, {"ref": theirs, "label": "secret title"})
+    with pytest.raises(cloud_scope.OutsideGrant):
+        cloud_scope.clean(kb, scope, {"crystal": str(team)})
+    with pytest.raises(cloud_scope.OutsideGrant):
+        cloud_scope.clean(kb, scope, {"ref": "atm:0190a000-0000-7000-8000-000000000001"})   # unknown: hidden

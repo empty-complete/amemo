@@ -2951,6 +2951,8 @@ export interface components {
             /** @description model:cloud-<redirect host>-<grant> — the author of its records */
             agent: string;
             write: boolean;
+            /** @description The crystals this chat may read and write */
+            crystals: string[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -10738,6 +10740,13 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
+                        /** @description The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records */
+                        crystals: {
+                            id: string;
+                            name: string;
+                            main: boolean;
+                            team: boolean;
+                        }[];
                     };
                 };
             };
@@ -10761,6 +10770,8 @@ export interface operations {
                     write?: boolean;
                     /** @description The code from the sign-in page, XXX-XXX; required to approve */
                     confirm?: string;
+                    /** @description The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals */
+                    crystals?: string[];
                 };
             };
         };
@@ -10777,6 +10788,7 @@ export interface operations {
                         decision: "approved" | "denied";
                         grant?: string;
                         scope?: string;
+                        crystals?: string[];
                     };
                 };
             };

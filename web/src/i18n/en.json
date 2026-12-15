@@ -2511,7 +2511,7 @@
     "offline": "No connection to amemo. Try again later.",
     "unavailable": "This service has no cloud access. Only amemo on your computer has it.",
     "switch": "Open amemo to cloud chats",
-    "switch_hint": "Claude and ChatGPT on the web and on the phone can read the crystal. You let each chat in.",
+    "switch_hint": "Claude and ChatGPT on the web and on the phone can read the crystals you choose. You let each chat in and choose its crystals.",
     "state_on": "The address answers. Chats can connect.",
     "detail": {
       "no_address": "Set the public address.",
@@ -2542,6 +2542,8 @@
     "calls_itself": "Calls itself “{{name}}”",
     "unverified": "name not verified",
     "unknown_host": "unknown address",
-    "code_prompt": "The code from the sign-in page in the chat"
+    "code_prompt": "The code from the sign-in page in the chat",
+    "crystals_prompt": "Crystals the chat can see",
+    "team_crystal": "Team crystal: it holds other people's records."
   }
 }

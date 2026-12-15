@@ -277,11 +277,17 @@ def decide(rule: Rule | None, principal: team.Principal | None, *, model: bool, 
     return None
 
 
-# Облачный чат (вход OAuth, amemo/oauth.py) — по TOOLS: инструменты читателя — чтение (amemo.read), участника —
-# запись (amemo.write), остальное (прогоны обслуживания, Каталист, хук плагина) облачному клиенту не даётся никогда.
+# Облачный чат (вход OAuth, amemo/oauth.py): явный список — только инструменты, чей ответ фильтрует
+# amemo/cloud_scope.py по кристаллам выдачи. Запись — только своих заметок (submit, helpful, move). Никогда: очередь
+# проверки (review_*), приём файла (mark_object), задачи и статус объектов (это файлы папки документов этого
+# компьютера, у облачного чата её нет), прогоны обслуживания, Каталист, хук и всё, чего нет в списке.
 CLOUD_READ, CLOUD_WRITE = "read", "write"
-CLOUD_TOOLS: dict[str, str | None] = {name: CLOUD_READ if rule.role == READER else CLOUD_WRITE
-                                      if rule.role == MEMBER else None for name, rule in TOOLS.items()}
+CLOUD_TOOLS: dict[str, str] = {
+    **{name: CLOUD_READ for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
+                                     "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
+                                     "amemo_graph_bridge", "amemo_vocab", "amemo_news")},
+    **{name: CLOUD_WRITE for name in ("amemo_submit", "amemo_helpful", "amemo_move")},
+}
 
 
 def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:

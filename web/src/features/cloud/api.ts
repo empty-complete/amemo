@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 export type CloudAccess = components["schemas"]["CloudAccess"];
 export type CloudSignIn = components["schemas"]["CloudSignIn"];
 export type CloudGrant = components["schemas"]["CloudGrant"];
+export type CloudCrystal = { id: string; name: string; main: boolean; team: boolean };
 
 /** null — доступа из облака у этой службы нет (сервер команды, общая служба): раздел это говорит. */
 export const cloudAccess = queryOptions({
@@ -23,7 +24,7 @@ export const cloudAccess = queryOptions({
 });
 export const cloudSignIns = queryOptions({
   queryKey: ["cloud-access", "requests"],
-  queryFn: async () => data(await api.GET("/cloud-access/requests")).requests,
+  queryFn: async () => data(await api.GET("/cloud-access/requests")),
 });
 export const cloudGrants = queryOptions({
   queryKey: ["cloud-access", "grants"],
@@ -40,11 +41,12 @@ export const decideSignIn = async (
   decision: "approve" | "deny",
   write: boolean,
   confirm: string,
+  crystals: string[],
 ) =>
   data(
     await api.POST("/cloud-access/requests/{id}", {
       params: { path: { id } },
-      body: { decision, write, ...(decision === "approve" ? { confirm } : {}) },
+      body: { decision, write, ...(decision === "approve" ? { confirm, crystals } : {}) },
     }),
   );
 export async function revokeGrant(id: string): Promise<void> {

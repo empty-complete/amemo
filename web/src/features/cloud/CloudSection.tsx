@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { Switch } from "../settings/Row";
 import {
   type CloudAccess,
+  type CloudCrystal,
   type CloudGrant,
   type CloudSignIn,
   checkCloud,
@@ -35,7 +36,7 @@ export function CloudSection() {
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const status = useQuery(cloudAccess);
   const on = !!status.data?.enabled;
-  const signIns = useQuery({ ...cloudSignIns, enabled: on, refetchInterval: on ? POLL : false });
+  const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data, refetchInterval: on ? POLL : false });
   const grants = useQuery({ ...cloudGrants, enabled: !!status.data });
   const put = (s: CloudAccess) => client.setQueryData(cloudAccess.queryKey, s);
   const toggle = useMutation({
@@ -68,10 +69,14 @@ export function CloudSection() {
           <Address s={s} person={person} onDone={put} />
           {s.connector_url && <Connector url={s.connector_url} />}
           <p className="muted cloud-set__note">{t("cloud.while_on")}</p>
-          <SignIns items={signIns.data ?? []} person={person} />
+          <SignIns
+            items={signIns.data?.requests ?? []}
+            crystals={signIns.data?.crystals ?? []}
+            person={person}
+          />
         </>
       )}
-      <Grants items={grants.data ?? []} person={person} />
+      <Grants items={grants.data ?? []} crystals={signIns.data?.crystals ?? []} person={person} />
     </div>
   );
 }
@@ -171,7 +176,15 @@ function Connector({ url }: { url: string }) {
   );
 }
 
-function SignIns({ items, person }: { items: CloudSignIn[]; person: boolean }) {
+function SignIns({
+  items,
+  crystals,
+  person,
+}: {
+  items: CloudSignIn[];
+  crystals: CloudCrystal[];
+  person: boolean;
+}) {
   const { t } = useTranslation();
   if (!items.length) return null;
   return (
@@ -179,7 +192,7 @@ function SignIns({ items, person }: { items: CloudSignIn[]; person: boolean }) {
       <h3 className="cloud-set__name">{t("cloud.waiting")}</h3>
       <ul className="cloud-list">
         {items.map((r) => (
-          <SignInRow key={r.id} r={r} person={person} />
+          <SignInRow key={r.id} r={r} crystals={crystals} person={person} />
         ))}
       </ul>
     </section>
@@ -187,17 +200,19 @@ function SignIns({ items, person }: { items: CloudSignIn[]; person: boolean }) {
 }
 
 /** Одна просьба о входе: кто это — по адресу возврата; пустить можно, только введя код со страницы входа. */
-function SignInRow({ r, person }: { r: CloudSignIn; person: boolean }) {
+function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCrystal[]; person: boolean }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const codeId = useId();
   const [code, setCode] = useState("");
+  // по умолчанию — только основной кристалл; остальные человек отмечает сам
+  const [chosen, setChosen] = useState<string[]>(() => crystals.filter((c) => c.main).map((c) => c.id));
   const decide = useMutation({
     mutationFn: (v: { decision: "approve" | "deny"; write: boolean }) =>
-      decideSignIn(r.id, v.decision, v.write, code),
+      decideSignIn(r.id, v.decision, v.write, code, chosen),
     onSettled: () => client.invalidateQueries({ queryKey: ["cloud-access"] }),
   });
-  const ready = code.replace(/[\s-]/g, "").length === 6;
+  const ready = code.replace(/[\s-]/g, "").length === 6 && chosen.length > 0;
   const busy = !person || decide.isPending;
   return (
     <li className="cloud-item cloud-item--ask">
@@ -212,6 +227,25 @@ function SignInRow({ r, person }: { r: CloudSignIn; person: boolean }) {
           {!r.known && ` · ${t("cloud.unknown_host")}`}
         </small>
       </span>
+      <fieldset className="cloud-item__crystals">
+        <legend className="cloud-item__code-label">{t("cloud.crystals_prompt")}</legend>
+        {crystals.map((c) => (
+          <label key={c.id} className="cloud-item__crystal">
+            <input
+              type="checkbox"
+              checked={chosen.includes(c.id)}
+              disabled={busy}
+              onChange={(e) =>
+                setChosen((was) => (e.target.checked ? [...was, c.id] : was.filter((id) => id !== c.id)))
+              }
+            />
+            <span>
+              {c.name}
+              {c.team && <small className="muted cloud-item__team">{t("cloud.team_crystal")}</small>}
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <label htmlFor={codeId} className="cloud-item__code-label">
         {t("cloud.code_prompt")}
       </label>
@@ -256,7 +290,15 @@ function SignInRow({ r, person }: { r: CloudSignIn; person: boolean }) {
   );
 }
 
-function Grants({ items, person }: { items: CloudGrant[]; person: boolean }) {
+function Grants({
+  items,
+  crystals,
+  person,
+}: {
+  items: CloudGrant[];
+  crystals: CloudCrystal[];
+  person: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const revoke = useMutation({
@@ -280,6 +322,7 @@ function Grants({ items, person }: { items: CloudGrant[]; person: boolean }) {
                 {t("cloud.calls_itself", { name: g.client_name })}
                 {g.name_unverified && <strong className="cloud-item__warn"> {t("cloud.unverified")}</strong>}{" "}
                 · {g.write ? t("cloud.scope_write") : t("cloud.scope_read")} ·{" "}
+                {g.crystals.map((id) => crystals.find((c) => c.id === id)?.name ?? id).join(", ")} ·{" "}
                 {t("cloud.since", { day: day(g.created_at) })} ·{" "}
                 {g.last_used_at ? t("cloud.used", { day: day(g.last_used_at) }) : t("cloud.never_used")}
               </small>

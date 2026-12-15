@@ -1,0 +1,152 @@
+"""Какие кристаллы видит облачный чат (план 2026-12-15-amemo-cloud-access, разд. 8; ревью P1-1).
+
+Выданный доступ называет свои кристаллы (oauth_grant.crystals). Слой библиотеки фильтра по кристаллам не знает,
+поэтому облачный вызов инструмента MCP проходит здесь с двух сторон:
+
+- check_inputs — до инструмента: кристалл в аргументах (crystal) только из выданных; ссылка на запись (atm:/ent:,
+  UUID или ключ) — только на запись выданного кристалла и не скрытую (visibility: private); у amemo_submit без
+  кристалла основной кристалл должен быть выдан (иначе — назвать кристалл);
+- clean — после инструмента: из ответа снизу вверх убирается каждый элемент списка (и ключ словаря), который
+  называет запись или кристалл вне выдачи или скрытую запись. Если после этого такое имя ещё осталось где-то в
+  ответе (не в элементе списка), ответ не отдаётся целиком: OutsideGrant. Это и есть запрет по умолчанию: ответ,
+  который нельзя отфильтровать, не уходит.
+
+Записью считается всё, что называет atm:/ent:<UUID> или голый UUID строки atom; кристаллом — UUID строки crystal.
+Ссылка atm:/ent: на UUID, которого нет в atom, тоже считается чужой (скрыть лучше, чем выдать). Прочие UUID
+(ревизии, выдачи, пакеты) не трогаются.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+
+import psycopg
+
+from . import crystals as crystals_
+from . import records
+
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_UUID = re.compile(UUID, re.IGNORECASE)
+_REF_UUID = re.compile(rf"\b(?:atm|ent):({UUID})", re.IGNORECASE)
+_REF_ANY = re.compile(r"\b(?:atm|ent):[^\s\"'<>,;)\]]+")
+
+
+class OutsideGrant(PermissionError):
+    """Запрос или ответ касается кристалла или записи вне выданного доступа."""
+
+
+@dataclass(frozen=True)
+class Scope:
+    crystals: frozenset[uuid.UUID]
+
+
+def _strings(value) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if isinstance(key, str):
+                yield key
+            yield from _strings(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _strings(item)
+
+
+def _ids(value) -> set[str]:
+    return {m.group(0).lower() for text in _strings(value) for m in _UUID.finditer(text)}
+
+
+def _ref_ids(value) -> set[str]:
+    return {m.group(1).lower() for text in _strings(value) for m in _REF_UUID.finditer(text)}
+
+
+def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: Iterable[str] = ()) -> set[str]:
+    """UUID из ids, которые называют чужое: запись чужого кристалла или скрытую, кристалл вне выдачи, ссылку
+    atm:/ent: на несуществующую запись."""
+    ids, refs = set(ids), set(refs)
+    if not ids and not refs:
+        return set()
+    wanted = list(ids | refs)
+    atoms = conn.execute(
+        "SELECT a.id::text, a.crystal, coalesce(c.payload #>> '{scope,visibility}', '') = 'private' "
+        "FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id WHERE a.id = ANY(%s::uuid[])", (wanted,)).fetchall()
+    found = {row[0] for row in atoms}
+    bad = {row[0] for row in atoms if row[1] not in scope.crystals or row[2]}
+    crystals = {row[0] for row in conn.execute("SELECT id::text FROM crystal WHERE id = ANY(%s::uuid[])", (wanted,))}
+    bad |= {c for c in crystals if uuid.UUID(c) not in scope.crystals}
+    bad |= refs - found
+    return bad
+
+
+def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -> None:
+    """Аргументы облачного вызова: только выданные кристаллы и записи (OutsideGrant иначе)."""
+    arguments = arguments if isinstance(arguments, dict) else {}
+    crystal = arguments.get("crystal")
+    if crystal not in (None, ""):
+        try:
+            chosen = uuid.UUID(str(crystal))
+        except ValueError:
+            raise OutsideGrant(f"crystal {crystal!r} is not a crystal this chat may use") from None
+        if chosen not in scope.crystals:
+            raise OutsideGrant("this chat has no access to that crystal")
+    elif tool == "amemo_submit":
+        main = crystals_.main_id(conn)
+        if main not in scope.crystals:
+            raise OutsideGrant("name the crystal: this chat may write only to "
+                               + ", ".join(sorted(str(c) for c in scope.crystals)))
+    refs: set[str] = set()
+    for text in _strings(arguments):
+        for match in _REF_ANY.finditer(text):
+            try:
+                _, record_id = records.resolve(conn, match.group(0).rstrip("."))
+            except Exception:                       # noqa: BLE001 — нет записи: ответит сам инструмент
+                continue
+            refs.add(str(record_id))
+    bad = outside(conn, scope, _ids(arguments) | refs)
+    if bad:
+        raise OutsideGrant("this chat has no access to a record or crystal named in the request")
+
+
+_WHOLE = re.compile(rf"(?:(?:atm|ent):)?({UUID})", re.IGNORECASE)
+HIDDEN = "hidden"
+
+
+def clean(conn: psycopg.Connection, scope: Scope, data):
+    """Ответ без чужого. Строка, которая сама есть ссылка или UUID чужого, делает свой элемент списка (или ключ
+    словаря) чужим — он убирается снизу вверх; упоминание чужого внутри текста заменяется на «hidden». Если чужое
+    имя осталось там, где убрать нечего, — OutsideGrant (ответ не отдаётся)."""
+    bad = outside(conn, scope, _ids(data), _ref_ids(data))
+    if not bad:
+        return data
+
+    def whole_bad(text: str) -> bool:
+        match = _WHOLE.fullmatch(text.strip())
+        return match is not None and match.group(1).lower() in bad
+
+    def tainted(value) -> bool:
+        return any(whole_bad(text) for text in _strings(value))
+
+    def redact(text: str) -> str:
+        return _UUID.sub(lambda m: HIDDEN if m.group(0).lower() in bad else m.group(0), text)
+
+    def walk(value):
+        if isinstance(value, list):
+            kept = []
+            for item in value:
+                item = walk(item)
+                if not tainted(item):
+                    kept.append(item)
+            return kept
+        if isinstance(value, dict):
+            return {key: walk(item) for key, item in value.items() if not (isinstance(key, str) and whole_bad(key))}
+        if isinstance(value, str) and not whole_bad(value):
+            return redact(value)
+        return value
+
+    result = walk(data)
+    if tainted(result):
+        raise OutsideGrant("the answer is about a record or crystal this chat has no access to")
+    return result

@@ -31,6 +31,7 @@ CREATE TABLE oauth_grant (
     client_host text NOT NULL,
     agent text NOT NULL CHECK (agent ~ '^model:cloud-[a-z0-9_.-]+$'),
     scope text NOT NULL CHECK (scope IN ('amemo.read', 'amemo.read amemo.write')),
+    crystals uuid[] NOT NULL CHECK (cardinality(crystals) >= 1),   -- кристаллы, которые видит чат (amemo/cloud_scope.py)
     resource text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz,

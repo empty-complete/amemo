@@ -102,7 +102,7 @@ export const handlers = [
     }),
   ),
   http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants: [] })),
-  http.get("/api/v1/cloud-access/requests", () => HttpResponse.json({ requests: [] })),
+  http.get("/api/v1/cloud-access/requests", () => HttpResponse.json({ requests: [], crystals: [] })),
   http.get("/api/v1/base", () => HttpResponse.json(base)),
   http.get("/api/v1/folders", ({ request }) => {
     const url = new URL(request.url);

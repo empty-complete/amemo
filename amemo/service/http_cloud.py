@@ -360,7 +360,9 @@ async def check(request: Request) -> JSONResponse:
 
 async def list_requests(request: Request) -> JSONResponse:
     available(request)
-    return JSONResponse({"requests": await _db(request, oauth.waiting)}, headers=NO_STORE)
+    def both(conn):
+        return {"requests": oauth.waiting(conn), "crystals": oauth.crystal_choices(conn)}
+    return JSONResponse(await _db(request, both), headers=NO_STORE)
 
 
 async def decide(request: Request) -> JSONResponse:
@@ -371,16 +373,20 @@ async def decide(request: Request) -> JSONResponse:
     decision = body.get("decision")
     write = body.get("write", False)
     confirm = body.get("confirm")
+    chosen = body.get("crystals")
     if decision not in ("approve", "deny") or not isinstance(write, bool) \
-            or (confirm is not None and not isinstance(confirm, str)):
+            or (confirm is not None and not isinstance(confirm, str)) \
+            or (chosen is not None and not isinstance(chosen, list)):
         raise problems.Problem(400, "bad_request", "decision: approve or deny; write: true or false; confirm: the "
                                "code from the sign-in page")
     try:
         done = await _db(request, lambda conn: oauth.decide(conn, request.path_params["id"],
                                                             approve=decision == "approve", write=write,
-                                                            confirm=confirm))
+                                                            confirm=confirm, crystals=chosen))
     except oauth.ConfirmError as e:
         raise problems.Problem(403, "confirm_mismatch", str(e), tries_left=e.left) from None
+    except ValueError as e:
+        raise problems.Problem(400, "bad_crystals", str(e)) from None
     except LookupError as e:
         raise problems.Problem(404, "not_found", str(e)) from None
     return JSONResponse(done)

@@ -3162,9 +3162,20 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [requests]
+                required: [requests, crystals]
                 properties:
                   requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
+                  crystals:
+                    type: array
+                    description: "The crystals a grant may name: the main one first (ticked by default); team — a connected team crystal, with other people's records"
+                    items:
+                      type: object
+                      required: [id, name, main, team]
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        main: { type: boolean }
+                        team: { type: boolean }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/requests/{id}:
@@ -3185,6 +3196,7 @@ paths:
                 decision: { type: string, enum: [approve, deny] }
                 write: { type: boolean }
                 confirm: { type: string, description: "The code from the sign-in page, XXX-XXX; required to approve" }
+                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to); default — only the main crystal. Unknown or retired — 400 bad_crystals" }
       responses:
         "200":
           description: OK
@@ -3198,6 +3210,7 @@ paths:
                   decision: { type: string, enum: [approved, denied] }
                   grant: { type: string }
                   scope: { type: string }
+                  crystals: { type: array, items: { type: string } }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants:
@@ -3308,7 +3321,7 @@ components:
         expires_at: { type: string, format: date-time }
     CloudGrant:
       type: object
-      required: [id, client_name, redirect_host, known, name_unverified, agent, write, created_at, last_used_at]
+      required: [id, client_name, redirect_host, known, name_unverified, agent, write, crystals, created_at, last_used_at]
       properties:
         id: { type: string }
         client_name: { type: string }
@@ -3317,6 +3330,7 @@ components:
         name_unverified: { type: boolean }
         agent: { type: string, description: "model:cloud-<redirect host>-<grant> — the author of its records" }
         write: { type: boolean }
+        crystals: { type: array, items: { type: string }, description: "The crystals this chat may read and write" }
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
     ReviewBatchResult:

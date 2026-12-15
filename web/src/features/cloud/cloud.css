@@ -118,3 +118,24 @@
   font-family: ui-monospace, monospace;
   letter-spacing: 0.08em;
 }
+.cloud-item__crystals {
+  display: flex;
+  flex-basis: 100%;
+  flex-direction: column;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cloud-item__crystal {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+}
+.cloud-item__crystal > span {
+  display: flex;
+  flex-direction: column;
+}
+.cloud-item__team {
+  font-size: var(--t-meta);
+}
