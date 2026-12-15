@@ -130,3 +130,13 @@ test("«Важное» не отмечает заметки, которых не
   expect(screen.getByRole("button", { name: "Отметить всё прочитанным" })).toBeDisabled();
   expect(screen.getByText(/Заметки и другие записи — во «Всё»/)).toBeInTheDocument();
 });
+
+test("без связи «Всё» недоступно: показано только важное, и это сказано", async () => {
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }], offline: true });
+  const { unmount } = await renderWithApp(<NewsPage all />, "/");
+  expect(await screen.findByText("Без связи «Всё» недоступно: показано только важное.")).toBeInTheDocument();
+  unmount();
+  await renderWithApp(<NewsPage />, "/");
+  await screen.findByText("Нет связи. Список может быть неполным.");
+  expect(screen.getByText("Всё").closest("button")).toBeDisabled();
+});

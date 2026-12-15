@@ -2538,7 +2538,8 @@
         "superseded": "Superseded"
       },
       "more": "Show more",
-      "hidden_rest": "Notes and other records are in «All». The mark moves when they are shown."
+      "hidden_rest": "Notes and other records are in «All». The mark moves when they are shown.",
+      "offline_all": "Without a connection «All» is not available: only the important events are shown."
     },
     "deviation": {
       "title": "New deviation",

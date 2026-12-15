@@ -204,7 +204,7 @@ export function NewsPage({ all = false }: { all?: boolean }) {
           aria-label={t("teamwork.news.filter")}
         >
           <ToggleButton id="main">{t("teamwork.news.main")}</ToggleButton>
-          <ToggleButton id="all">
+          <ToggleButton id="all" isDisabled={offline && !all}>
             <ToggleButtonGroup.Separator />
             {t("teamwork.news.all")}
           </ToggleButton>
@@ -219,6 +219,7 @@ export function NewsPage({ all = false }: { all?: boolean }) {
           <Icon name="cloudOff" />
           <span>
             {t("teamwork.news.offline")}
+            {all && <span className="tw-band__sub">{t("teamwork.news.offline_all")}</span>}
             {fetched && (
               <span className="tw-band__sub">
                 {t("teamwork.news.fetched", { when: formatDate(fetched, lang, true) })}
