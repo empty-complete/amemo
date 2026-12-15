@@ -90,6 +90,27 @@ async function open(page, path, settle = 1200) {
   await page.locator(".shell").waitFor();
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(settle);
+  await skipWizard(page);
+}
+
+/** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
+ * skips every step, which never changes the runner's programs. */
+async function skipWizard(page, shots = null) {
+  const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
+  if (!(await wizard.isVisible().catch(() => false))) return false;
+  for (let step = 1; step <= 4; step++) {
+    await page.waitForTimeout(500);
+    if (shots) await shot(page, `${shots}-${step}`);
+    for (const name of ["connections.wizard.skip", "connections.wizard.next", "connections.wizard.close"]) {
+      const button = wizard.getByRole("button", { name: t(name), exact: true });
+      if (await button.isVisible().catch(() => false)) {
+        await button.click();
+        break;
+      }
+    }
+    if (!(await wizard.isVisible().catch(() => false))) return true;
+  }
+  throw new Error("the connection wizard did not close");
 }
 
 const anchor = (b, p) =>
@@ -923,7 +944,277 @@ async function openCrystalMenu(page) {
   return trigger;
 }
 
+/** «Подключения» на образце: строка в каждом состоянии (CI-машина ничего не находит, поэтому строки — подмена
+ * GET /connections по контракту Connections). due — мастер открывается сам. */
+function connectionRows() {
+  const base = {
+    problems: [],
+    detail: null,
+    plugin_version: null,
+    plugin_api: null,
+    amemo_version: "0.1.0a19",
+    last_seen: null,
+    actions: [],
+    reason: null,
+    way: null,
+    conflict: null,
+    paste: null,
+  };
+  const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  return [
+    {
+      ...base,
+      id: "claude-code",
+      name: "Claude Code",
+      kind: "agent",
+      installed: true,
+      state: "connected",
+      way: "plugin",
+      plugin_version: "0.1.0a19",
+      plugin_api: 2,
+      last_seen: ago(12),
+      actions: ["check"],
+    },
+    {
+      ...base,
+      id: "cursor",
+      name: "Cursor",
+      kind: "agent",
+      installed: true,
+      state: "not_connected",
+      actions: ["connect"],
+    },
+    {
+      ...base,
+      id: "codex",
+      name: "Codex",
+      kind: "agent",
+      installed: true,
+      state: "broken",
+      way: "command",
+      problems: ["two_servers"],
+      actions: ["fix"],
+      detail: "config.toml: the table mcp_servers.amemo is defined twice (line 41)",
+      conflict: {
+        theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\Tools\\\\amemo\\\\amemo.exe"\nargs = ["mcp"]',
+        ours: '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:codex"]',
+        hash: "sha256:shown",
+      },
+    },
+    {
+      ...base,
+      id: "claude-app",
+      name: "Claude",
+      kind: "agent",
+      installed: true,
+      state: "old_version",
+      way: "upload",
+      plugin_version: "0.1.0a11",
+      plugin_api: 1,
+      problems: ["several_plugins"],
+      last_seen: ago(60 * 26),
+      actions: ["plugin_zip", "check"],
+    },
+    {
+      ...base,
+      id: "claude-desktop",
+      name: "Claude Desktop",
+      kind: "agent",
+      installed: true,
+      state: "never_called",
+      way: "command",
+      actions: ["check"],
+    },
+    { ...base, id: "gemini", name: "Gemini CLI", kind: "agent", installed: false, state: "not_installed" },
+    {
+      ...base,
+      id: "kimi",
+      name: "Kimi Code",
+      kind: "agent",
+      installed: true,
+      state: "manual_entry",
+      detail: "mcp.json: the file has comments — amemo does not edit it; add the amemo entry by hand",
+      paste:
+        '"amemo": {\n  "url": "http://127.0.0.1:8767/mcp",\n  "headers": {\n    "X-Amemo-Agent": "model:kimi"\n  }\n}',
+    },
+    { ...base, id: "opencode", name: "OpenCode", kind: "agent", installed: false, state: "not_installed" },
+    {
+      ...base,
+      id: "chatgpt",
+      name: "ChatGPT",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "needs_cloud",
+    },
+    {
+      ...base,
+      id: "claude-web",
+      name: "Claude (claude.ai)",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "needs_cloud",
+    },
+    {
+      ...base,
+      id: "alice",
+      name: "Алиса AI",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "needs_cloud",
+    },
+    {
+      ...base,
+      id: "gigachat",
+      name: "GigaChat",
+      kind: "cloud",
+      installed: true,
+      state: "unavailable",
+      reason: "no_mcp",
+    },
+  ];
+}
+
+async function connectionMocks(page, { due = false, programs = connectionRows(), cloud = null } = {}) {
+  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const state = { programs, due, cloud };
+  const summary = () => ({
+    amemo_version: "0.1.0a19",
+    plugin_api: 2,
+    min_plugin_api: 2,
+    wizard_due: state.due,
+    autostart: false,
+    checked_at: new Date().toISOString(),
+    programs: state.programs,
+  });
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/connections"),
+    (route) => route.fulfill(json(summary())),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/connections/connect"),
+    (route) => {
+      const results = state.programs
+        // as the service does: only rows with something a press can do (connect, fix, plugin file)
+        .filter(
+          (r) =>
+            r.kind === "agent" &&
+            r.installed &&
+            !r.conflict &&
+            r.actions.some((a) => a === "connect" || a === "fix" || a === "plugin_zip"),
+        )
+        .map((r) => ({
+          program: r.id,
+          ok: true,
+          changed: true,
+          left: r.id === "claude-app" ? "upload_plugin" : null,
+          error: null,
+          notes: [],
+        }));
+      state.programs = state.programs.map((r) =>
+        results.some((x) => x.program === r.id && !x.left)
+          ? { ...r, state: "never_called", problems: [], detail: null, actions: ["check"] }
+          : r,
+      );
+      return route.fulfill(json({ results, ...summary() }));
+    },
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/connections/wizard"),
+    (route) => {
+      state.due = false;
+      return route.fulfill(json({ wizard_due: false }));
+    },
+  );
+  // доступ из облака (ветка feat/cloud-access): null — 404, шага нет
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/cloud-access"),
+    (route) => (state.cloud ? route.fulfill(json(state.cloud)) : route.fulfill({ status: 404, body: "" })),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/cloud-access/start"),
+    (route) => {
+      state.cloud = {
+        ...state.cloud,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/example",
+        detail: null,
+      };
+      return route.fulfill(json(state.cloud));
+    },
+  );
+  return state;
+}
+
+// постоянная громкость сцены диктовки (amemo.effects.still.voice)
+const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
+  // 00. мастер подключения на свежей службе CI: программ нет, доступа из облака нет — мастер не открывается сам
+  async "00-connection-wizard-quiet"(page) {
+    await page.goto(`${base}/ui/`);
+    await page.locator(".shell").waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(3000);
+    const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
+    await shot(page, "00-connection-wizard-quiet", { wizardOpened: opened > 0 });
+    if (opened) await skipWizard(page);
+  },
+  // 39. «Подключения»: строки в каждом состоянии, не найденные раскрыты
+  async "39-connections"(page) {
+    await connectionMocks(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("connections.title") })
+      .click();
+    await page.getByRole("button", { name: t("connections.connect_all") }).waitFor();
+    await page.getByRole("button", { name: /Не найдены/ }).click();
+    await page.waitForTimeout(600);
+    await shot(page, "39-connections");
+    await page.locator(".setview__body").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-end");
+  },
+  // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → итог
+  async "39-connection-wizard"(page) {
+    await connectionMocks(page, {
+      due: true,
+      cloud: {
+        enabled: false,
+        state: "off",
+        address: null,
+        connector_url: null,
+        action_url: null,
+        detail: null,
+        grants: 0,
+      },
+    });
+    await page.goto(`${base}/ui/`);
+    await page.locator(".shell").waitFor();
+    const wizard = page.getByRole("dialog", { name: t("connections.wizard.title") });
+    await wizard.waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "39-connection-wizard-1-programs");
+    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
+    await wizard.getByText(t("connections.wizard.cloud")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-2-cloud-off");
+    await wizard.getByRole("button", { name: t("connections.wizard.accept"), exact: true }).click();
+    await wizard.getByText(t("connections.wizard.cloud_needs_sign_in")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-3-cloud-sign-in");
+    await wizard.getByRole("button", { name: t("connections.wizard.skip"), exact: true }).click();
+    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-4-summary");
+    await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
+    await wizard.waitFor({ state: "detached" });
+  },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
     await open(page, "/ui/");
@@ -1151,6 +1442,7 @@ const scenes = {
       [t("settings.s_files")]: "files",
       [t("catalogue.title")]: "kinds",
       [t("settings.s_storage")]: "storage",
+      [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",
       [t("settings.s_core")]: "core",
@@ -2701,6 +2993,40 @@ const scenes = {
   ...fxScenes("all"),
   "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
+  // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
+  ...Object.fromEntries(
+    Object.keys(VOICE).map((name) => [
+      `41-fx-dictation-voice-${name}`,
+      async (page) => {
+        await fxSpeech(page);
+        await open(page, "/ui/");
+        const field = page.locator(".thought-composer");
+        await field.waitFor();
+        // the scene grows over what is below the card as an overlay: nothing below may move
+        const below = field.locator("xpath=following-sibling::*[1]");
+        await fxSteady(`41-fx-dictation-voice-${name}`, below, async () => {
+          await page.getByRole("button", { name: t("speech.idle") }).click();
+          await page.locator(".fx-scene__canvas").waitFor();
+          await page.waitForTimeout(900);
+        });
+        // the loud take waits for the line of what has been said so far under the ring
+        if (name === "loud") await page.locator(".fx-scene__text").filter({ hasText: /\S/ }).waitFor();
+        const scene = page.locator(".fx-scene");
+        const grown = await box(scene);
+        if (!grown || grown.height < 190) throw new Error(`сцена диктовки ниже 200 px: ${grown?.height}`);
+        await shot(page, `41-fx-dictation-voice-${name}`, {
+          state: await page.locator(".fx-voice").getAttribute("data-state"),
+          card: await box(field),
+          scene: grown,
+          ring: await box(page.locator(".fx-scene__ring")),
+          mic: await box(page.locator(".dictation__mic")),
+          line: await box(page.locator(".fx-scene__text")),
+        });
+        // the scene alone, larger, to judge the pull and the microphone's clear zone
+        await clipShot(page, scene, `41-fx-dictation-voice-${name}-card-${theme}-${viewportName}.png`);
+      },
+    ]),
+  ),
 };
 
 /** Снимок по рамке элемента, без ожидания «устойчивости»: неподвижный кадр кристалла стоит, а проверка Playwright
@@ -2960,6 +3286,12 @@ const STORAGE = {
     ),
   ),
   "41-fx-dictation-calm": FX("calm"),
+  ...Object.fromEntries(
+    Object.entries(VOICE).map(([name, v]) => [
+      `41-fx-dictation-voice-${name}`,
+      { ...FX("all"), "amemo.effects.still.voice": v },
+    ]),
+  ),
 };
 
 for (const [name, scene] of Object.entries(scenes)) {

@@ -1,0 +1,17 @@
+{
+  "name": "amemo",
+  "description": "amemo: shared memory with sourced claims, served by the amemo app on your computer.",
+  "owner": {
+    "name": "amemo",
+    "url": "https://github.com/empty-complete/amemo"
+  },
+  "plugins": [
+    {
+      "name": "amemo",
+      "source": "./plugins/amemo",
+      "description": "Shared memory with sourced claims: search, read and propose records in your amemo crystal through the amemo service on your computer; hooks bring relevant records into each session.",
+      "homepage": "https://github.com/empty-complete/amemo",
+      "license": "MIT"
+    }
+  ]
+}

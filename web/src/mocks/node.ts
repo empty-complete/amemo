@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setupServer } from "msw/node";
+import { handlersConnections } from "./connections";
 import { handlersCrystals } from "./crystals";
 import { handlers } from "./handlers";
 import { handlersB } from "./handlers-b";
@@ -26,6 +27,7 @@ export const server = setupServer(
     return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
   }),
   ...handlersU,
+  ...handlersConnections,
   ...handlersTeam,
   ...handlersCrystals,
   ...chatHandlers(),

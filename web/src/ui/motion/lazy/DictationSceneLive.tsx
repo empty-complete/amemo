@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VoiceRing } from "voice-ring";
+import { stillVoice } from "../effects";
 import { barValue, drawFrame, type Geometry, Lane, laneCount, stillLanes } from "../spectrum";
 import type { VoiceLevel } from "../voiceLevel";
 
@@ -17,10 +18,16 @@ export interface SceneProps {
   still: boolean;
   dark: boolean;
   text: string;
+  /** Dictation has ended: the scene collapses back into the field, the microphone goes home. */
+  closing?: boolean;
   onStop: () => void;
 }
 
-const FOOT = 26; // the line of recognised text at the bottom of the card
+export const SCENE_HEIGHT = 200; // the scene grows over what is below the card, to this height
+const TOP = 18; // above the ring
+const GAP = 12; // between the ring and the text line
+const EDGE = 12; // the microphone's distance from the scene's corner
+const RING = 1.04; // the ring's radius over the core's
 
 /**
  * The dictation scene over the capture card: the card's content fades (the card keeps its size), a large
@@ -44,28 +51,57 @@ export default function DictationSceneLive(p: SceneProps) {
     };
   }, [p.card]);
 
+  // the microphone's own place in the card, without the shift into the scene's corner
+  const wrap = (p.mic?.closest(".dictation__micwrap") as HTMLElement | null) ?? null;
+  const [home, setHome] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
   useLayoutEffect(() => {
     const measure = () => {
-      const width = p.card.clientWidth;
-      const height = p.card.clientHeight;
+      // the scene covers the card's border box and grows below it; the card itself keeps its size
+      const width = p.card.offsetWidth;
+      const height = Math.max(p.card.offsetHeight, SCENE_HEIGHT);
       const box = p.card.getBoundingClientRect();
-      const mic = p.mic?.getBoundingClientRect();
-      const r = Math.max(16, Math.min(height * 0.3, 46));
+      let mic: { x: number; y: number; w: number; h: number } | null = null;
+      if (wrap) {
+        const shift = wrap.style.transform;
+        wrap.style.transform = "";
+        const m = wrap.getBoundingClientRect();
+        wrap.style.transform = shift;
+        mic = { x: m.left - box.left, y: m.top - box.top, w: m.width, h: m.height };
+      }
+      setHome(mic);
+      // the ring is large and centred, with room for the text line under it and the microphone in the corner
+      const ring = Math.max(18, Math.min(height * 0.3, width * 0.2, 96));
+      const cy = TOP + ring;
       setGeo({
         width,
         height,
         cx: width / 2,
-        cy: (height - FOOT) / 2 + 8,
-        r,
-        foot: FOOT,
-        mic: mic && { x: mic.left + mic.width / 2 - box.left, y: mic.top + mic.height / 2 - box.top },
+        cy,
+        r: ring / RING,
+        foot: height - (cy + ring + GAP),
+        mic: mic && { x: EDGE + mic.w / 2, y: height - EDGE - mic.h / 2, r: Math.max(mic.w, mic.h) / 2 },
       });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(p.card);
     return () => ro.disconnect();
-  }, [p.card, p.mic]);
+  }, [p.card, wrap]);
+
+  // the microphone moves into the scene's bottom corner on its own clear backing, and back when it closes
+  useLayoutEffect(() => {
+    if (!wrap || !home || !geo) return;
+    wrap.style.transform = p.closing
+      ? ""
+      : `translate(${EDGE - home.x}px, ${geo.height - EDGE - home.h - home.y}px)`;
+  }, [wrap, home, geo, p.closing]);
+  useLayoutEffect(
+    () => () => {
+      if (wrap) wrap.style.transform = "";
+    },
+    [wrap],
+  );
 
   // a still frame is drawn again when its state changes; a live loop reads the state from `live` every frame
   const stillState = p.still ? p.state : null;
@@ -88,16 +124,18 @@ export default function DictationSceneLive(p: SceneProps) {
       ctx.globalAlpha = 0.85;
       ctx.lineWidth = 1.5 + 1.5 * loud;
       ctx.beginPath();
-      ctx.arc(geo.cx, geo.cy, geo.r * (0.8 + 0.02 * Math.sin(t * 1.3)), 0, Math.PI * 2);
+      ctx.arc(geo.cx, geo.cy, geo.r * (RING + 0.02 * Math.sin(t * 1.3)), 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
     };
 
     if (stillState) {
-      // one fixed frame for screenshots: a speech-shaped history, no clock
+      // one fixed frame for screenshots: a speech-shaped history, no clock; a fixed test level wins
       const state = stillState;
-      const loud = state === "speaking" ? 0.75 : state === "listening" ? 0.12 : 0.05;
-      drawFrame(ctx, geo, stillLanes(count, state === "speaking" ? 0.85 : 0.35), loud, 1.2, look);
+      const fixed = stillVoice();
+      const loud = fixed ?? (state === "speaking" ? 0.75 : state === "listening" ? 0.12 : 0.05);
+      const bars = fixed ?? (state === "speaking" ? 0.85 : 0.35);
+      drawFrame(ctx, geo, stillLanes(count, bars), loud, 1.2, look);
       plainRing(loud, 1.2);
       return;
     }
@@ -144,9 +182,17 @@ export default function DictationSceneLive(p: SceneProps) {
   );
 
   if (!geo) return null;
-  const ringSize = Math.round((geo.r * 0.8 * 2) / 0.46);
+  const card = { "--scene-h": `${geo.height}px`, "--card-h": `${p.card.offsetHeight}px` } as CSSProperties;
+  // voice-ring draws its ring at 0.23 of its canvas: the ring sits on the core's edge
+  const ringSize = Math.round((geo.r * RING * 2) / 0.46);
   return (
-    <div className="fx-scene" aria-hidden="true" data-state={p.state}>
+    <div
+      className="fx-scene"
+      aria-hidden="true"
+      data-state={p.state}
+      data-closing={p.closing ? "" : undefined}
+      style={{ ...card, height: geo.height }}
+    >
       <canvas ref={canvas} className="fx-scene__canvas" style={{ width: geo.width, height: geo.height }} />
       <button
         type="button"
@@ -166,7 +212,9 @@ export default function DictationSceneLive(p: SceneProps) {
           />
         )}
       </button>
-      <p className="fx-scene__text">{p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}</p>
+      <p className="fx-scene__text" style={{ top: geo.height - geo.foot }}>
+        {p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}
+      </p>
     </div>
   );
 }

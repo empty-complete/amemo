@@ -91,6 +91,30 @@ async function ready(page) {
   await page.waitForURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//, { timeout: 150_000 });
   await expect(page.locator('header[data-app="tauri"]')).toBeVisible();
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
+  await passWizard(page);
+}
+
+/** The connection wizard opens by itself on the first run of the installed app: its picture goes into the report,
+ * and every step is skipped («Пропустить» changes nothing on the runner). Later runs do not show it. */
+async function passWizard(page) {
+  const wizard = page.getByRole("dialog", { name: "Подключение amemo" });
+  const shown = await wizard
+    .waitFor({ timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (!shown) return;
+  await page.screenshot({ path: join(report, "connection-wizard.png") });
+  for (let step = 0; step < 4 && (await wizard.isVisible()); step++) {
+    for (const name of ["Пропустить", "Дальше", "Закрыть"]) {
+      const button = wizard.getByRole("button", { name, exact: true });
+      if (await button.isVisible()) {
+        await button.click();
+        break;
+      }
+    }
+    await page.waitForTimeout(300);
+  }
+  await expect(wizard).toHaveCount(0);
 }
 
 async function get(page, path) {

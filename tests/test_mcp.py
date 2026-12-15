@@ -791,3 +791,72 @@ def test_hook_tool_answer_is_one_text_block_with_the_hook_json(env, base):
             assert len(result.content) == 1 and result.content[0].type == "text"
             assert json.loads(result.content[0].text) == result.structured_content
     sync(main)
+
+
+def test_server_serves_skills_and_commands_for_a_thin_plugin(http):
+    """Тонкий плагин: навыки — расширением MCP Skills (skill://…), команды — подсказками MCP (amemo/service/mcp_skills.py)."""
+    from amemo.agents import install, platforms
+    from amemo.service import mcp_skills
+
+    client = http()
+    opened = client.mcp(INIT)
+    assert opened.status_code == 200, opened.text
+    sid = opened.headers["mcp-session-id"]
+    client.mcp({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=sid)
+
+    def rpc(method, **params):
+        body = client.mcp({"jsonrpc": "2.0", "id": 7, "method": method, "params": params}, session=sid).json()
+        assert "result" in body, body
+        return body["result"]
+
+    listed = rpc("skills/list")
+    assert [s["uri"] for s in listed["skills"]] == [f"skill://{name}/SKILL.md" for name in platforms.SKILLS]
+    answer = next(s for s in listed["skills"] if s["frontmatter"]["name"] == "amemo-answer")
+    assert answer["resources"][0]["digest"].startswith("sha256:") and answer["frontmatter"]["description"]
+    assert rpc("skills/get", uri="skill://amemo-answer/SKILL.md")["skill"] == answer
+    unknown = client.mcp({"jsonrpc": "2.0", "id": 8, "method": "skills/get", "params": {"uri": "skill://x/SKILL.md"}},
+                         session=sid).json()
+    assert unknown["error"]["code"] == -32602
+    content, = rpc("resources/read", uri="skill://amemo-answer/SKILL.md")["contents"]
+    assert content["mimeType"] == "text/markdown" and content["text"] == install.skill_text("amemo-answer")
+
+    prompts = {p["name"]: p for p in rpc("prompts/list")["prompts"]}
+    assert set(prompts) == set(mcp_skills.command_texts()) >= {"search", "remember", "status", "verify"}
+    assert prompts["search"]["description"] == "Search amemo memory and answer with sources"
+    message, = rpc("prompts/get", name="search", arguments={"arguments": "кронштейн"})["messages"]
+    text = message["content"]["text"]
+    assert "for: кронштейн" in text and not text.startswith("---") and "$ARGUMENTS" not in text
+
+
+def test_skills_extension_is_declared_to_a_2026_client(env, kb):
+    """The Skills extension is a 2026-07-28 capability: a client of that revision sees it in the server's capabilities
+    (a legacy initialize does not carry extensions, so it is checked through the SDK client)."""
+    async def main():
+        async with connect(env) as client:
+            extensions = client.server_capabilities.extensions or {}
+            assert "io.modelcontextprotocol/skills" in extensions
+            prompts = {p.name for p in (await client.list_prompts()).prompts}
+            assert {"search", "remember"} <= prompts
+    sync(main)
+
+
+def test_connections_log_skips_probes_and_keeps_the_client_name(env, kb, monkeypatch):
+    """«Проверить» (AMEMO_PROBE) is not a call of the program; a real call is noted with the MCP client's name."""
+    from amemo.agents import seen
+
+    state = settings.load(env).state
+    seen.forget()
+    monkeypatch.setenv(seen.PROBE_ENV, "1")
+
+    async def search():
+        async with connect(env) as client:
+            error, _ = await call(client, "amemo_search", query="кронштейн")
+            assert not error
+
+    sync(search)
+    assert not any(k.startswith(AGENT) for k in seen.read(state))
+    monkeypatch.delenv(seen.PROBE_ENV)
+    seen.forget()
+    sync(search)
+    keys = [k for k in seen.read(state) if k.startswith(AGENT)]
+    assert len(keys) == 1 and "@" in keys[0]          # the SDK client sends its clientInfo name
