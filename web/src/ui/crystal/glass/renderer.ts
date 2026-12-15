@@ -255,8 +255,10 @@ export function acquire(
     if (moving || fps > 0 || cur.spin > 0) raf = requestAnimationFrame(tick);
   }
 
+  // неподвижный кадр (снимки) не оживает ни от смены видимости, ни от указателя
+  let frozen = false;
   function wake() {
-    if (!raf && onScreen && target) {
+    if (!raf && !frozen && onScreen && target) {
       last = 0;
       raf = requestAnimationFrame(tick);
     }
@@ -276,17 +278,16 @@ export function acquire(
       : null;
   io?.observe(host);
 
-  let frozen = false;
   return {
     set(p) {
       if (p.flash && !target?.flash) flashStart = performance.now() / 1000;
       target = p;
-      if (!frozen) wake();
+      wake();
     },
     turn(x, y) {
       aim.turnX = x;
       aim.turnY = y;
-      if (!frozen) wake();
+      wake();
     },
     still(t) {
       frozen = true;
