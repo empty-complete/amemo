@@ -1580,11 +1580,11 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
 
 def _verification(conn, item_id) -> dict | None:
     """Кто решил пункт: агент, итог, уверенность, пояснение и — у прохода Каталиста — модель и место источника."""
-    row = conn.execute("SELECT agent, method, outcome, confidence, note, model, place, created_at FROM verification "
-                       "WHERE review_item_id = %s", (item_id,)).fetchone()
+    row = conn.execute("SELECT agent, method, outcome, confidence, note, model, place, created_at, id "
+                       "FROM verification WHERE review_item_id = %s", (item_id,)).fetchone()
     if row is None:
         return None
-    return {"agent": row[0], "method": row[1], "outcome": row[2], "confidence": row[3], "note": row[4],
+    return {"id": str(row[8]), "agent": row[0], "method": row[1], "outcome": row[2], "confidence": row[3], "note": row[4],
             "model": row[5], "place": row[6], "at": _iso(row[7])}
 
 

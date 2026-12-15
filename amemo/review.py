@@ -94,7 +94,7 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
     if cur is None:
         return 0
     current_id, current_n, status = cur
-    retired = status in CLOSING_STATUSES
+    retired = status in CLOSING_STATUSES and not model_rejected(conn, target, record_id)
     return conn.execute(
         f"UPDATE review_item i SET state = 'obsolete', closed_at = %(at)s FROM {target}_revision v "
         f"WHERE v.id = i.{target}_revision_id AND i.record_id = %(id)s AND i.state = ANY(%(open)s) "
@@ -193,11 +193,51 @@ def _stale(conn, item: dict) -> bool:
         f"SELECT r.status, c.id, c.n, v.n, v.review_state FROM {t} r JOIN {t}_revision v ON v.id = %(rev)s "
         f"LEFT JOIN {t}_current c ON c.{t}_id = r.id WHERE r.id = %(rec)s",
         {"rev": item["revision_id"], "rec": item["record_id"]}).fetchone()
-    if status in CLOSING_STATUSES:
+    if status in CLOSING_STATUSES and not model_rejected(conn, t, item["record_id"]):
         return True
     if item["reason"] == "divergence" and review_state == "pending":
         return False
     return item["revision_id"] != current_id and (review_state != "pending" or n < (current_n or 0))
+
+
+def model_rejected(conn, target: str, record_id) -> bool:
+    """Запись отклонил проход Каталиста (последняя смена статуса — его rejected), а не человек: её открытые пункты
+    других причин остаются у человека и не устаревают."""
+    row = conn.execute("SELECT status, agent FROM status_log WHERE target = %s AND record_id = %s "
+                       "ORDER BY changed_at DESC, id DESC LIMIT 1", (as_target(target), record_id)).fetchone()
+    return row is not None and row[0] == "rejected" and row[1] == authorship.KEEPER_AGENT
+
+
+def undo_model_rejection(conn: psycopg.Connection, verification_id, *, agent: str) -> dict:
+    """Вернуть запись, которую отклонил Каталист: прежний статус (из журнала) и новый пункт semantic_doubt человеку
+    с вопросом «Каталист отклонил — верно ли?». Только человек; только пока отклонение Каталиста — последнее."""
+    _require_autocommit(conn)
+    if _kind(agent) != "human":
+        raise ReviewError(f"only a person (person:) restores a record Catalyst rejected, not {agent}", code="forbidden")
+    vid = _id(verification_id)
+    row = conn.execute(
+        "SELECT v.agent, v.outcome, ri.target, ri.record_id, ri.atom_revision_id, ri.changeset_id, v.note "
+        "FROM verification v JOIN review_item ri ON ri.id = v.review_item_id WHERE v.id = %s", (vid,)).fetchone()
+    if row is None:
+        raise ReviewError(f"no verification {vid}", code="not_found")
+    who, outcome, target, record_id, revision_id, changeset_id, note = row
+    if who != authorship.KEEPER_AGENT or outcome != "refuted":
+        raise ReviewError(f"verification {vid} is not a rejection by Catalyst", code="invalid")
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        last = records._lock(conn, target, record_id)
+        at = max(datetime.now(timezone.utc), last)
+        if not model_rejected(conn, target, record_id):
+            raise ReviewError("the record changed since Catalyst rejected it", code="stale")
+        before = conn.execute(
+            "SELECT status FROM status_log WHERE target = %s AND record_id = %s AND status <> 'rejected' "
+            "ORDER BY changed_at DESC, id DESC LIMIT 1", (as_target(target), record_id)).fetchone()
+        previous = before[0] if before else "draft"
+        records.set_status_locked(conn, target, record_id, previous, agent=agent, reason="review:undo", at=at)
+        item = insert_item(conn, target, record_id, revision_id, "semantic_doubt", changeset_id=changeset_id,
+                           details={"verification": str(vid), "outcome": "refuted", "note": note,
+                                    "undo_of": str(vid)}, agent=agent, at=at)
+    return {"status": previous, "queued": [item] if item else []}
 
 
 def _close(conn, item_id: uuid.UUID, state: str, at: datetime) -> None:
@@ -433,9 +473,10 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                 if in_audit(revision_id, AUDIT_RATE):
                     put("audit", {"verification": str(verification_id)})
             elif reject_refuted:
-                # опровержение прохода Каталиста по месту в источнике: запись отклоняется, её текст остаётся
+                # опровержение прохода Каталиста по месту в источнике: запись отклоняется, её текст остаётся. Это не
+                # итоговое решение человека: другие пункты записи не закрываются (model_rejected), человек
+                # возвращает запись одним действием (undo_model_rejection)
                 set_status("rejected")
-                final = True
             else:
                 set_status("needs_review")
                 put("semantic_doubt", {**item["details"], "verification": str(verification_id),

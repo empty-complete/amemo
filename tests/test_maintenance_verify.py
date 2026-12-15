@@ -290,3 +290,26 @@ def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, st
     assert review_batch.preview(kb)["items"] == []
     out = review_batch.apply(kb, [audit, calibration], agent="person:ann")
     assert out["applied"] == [] and {x["code"] for x in out["skipped"]} == {"not_eligible"}
+
+
+# --- M1: отклонение Каталиста — не итоговое решение человека ---
+
+def test_catalysts_rejection_leaves_other_items_open_and_a_person_restores_it(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    calibration = person_item(kb, s, reason="calibration")
+    assert one_verdict(kb, s, "refuted", PLACE) == ("refuted", None)
+    assert status(kb, s) == "rejected"
+    assert item_state(kb, calibration) == "queued"
+    got = [str(i["id"]) for i in review.claim(kb, agent="person:ann", reasons=["calibration"], limit=5)]
+    assert got == [calibration]                                # не устарел и при захвате человеком
+    review.release(kb, calibration, agent="person:ann")
+    vid = kb.execute("SELECT id FROM verification WHERE review_item_id = %s", (semantic(s),)).fetchone()[0]
+    with pytest.raises(review.ReviewError) as e:
+        review.undo_model_rejection(kb, vid, agent="model:claude-code")
+    assert e.value.code == "forbidden"
+    out = review.undo_model_rejection(kb, vid, agent="person:ann")
+    assert out["status"] == "draft" == status(kb, s)
+    assert [q["reason"] for q in out["queued"]] == ["semantic_doubt"]
+    with pytest.raises(review.ReviewError) as e:
+        review.undo_model_rejection(kb, vid, agent="person:ann")
+    assert e.value.code == "stale"
