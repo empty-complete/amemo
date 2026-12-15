@@ -279,3 +279,23 @@ test("мастер: то, что подключит «Принять», идёт
   const order = items.map((li) => li.getAttribute("data-dim"));
   expect(order).toEqual([...order].sort());
 });
+
+test("«Облачные чаты» — один блок в «Подключениях»: доступ и «Подключить чат» здесь", async () => {
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        enabled: true,
+        state: "on",
+        address: "https://amemo.example.ts.net",
+        connector_url: "https://amemo.example.ts.net/mcp",
+        action_url: null,
+        detail: null,
+        grants: 0,
+        window_until: null,
+      }),
+    ),
+  );
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Открыть amemo облачным чатам")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
+});

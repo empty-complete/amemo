@@ -1215,6 +1215,97 @@ const scenes = {
     await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
     await wizard.waitFor({ state: "detached" });
   },
+  // 40. «Подключения → Облачные чаты»: один блок — доступ включён, окно «Подключить чат» открыто, вход ждёт
+  // решения (кристаллы, командный отмечен), выданный доступ; затем «Пустить» показывает код для страницы входа
+  async "40-connections-cloud"(page) {
+    const soon = new Date(Date.now() + 8 * 60_000).toISOString();
+    const now = new Date().toISOString();
+    const main = "01900000-0000-7000-8000-0000000000aa";
+    await connectionMocks(page, {
+      cloud: {
+        enabled: true,
+        state: "on",
+        address: "https://amemo.example.ts.net",
+        connector_url: "https://amemo.example.ts.net/mcp",
+        action_url: null,
+        detail: null,
+        grants: 1,
+        window_until: soon,
+      },
+    });
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),
+      (route) =>
+        json(route, {
+          requests: [
+            {
+              id: "01900000-0000-7000-8000-0000000000bb",
+              redirect_host: "claude.ai",
+              client_name: "Claude",
+              known: true,
+              name_unverified: false,
+              client_host: null,
+              write_requested: true,
+              created_at: now,
+              expires_at: soon,
+              age_seconds: 20,
+              approved: false,
+            },
+          ],
+          crystals: [
+            { id: main, name: "Основной", main: true, team: false },
+            { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false, team: true },
+          ],
+        }),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/cloud-access/grants"),
+      (route) =>
+        json(route, {
+          grants: [
+            {
+              id: "01900000-0000-7000-8000-0000000000dd",
+              client_name: "ChatGPT",
+              redirect_host: "chatgpt.com",
+              known: true,
+              name_unverified: false,
+              agent: "model:cloud-chatgpt.com-00dd",
+              write: false,
+              crystals: [main],
+              created_at: now,
+              last_used_at: now,
+            },
+          ],
+        }),
+    );
+    await page.route(
+      (url) => url.pathname.includes("/api/v1/cloud-access/requests/"),
+      (route) =>
+        json(route, {
+          id: "01900000-0000-7000-8000-0000000000bb",
+          decision: "approved",
+          confirm: "K7M-2QX",
+          scope: "amemo.read",
+          crystals: [main],
+        }),
+    );
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("connections.title") })
+      .click();
+    const block = page.locator(".cloud-set");
+    await block.waitFor();
+    await block.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(500);
+    await shot(page, "40-connections-cloud");
+    await block.getByRole("button", { name: t("cloud.allow_read") }).click();
+    await block.getByText(t("cloud.never_share")).waitFor();
+    await block.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "40-connections-cloud-code");
+  },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
     await open(page, "/ui/");

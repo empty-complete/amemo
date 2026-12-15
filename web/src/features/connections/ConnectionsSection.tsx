@@ -11,6 +11,7 @@ import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useCopy } from "../../ui/useCopy";
+import { CloudSection } from "../cloud/CloudSection";
 import {
   type ConnectionCheck,
   type ConnectionResult,
@@ -297,7 +298,9 @@ export function ConnectionsSection() {
         </div>
       )}
       <h3 className="settings__sub conn__sub">{t("connections.cloud")}</h3>
-      <ul className="conn__list">
+      {/* один блок «Облачные чаты»: доступ, «Подключить чат», адрес, входы и выданный доступ — здесь и только здесь */}
+      <CloudSection />
+      <ul className="conn__list" aria-label={t("connections.cloud")}>
         {cloud.map((r) => (
           <ProgramRow key={r.id} row={r} />
         ))}
