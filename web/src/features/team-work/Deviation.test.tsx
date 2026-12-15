@@ -1,6 +1,6 @@
 // Отклонение (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): неполная форма не запоминается, пакет
 // полной формы, страница отклонения тремя частями, черновик модели, заменённая запись с цепочкой, вопрос.
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
@@ -281,4 +281,29 @@ test("части решения и отклонения — Markdown: списо
   expect(await within(part).findAllByRole("listitem")).toHaveLength(2);
   expect(within(part).getByRole("link", { name: "Узел К-1" })).toBeInTheDocument();
   expect(part).not.toHaveTextContent("- анкер");
+});
+
+test("два быстрых «Запомнить» ставят в очередь один пакет", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  let sent = 0;
+  server.use(
+    http.post("/api/v1/submit", () => {
+      sent++;
+      return HttpResponse.json({ changeset_id: "c", complete: true, records: [], queued: [], report: {} });
+    }),
+  );
+  await renderWithApp(<DeviationForm />, "/new");
+  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
+  await user.type(screen.getByLabelText("Было"), "Анкер М10");
+  await user.type(screen.getByLabelText("Не прошло"), "Не держит.");
+  await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
+  const form = screen.getByRole("form");
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+  await waitFor(() => expect(sent).toBeGreaterThan(0));
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(sent).toBe(1);
+  vi.useRealTimers();
 });

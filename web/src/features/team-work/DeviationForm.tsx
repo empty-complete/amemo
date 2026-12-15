@@ -234,6 +234,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const [labelEdited, setLabelEdited] = useState(!!back0?.input.label);
   const [issues, setIssues] = useState<string[]>(back0?.issues ?? []);
   const [tried, setTried] = useState(false);
+  const sending = useRef(false);
   // «было» со страницы записи: подставлено; «к чему относится» — её «о чём», иначе она сама
   useEffect(() => {
     const rec = source.data;
@@ -259,7 +260,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
   const save = () => {
     setTried(true);
-    if (lack || waiting) return;
+    if (lack || waiting || sending.current) return;
+    // два быстрых Enter до смены страницы не ставят в очередь два пакета
+    sending.current = true;
     const batch = deviationBatch({ ...v, label: title }, lang, wasCrystal);
     setIssues([]);
     submit(batch, {
@@ -273,6 +276,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
         if (ref) void navigate(recordPath(ref));
       },
       onIssues: (list, message) => {
+        sending.current = false;
         rejected = {
           was: wasRef,
           input: { ...v, label: labelEdited ? v.label : "" },
