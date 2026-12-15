@@ -187,14 +187,14 @@
     "gzip": true
   },
   {
-    "name": "CSS приложения (HeroUI — только используемые компоненты; кристалл Каталиста — около 1,5 kB)",
+    "name": "CSS приложения (HeroUI — только используемые компоненты; кристалл Каталиста — около 1,5 kB); работа команды — около 2 kB",
     "path": [
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "52 kB",
+    "limit": "54 kB",
     "gzip": true
   }
 ]
