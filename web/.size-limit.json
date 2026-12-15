@@ -28,7 +28,7 @@
       "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js"
     ],
-    "limit": "490 kB",
+    "limit": "492 kB",
     "gzip": true
   },
   {
@@ -123,7 +123,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "46 kB",
+    "limit": "47 kB",
     "gzip": true
   }
 ]

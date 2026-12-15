@@ -27,6 +27,8 @@ export type CatalystCrystalProps = {
   size?: number;
   /** Громкость голоса («слушает») 0…1. */
   level?: number;
+  /** Внутри подписанной кнопки (строка состояния): состояние говорит кнопка, у кристалла нет своей подсказки. */
+  decorative?: boolean;
 };
 
 export function CatalystCrystal(props: CatalystCrystalProps) {
@@ -38,7 +40,12 @@ function CrystalLive(props: CatalystCrystalProps) {
   return <CrystalView {...props} state={live.state} level={props.level ?? live.level} />;
 }
 
-function CrystalView({ state, size = 32, level = 0 }: CatalystCrystalProps & { state: CrystalState }) {
+function CrystalView({
+  state,
+  size = 32,
+  level = 0,
+  decorative,
+}: CatalystCrystalProps & { state: CrystalState }) {
   const { t } = useTranslation();
   const motion = useCrystalMotion();
   const visible = useWindowVisible();
@@ -48,6 +55,10 @@ function CrystalView({ state, size = 32, level = 0 }: CatalystCrystalProps & { s
   const look = LOOKS[state];
   const tier = tierOf(size);
   const label = t("crystal.label", { state: t(`crystal.state.${state}`) });
+  // состояние словами: для чтения с экрана и в подсказке; внутри подписанной кнопки его говорит кнопка
+  const a11y = decorative
+    ? ({ "aria-hidden": true } as const)
+    : ({ role: "img", "aria-label": label, title: label } as const);
   const glyph = <CrystalGlyph flat={tier === "flat"} />;
   const full = size >= 96 && motion === "all" && glassAllowed && visible && !failed && hasWebGL2();
   const style = {
@@ -65,9 +76,7 @@ function CrystalView({ state, size = 32, level = 0 }: CatalystCrystalProps & { s
   return (
     <span
       className="cr"
-      role="img"
-      aria-label={label}
-      title={label}
+      {...a11y}
       data-state={state}
       data-tone={look.tone}
       data-tier={tier}

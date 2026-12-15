@@ -169,3 +169,16 @@ describe("кристалл", () => {
     expect(img.style.getPropertyValue("--cr-t")).toBe("1.5");
   });
 });
+
+test("внутри подписанной кнопки кристалл без своей подсказки и не читается отдельно", () => {
+  const { container } = render(
+    <button type="button" aria-label="Каталист: свободен">
+      <CatalystCrystal state="idle" size={16} decorative />
+    </button>,
+  );
+  const cr = container.querySelector(".cr");
+  expect(cr).toHaveAttribute("aria-hidden", "true");
+  expect(cr).not.toHaveAttribute("title");
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByRole("button", { name: "Каталист: свободен" })).toBeInTheDocument();
+});

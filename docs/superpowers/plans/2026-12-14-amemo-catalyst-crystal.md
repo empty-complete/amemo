@@ -186,7 +186,7 @@
   `crystal.test.tsx`
 - Создать: `web/src/routes/lab.crystal.tsx`, обновить `web/src/routeTree.gen.ts`
 - Изменить: `web/src/i18n/ru.json`, `en.json` (`crystal.*`), `web/tools/ui-review.mjs` (сцены),
-  `web/src/features/chat/AgentStatusBar.tsx` (одна строка: огонёк → кристалл 16 px)
+  `web/src/features/statusbar/StatusBar.tsx` (одна строка: огонёк → кристалл 16 px; прежде — `AgentStatusBar`)
 
 ### Задача 1.1 — геометрия
 
@@ -278,7 +278,7 @@ var(--crystal-t))` и паузу).
 ### Задача 1.4 — обёртка и подключение
 
 `CatalystCrystal({ state, size = 32, level })`: выбирает вид; при `state` не задан — берёт `useCatalystCrystalState()`.
-`AgentStatusBar`: `<span aria-hidden="true" className="keeper-status__light" />` → `<CatalystCrystal size={16} />`.
+Строка состояния (`StatusBar`, пришла из `feat/status-bar-usage`): `<span aria-hidden="true" className="sbar__light" … />` → `<CatalystCrystal size={16} decorative />` — внутри подписанной кнопки у кристалла нет своей подсказки, состояние говорит кнопка.
 
 ### Задача 1.5 — демо и сцены, коммит, пуш, черновой PR
 
