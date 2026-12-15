@@ -279,6 +279,24 @@ function Review() {
   );
 }
 
+/** Репозиторий просит писать записи агентов в кристалл — подтверждает человек в настройках (кристаллы, проекты). */
+function Projects() {
+  const { t } = useTranslation();
+  const list = useQuery({ ...q.projects(), retry: false });
+  const n = list.data?.projects.filter((p) => p.state === "pending").length ?? 0;
+  if (!n) return null;
+  return (
+    <Item
+      label={t("statusbar.projects", { count: n })}
+      onPress={() => settingsWindow.open("storage")}
+      attention
+    >
+      <Icon name="shield" />
+      <span className="sbar__count">{n}</span>
+    </Item>
+  );
+}
+
 function Update() {
   const { t } = useTranslation();
   const s = useUpdates().data;
@@ -347,6 +365,7 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
           <Background />
           <Crystals />
           <Review />
+          <Projects />
           <Update />
         </div>
       )}

@@ -14,6 +14,14 @@ export const crystalApi = {
     data(await api.POST("/crystals/{id}/merge", { params: { path: { id } }, body: { into } })),
 };
 
+export type ProjectDecision = "trust" | "decline" | "withdraw";
+
+/** Trust of a repository's binding: only the person signed in to the app decides (the service checks the session). */
+export const projectApi = {
+  decide: async (body: { root: string; crystal: string; decision: ProjectDecision }) =>
+    data(await api.POST("/projects/decide", { body })),
+};
+
 /** Lists, counts, labels and the map show crystals: read them again after a change. */
 export function refreshCrystals(qc: QueryClient) {
   for (const key of [

@@ -42,13 +42,14 @@ def test_build_writes_a_plugin_zip_with_manifest_server_and_skills(home, env):
     assert set(files) == {".claude-plugin/plugin.json", ".mcp.json", "hooks/hooks.json",
                           *(f"skills/{name}/SKILL.md" for name in platforms.SKILLS),
                           "commands/status.md", "commands/remember.md", "commands/search.md", "commands/verify.md",
-                          "commands/ingest.md", "agents/verifier.md", "agents/ingester.md",
+                          "commands/ingest.md", "commands/news.md", "agents/verifier.md", "agents/ingester.md",
                           "agents/linker.md", "agents/link-reviewer.md"}
     # команды /amemo:ИМЯ и помощник: у каждого описание в шапке, путей машины нет
     for name in ("commands/status.md", "commands/remember.md", "commands/search.md", "commands/verify.md",
-                 "commands/ingest.md", "agents/verifier.md", "agents/ingester.md"):
+                 "commands/ingest.md", "commands/news.md", "agents/verifier.md", "agents/ingester.md"):
         assert files[name].startswith("---\n") and "\ndescription: " in files[name] and "{amemo}" not in files[name]
     assert "`amemo doctor`" in files["commands/status.md"] and "AMEMO_URL" in files["commands/status.md"]
+    assert "`amemo_news`" in files["commands/news.md"] and "does not mark it as read" in files["commands/news.md"]
     assert "\nname: verifier\n" in files["agents/verifier.md"]
     for helper, skill in (("linker", "amemo-link"), ("link-reviewer", "amemo-link-review")):
         assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]

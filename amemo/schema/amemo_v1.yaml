@@ -231,6 +231,10 @@ enums:
         annotations: {label_ru: "запись изменилась", label_en: "revision stale", definition_ru: "Правка начата от ревизии, которая уже не текущая: запись за это время изменили."}
       base_revision_required:
         annotations: {label_ru: "нужна ревизия правки", label_en: "base revision required", definition_ru: "На сервере команды правка называет ревизию, от которой начата."}
+      kind_not_allowed:
+        annotations: {label_ru: "вид не разрешён", label_en: "kind not allowed", definition_ru: "Вид записи не входит в список разрешённых видов кристалла (задаёт администратор)."}
+      personal_kind:
+        annotations: {label_ru: "личный вид", label_en: "personal kind", definition_ru: "Запись личного вида (по умолчанию — о человеке) модель не пишет в командный кристалл."}
       source_unresolved:
         annotations: {label_ru: "источник не разобран", label_en: "source unresolved", definition_ru: "Путь источника не разобрался."}
       version_missing:

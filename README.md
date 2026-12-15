@@ -610,16 +610,17 @@ amemo embed status                   # active model, how many records have a vec
 
 ## MCP
 
-The MCP server gives an agent 19 tools over the same operations as the HTTP API:
+The MCP server gives an agent 20 tools over the same operations as the HTTP API:
 
 | Tool | What it does |
 |---|---|
-| `amemo_search(query, kind?, limit?, about?)` | Step 1: short hits `{ref, label, kind, status, snippet}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; a code with a typo is still found |
-| `amemo_similar(query \| ref, limit?)` | Similar records, in the same form |
+| `amemo_search(query, kind?, limit?, about?, crystal?)` | Step 1: short hits `{ref, label, kind, status, snippet}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; `crystal` keeps to one crystal; a code with a typo is still found |
+| `amemo_similar(query \| ref, limit?, crystal?)` | Similar records, in the same form |
 | `amemo_timeline(ref)` | Step 2: recent events of the record and its neighbors |
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items |
 | `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
-| `amemo_submit(proposals, links?, reason?)` | Write a batch through `check.submit` |
+| `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through `check.submit`; without `crystal` — the crystal the project is bound to (`.amemo.toml`), otherwise the personal one |
+| `amemo_news(crystal?, topic?, limit?, everything?)` | What other people and their models did since the person last read the crystal; never marks it read |
 | `amemo_helpful(retrieval_id, refs)` | Mark the atoms that helped |
 | `amemo_move(ref, folder)` | Move a record to an existing folder |
 | `amemo_object_status(path)`, `amemo_mark_object(path, status, note?)` | What has been atomized from a document |
@@ -943,6 +944,15 @@ ranking. They never change a status or skip a check.
 - [x] **Writing from the web:** forms from templates, my kinds, uploads, tasks for agents
 - [x] **Web UI:** all screens, on the service and on mock data; checked end to end against the service
 - [ ] **asearch:** file search as an amemo plugin
+
+## Working as a team
+
+A team crystal lives on a [team server](docs/team-server.md): members connect it to their own amemo and keep a
+synchronised copy. Commit `.amemo.toml` (`amemo project bind CRYSTAL`) to a repository, and agents working there write
+decisions, deviations, open questions and notes to the team crystal and keep facts about the person in the personal
+one. A deviation from the project is written in one form (what it was, what did not work, what was decided) and,
+once a person accepts it, supersedes the record it departs from. `amemo news`, `/amemo:news` and a short summary at
+the start of a session show what others decided since you last read.
 
 ## Documentation
 

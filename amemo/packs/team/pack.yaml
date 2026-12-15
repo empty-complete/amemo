@@ -1,0 +1,10 @@
+name: team
+version: 1.0.0
+title: Командный кристалл
+description: >-
+  Виды записей командного кристалла (спецификация 2026-12-14-amemo-team-work-design): отклонение от проекта
+  (deviation) и его шаблон — «было» (связь supersedes), «не прошло» (body), «решили» (description) и «к чему
+  относится» (about). Решение, открытый вопрос и заметка — виды ядра.
+license: MIT
+requires:
+  core: ">=2.0.0"

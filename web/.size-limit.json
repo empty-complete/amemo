@@ -33,7 +33,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js"
     ],
-    "limit": "497 kB",
+    "limit": "495 kB",
     "gzip": true
   },
   {

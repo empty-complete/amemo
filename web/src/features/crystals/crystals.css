@@ -309,3 +309,33 @@
 .crystal-target__glyph:focus-visible {
   outline: 2px solid var(--focus);
 }
+
+/* «Проекты»: репозитории, которые просят писать записи агентов в кристалл */
+.crystals-set__projects {
+  display: grid;
+  gap: var(--s-xs);
+  margin-top: var(--s-lg);
+  min-width: 0;
+}
+.crystals-set__subhead {
+  margin: 0;
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.projrow {
+  align-items: flex-start;
+}
+.projrow__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.projrow__path {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--t-label);
+}
+.projrow__meta {
+  color: var(--muted);
+  font-size: var(--t-label);
+}

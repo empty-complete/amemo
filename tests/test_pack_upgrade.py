@@ -48,9 +48,11 @@ def test_base_prepared_by_0_1_0a14_prepares_with_current_code(pg, monkeypatch):
 
     core = packs.load_pack(packs.CORE_PACK)
     pack, concepts, active = _state(pg)
-    assert pack == [("core", "2.0.0", core.digest)]                    # одна строка ядра, дайджест нового вида
+    assert pack[0] == ("core", "2.0.0", core.digest) and [p[0] for p in pack] == ["core", "team"]   # одна строка ядра
     assert concepts == concepts_before == {(c.scheme, c.code) for c in core.concepts}
-    assert active == active_before == sorted((t.code, t.version) for t in core.templates)
+    shipped_team = {t.code for t in packs.load_pack(packs.TEAM_PACK).templates}       # пакет team — рядом с ядром
+    assert [a for a in active if a[0] not in shipped_team] == active_before == \
+        sorted((t.code, t.version) for t in core.templates)
     assert pg.execute("SELECT count(*) FROM template_active").fetchone()[0] == \
         pg.execute("SELECT count(DISTINCT code) FROM template_active").fetchone()[0]
     db.prepare(pg)                                                       # повторно — без ошибок и перемен
