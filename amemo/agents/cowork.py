@@ -15,9 +15,17 @@ reference, …/hooks, …/mcp; сверено 13.12.2026, FORMAT) — почти
   сервера `plugin:amemo:amemo` (amemo/agents/hook_tool.py). SessionStart при запуске сессии Claude Code у таких
   хуков пропускает — текст начала сессии приходит с первым запросом. PreCompact плагин не передаёт: указания к
   сводке сжатия берутся только из stdout хука-команды;
-- skills/ИМЯ/SKILL.md — навыки ядра;
-- commands/ИМЯ.md — команды /amemo:ИМЯ (status, remember, search, verify), agents/ИМЯ.md — помощники
-  (verifier); тексты — amemo/agents/plugin.
+- agents/ИМЯ.md — помощники (verifier, ingester, linker, link-reviewer); тексты — amemo/agents/plugin/agents.
+
+Плагин тонкий (спецификация 2026-12-15, изменение вечера, п. 3): навыки ядра и команды отдаёт сам сервер MCP
+(amemo/service/mcp_skills.py — расширение MCP Skills и подсказки MCP), хуки зовут инструмент amemo_hook. В плагине
+остаётся то, что сервер MCP отдать не может: адрес службы, обвязка хуков и помощники. Заголовок X-Amemo-Plugin
+несёт PLUGIN_API — версию этой обвязки: служба и экран «Подключения» по ней говорят «обновите плагин».
+
+Каталог плагинов (п. 2): тот же плагин лежит в репозитории amemo — plugins/amemo, каталог
+.claude-plugin/marketplace.json (MARKETPLACE). Копия в репозитории без поля version: Claude Code следит за
+коммитами (https://code.claude.com/docs/en/plugins/host-marketplace), а zip несёт версию amemo. Копию пишет
+`python -m amemo.agents.cowork --write-repo`; тест сверяет её с plugin_files(versioned=False).
 
 Облачные сессии Cowork тоже загружают хуки плагина, а службы amemo там нет. Как Cowork показывает такой отказ,
 документация не говорит — это проверяется вручную (спецификация приложения для Windows, п. 10).
@@ -46,8 +54,8 @@ from typing import Mapping
 from .. import __version__
 from ..portable import home
 from ..settings import DEFAULT_PORT
-from .install import InstallError, action_label, show, skill_text
-from .platforms import HOOK_TIMEOUT, SERVER, SKILLS
+from .install import InstallError, action_label, show
+from .platforms import HOOK_TIMEOUT, SERVER
 
 FORMAT = "claude-plugin/2026-12-13"
 DOCS = ("https://claude.com/docs/plugins/build", "https://claude.com/docs/plugins/platform-support",
@@ -61,6 +69,13 @@ HOMEPAGE = "https://github.com/empty-complete/amemo"
 URL_VAR = "AMEMO_URL"
 SERVER_URL = "${%s:-http://127.0.0.1:%d}/mcp" % (URL_VAR, DEFAULT_PORT)
 PLUGIN_SERVER = f"plugin:{NAME}:{SERVER}"       # имя сервера плагина для хуков mcp_tool
+PLUGIN_API = 2                                   # версия обвязки плагина; 1 — плагины до тонкого (без заголовка)
+MIN_PLUGIN_API = 2                               # старее — «обновите плагин»
+PLUGIN_HEADER = "X-Amemo-Plugin"
+MARKETPLACE = "amemo"                            # имя каталога: плагин amemo@amemo
+MARKETPLACE_REPO = "empty-complete/amemo"
+REPO_PLUGIN = "plugins/amemo"                    # папка плагина в репозитории (источник в marketplace.json)
+MARKETPLACE_ID = f"{NAME}@{MARKETPLACE}"
 HOOK_TOOL = "amemo_hook"
 # поля события, которые хук передаёт инструменту (подстановка ${поле} из входа события)
 HOOK_INPUTS = {"SessionStart": {"source": "${source}"},
@@ -94,15 +109,21 @@ class PluginReport:
         return [f"{action_label(self.action, dry_run=self.dry_run)}: {self.path}"]
 
 
-def manifest() -> dict:
-    return {"name": NAME, "displayName": "amemo", "version": __version__,
-            "description": "Shared memory with sourced claims: search, read and propose records in your amemo crystal "
-                           "through the local MCP server; hooks bring relevant records into each session.",
+DESCRIPTION = ("Shared memory with sourced claims: search, read and propose records in your amemo crystal through the "
+               "amemo service on your computer; hooks bring relevant records into each session.")
+
+
+def manifest(versioned: bool = True) -> dict:
+    data = {"name": NAME, "displayName": "amemo", "version": __version__, "description": DESCRIPTION,
             "author": {"name": "amemo"}, "license": "MIT", "homepage": HOMEPAGE}
+    if not versioned:
+        del data["version"]
+    return data
 
 
 def server_entry() -> dict:
-    return {"type": "http", "url": SERVER_URL, "headers": {"X-Amemo-Agent": f"model:{MODEL}"}}
+    return {"type": "http", "url": SERVER_URL,
+            "headers": {"X-Amemo-Agent": f"model:{MODEL}", PLUGIN_HEADER: str(PLUGIN_API)}}
 
 
 def hook_entry(event: str) -> dict:
@@ -111,19 +132,34 @@ def hook_entry(event: str) -> dict:
             "timeout": HOOK_TIMEOUT}
 
 
-def plugin_files() -> dict[str, str]:
-    """Файлы плагина: путь в zip → текст. От машины сборки не зависят."""
+def plugin_files(versioned: bool = True) -> dict[str, str]:
+    """Файлы тонкого плагина: путь → текст. От машины сборки не зависят; versioned=False — копия для каталога в
+    репозитории (без version)."""
     hooks = {event: [{"hooks": [hook_entry(event)]}] for event in HOOK_INPUTS}
-    files = {".claude-plugin/plugin.json": _json(manifest()),
+    files = {".claude-plugin/plugin.json": _json(manifest(versioned)),
              ".mcp.json": _json({"mcpServers": {SERVER: server_entry()}}),
              "hooks/hooks.json": _json({"hooks": hooks})}
-    for name in SKILLS:
-        files[f"skills/{name}/SKILL.md"] = skill_text(name)
     files.update(plugin_texts())
     return files
 
 
-PLUGIN_PARTS = ("commands", "agents")       # commands/ИМЯ.md — команда /amemo:ИМЯ; agents/ИМЯ.md — помощник amemo:ИМЯ
+def marketplace() -> dict:
+    """.claude-plugin/marketplace.json в корне репозитория: один плагин amemo из plugins/amemo."""
+    return {"name": MARKETPLACE, "description": "amemo: shared memory with sourced claims, served by the amemo app "
+                                                "on your computer.",
+            "owner": {"name": "amemo", "url": HOMEPAGE},
+            "plugins": [{"name": NAME, "source": f"./{REPO_PLUGIN}", "description": DESCRIPTION,
+                         "homepage": HOMEPAGE, "license": "MIT"}]}
+
+
+def repo_files() -> dict[str, str]:
+    """Файлы каталога в репозитории: путь от корня репозитория → текст."""
+    files = {f"{REPO_PLUGIN}/{name}": text for name, text in plugin_files(versioned=False).items()}
+    files[".claude-plugin/marketplace.json"] = _json(marketplace())
+    return files
+
+
+PLUGIN_PARTS = ("agents",)                  # agents/ИМЯ.md — помощник amemo:ИМЯ; команды и навыки — у сервера MCP
 
 
 def plugin_texts() -> dict[str, str]:
@@ -220,3 +256,32 @@ def remove(env: Mapping[str, str], out: Path | None = None, *, dry_run: bool = F
     report.notes.append("To remove the plugin from your account, open the Claude app and select "
                         "Customize → Plugins → amemo → Remove.")
     return report
+
+
+def write_repo(root: Path) -> list[str]:
+    """Записать каталог плагинов в репозиторий root; вернуть изменённые пути. Чужие файлы в plugins/amemo убираются."""
+    changed = []
+    wanted = repo_files()
+    folder = root / REPO_PLUGIN
+    if folder.exists():
+        for path in sorted(folder.rglob("*")):
+            rel = path.relative_to(root).as_posix()
+            if path.is_file() and rel not in wanted:
+                path.unlink()
+                changed.append(rel)
+    for rel, text in wanted.items():
+        path = root / rel
+        if not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+            changed.append(rel)
+    return changed
+
+
+if __name__ == "__main__":                       # python -m amemo.agents.cowork --write-repo
+    import sys
+
+    if sys.argv[1:] != ["--write-repo"]:
+        sys.exit("usage: python -m amemo.agents.cowork --write-repo")
+    for line in write_repo(Path(__file__).resolve().parents[2]):
+        print(line)

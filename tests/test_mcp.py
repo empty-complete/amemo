@@ -789,3 +789,39 @@ def test_hook_tool_answer_is_one_text_block_with_the_hook_json(env, base):
             assert len(result.content) == 1 and result.content[0].type == "text"
             assert json.loads(result.content[0].text) == result.structured_content
     sync(main)
+
+
+def test_server_serves_skills_and_commands_for_a_thin_plugin(http):
+    """Тонкий плагин: навыки — расширением MCP Skills (skill://…), команды — подсказками MCP (amemo/service/mcp_skills.py)."""
+    from amemo.agents import install, platforms
+    from amemo.service import mcp_skills
+
+    client = http()
+    opened = client.mcp(INIT)
+    assert opened.status_code == 200, opened.text
+    sid = opened.headers["mcp-session-id"]
+    assert "io.modelcontextprotocol/skills" in opened.json()["result"]["capabilities"].get("extensions", {})
+    client.mcp({"jsonrpc": "2.0", "method": "notifications/initialized"}, session=sid)
+
+    def rpc(method, **params):
+        body = client.mcp({"jsonrpc": "2.0", "id": 7, "method": method, "params": params}, session=sid).json()
+        assert "result" in body, body
+        return body["result"]
+
+    listed = rpc("skills/list")
+    assert [s["uri"] for s in listed["skills"]] == [f"skill://{name}/SKILL.md" for name in platforms.SKILLS]
+    answer = next(s for s in listed["skills"] if s["frontmatter"]["name"] == "amemo-answer")
+    assert answer["resources"][0]["digest"].startswith("sha256:") and answer["frontmatter"]["description"]
+    assert rpc("skills/get", uri="skill://amemo-answer/SKILL.md")["skill"] == answer
+    unknown = client.mcp({"jsonrpc": "2.0", "id": 8, "method": "skills/get", "params": {"uri": "skill://x/SKILL.md"}},
+                         session=sid).json()
+    assert unknown["error"]["code"] == -32602
+    content, = rpc("resources/read", uri="skill://amemo-answer/SKILL.md")["contents"]
+    assert content["mimeType"] == "text/markdown" and content["text"] == install.skill_text("amemo-answer")
+
+    prompts = {p["name"]: p for p in rpc("prompts/list")["prompts"]}
+    assert set(prompts) == set(mcp_skills.command_texts()) >= {"search", "remember", "status", "verify"}
+    assert prompts["search"]["description"] == "Search amemo memory and answer with sources"
+    message, = rpc("prompts/get", name="search", arguments={"arguments": "кронштейн"})["messages"]
+    text = message["content"]["text"]
+    assert "for: кронштейн" in text and not text.startswith("---") and "$ARGUMENTS" not in text

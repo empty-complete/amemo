@@ -57,7 +57,7 @@ from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool
 from ..ids import uuid7
-from . import mcp_explorer, problems
+from . import mcp_explorer, mcp_skills, problems
 
 log = logging.getLogger("amemo.service")
 
@@ -80,6 +80,8 @@ INSTRUCTIONS = (
     "(пакет проходит автопроверку). / amemo is a crystal: a knowledge base of sourced atoms — ask it first, before the web or files: search → timeline → get; mark helpful atoms; "
     "submit new ones through the check. To show which notes you read, open amemo_explore() in the chat. "
     "The panel follows completed amemo_get and amemo_browse opens in this session.")
+INSTRUCTIONS += (" How-to skills: skill://amemo-answer/SKILL.md (answer with sources), skill://amemo-remember/SKILL.md "
+                 "(save findings).")
 INSTRUCTIONS += (" When the conversation is compacted, keep unsaved findings and the atm: references of records "
                  "that helped in the summary.")
 HINTS = {
@@ -300,7 +302,8 @@ def build(runtime: Runtime) -> MCPServer:
     """Сервер MCP с инструментами amemo_* над runtime."""
     with _quiet_root_logger():
         server = _Server("amemo", version=__version__, instructions=INSTRUCTIONS, log_level="WARNING",
-                         warn_on_duplicate_tools=True)
+                         warn_on_duplicate_tools=True, extensions=[mcp_skills.Skills()])
+    mcp_skills.add_prompts(server)          # команды плагина — подсказки сервера (тонкий плагин)
 
     async def call(ctx: Context, work: Callable, *, write: bool = False, where: str | None = None,
                    lang: str | None = None) -> CallToolResult:

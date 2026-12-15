@@ -1,0 +1,59 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:amemo:amemo",
+            "tool": "amemo_hook",
+            "input": {
+              "event": "SessionStart",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}",
+              "source": "${source}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:amemo:amemo",
+            "tool": "amemo_hook",
+            "input": {
+              "event": "UserPromptSubmit",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}",
+              "prompt": "${prompt}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:amemo:amemo",
+            "tool": "amemo_hook",
+            "input": {
+              "event": "Stop",
+              "session_id": "${session_id}",
+              "cwd": "${cwd}",
+              "transcript_path": "${transcript_path}",
+              "stop_hook_active": "${stop_hook_active}"
+            },
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
