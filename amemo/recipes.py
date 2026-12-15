@@ -918,6 +918,8 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     conditions = ["a.status = ANY(%(statuses)s)"]
     params: dict = {"statuses": list(search._channel_statuses(statuses))}
     authorship.scope_condition("atom", "a.id", scope, owner, conditions, params)
+    from . import visibility
+    conditions.append(visibility.sql("a"))     # облачный вызов: скрытые записи не входят в расчёт ролей (NEW-5)
     ids = [row[0] for row in conn.execute(
         "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         f"WHERE {' AND '.join(conditions)} ORDER BY a.id", params).fetchall()]

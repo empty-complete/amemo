@@ -441,8 +441,12 @@ def _code_fuzzy(conn: psycopg.Connection, query: str, **filters) -> list[dict] |
         return None
     limit = 2 if len(code) >= 8 else 1
     folded = code.casefold()
+    from . import visibility
+    # облачный вызов: марки чужих кристаллов и скрытых записей не занимают места кандидатов (повтор ревью NEW-5)
+    seen = ("TRUE" if visibility.current() is None else
+            f"EXISTS (SELECT 1 FROM atom rec WHERE rec.id = search_code.record_id AND {visibility.sql('rec')})")
     rows = conn.execute("SELECT DISTINCT code FROM search_code WHERE abs(length(code) - %(n)s) <= %(limit)s "
-                        "AND lower(left(code, 1)) = %(first)s",
+                        f"AND lower(left(code, 1)) = %(first)s AND {seen}",
                         {"n": len(code), "limit": limit, "first": folded[:1]}).fetchall()
     near = sorted((d, c) for (c,) in rows
                   if c.casefold() != folded and (d := _edits(folded, c.casefold(), limit)) <= limit)

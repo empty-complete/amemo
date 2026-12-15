@@ -1195,3 +1195,31 @@ def test_the_explorer_treats_another_crystal_like_a_missing_note(kb):
 
     with visibility.using([_main(kb)]):
         assert answer(theirs) == answer(nowhere)
+
+
+def test_hidden_records_do_not_shape_fuzzy_codes_graph_roles_or_vocabulary(kb, monkeypatch):
+    """NEW-5: inside a cloud call a hidden code takes no fuzzy slot, a private record is not a graph node, and a
+    concept of any non-installed origin shows only when the grant's crystals use it."""
+    from psycopg.types.json import Jsonb
+
+    from amemo import api, cloud_scope, recipes, records, search, visibility
+    from amemo.records import Item
+
+    monkeypatch.setattr(search, "FUZZY_CANDIDATES", 1)
+    records.commit(kb, [Item("atom", {"kind": "fact", "label": {"ru": "скрытая"}, "codes": ["F50.0105"],
+                                      "scope": {"visibility": "private"}})], agent="person:ann")
+    shown = records.commit(kb, [Item("atom", {"kind": "fact", "label": {"ru": "видимая"}, "codes": ["F50.1050"]})],
+                           agent="person:ann")
+    visible = f"atm:{shown.revisions[0].record_id}"
+    private = _note(kb, "private graph node", scope={"visibility": "private"})
+    kb.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) VALUES ('kind', 'importedonly', %s, "
+               "'bundle:elsewhere', now())", (Jsonb({"label": {"en": "Imported only"}}),))
+    with visibility.using([_main(kb)]):
+        fuzzy = search._code_fuzzy(kb, "F50.105")
+        assert [row["ref"] for row in fuzzy] == [visible]
+        nodes = {node["ref"] for node in recipes.graph_roles(kb, owner="person:ann",
+                                                             statuses=list(search._STATUSES))["nodes"]}
+        assert private not in nodes and visible in nodes
+        entries = cloud_scope.vocab(kb, cloud_scope.Scope(frozenset({_main(kb)})), "kind",
+                                    api.vocab_entries(kb, "kind"))
+        assert "importedonly" not in {e["code"] for e in entries} and "fact" in {e["code"] for e in entries}
