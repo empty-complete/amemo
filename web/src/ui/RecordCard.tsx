@@ -15,6 +15,7 @@ import { KindChip } from "./KindChip";
 import { pickText } from "./lang";
 import { RelativeTime } from "./RelativeTime";
 import "./ui.css";
+import "./RecordCard.css";
 
 export type RecordSummary = { label?: string | null; snippet?: string | null };
 
