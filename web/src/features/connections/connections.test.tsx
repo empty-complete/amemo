@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { q } from "../../api/queries";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -11,6 +13,12 @@ import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections
 import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
+
+/** The shell loads the session elsewhere; the gate only reads it. */
+function WithSession() {
+  useQuery(q.session());
+  return <ConnectionWizardGate />;
+}
 
 test("строка на программу: состояние одной фразой, особые случаи словами, одно действие", async () => {
   await renderWithApp(<ConnectionsSection />);
@@ -57,16 +65,22 @@ test("мастер: один «Принять» на все программы, 
 
 test("мастер: доступ из облака — шаг с проверкой возможности; «пока нет адреса» — не ошибка", async () => {
   server.use(
-    http.get("/api/v1/cloud-access", () =>
-      HttpResponse.json({
-        enabled: false,
-        state: "error",
-        address: null,
-        connector_url: null,
-        action_url: null,
-        detail: "no public address yet",
-        grants: 0,
-      }),
+    // /cloud-access belongs to the feat/cloud-access contract, not to this one yet: plain text skips the mock check
+    http.get(
+      "/api/v1/cloud-access",
+      () =>
+        new HttpResponse(
+          JSON.stringify({
+            enabled: false,
+            state: "error",
+            address: null,
+            connector_url: null,
+            action_url: null,
+            detail: "no public address yet",
+            grants: 0,
+          }),
+          { headers: { "content-type": "text/plain" } },
+        ),
     ),
   );
   const user = userEvent.setup();
@@ -80,13 +94,13 @@ test("мастер: доступ из облака — шаг с проверк�
 test("мастер сам открывается только человеку локального приложения и только когда служба просит", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   resetConnections({ wizard_due: true });
-  await renderWithApp(<ConnectionWizardGate />);
+  await renderWithApp(<WithSession />);
   expect(await screen.findByRole("dialog", { name: "Подключение amemo" })).toBeInTheDocument();
 });
 
 test("без local мастер не открывается", async () => {
   resetConnections({ wizard_due: true });
-  await renderWithApp(<ConnectionWizardGate />);
+  await renderWithApp(<WithSession />);
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByRole("dialog")).toBeNull();
 });

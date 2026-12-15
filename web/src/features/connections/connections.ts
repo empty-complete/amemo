@@ -18,7 +18,8 @@ const KEY = ["connections"] as const;
 /** The section exists for the owner of a personal service (a team server or a shared service answers 404); the
  * wizard opens by itself only for the person of the local app. */
 export function useCanConnect(local = false): boolean {
-  const session = useQuery(q.session());
+  // the shell's gate only reads the session others loaded: it must not start or retry a session request itself
+  const session = useQuery({ ...q.session(), enabled: !local });
   const s = session.data;
   return !!s && !!s.owner && !s.role && (!local || !!s.local);
 }
