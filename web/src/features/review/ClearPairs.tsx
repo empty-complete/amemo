@@ -23,7 +23,7 @@ export function ClearPairs() {
     setBusy(true);
     setError(null);
     try {
-      const r = await mergeClear(items.map((i) => i.item));
+      const r = await mergeClear(items.map((i) => ({ item: i.item, version: i.version })));
       setDone(r.merged.map((m) => m.id));
       refreshAfterMerge(qc);
     } catch (e) {

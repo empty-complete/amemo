@@ -923,7 +923,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Merge every clear pair of the group (or the listed items of it) as the person: one merge per pair, each with its own undo. Person only */
+        /** Merge exactly the clear pairs the person was shown, by item and version from GET /duplicates/clear: one merge per pair, each with its own undo. An empty list merges nothing; a pair no longer in the group or changed since it was shown — 409 clear_changed, nothing merged. Person only */
         post: operations["mergeClearDuplicates"];
         delete?: never;
         options?: never;
@@ -6181,6 +6181,8 @@ export interface operations {
                         items: {
                             /** Format: uuid */
                             item: string;
+                            /** @description Fingerprint of the pair as shown; send it back to merge it */
+                            version: string;
                             survivor: components["schemas"]["MergeTarget"];
                             retired: components["schemas"]["MergeTarget"];
                         }[];
@@ -6197,10 +6199,14 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
                 "application/json": {
-                    items?: string[];
+                    items: {
+                        /** Format: uuid */
+                        item: string;
+                        version: string;
+                    }[];
                 };
             };
         };

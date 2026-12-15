@@ -86,8 +86,9 @@ export function older(a: string, b: string): string {
   return id(a) <= id(b) ? a : b;
 }
 
-export async function mergeClear(items?: string[]) {
-  return data(await api.POST("/duplicates/clear/merge", { body: items ? { items } : {} }));
+/** Объединить ровно показанные явные пары: пункт и его отпечаток из GET /duplicates/clear (D5 перепроверки). */
+export async function mergeClear(items: { item: string; version: string }[]) {
+  return data(await api.POST("/duplicates/clear/merge", { body: { items } }));
 }
 
 export async function withdrawDistinct(id: string) {

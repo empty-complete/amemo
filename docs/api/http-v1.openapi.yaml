@@ -1161,9 +1161,10 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [item, survivor, retired]
+                      required: [item, survivor, retired, version]
                       properties:
                         item: { type: string, format: uuid }
+                        version: { type: string, description: "Fingerprint of the pair as shown; send it back to merge it" }
                         survivor: { $ref: "#/components/schemas/MergeTarget" }
                         retired: { $ref: "#/components/schemas/MergeTarget" }
         default: { $ref: "#/components/responses/Problem" }
@@ -1172,14 +1173,23 @@ paths:
     post:
       tags: [write]
       operationId: mergeClearDuplicates
-      summary: "Merge every clear pair of the group (or the listed items of it) as the person: one merge per pair, each with its own undo. Person only"
+      summary: "Merge exactly the clear pairs the person was shown, by item and version from GET /duplicates/clear: one merge per pair, each with its own undo. An empty list merges nothing; a pair no longer in the group or changed since it was shown — 409 clear_changed, nothing merged. Person only"
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
+              required: [items]
               properties:
-                items: { type: array, items: { type: string, format: uuid } }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [item, version]
+                    properties:
+                      item: { type: string, format: uuid }
+                      version: { type: string }
       responses:
         "200":
           description: Merged

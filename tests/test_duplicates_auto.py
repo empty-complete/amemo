@@ -77,7 +77,8 @@ def test_one_action_merges_the_clear_group_and_each_merge_undoes(kb):
     c = put(kb, {"kind": "person", "label": {"ru": "Иванов Пётр"}})
     d = put(kb, {"kind": "person", "label": {"ru": "Иванов П."}})
     duplicates.scan(kb)
-    done = duplicates.merge_clear(kb, agent=PERSON)
+    shown = [{"item": g["item"], "version": g["version"]} for g in duplicates.clear_group(kb)]
+    done = duplicates.merge_clear(kb, agent=PERSON, items=shown)
     assert [(m["survivor"], m["retired"]) for m in done["merged"]] == [(f"atm:{a}", f"atm:{b}")]
     assert status(kb, b) == "superseded" and status(kb, d) != "superseded" and status(kb, c) != "superseded"
     merges.undo(kb, done["merged"][0]["id"], agent=PERSON)
@@ -318,3 +319,27 @@ def test_d1_people_of_different_organisations_are_not_clear(kb):
     link(kb, "part_of", a, org1)
     link(kb, "part_of", b, org2)
     assert duplicates.clear_blocker(kb, a, b) == "organization"
+
+
+
+# --- D5 перепроверки: группа объединяет ровно показанное ---
+
+def test_d5_an_empty_list_merges_nothing(kb):
+    pair(kb)
+    duplicates.scan(kb)
+    assert duplicates.merge_clear(kb, agent=PERSON, items=[]) == {"merged": [], "skipped": []}
+    assert merged(kb) == 0
+
+
+def test_d5_only_the_shown_pairs_merge_and_a_changed_pair_refuses_all(kb):
+    a, b = pair(kb)
+    c, d = pair(kb, {"key": "x1", "label": {"ru": "Иванов Пётр"}}, {"key": "x2", "label": {"ru": "Иванов Пётр"}})
+    duplicates.scan(kb)
+    shown = {g["retired"]["ref"]: {"item": g["item"], "version": g["version"]} for g in duplicates.clear_group(kb)}
+    assert set(shown) == {f"atm:{b}", f"atm:{d}"}
+    edit(kb, d, body(kb, d) | {"tags": ["другое"]})                     # пара изменилась после показа
+    with pytest.raises(duplicates.ClearChanged) as e:
+        duplicates.merge_clear(kb, agent=PERSON, items=list(shown.values()))
+    assert e.value.items == [shown[f"atm:{d}"]["item"]] and merged(kb) == 0
+    done = duplicates.merge_clear(kb, agent=PERSON, items=[shown[f"atm:{b}"]])
+    assert [m["retired"] for m in done["merged"]] == [f"atm:{b}"] and status(kb, d) != "superseded"

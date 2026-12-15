@@ -556,23 +556,46 @@ def clear_group(conn: psycopg.Connection, *, lang_: str | None = None) -> list[d
         older = uuid.UUID(pair.split(":", 1)[1]) if isinstance(pair, str) and pair.startswith("atm:") else None
         if older is None or clear_blocker(conn, older, newer) is not None:
             continue
-        names = {r[0]: lang.pick(r[1], lang_) for r in conn.execute(
-            "SELECT atom_id, payload->'label' FROM atom_current WHERE atom_id = ANY(%s::uuid[])",
+        cur = {r[0]: r for r in conn.execute(
+            "SELECT atom_id, payload->'label', id FROM atom_current WHERE atom_id = ANY(%s::uuid[])",
             ([str(older), str(newer)],))}
-        out.append({"item": str(item_id), "survivor": {"ref": f"atm:{older}", "label": names.get(older)},
-                    "retired": {"ref": f"atm:{newer}", "label": names.get(newer)}})
+        out.append({"item": str(item_id),
+                    "survivor": {"ref": f"atm:{older}", "label": lang.pick(cur[older][1], lang_)},
+                    "retired": {"ref": f"atm:{newer}", "label": lang.pick(cur[newer][1], lang_)},
+                    # отпечаток пары: пункт и текущие ревизии обеих — изменилось что-то, и отпечаток другой (D5)
+                    "version": _fingerprint([str(item_id), str(cur[older][2]), str(cur[newer][2])])})
     return out
 
 
-def merge_clear(conn: psycopg.Connection, *, agent: str, items=None) -> dict:
-    """Объединить все явные пары группы (или названные пункты из неё) от имени человека: каждая пара — своё
-    объединение со своей отменой. Ответ: merged [{id, survivor, retired, item}], skipped [{item, why}]."""
+def _fingerprint(parts: list[str]) -> str:
+    import hashlib
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:24]
+
+
+class ClearChanged(ValueError):
+    """Группа изменилась с тех пор, как её показали (D5 перепроверки): ничего не объединено."""
+
+    def __init__(self, message: str, *, items: list[str]):
+        super().__init__(message)
+        self.items = items
+
+
+def merge_clear(conn: psycopg.Connection, *, agent: str, items: list[dict]) -> dict:
+    """Объединить ровно те явные пары, что человек видел (D5 перепроверки): items — [{item, version}] из clear_group.
+    Пустой список — ничего. Пара, которой больше нет в группе или чей отпечаток другой, — отказ ClearChanged до любого
+    объединения. Каждая пара — своё объединение со своей отменой. Ответ: merged [{id, survivor, retired, item}],
+    skipped [{item, why}] — пары, которые объединение не приняло (например, нужен выбор значения)."""
     from . import merges
-    wanted = {str(i) for i in items} if items else None
     out: dict = {"merged": [], "skipped": []}
-    for entry in clear_group(conn):
-        if wanted is not None and entry["item"] not in wanted:
-            continue
+    if not items:
+        return out
+    now = {e["item"]: e for e in clear_group(conn)}
+    changed = [str(i.get("item")) for i in items
+               if str(i.get("item")) not in now or now[str(i.get("item"))]["version"] != i.get("version")]
+    if changed:
+        raise ClearChanged("the clear pairs changed since they were shown: look at the group again", items=changed)
+    for wanted in items:
+        entry = now[str(wanted["item"])]
         try:
             done = merges.merge(conn, entry["survivor"]["ref"], entry["retired"]["ref"], agent=agent,
                                 review_item=entry["item"], rule="same_name")

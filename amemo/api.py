@@ -1599,9 +1599,14 @@ def duplicates_clear(conn: psycopg.Connection, *, lang=None) -> dict:
 def duplicates_merge_clear(conn: psycopg.Connection, *, agent: str, items=None) -> dict:
     """Объединить явные пары группы одним действием человека; каждую можно отменить по отдельности."""
     _merge_person(agent, "merges clear pairs")
-    if items is not None and not (isinstance(items, list) and all(isinstance(i, str) for i in items)):
-        raise BadRequest("items: a list of review item ids is required")
-    return duplicates.merge_clear(conn, agent=agent, items=items)
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("item"), str)
+                                               and isinstance(i.get("version"), str) for i in items):
+        raise BadRequest("items: the list of pairs that was shown is required: [{item, version}] from GET "
+                         "/duplicates/clear")
+    try:
+        return duplicates.merge_clear(conn, agent=agent, items=items)
+    except duplicates.ClearChanged as e:
+        raise Conflict(f"{e}: {', '.join(e.items)}", code="clear_changed") from None
 
 
 def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:

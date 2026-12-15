@@ -14,14 +14,15 @@ test("явные пары — одна группа: список, одно де
   let items = [
     {
       item: ITEM,
+      version: "v1",
       survivor: { ref: A, label: "Пальчиковский В.В." },
       retired: { ref: B, label: "Пальчиковский В.В." },
     },
   ];
   server.use(
     http.get("*/api/v1/duplicates/clear", () => HttpResponse.json({ items })),
-    http.post("*/api/v1/duplicates/clear/merge", () => {
-      calls.push("merge");
+    http.post("*/api/v1/duplicates/clear/merge", async ({ request }) => {
+      calls.push(JSON.stringify(await request.json()));
       items = [];
       return HttpResponse.json({
         merged: [{ id: "019a0000-0000-7000-8000-0000000000aa", survivor: A, retired: B, item: ITEM }],
@@ -41,5 +42,5 @@ test("явные пары — одна группа: список, одно де
   await user.click(screen.getByRole("button", { name: "Объединить 1 пару" }));
   expect(await screen.findByText("Объединена 1 пара.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Отменить" }));
-  expect(calls).toEqual(["merge", "undo"]);
+  expect(calls).toEqual([JSON.stringify({ items: [{ item: ITEM, version: "v1" }] }), "undo"]);
 });

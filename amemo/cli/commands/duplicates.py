@@ -61,8 +61,9 @@ def run_clear(ctx, args) -> int:
     from ... import api
 
     conn = ctx.connect()
-    done = (api.duplicates_merge_clear(conn, agent=ctx.agent) if args.merge
-            else api.duplicates_clear(conn))
+    shown = api.duplicates_clear(conn)
+    done = api.duplicates_merge_clear(conn, agent=ctx.agent, items=[{"item": i["item"], "version": i["version"]}
+                                                                    for i in shown["items"]]) if args.merge else shown
     ctx.emit(done, _clear)
     return 0
 
