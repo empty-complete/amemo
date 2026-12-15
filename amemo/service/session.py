@@ -297,7 +297,7 @@ class Guard:
             return True
         return forwarded(scope, getattr(app_state, "cloud", None)) is not None
 
-    async def _cloud(self, scope: Scope, app_state):    async def _cloud(self, scope: Scope, app_state):
+    async def _cloud(self, scope: Scope, app_state):
         """Облачный запрос: доступ включён, Host и Origin — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
         частота по маршруту; у /mcp — токен доступа OAuth (oauth.authenticate при каждом запросе). Ответ-отказ или
         None (агент запроса — модель выданного доступа)."""
