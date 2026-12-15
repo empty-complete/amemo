@@ -452,11 +452,25 @@ def test_a_long_batch_with_a_deviation_is_accepted_on_push(two):
 
 # --- правила без теста из проверки PR #185 ---
 
-def test_a_deviation_never_supersedes_a_record_of_another_crystal(kb, store, docs):
+def test_a_deviation_into_another_crystal_than_its_original_is_refused(kb, store, docs):
+    # иначе отклонение записалось бы, но запись осталась бы в обороте: человек считал бы её заменённой
     original = ref(write(kb, store, docs, decision("В основном кристалле")))
     other = api.crystal_create(kb, "Проект", agent=PERSON)["id"]
-    write(kb, store, docs, deviation(original), links=supersedes(original), crystal=other)
+    with pytest.raises(api.CheckRejected) as e:
+        write(kb, store, docs, deviation(original), links=supersedes(original), crystal=other)
+    assert "cross_crystal" in [i["code"] for i in e.value.issues]
     assert status(kb, original) == "verified"
+    assert kb.execute("SELECT count(*) FROM atom WHERE kind = 'deviation'").fetchone()[0] == 0
+
+
+def test_a_deviation_of_an_already_replaced_record_is_refused(kb, store, docs):
+    original = ref(write(kb, store, docs, decision()))
+    write(kb, store, docs, deviation(original), links=supersedes(original))
+    assert status(kb, original) == "superseded"
+    with pytest.raises(api.CheckRejected) as e:
+        write(kb, store, docs, deviation(original, label=text("Ещё одна замена")), links=supersedes(original))
+    issue = next(i for i in e.value.issues if i["code"] == "already_replaced")
+    assert "already superseded" in issue["message"]
 
 
 def test_a_model_cannot_accept_a_deviation_over_http(server_, world, kb):

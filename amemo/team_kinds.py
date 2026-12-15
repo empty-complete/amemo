@@ -186,10 +186,59 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
 
 
 def check(conn: psycopg.Connection, batch, report, *, crystal: uuid.UUID | None, agent: str) -> None:
-    """Уровень 1 автопроверки: замечания kind_not_allowed и personal_kind в отчёт пакета (check.submit)."""
+    """Уровень 1 автопроверки: замечания kind_not_allowed и personal_kind в отчёт пакета (check.submit) и «было»
+    отклонения (supersede_refusals)."""
     items = [(item.label, item.code, item.record_id) for item in batch.items if item.target == "atom"]
     for code, where, message, details in refusals(conn, items, crystal=crystal, agent=agent):
         report.add(1, "violation", code, where, message, **details)
+    for code, where, message, details in supersede_refusals(conn, batch, crystal=crystal):
+        report.add(1, "violation", code, where, message, **details)
+
+
+def _end(conn, batch, ref, crystal: uuid.UUID | None) -> tuple[str | None, uuid.UUID | None, str | None] | None:
+    """Конец связи пачки: (вид, кристалл, статус). Запись пачки — в кристалле пачки (без него — в основном), статус
+    новой записи — None; запись базы — её кристалл и статус. Не разобрать — None (откажет уровень 1)."""
+    if not isinstance(ref, str):
+        return None
+    for item in batch.items:
+        if item.label == ref and item.target == "atom":
+            if item.record_id is None:
+                return item.code, crystal, None
+            ref = f"atm:{item.record_id}"
+            break
+    if not ref.startswith("atm:"):
+        return None
+    try:
+        atom = uuid.UUID(ref[4:])
+    except ValueError:
+        return None
+    row = conn.execute("SELECT kind, crystal, status FROM atom WHERE id = %s", (atom,)).fetchone()
+    return (row[0], row[1], row[2]) if row else None
+
+
+def supersede_refusals(conn: psycopg.Connection, batch, *, crystal: uuid.UUID | None) -> list[tuple]:
+    """«Было» отклонения (связь supersedes из записи вида deviation): та же запись кристалла, что и отклонение, и ещё
+    в обороте. Иначе отклонение записалось бы, но ничего не заменило (supersede берёт цели только своего кристалла и
+    пропускает выведенные) — человек считал бы запись заменённой. cross_crystal и already_replaced — нарушения."""
+    if crystal is None:
+        crystal = conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    out = []
+    for i, link in enumerate(batch.links):
+        if not isinstance(link, dict) or link.get("rel") != "supersedes":
+            continue
+        src, dst = _end(conn, batch, link.get("src"), crystal), _end(conn, batch, link.get("dst"), crystal)
+        if src is None or dst is None or src[0] != DEVIATION:
+            continue
+        where = f"links[{i}]"
+        if dst[1] != src[1]:
+            out.append(("cross_crystal", where,
+                        "A deviation and the record it replaces must be in the same crystal: write the deviation "
+                        "into the crystal of that record", {"dst": link.get("dst")}))
+        elif dst[2] in RETIRED:
+            out.append(("already_replaced", where,
+                        f"The record {link.get('dst')} is already {dst[2]}: write the deviation for the record that "
+                        "replaced it", {"dst": link.get("dst"), "status": dst[2]}))
+    return out
 
 
 # --- отклонение ---

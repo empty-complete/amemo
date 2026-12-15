@@ -1402,6 +1402,8 @@
       "base_revision_required": "On a team server an edit names the revision it starts from: open the record again and repeat the edit",
       "kind_not_allowed": "The kind is not allowed in this crystal: its administrator chooses the kinds",
       "personal_kind": "A model does not write a record of a personal kind into a team crystal: it stays in the personal crystal",
+      "cross_crystal": "The deviation and the record it replaces are in different crystals. Write the deviation into the crystal of that record",
+      "already_replaced": "This record is already replaced. Write the deviation for the record that replaced it",
       "record_error": "The batch is not written",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
