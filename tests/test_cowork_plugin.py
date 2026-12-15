@@ -198,6 +198,9 @@ def test_repository_plugin_hooks_only_call_the_mcp_tool():
     handlers = [h for groups in hooks.values() for group in groups for h in group["hooks"]]
     assert handlers and all(h["type"] == "mcp_tool" and h["server"] == cowork.PLUGIN_SERVER for h in handlers)
     assert not (root / cowork.REPO_PLUGIN / "bin").exists()
+    # a stdio server would run a command just as a command hook would: the plugin's servers are addresses only
+    servers = json.loads((root / cowork.REPO_PLUGIN / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert servers and all(set(v) <= {"type", "url", "headers"} and v["type"] == "http" for v in servers.values())
 
 
 def test_release_moves_the_plugin_channel_first_and_only_forward():
