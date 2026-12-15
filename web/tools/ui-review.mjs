@@ -1498,7 +1498,7 @@ const scenes = {
   // 41. проекты: репозиторий просит писать записи агентов в кристалл — ждёт подтверждения человека в настройках;
   // пункт строки состояния ведёт туда же. Список подменён (запросы ставит хук агента)
   async "41-projects"(page) {
-    const { crystals } = await (await page.request.get("/api/v1/crystals")).json();
+    const { crystals } = await (await page.request.get(`${base}/api/v1/crystals`)).json();
     const crystal = crystals[0];
     const projects = [
       {
