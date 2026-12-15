@@ -686,8 +686,10 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
         homes = conn.execute("SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id = %s::uuid DESC",
                              ([src, dst], src)).fetchall()
         if len(homes) == 2 and homes[0][0] != homes[1][0] and _closed(conn, homes[0][0]) is not None:
-            raise RecordError(f"link {rel}: cross_crystal: a record of a team crystal cannot link to a record of "
-                              "another crystal — publish it into the team crystal first")
+            # the record of the team crystal is src (first); the other end is named, so the editor offers to publish
+            # it instead of only failing
+            raise RecordError(f"link {rel}: cross_crystal: atm:{dst} — a record of a team crystal cannot link to a "
+                              "record of another crystal; publish it into the team crystal first")
     except RecordError as e:
         raise RecordError(f"{label}: {e}") from e
     ends = [(src, dst)] + ([(dst, src)] if concept[0].get("symmetric") else [])

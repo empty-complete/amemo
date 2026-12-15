@@ -14,6 +14,7 @@ import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
 import { kindChoice, kindCode } from "../records/kindChoice";
 import { recordPath } from "../records/RecordList";
+import { RowSyncMark } from "../team/marks";
 import "../records/records.css";
 import type { SearchParams } from "./params";
 import { ScopeSelect } from "./ScopeSelect";
@@ -223,6 +224,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
           ) : (
             <AuthorText author={h.author} />
           )}
+          <RowSyncMark recordRef={h.ref} />
           {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
             <StatusText status={h.status} />
           )}

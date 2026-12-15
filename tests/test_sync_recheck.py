@@ -798,6 +798,8 @@ def _reconnect(member, server, monkeypatch) -> None:
     joined = {}
 
     def join(method, url, *, body=None, token=None, opener=None):
+        if url.endswith("/join/preview"):                  # remote.add asks what the invitation gives first
+            return team.preview(server, body["code"])
         joined.update(team.join(server, body["code"], name=body["name"], uid=body["uid"], device=body["device"]))
         return joined
 

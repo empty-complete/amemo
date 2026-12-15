@@ -1,0 +1,198 @@
+// A connected team crystal in Settings → Кристаллы: a row like the local ones with the team mark, the role, the state
+// of the exchange as one icon, the count of records not sent, and a menu — exchange now, synchronisation on or off,
+// connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when opened.
+import { Button, Dropdown, Label } from "@heroui/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Suspense, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { refreshTeam, remoteApi } from "../../api/queries/team";
+import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
+import { StateIcon, TeamMark } from "./marks";
+import { type Crystal, linkState, STOPPED } from "./state";
+import { nextStep, roleName, teamError } from "./words";
+import "./team.css";
+
+export function RemoteRow({
+  crystal,
+  crystals,
+  person,
+  onStatus,
+}: {
+  crystal: Crystal;
+  crystals: Crystal[];
+  /** Only a person changes synchronisation and disconnects (a model gets 403). */
+  person: boolean;
+  onStatus: (text: string) => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const remote = crystal.remote;
+  const [open, setOpen] = useState(false);
+  const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  if (!remote) return null;
+  const state = linkState(remote);
+  const stopped = STOPPED.includes(state);
+  const steps = nextStep(t, state, remote);
+
+  const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await remoteApi.sync(crystal.id, body);
+      onStatus(done);
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
+
+  return (
+    <li className="cryrow__item" data-team-crystal={crystal.id}>
+      <div className="cryrow">
+        <span className="cryrow__main">
+          <Icon name="crystal" />
+          <span className="cryrow__name" title={crystal.name}>
+            {crystal.name}
+          </span>
+          <TeamMark url={remote.url} />
+          {remote.role && <span className="cryrow__badge">{roleName(t, remote.role)}</span>}
+        </span>
+        <span className="cryrow__acts">
+          {remote.unsent > 0 && (
+            <span className="cryrow__count teamrow__unsent">
+              {t("team.unsent", { count: remote.unsent })}
+            </span>
+          )}
+          <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
+          <StateIcon state={state} />
+          {state !== "detached" && (
+            <IconButton
+              icon="team"
+              label={t("team.team_open")}
+              aria-expanded={open}
+              className="cryrow__first"
+              onPress={() => setOpen((x) => !x)}
+            />
+          )}
+          {person && (
+            <Dropdown>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label={t("team.menu", { name: crystal.name })}
+              >
+                <Icon name="more" />
+              </Button>
+              <Dropdown.Popover>
+                <Dropdown.Menu
+                  disabledKeys={[
+                    ...(stopped || !remote.sync || busy || remote.busy ? ["now"] : []),
+                    ...(state === "detached" ? ["sync", "disconnect"] : []),
+                  ]}
+                  onAction={(key) => {
+                    if (key === "now") void run({ action: "now" }, t("team.synced"));
+                    if (key === "sync") {
+                      if (remote.sync) setLeaving("disable");
+                      else void run({ action: "enable" }, t("team.synced"));
+                    }
+                    if (key === "reconnect") setReconnecting(true);
+                    if (key === "disconnect") setLeaving("disconnect");
+                  }}
+                >
+                  <Dropdown.Item id="now" textValue={t("team.now")}>
+                    <Label>{t("team.now")}</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="sync" textValue={remote.sync ? t("team.sync_off") : t("team.sync_on")}>
+                    <Label>{remote.sync ? t("team.sync_off") : t("team.sync_on")}</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
+                    <Label>{t("team.reconnect")}</Label>
+                  </Dropdown.Item>
+                  <Dropdown.Item id="disconnect" textValue={t("team.disconnect")}>
+                    <Label>{t("team.disconnect")}</Label>
+                  </Dropdown.Item>
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
+          )}
+        </span>
+      </div>
+      {(steps.length > 0 || state !== "in_sync") && (
+        <div className="teamrow__do" data-state={state}>
+          <p>{[t(`team.state.${state}`), ...steps].join(" ")}</p>
+          {person && state === "partial" && remote.lost > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() => void run({ action: "resend_lost" }, t("team.do.resent"))}
+            >
+              <Icon name="upload" />
+              {t("team.do.resend_lost")}
+            </Button>
+          )}
+          {person && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
+            <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
+              <Icon name="link" />
+              {t("team.reconnect")}
+            </Button>
+          )}
+          {person && state === "off" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() => void run({ action: "enable" }, t("team.synced"))}
+            >
+              {t("team.sync_on")}
+            </Button>
+          )}
+        </div>
+      )}
+      {failure && (
+        <p className="cryrow__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <Suspense fallback={null}>
+        {open && (
+          <TeamSection
+            place={{ kind: "remote", crystal: crystal.id }}
+            teamRole={remote.role as "reader" | "member" | "admin" | null}
+            me={remote.member ?? null}
+            device={remote.device ?? null}
+          />
+        )}
+        {leaving && (
+          <LeaveDialog
+            crystal={crystal}
+            action={leaving}
+            crystals={crystals}
+            onClose={() => setLeaving(null)}
+            onDone={(text) => {
+              setLeaving(null);
+              onStatus(text);
+            }}
+          />
+        )}
+        {reconnecting && (
+          <ConnectDialog
+            onClose={(text) => {
+              setReconnecting(false);
+              if (text) onStatus(text);
+            }}
+          />
+        )}
+      </Suspense>
+    </li>
+  );
+}

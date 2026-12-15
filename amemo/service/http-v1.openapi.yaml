@@ -2537,7 +2537,7 @@ paths:
     post:
       tags: [sync]
       operationId: syncCrystal
-      summary: "A connected team crystal on the member's own amemo: now — exchange now; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server"
+      summary: "A connected team crystal on the member's own amemo: now — exchange now; resend — send refused records again; resend_lost — send lost revisions again; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -2546,9 +2546,10 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [now, enable, disable] }
+                action: { type: string, enum: [now, enable, disable, resend, resend_lost], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person)" }
                 confirm: { type: boolean, default: false }
                 move_to: { type: [string, "null"], format: uuid }
+                refs: { type: array, items: { type: string }, minItems: 1, description: "resend: the refused records" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -2572,6 +2573,297 @@ paths:
                 with_links: { type: boolean, default: false }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /join/preview:
+    post:
+      tags: [team]
+      operationId: previewTeamInvitation
+      security: [{}]
+      summary: "team.preview: what an invitation gives, without spending the code — the crystal, the role (of the member for a device invitation), whether it adds a device, its expiry and the exchange format (not the server's version). The same refusals and the same rate limit as POST /join (403 invitation_invalid, 429)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationPreview" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /remotes/preview:
+    post:
+      tags: [sync]
+      operationId: previewRemote
+      summary: "«Connect a crystal», step 1, on the member's own amemo: ask the team server url what the invitation code gives (POST /join/preview there); the code is not spent. Errors: bad_address, not_https (400), unreachable (503), invitation_invalid (403), too_many_requests (429), server_old, update_required (409). Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, code]
+              properties:
+                url: { type: string, description: "https://host[:port] of the team server" }
+                code: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RemotePreview" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /remotes:
+    post:
+      tags: [sync]
+      operationId: connectRemote
+      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished (the connection is listed as unfinished). The same errors as /remotes/preview. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, code]
+              properties:
+                url: { type: string }
+                code: { type: string }
+                label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
+      responses:
+        "201":
+          description: Connected
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, crystal, role]
+                properties:
+                  name: { type: string, description: "The connection name (amemo remote list)" }
+                  crystal: { $ref: "#/components/schemas/CrystalRef" }
+                  role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /remotes/finish:
+    post:
+      tags: [sync]
+      operationId: finishRemote
+      summary: "Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; another failure — 409 connect_unfinished, the connection stays listed. Only the person signed in to the app. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, description: "The connection name from GET /crystals, unfinished" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, crystal]
+                properties:
+                  name: { type: string }
+                  crystal: { $ref: "#/components/schemas/CrystalRef" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/remote:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [sync]
+      operationId: disconnectRemote
+      summary: "Disconnect a team crystal (amemo remote remove): the token of this device is revoked on the server when it answers; a local copy stays readable and guarded (detached), nothing is deleted; connecting the same crystal again resumes the exchange. Only a person. Off on a team server"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [name, removed, token_revoked]
+                properties:
+                  name: { type: string }
+                  removed: { type: boolean }
+                  token_revoked: { type: boolean }
+                  copy_kept: { type: boolean }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/sync/plan:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [sync]
+      operationId: planCrystalSync
+      summary: "What turning synchronisation off (disable) or disconnecting (disconnect) would do, without changing anything: records in the copy, the records not sent (by name, up to 200), whether a personal crystal is required for them, and what blocks it now. Off on a team server"
+      parameters:
+        - { name: action, in: query, required: true, schema: { type: string, enum: [disable, disconnect] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalSyncPlan" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/sync/records:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [sync]
+      operationId: listCrystalSyncRecords
+      summary: "Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has). Off on a team server"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records]
+                properties:
+                  records: { type: array, items: { $ref: "#/components/schemas/SyncRecordState" } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/publish/preview:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: previewPublish
+      summary: "What publishing refs would take along, without changing anything: the records, the personal records they refer to that are not in refs (missing — publish is refused while it is not empty) and the whole chain with_links takes. A record about a person is marked: it is not published. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refs]
+              properties:
+                refs: { type: array, items: { type: string }, minItems: 1 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PublishPreview" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/members:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: listRemoteTeamMembers
+      summary: "GET /team/members of the team server of a connected crystal, with the token of this device; the server decides by its role table (administrator). No connection — 409 needs_connection. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMemberList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/members/{uid}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: uid, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [team]
+      operationId: changeRemoteTeamMember
+      summary: "PATCH /team/members/{uid} of the team server (a new role). Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              additionalProperties: false
+              properties:
+                role: { $ref: "#/components/schemas/TeamRole" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMember" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [team]
+      operationId: removeRemoteTeamMember
+      summary: "DELETE /team/members/{uid} of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMember" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/invitations:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: listRemoteTeamInvitations
+      summary: "GET /team/invitations of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [team]
+      operationId: createRemoteTeamInvitation
+      summary: "POST /team/invitations of the team server; the code is in the answer once and is not stored here. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { $ref: "#/components/schemas/TeamRole" }
+                member: { type: string, format: uuid }
+                days: { type: integer }
+                hours: { type: integer }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationMade" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/invitations/{iid}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: iid, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [team]
+      operationId: deleteRemoteTeamInvitation
+      summary: "DELETE /team/invitations/{id} of the team server. Only a person. Off on a team server"
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/tokens:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: listRemoteTeamTokens
+      summary: "GET /team/tokens of the team server (all=true — of every member, administrator). Only a person. Off on a team server"
+      parameters:
+        - { name: all, in: query, required: false, schema: { type: boolean } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamTokenList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/tokens/{tid}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: tid, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [team]
+      operationId: revokeRemoteTeamToken
+      summary: "DELETE /team/tokens/{id} of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamToken" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/log:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: getRemoteTeamLog
+      summary: "GET /team/log of the team server. Only a person. Off on a team server"
+      parameters:
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: before, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamLog" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /sync/state:
@@ -2855,6 +3147,7 @@ components:
         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
+        "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere" }
 
     TeamRole:
       type: string
@@ -2998,6 +3291,9 @@ components:
       required: [name, url, role, sync, state, error, unsent, rejected, diverged, parked, parked_reasons, incomplete, lost, synced_at]
       properties:
         name: { type: string }
+        busy: { type: boolean, description: "An exchange with the server runs now (the first one after connecting, exchange now, the background one)" }
+        member: { type: [string, "null"], format: uuid, description: "The uid of this person on the team server" }
+        device: { type: [string, "null"], format: uuid, description: "The id of the token of this device on the team server (not the token)" }
         url: { type: string }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
         sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
@@ -3012,6 +3308,83 @@ components:
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
+
+    TeamInvitationPreview:
+      type: object
+      required: [crystal, role, device, expires_at, format]
+      properties:
+        crystal:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: [string, "null"], format: uuid }
+            name: { type: [string, "null"] }
+        role: { $ref: "#/components/schemas/TeamRole" }
+        device: { type: boolean, description: "A device invitation: it adds this device to an existing member" }
+        expires_at: { type: string, format: date-time }
+        format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
+
+    RemotePreview:
+      type: object
+      required: [url, crystal, role, label, device, expires_at, name, connected, detached]
+      properties:
+        url: { type: string, description: "The address as it will be stored: https://host[:port]" }
+        crystal:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: [string, "null"], format: uuid }
+            name: { type: [string, "null"] }
+        role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        label: { type: string, description: "The name the crystal would get here (the server's name, numbered when taken)" }
+        device: { type: boolean }
+        expires_at: { type: [string, "null"], format: date-time }
+        name: { type: string, description: "The connection name it would get (amemo remote list)" }
+        connected: { type: boolean, description: "This crystal is connected here already" }
+        detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
+
+    CrystalSyncPlan:
+      type: object
+      required: [name, action, records, unsent_count, unsent, unsent_links, move_required, copy_kept, blocked]
+      properties:
+        name: { type: string }
+        action: { type: string, enum: [disable, disconnect] }
+        records: { type: integer, description: "Records in the local copy" }
+        unsent_count: { type: integer }
+        unsent: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "Records not sent, up to 200" }
+        unsent_links: { type: integer }
+        move_required: { type: boolean, description: "disable: records not sent must go to a personal crystal (move_to)" }
+        copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
+        blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
+
+    SyncRecordState:
+      type: object
+      required: [ref, label, state, reason, item]
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        state: { type: string, enum: [unsent, sent, rejected, diverged, lost] }
+        reason: { type: [string, "null"], description: "rejected: the server's reason" }
+        item: { type: [string, "null"], format: uuid, description: "diverged: the open divergence item (GET /review/items/{id})" }
+
+    PublishPreview:
+      type: object
+      required: [name, records, missing, chain]
+      properties:
+        name: { type: string }
+        records: { type: array, items: { $ref: "#/components/schemas/PublishRecord" } }
+        missing: { type: array, items: { $ref: "#/components/schemas/PublishRecord" }, description: "Personal records refs refer to that are not in refs" }
+        chain: { type: array, items: { $ref: "#/components/schemas/PublishRecord" }, description: "Everything with_links takes besides refs" }
+
+    PublishRecord:
+      type: object
+      required: [ref, label, kind, person]
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        kind: { type: [string, "null"] }
+        person: { type: boolean, description: "A record about a person: it is not published" }
+        refers: { type: array, items: { type: string }, description: "Personal records this one refers to" }
 
     CrystalKinds:
       type: object
@@ -3072,6 +3445,17 @@ components:
       required: [crystals]
       properties:
         crystals: { type: array, items: { $ref: "#/components/schemas/Crystal" } }
+        unfinished:
+          type: array
+          description: "Team connections whose crystal is not set up here yet (the invitation was accepted, setting the crystal up failed): finish them with POST /remotes/finish; the background exchange also retries"
+          items:
+            type: object
+            required: [name, url, crystal_name, error]
+            properties:
+              name: { type: string }
+              url: { type: string }
+              crystal_name: { type: [string, "null"] }
+              error: { type: [string, "null"] }
 
     CrystalMoved:
       type: object

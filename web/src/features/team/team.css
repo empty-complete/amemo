@@ -1,0 +1,155 @@
+/* Team crystals in the main bundle: the state of the exchange, the record marks and the line on a record page.
+   The dialogs and the team section load with their own stylesheet (team-dialogs.css). */
+.teamdlg__spin {
+  animation: teamspin 1.2s linear infinite;
+}
+@keyframes teamspin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .teamdlg__spin {
+    animation: none;
+  }
+}
+/* the state of the exchange and the team mark: one icon, the sentence in the tooltip */
+.teamstate,
+.teammark {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: default;
+  outline: none;
+}
+.teamstate:focus-visible,
+.teammark:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.teamstate[data-tone="ok"] {
+  color: var(--success);
+}
+.teamstate[data-tone="wait"] {
+  color: var(--warning);
+}
+.teamstate[data-tone="bad"] {
+  color: var(--danger);
+}
+.teamrow__unsent {
+  color: var(--warning);
+}
+
+/* under the row: what the state means and what to do */
+.teamrow__do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  padding: var(--s-xs) 0 var(--s-xs) calc(16px + var(--s-xs));
+  border-bottom: 1px solid var(--separator);
+}
+.teamrow__do p {
+  flex: 1 1 280px;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.teamrow__do[data-state="revoked"] p,
+.teamrow__do[data-state="conflict"] p,
+.teamrow__do[data-state="other_server"] p,
+.teamrow__do[data-state="history_changed"] p,
+.teamrow__do[data-state="format_newer"] p {
+  color: var(--foreground);
+}
+
+/* a record of a team crystal: the mark, and the line on its page */
+.recmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  white-space: nowrap;
+  outline: none;
+}
+.recmark:focus-visible {
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.recmark[data-tone="wait"] {
+  color: var(--warning);
+}
+.recmark[data-tone="bad"] {
+  color: var(--danger);
+}
+.recsync {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: var(--s-xs) 0 var(--s-md);
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+}
+.recsync__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.recsync__why svg {
+  color: var(--muted);
+}
+.recsync__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs);
+}
+.recsync__status {
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+}
+
+.puboffer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+  margin: 0 0 var(--s-xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.puboffer p {
+  margin: 0;
+}
+
+@media (max-width: 40rem) {
+  .teamrow__do {
+    padding-left: 0;
+  }
+  /* a narrow row: the count of records not sent takes its own line, the icons stay inside the row */
+  [data-team-crystal] .cryrow__acts {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+    max-width: 100%;
+  }
+  [data-team-crystal] .teamrow__unsent {
+    flex-basis: 100%;
+    text-align: right;
+  }
+}
+
+.teamunfinished__icon {
+  color: var(--warning);
+}

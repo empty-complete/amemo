@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении)",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -25,6 +25,7 @@
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
+      "!python/amemo_web/dist/assets/TeamDialogs-*.js",
       "!python/amemo_web/dist/assets/DictationSceneLive-*.js",
       "!python/amemo_web/dist/assets/WaveLive-*.js",
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
@@ -35,7 +36,7 @@
       "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "!python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "498 kB",
+    "limit": "507 kB",
     "gzip": true
   },
   {
@@ -101,6 +102,15 @@
     "gzip": true
   },
   {
+    "name": "Лениво: командный кристалл (подключение, выключение, публикация, расхождение, раздел «Команда»)",
+    "path": [
+      "python/amemo_web/dist/assets/TeamDialogs-*.js",
+      "python/amemo_web/dist/assets/TeamDialogs-*.css"
+    ],
+    "limit": "19 kB",
+    "gzip": true
+  },
+  {
     "name": "Лениво: страница-образец аморфной оболочки (/ui/shell-demo, шаг 1; уходит в основной кусок в шаге 2)",
     "path": ["python/amemo_web/dist/assets/shell-demo-*.js", "python/amemo_web/dist/assets/shell-demo-*.css"],
     "limit": "16 kB",
@@ -160,6 +170,7 @@
     "path": [
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
+      "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
     "limit": "49 kB",

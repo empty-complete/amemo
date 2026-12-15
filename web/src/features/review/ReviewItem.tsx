@@ -17,6 +17,7 @@ import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
+import { DivergenceView } from "../team/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
@@ -262,6 +263,11 @@ export function ReviewItemPane({ id, onBack }: { id: string; onBack?: () => void
         </Suspense>
       )}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
+      {item.reason === "divergence" && (
+        <Suspense fallback={null}>
+          <DivergenceView view={v.data} />
+        </Suspense>
+      )}
       {item.reason === "source_changed" && <Versions v={v.data} />}
 
       <Properties view={record} kindLabel={kindLabel(vocab.data, kind, i18n.language)} />

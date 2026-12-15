@@ -22,6 +22,7 @@ import { langString, pickText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, recordToDocument } from "../record/doc";
+import { crossRef, PublishOffer } from "../team/PublishOffer";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -400,6 +401,11 @@ export function RecordEditor(p: RecordEditorProps) {
           {issues.other.join(" ")}
         </p>
       ) : null}
+      {(() => {
+        // a team record that refers to a personal one: offer to publish it instead of only failing
+        const cross = crossRef(issues?.other ?? []);
+        return cross ? <PublishOffer recordRef={cross} /> : null;
+      })()}
       {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
       <textarea
         className="title title--edit"

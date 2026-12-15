@@ -19,6 +19,9 @@ import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
+import { PublishDialog } from "../team/lazy";
+import { RecordSyncBanner, useRecordTeam } from "../team/RecordSync";
+import { publishTargets } from "../team/state";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
@@ -143,7 +146,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const session = useQuery(q.session());
   // человек правит любую запись: правка — новая ревизия от его имени, история остаётся; правка записи
   // модели статус не меняет (подтверждают проверкой)
-  const person = !!session.data?.can_write && session.data.agent.startsWith("person:");
+  // a team crystal: a reader writes nothing; without the server, a record the server knows does not change
+  const team = useRecordTeam(saved.ref, saved.crystal?.id);
+  const person = !!session.data?.can_write && session.data.agent.startsWith("person:") && !team.read;
+  const blocked = !!team.change;
   const own = person && session.data?.agent === view.agent;
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
@@ -159,6 +165,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   );
   const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
   const canMerge = person && live && namesThing(kindEntry);
+  // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
+  const [publishing, setPublishing] = useState(false);
+  const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
@@ -174,13 +183,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.code === "KeyE") {
         e.preventDefault();
-        setEditing((x) => !x);
+        if (!blocked) setEditing((x) => !x);
       }
     };
     // захват: Ctrl+E переключает чтение и правку и тогда, когда фокус в тексте редактора
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [person]);
+  }, [person, blocked]);
   const { copy, message } = useCopy(t("record.copy_failed"));
   const doc = useMemo(() => recordToDocument(p, view.about, view.sources as never, lang), [p, view, lang]);
   const kind = p.kind ?? "";
@@ -226,6 +235,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 variant="ghost"
                 aria-label={t("edit.edit")}
                 aria-pressed={editing}
+                isDisabled={blocked && !editing}
                 onPress={() => setEditing((e) => !e)}
               >
                 <Icon name="pencil" />
@@ -247,6 +257,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               </Button>
               <Dropdown.Popover>
                 <Dropdown.Menu
+                  disabledKeys={blocked ? ["move", "crystal", "enqueue"] : []}
                   onAction={async (key) => {
                     if (key === "enqueue") {
                       await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
@@ -262,6 +273,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
+                    if (key === "publish") setPublishing(true);
                     if (key === "split" || key === "group") setDerived(key);
                     if (key === "merge") setMerging(true);
                   }}
@@ -275,9 +287,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   <Dropdown.Item id="md" textValue={t("record.copy_md")}>
                     <Label>{t("record.copy_md")}</Label>
                   </Dropdown.Item>
-                  <Dropdown.Item id="move" textValue={t("folders.move_to")}>
-                    <Label>{t("folders.move_to")}</Label>
-                  </Dropdown.Item>
+                  {person && (
+                    <Dropdown.Item id="move" textValue={t("folders.move_to")}>
+                      <Label>{t("folders.move_to")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canPublish && (
+                    <Dropdown.Item id="publish" textValue={t("team.publish.menu")}>
+                      <Label>{t("team.publish.menu")}</Label>
+                    </Dropdown.Item>
+                  )}
                   {canCrystal && (
                     <Dropdown.Item id="crystal" textValue={t("crystals.move_menu")}>
                       <Label>{t("crystals.move_menu")}</Label>
@@ -298,12 +317,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                       <Label>{t("derived.menu_group")}</Label>
                     </Dropdown.Item>
                   )}
-                  {!own && (
+                  {!own && !team.read && (
                     <Dropdown.Item id="enqueue" textValue={t("edit.enqueue")}>
                       <Label>{t("edit.enqueue")}</Label>
                     </Dropdown.Item>
                   )}
-                  {!own && (
+                  {!own && !team.read && (
                     <Dropdown.Item id="beside" textValue={t("edit.beside")}>
                       <Label>{t("edit.beside")}</Label>
                     </Dropdown.Item>
@@ -316,6 +335,17 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         <span role="status" aria-live="polite" className={note ? "note__status" : "sr-only"}>
           {note || message}
         </span>
+        {view.crystal && (
+          <RecordSyncBanner
+            recordRef={view.ref}
+            label={pickText(p.label, lang) || view.ref}
+            crystal={view.crystal}
+            remote={team.remote}
+            rec={team.rec}
+            why={team.change}
+            onEdit={() => setEditing(true)}
+          />
+        )}
 
         {editing && templates.data ? (
           <>
@@ -439,6 +469,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             />
           </Suspense>
         )}
+        <Suspense fallback={null}>
+          {publishing && (
+            <PublishDialog
+              refs={[view.ref]}
+              label={pickText(p.label, lang) || view.ref}
+              onClose={() => setPublishing(false)}
+              onDone={setNote}
+            />
+          )}
+        </Suspense>
         {toCrystal && (
           <MoveCrystalDialog
             records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}

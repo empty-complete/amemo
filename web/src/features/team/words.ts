@@ -1,0 +1,55 @@
+// Words of team crystals that several screens share: the role, the state of the exchange and its next step.
+import type { TFunction } from "i18next";
+import { ApiError } from "../../api/errors";
+import type { LinkState, Remote } from "./state";
+
+type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
+
+export function roleName(t: T, role: string | null | undefined): string {
+  return role ? (t as TFunction)(`team.roles.${role}`) : "—";
+}
+
+/** The sentence of a state. */
+export function stateText(t: T, state: LinkState): string {
+  return (t as TFunction)(`team.state.${state}`);
+}
+
+/** What the person can do in a state (one or two sentences), or nothing. */
+export function nextStep(t: T, state: LinkState, r: Remote): string[] {
+  const tt = t as TFunction;
+  switch (state) {
+    case "partial": {
+      const out: string[] = [];
+      if (r.parked > 0) {
+        const reason = r.parked_reasons[0]?.reason ?? r.error ?? "";
+        out.push(tt("team.do.parked", { count: r.parked, reason }), tt("team.do.parked_retry"));
+      }
+      if (r.lost > 0) out.push(tt("team.do.lost", { count: r.lost }));
+      return out;
+    }
+    case "revoked":
+      return [tt("team.do.revoked")];
+    case "other_server":
+    case "history_changed":
+      return [tt("team.do.reconnect")];
+    case "format_newer":
+      return [tt("team.do.format_newer")];
+    case "conflict":
+      return [tt("team.do.conflict", { error: r.error ?? "—" })];
+    case "detached":
+      return [tt("team.do.detached")];
+    case "off":
+      return [tt("team.do.off")];
+    default:
+      return [];
+  }
+}
+
+const TEAM_CODES = ["needs_connection", "access_revoked", "forbidden", "last_admin", "crystal_taken"];
+
+/** The error of a team action in plain words when the service named its case; otherwise "". */
+export function teamError(e: unknown, t: T): string {
+  if (!(e instanceof ApiError) || !e.code || !TEAM_CODES.includes(e.code)) return "";
+  const tt = t as TFunction;
+  return e.code === "last_admin" ? tt("team.section.last_admin") : tt(`team.error.${e.code}`);
+}
