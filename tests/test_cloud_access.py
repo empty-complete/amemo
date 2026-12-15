@@ -1223,3 +1223,37 @@ def test_hidden_records_do_not_shape_fuzzy_codes_graph_roles_or_vocabulary(kb, m
         entries = cloud_scope.vocab(kb, cloud_scope.Scope(frozenset({_main(kb)})), "kind",
                                     api.vocab_entries(kb, "kind"))
         assert "importedonly" not in {e["code"] for e in entries} and "fact" in {e["code"] for e in entries}
+
+
+def test_a_public_client_id_cannot_be_used_to_block_its_real_client(svc, monkeypatch):
+    """NEW-3: failures are counted per client_id and tunnel source; a live refresh token is never blocked."""
+    svc.open_()
+    url = "https://chatgpt.com/oauth/client.json"
+    callback = "https://chatgpt.com/connector_platform_oauth_redirect"
+    monkeypatch.setattr(oauth, "fetch_cimd", lambda u: ("ChatGPT", (callback,)) if u == url else None)
+    page = _authorize(svc, url, redirect_uri=callback)
+    handle = _handle(page)
+    _approve(svc, page)
+    back = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
+    code = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(back.headers["location"]).query))["code"]
+    issued = _token(svc, grant_type="authorization_code", code=code, client_id=url, code_verifier=VERIFIER)
+    assert issued.status_code == 200, issued.text
+    attacker = [_token(svc, grant_type="refresh_token", refresh_token="amor_bogus", client_id=url).status_code
+                for _ in range(61)]
+    assert attacker[-1] == 429                                       # the attacker's own failures are limited
+    fresh = _token(svc, grant_type="refresh_token", refresh_token=issued.json()["refresh_token"], client_id=url)
+    assert fresh.status_code == 200, fresh.text                      # the real client still refreshes
+    elsewhere = svc.post(f"{CLOUD}/oauth/token", headers={**FORM, "CF-Connecting-IP": "2.2.2.2"},
+                         content=urllib.parse.urlencode({"grant_type": "refresh_token", "refresh_token": "amor_bogus",
+                                                         "client_id": url}))
+    assert elsewhere.status_code == 400                              # another source has its own count
+
+
+def test_the_registration_ceiling_keeps_room_for_the_person(svc):
+    """NEW-3: a flood of registrations cannot keep the person's own chat from registering while the window is open."""
+    svc.open_()
+    for n in range(30):
+        svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": [f"https://flood{n}.example/cb"]})
+    assert svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": ["https://late.example/cb"]}).status_code == 429
+    assert svc.post(f"{API}/window").status_code == 200
+    assert _register(svc)                                            # claude.ai registers inside the window

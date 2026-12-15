@@ -103,8 +103,13 @@ async def register(request: Request) -> JSONResponse:
     uris = body.get("redirect_uris")
     first = uris[0] if isinstance(uris, list) and uris and isinstance(uris[0], str) else ""
     # по адресу возврата — и общий потолок: свежий адрес не даёт свежей корзины без предела (повтор ревью, N6)
-    refused = limited(request, "register_all", "all") or \
-        limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
+    refused = limited(request, "register", urllib.parse.urlsplit(first).hostname or "-")
+    if refused is None:
+        refused = limited(request, "register_all", "all")
+        # общий потолок держит долю для человека: пока он открыл окно «Подключить чат», регистрация идёт из своей
+        # корзины, и чужой поток регистраций её не выбирает (повтор ревью NEW-3)
+        if refused is not None and _window_open(request):
+            refused = limited(request, "register_window", "all")
     if refused is not None:
         return refused
     try:
@@ -217,16 +222,21 @@ async def token(request: Request) -> JSONResponse:
         return _oauth_error(oauth.OAuthError("invalid_request", "a parameter is repeated or not ASCII"))
     # считаются только отказы: client_id документа клиента — открытый адрес, и чужие удачные запросы не должны
     # отнимать у настоящего клиента его обновления (повтор ревью, N6)
-    key = form.get("client_id") if isinstance(form.get("client_id"), str) and form.get("client_id") else "-"
+    # отказы — по client_id и адресу источника за туннелем, если он известен (client_id документа клиента —
+    # открытый адрес); живое обновление или код порог не останавливает никогда (повтор ревью NEW-3)
+    client_id = form.get("client_id") if isinstance(form.get("client_id"), str) and form.get("client_id") else "-"
+    key = f"{client_id[:400]}|{_source(request)}"
     limiter = request.app.state.cloud_limits["token"]
-    wait = limiter.blocked(key[:512])
+    wait = limiter.blocked(key)
+    if wait is not None and await _db(request, lambda conn: oauth.live_secret(conn, form)):
+        wait = None
     if wait is not None:
         return problems.response(429, "too_many_requests", f"too many failed token requests from this client: try "
                                  f"again in {wait} s", headers={"Retry-After": str(wait)})
     try:
         issued = await _db(request, lambda conn: oauth.token(conn, form, cloud))
     except oauth.OAuthError as e:
-        limiter.hit(key[:512])
+        limiter.hit(key)
         return _oauth_error(e)
     return JSONResponse(issued, headers=NO_STORE)
 
@@ -507,9 +517,25 @@ def limits() -> dict[str, access.Limiter]:
     адрес возврата, у входа и токенов — client_id, у страницы ожидания — её ручка; flood — общий потолок от потока."""
     return {"flood": access.Limiter(1200, 60.0), "meta": access.Limiter(120, 60.0),
             "revoke": access.Limiter(60, 60.0), "register": access.Limiter(10, 600.0),
-            "register_all": access.Limiter(30, 600.0),
+            "register_all": access.Limiter(30, 600.0), "register_window": access.Limiter(10, 600.0),
             "authorize": access.Limiter(30, 60.0), "wait": access.Limiter(60, 60.0),
             "token": access.Limiter(60, 60.0), "bearer_fail": access.Limiter(30, 300.0)}
+
+
+def _window_open(request: Request) -> bool:
+    cloud = getattr(request.app.state, "cloud", None)
+    return bool(cloud and cloud.window_until and cloud.window_until > _utcnow())
+
+
+def _source(request: Request) -> str:
+    """Адрес клиента за туннелем, если туннель его назвал (CF-Connecting-IP, X-Real-IP, последний в
+    X-Forwarded-For); иначе «-». Только для ключа порога: доступ по нему не решается."""
+    headers = request.headers
+    for name in ("cf-connecting-ip", "x-real-ip"):
+        if headers.get(name):
+            return headers[name].strip()[:64]
+    forwarded = headers.get("x-forwarded-for")
+    return forwarded.split(",")[-1].strip()[:64] if forwarded else "-"
 
 
 def limited(request: Request, bucket: str, key) -> Response | None:

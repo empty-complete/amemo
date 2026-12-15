@@ -921,6 +921,20 @@ def authenticate(conn: psycopg.Connection, value, cloud: Cloud) -> Principal | N
                      crystals=frozenset(row[6]))
 
 
+def live_secret(conn: psycopg.Connection, form) -> bool:
+    """Предъявлен ли живой секрет этой службы: неиспользованное обновление действующего доступа или
+    неиспользованный код. Такой запрос порог отказов не останавливает (повтор ревью NEW-3)."""
+    refresh, code = form.get("refresh_token"), form.get("code")
+    if isinstance(refresh, str) and refresh.startswith(REFRESH_PREFIX) and len(refresh) <= 128:
+        return conn.execute("SELECT 1 FROM oauth_token t JOIN oauth_grant g ON g.id = t.grant_id WHERE t.hash = %s "
+                            "AND t.kind = 'refresh' AND t.used_at IS NULL AND t.expires_at > now() "
+                            "AND g.revoked_at IS NULL", (digest(refresh),)).fetchone() is not None
+    if isinstance(code, str) and code.startswith(CODE_PREFIX) and len(code) <= 128:
+        return conn.execute("SELECT 1 FROM oauth_request WHERE code_hash = %s AND code_used_at IS NULL "
+                            "AND code_expires_at > now()", (digest(code),)).fetchone() is not None
+    return False
+
+
 def known_token(conn: psycopg.Connection, value) -> bool:
     """Токен доступа этой службы — в том числе истёкший (его хэш хранится до чистки): отказ ему — не подбор."""
     if not isinstance(value, str) or not value.startswith(ACCESS_PREFIX) or len(value) > 128:
