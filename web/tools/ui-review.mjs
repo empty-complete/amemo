@@ -1300,7 +1300,7 @@ const scenes = {
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
     await shot(page, "40-connections-cloud");
-    await block.getByRole("button", { name: t("cloud.allow_read") }).click();
+    await block.getByRole("button", { name: t("cloud.allow_read"), exact: true }).click();
     await block.getByText(t("cloud.never_share")).waitFor();
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);

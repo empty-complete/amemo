@@ -1061,8 +1061,12 @@ def test_every_mcp_tool_and_resource_has_a_cloud_decision(svc):
     assert tools and set(tools) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER, \
         set(tools) - set(access.CLOUD_TOOLS) - access.CLOUD_NEVER
     assert not set(access.CLOUD_TOOLS) & access.CLOUD_NEVER
-    assert set(listed("resources/list", "resources", "uri")) <= access.CLOUD_RESOURCES | access.CLOUD_NEVER
-    assert set(listed("prompts/list", "prompts")) <= set(access.CLOUD_TOOLS) | access.CLOUD_NEVER
+    from amemo.service import mcp_skills
+    packaged = {mcp_skills.skill_uri(name) for name in mcp_skills.SKILLS}
+    for uri in listed("resources/list", "resources", "uri"):
+        static = uri.startswith(access.CLOUD_STATIC_RESOURCE_PREFIXES) and uri in packaged
+        assert uri in access.CLOUD_RESOURCES or uri in access.CLOUD_NEVER or static, uri
+    assert set(listed("prompts/list", "prompts")) <= set(mcp_skills.command_texts()) | access.CLOUD_NEVER
     from amemo.service import mcp
     assert set(mcp.TOOLS) == set(access.CLOUD_TOOLS) | access.CLOUD_NEVER    # every built tool has a decision
 
@@ -1346,7 +1350,7 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     shown = _tool(svc, token, sid, "amemo_get", {"refs": [f"atm:{edited}"]})["structuredContent"]["records"][0]
     assert hidden not in json.dumps(shown)                       # the chat does not see the hidden reference
     payload = {"kind": "note", "label": {"en": "about both, renamed"}, "body": {"en": "plain"}, "about": [seen],
-               "basis": "author"}
+               "summary_plain": {"en": "about both, renamed"}, "basis": "author"}
     done = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "record_id": edited,
                                                                   "base_revision": 1, "payload": payload}]})
     assert not done.get("isError"), done
@@ -1357,6 +1361,6 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     refused = _tool(svc, token, sid, "amemo_submit", {"proposals": [{
         "target": "atom", "record_id": mention.split(":")[1], "base_revision": 1,
         "payload": {"kind": "note", "label": {"en": "mentions hidden"}, "body": {"en": "see atm:hidden"},
-                    "basis": "author"}}]})
+                    "summary_plain": {"en": "mentions hidden"}, "basis": "author"}}]})
     assert refused.get("isError") and refused["structuredContent"]["code"] == "hidden_references"
     assert _rows(kb, mention) == before

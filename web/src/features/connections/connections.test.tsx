@@ -296,6 +296,6 @@ test("«Облачные чаты» — один блок в «Подключе�
     ),
   );
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText("Открыть amemo облачным чатам")).toBeInTheDocument();
+  expect((await screen.findAllByText("Открыть amemo облачным чатам")).length).toBeGreaterThan(0);
   expect(await screen.findByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
 });

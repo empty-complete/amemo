@@ -306,6 +306,9 @@ CLOUD_NEVER = frozenset({
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })
 CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
+# навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
+# чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст
+CLOUD_STATIC_RESOURCE_PREFIXES = ("skill://",)
 
 
 def cloud_tool_refusal(name: str, *, write: bool) -> Refusal | None:
