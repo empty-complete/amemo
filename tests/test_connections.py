@@ -42,7 +42,7 @@ for line in sys.stdin:
 def release_ref(monkeypatch):
     """No network in tests: the plugin's release branch exists unless a test says otherwise."""
     state = {"exists": True}
-    monkeypatch.setattr(connections, "release_ref", lambda: state["exists"])
+    monkeypatch.setattr(connections, "release_ref", lambda fresh=False: state["exists"])
     return state
 
 
@@ -502,3 +502,50 @@ def test_kimi_code_is_found_in_kimi_code_home(env, tmp_path):
     folder = tmp_path / "kimi-home"
     folder.mkdir()
     assert connections.row(connections.BY_ID["kimi"], {**env, "KIMI_CODE_HOME": str(folder)}).installed
+
+
+def test_the_screen_never_waits_for_github_for_the_release_branch(monkeypatch):
+    import threading
+    import time
+
+    monkeypatch.undo()                                     # the real check, with a fake network
+    calls, gate = [], threading.Event()
+
+    class Answer:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def slow(request, timeout):
+        calls.append(timeout)
+        if len(calls) > 1:
+            gate.wait(5)                                   # the refresh is slow: the screen must not wait for it
+        return Answer()
+
+    monkeypatch.setattr(connections.urllib.request, "urlopen", slow)
+    monkeypatch.setattr(connections, "_REF", {})
+    assert connections.release_ref() is True and calls == [connections.REF_FIRST_TIMEOUT] and calls[0] <= 1
+    connections._REF["ref"] = (time.monotonic() - connections.REF_CACHE_FOR - 1, False)   # stale and «no»
+    started = time.monotonic()
+    assert connections.release_ref() is False              # the old answer at once
+    assert time.monotonic() - started < 0.5
+    gate.set()
+    for _ in range(50):
+        if connections._REF["ref"][1] is True:
+            break
+        time.sleep(0.05)
+    assert connections._REF["ref"][1] is True               # refreshed in the background
+
+
+def test_a_lock_that_cannot_be_taken_is_a_result_not_a_crash(env, home, tmp_path):
+    (home / ".cursor").mkdir()
+    blocked = tmp_path / "state-is-a-file"
+    blocked.write_text("")
+    result = connections.connect("cursor", env, state_dir=blocked)
+    assert not result.ok and "connect lock" in result.error
+    everything, = connections.connect_all(env, blocked)
+    assert not everything.ok and "connect lock" in everything.error
