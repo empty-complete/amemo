@@ -1569,9 +1569,22 @@ def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=No
     return duplicates.mark_distinct(conn, x, y, agent=agent, reason=_note(reason), review_item=item)
 
 
+def duplicates_clear(conn: psycopg.Connection, *, lang=None) -> dict:
+    """Группа явных пар очереди (H1 рецензии): {items: [{item, survivor, retired}]}."""
+    return {"items": duplicates.clear_group(conn, lang_=lang)}
+
+
+def duplicates_merge_clear(conn: psycopg.Connection, *, agent: str, items=None) -> dict:
+    """Объединить явные пары группы одним действием человека; каждую можно отменить по отдельности."""
+    _merge_person(agent, "merges clear pairs")
+    if items is not None and not (isinstance(items, list) and all(isinstance(i, str) for i in items)):
+        raise BadRequest("items: a list of review item ids is required")
+    return duplicates.merge_clear(conn, agent=agent, items=items)
+
+
 def duplicates_scan(conn: psycopg.Connection, *, agent: str, merge: bool = True) -> dict:
-    """Обход дубликатов по команде владельца: явные дубликаты объединяет Каталист (если включено и не сервер
-    команды), остальные — в очередь."""
+    """Обход дубликатов по команде владельца: пары встают в очередь (явные — в группу); Каталист объединяет явные
+    сам, только если это включено и это не сервер команды."""
     _merge_person(agent, "starts the duplicate scan")
     return duplicates.scan(conn, auto=None if merge else False)
 

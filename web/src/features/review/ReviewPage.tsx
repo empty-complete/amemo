@@ -8,6 +8,7 @@ import { q } from "../../api/queries";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { ClearPairs } from "./ClearPairs";
 import { DuplicateDecide } from "./DuplicateDecide";
 import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
@@ -278,6 +279,7 @@ export function ReviewPage({
           </p>
         )}
         {filters}
+        {state === "open" && who !== "model" && <ClearPairs />}
         {list.isPending ? (
           <RegionState state="loading" />
         ) : list.isError ? (

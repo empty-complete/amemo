@@ -1138,6 +1138,75 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /duplicates/clear:
+    get:
+      tags: [review]
+      operationId: clearDuplicates
+      summary: "Clear duplicate pairs waiting in the review queue, checked again now: one group for one action. A clear pair has the same label after trimming and case folding, the same kind and crystal, equal codes and files where both have them, a full name of two words for a person, shared evidence (folder, about target, source or a direct link), the same citations by a person's records and no contradiction"
+      parameters:
+        - { name: lang, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [item, survivor, retired]
+                      properties:
+                        item: { type: string, format: uuid }
+                        survivor: { $ref: "#/components/schemas/MergeTarget" }
+                        retired: { $ref: "#/components/schemas/MergeTarget" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /duplicates/clear/merge:
+    post:
+      tags: [write]
+      operationId: mergeClearDuplicates
+      summary: "Merge every clear pair of the group (or the listed items of it) as the person: one merge per pair, each with its own undo. Person only"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                items: { type: array, items: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Merged
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merged, skipped]
+                properties:
+                  merged:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, survivor, retired, item]
+                      properties:
+                        id: { type: string }
+                        survivor: { type: string }
+                        retired: { type: string }
+                        item: { type: string }
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      required: [item, why]
+                      properties:
+                        item: { type: string }
+                        why: { type: string }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /merges/preview:
     get:
       tags: [read]
@@ -1636,7 +1705,7 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
-                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass (undo on the record page). On initially. Owner only; never on a team server." }
+                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
             example: { paused: true }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
@@ -3781,7 +3850,7 @@ components:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Катализ может записывать своё»; on by default" }
-        auto_merge: { type: boolean, default: true, description: "«Каталист объединяет явные дубликаты»; on by default" }
+        auto_merge: { type: boolean, default: false, description: "«Каталист объединяет явные дубликаты»; off by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }

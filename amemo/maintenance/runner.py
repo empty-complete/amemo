@@ -294,7 +294,8 @@ def _duplicates(conn) -> dict:
         found = duplicates.scan(conn)
     except Exception as e:                       # noqa: BLE001 — итог прохода, а не падение
         return {"error": type(e).__name__}
-    return {"pairs": found["pairs"], "merged": len(found["merged"]), "queued": len(found["queued"])}
+    return {"pairs": found["pairs"], "merged": len(found["merged"]), "queued": len(found["queued"]),
+            "clear": found["clear"]}
 
 
 def _finish(conn, out: dict, *, record: bool = True, started_at=None) -> dict:

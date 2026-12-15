@@ -84,7 +84,7 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
     return {
         "enabled": st["enabled"], "paused": st["paused"], "allow_clarity": st["allow_clarity"],
         "keeper_writes": st.get("keeper_writes", True),
-        "auto_merge": st.get("auto_merge", True),
+        "auto_merge": st.get("auto_merge", False),
         "independent_review": st["independent_review"], "state": _state(st),
         "checkpoint": _iso(st["checkpoint"]), "last_success": _iso(st["last_success"]),
         "last_run": _last_run(st),
@@ -116,7 +116,7 @@ def synthetic(kind: str) -> dict:
                  "reviewer": {"client": "claude-code", "model": "claude-opus-5-5", "source": "keeper",
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
-    out = {"allow_clarity": False, "keeper_writes": True, "auto_merge": True, "independent_review": kind == "waiting", "enabled": kind != "off",
+    out = {"allow_clarity": False, "keeper_writes": True, "auto_merge": False, "independent_review": kind == "waiting", "enabled": kind != "off",
            "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",
            "checkpoint": None, "last_success": None, "last_run": None, "executors": executors, "pending": {},
            "schedule": {"installed": kind != "off", "name": schedule.NAME, "platform": "systemd", "error": None},

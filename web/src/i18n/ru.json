@@ -2145,6 +2145,23 @@
       "sources": "источники",
       "codes": "коды"
     },
-    "after_later": "Позже — пункт останется в очереди, к нему можно вернуться."
+    "after_later": "Позже — пункт останется в очереди, к нему можно вернуться.",
+    "clear_title": "Явные дубликаты",
+    "clear_head_one": "{{count}} явная пара дубликатов",
+    "clear_head_few": "{{count}} явные пары дубликатов",
+    "clear_head_many": "{{count}} явных пар дубликатов",
+    "clear_head_other": "{{count}} явных пар дубликатов",
+    "clear_show": "Показать",
+    "clear_hide": "Скрыть",
+    "clear_after": "Каждая пара станет одной записью, вторая — заменённой. Любое объединение можно отменить.",
+    "clear_merge_one": "Объединить {{count}} пару",
+    "clear_merge_few": "Объединить {{count}} пары",
+    "clear_merge_many": "Объединить {{count}} пар",
+    "clear_merge_other": "Объединить {{count}} пар",
+    "clear_done_one": "Объединена {{count}} пара.",
+    "clear_done_few": "Объединены {{count}} пары.",
+    "clear_done_many": "Объединено {{count}} пар.",
+    "clear_done_other": "Объединено {{count}} пар.",
+    "clear_undo": "Отменить"
   }
 }

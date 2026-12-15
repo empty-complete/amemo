@@ -2145,6 +2145,23 @@
       "sources": "sources",
       "codes": "codes"
     },
-    "after_later": "Later — the item stays in the queue; you can come back to it."
+    "after_later": "Later — the item stays in the queue; you can come back to it.",
+    "clear_title": "Clear duplicates",
+    "clear_head_one": "{{count}} clear duplicate pair",
+    "clear_head_other": "{{count}} clear duplicate pairs",
+    "clear_show": "Show",
+    "clear_hide": "Hide",
+    "clear_after": "Each pair becomes one record; the other becomes superseded. Any merge can be undone.",
+    "clear_merge_one": "Merge {{count}} pair",
+    "clear_merge_other": "Merge {{count}} pairs",
+    "clear_done_one": "{{count}} pair merged.",
+    "clear_done_other": "{{count}} pairs merged.",
+    "clear_undo": "Undo",
+    "clear_head_few": "{{count}} clear duplicate pairs",
+    "clear_head_many": "{{count}} clear duplicate pairs",
+    "clear_merge_few": "Merge {{count}} pairs",
+    "clear_merge_many": "Merge {{count}} pairs",
+    "clear_done_few": "{{count}} pairs merged.",
+    "clear_done_many": "{{count}} pairs merged."
   }
 }

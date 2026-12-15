@@ -897,6 +897,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/duplicates/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Clear duplicate pairs waiting in the review queue, checked again now: one group for one action. A clear pair has the same label after trimming and case folding, the same kind and crystal, equal codes and files where both have them, a full name of two words for a person, shared evidence (folder, about target, source or a direct link), the same citations by a person's records and no contradiction */
+        get: operations["clearDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/duplicates/clear/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge every clear pair of the group (or the listed items of it) as the person: one merge per pair, each with its own undo. Person only */
+        post: operations["mergeClearDuplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/merges/preview": {
         parameters: {
             query?: never;
@@ -3547,8 +3581,8 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет явные дубликаты»; on by default
-             * @default true
+             * @description «Каталист объединяет явные дубликаты»; off by default
+             * @default false
              */
             auto_merge: boolean;
             /** @description «Проверять другой моделью»; off by default */
@@ -5913,6 +5947,75 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    clearDuplicates: {
+        parameters: {
+            query?: {
+                lang?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            item: string;
+                            survivor: components["schemas"]["MergeTarget"];
+                            retired: components["schemas"]["MergeTarget"];
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    mergeClearDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    items?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Merged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        merged: {
+                            id: string;
+                            survivor: string;
+                            retired: string;
+                            item: string;
+                        }[];
+                        skipped: {
+                            item: string;
+                            why: string;
+                        }[];
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     mergePreview: {
         parameters: {
             query: {
@@ -6801,7 +6904,7 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass (undo on the record page). On initially. Owner only; never on a team server. */
+                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
                 };
             };

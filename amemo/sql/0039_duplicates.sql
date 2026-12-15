@@ -74,8 +74,9 @@ CREATE TRIGGER record_merge_immutable BEFORE UPDATE OR DELETE ON record_merge
 CREATE TRIGGER record_merge_no_truncate BEFORE TRUNCATE ON record_merge
     FOR EACH STATEMENT EXECUTE FUNCTION amemo_forbid_change();
 
--- 5. Настройка «Каталист объединяет явные дубликаты» — включена (на сервере команды не читается).
-ALTER TABLE maintenance_state ADD COLUMN auto_merge boolean NOT NULL DEFAULT true;
+-- 5. Настройка «Каталист объединяет явные дубликаты» — выключена: обход только предлагает, явные пары человек
+--    объединяет одним действием в очереди; Каталист сам — только когда человек включит (на сервере команды не читается).
+ALTER TABLE maintenance_state ADD COLUMN auto_merge boolean NOT NULL DEFAULT false;
 
 -- 6. Поиск, построенный до record_name (версия проекции 4 без таблицы), строится заново: так названия появятся.
 UPDATE meta SET value = '3'::jsonb WHERE key = 'search_projection' AND jsonb_typeof(value) = 'number'

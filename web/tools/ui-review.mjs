@@ -1377,6 +1377,15 @@ const scenes = {
     await page.waitForTimeout(600);
     await shot(page, "47-merged-bar-retired", { bar: await box(page.locator(".mergebar").first()) });
   },
+  // 49. явные пары одной группой над очередью: список и действие «Объединить N пар»
+  async "49-clear-pairs"(page) {
+    await open(page, "/ui/review");
+    const group = page.locator(".clearpairs");
+    await group.waitFor();
+    await group.getByRole("button", { name: t("dup.clear_show") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "49-clear-pairs", { group: await box(group) });
+  },
   // 48. похожие записи под полем записи при создании человека
   async "48-capture-same-name"(page) {
     await open(page, "/ui/new?kind=person");

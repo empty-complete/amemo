@@ -1,17 +1,17 @@
-"""Автоматическое объединение явных дубликатов (план 2026-12-15-amemo-duplicates, решение 7): каждое условие а–з
-своим тестом. Обход — duplicates.scan; по умолчанию настройка auto_merge включена."""
+"""Явные пары и автоматическое объединение (план 2026-12-15-amemo-duplicates, решение 7; рецензия C1 и H1).
+
+Обход только предлагает. Явная пара (clear_blocker) — одно название после обрезки и регистра (знаки и цифры
+остаются), один вид и кристалл, равные коды и файлы, где они есть у обеих, у человека — имя из двух слов, общее
+независимое свидетельство, одни и те же ссылки из записей человека, без противоречия. Явные пары человек объединяет
+одним действием; Каталист сам — только при включённой настройке (выключена сразу) и только уже проверенные записи
+без пунктов очереди (C1)."""
 import pytest
 from psycopg.types.json import Jsonb
 
 from amemo import crystals, db, duplicates, lookup, merges, records
 from amemo.maintenance import runs
-from merge_support import OWNER, PERSON, checked_pair, edit, link, put as put_any, status
+from merge_support import OWNER, PERSON, edit, link, put as put_any, status
 
-
-
-def put(kb, body, agent="model:cowork", crystal=None, status="auto_verified"):
-    """Запись модели, уже прошедшая автопроверку: только такие объединяет модель (C1 рецензии)."""
-    return put_any(kb, body, agent=agent, crystal=crystal, status=status)
 
 @pytest.fixture
 def kb(pg):
@@ -19,131 +19,146 @@ def kb(pg):
     return pg
 
 
+def put(kb, body, agent="model:cowork", crystal=None, status="auto_verified"):
+    """Запись модели, уже прошедшая автопроверку: только такие объединяет модель (C1)."""
+    return put_any(kb, body, agent=agent, crystal=crystal, status=status)
+
+
+def project(kb, label="Метеостанция"):
+    return put(kb, {"kind": "project", "label": {"ru": label}})
+
+
+def pair(kb, body_a=None, body_b=None, about=True):
+    """Две записи одного человека с общим свидетельством (о чём — один проект)."""
+    p = project(kb) if about else None
+    extra = {"about": [f"atm:{p}"]} if p else {}
+    a = put(kb, {**OWNER, "key": "palchikovsky_vv", "summary_plain": {"ru": "Главный инженер проекта."}, **extra,
+                 **(body_a or {})})
+    b = put(kb, {**OWNER, "key": "palchikovsky", "summary_plain": {"ru": "Подписал акт приёмки."}, **extra,
+                 **(body_b or {})})
+    return a, b
+
+
 def merged(kb) -> int:
     return kb.execute("SELECT count(*) FROM record_merge WHERE undone_at IS NULL").fetchone()[0]
 
 
-def queued(kb) -> int:
-    return kb.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate' "
-                      "AND state IN ('queued', 'claimed')").fetchone()[0]
+def queued(kb) -> list:
+    return [r[0] for r in kb.execute("SELECT details FROM review_item WHERE reason = 'duplicate' "
+                                     "AND state IN ('queued', 'claimed') ORDER BY created_at")]
 
 
-def test_owner_pair_is_merged_and_can_be_undone(kb):
-    a, b = checked_pair(kb)
-    for x in (a, b):                                      # ревизия 2 — миграция в атомы, тоже модель
-        body = lookup.get(kb, "atom", x)
-        edit(kb, x, {k: body[k] for k in ("kind", "label", "key", "summary_plain")} | {"tags": ["люди"]},
-             agent="model:amemo-migration")
+def body(kb, record_id) -> dict:
+    return kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+
+
+def auto_on(kb):
+    runs.set_flags(kb, auto_merge=True)
+
+
+# --- по умолчанию обход только предлагает ---
+
+def test_setting_is_off_on_a_new_and_an_upgraded_base(kb):
+    assert runs.state(kb)["auto_merge"] is False and duplicates.auto_setting(kb) is False
+
+
+def test_scan_only_proposes_and_the_owner_pair_is_in_the_clear_group(kb):
+    a, b = pair(kb)
     out = duplicates.scan(kb)
-    assert out["pairs"] == 1 and len(out["merged"]) == 1 and out["queued"] == []
+    assert out["merged"] == [] and out["clear"] == 1 and merged(kb) == 0
+    [d] = queued(kb)
+    assert d["clear"] is True and d["pair"] == f"atm:{a}"
+    [g] = duplicates.clear_group(kb)
+    assert (g["survivor"]["ref"], g["retired"]["ref"]) == (f"atm:{a}", f"atm:{b}")
+
+
+def test_one_action_merges_the_clear_group_and_each_merge_undoes(kb):
+    a, b = pair(kb)
+    c = put(kb, {"kind": "person", "label": {"ru": "Иванов Пётр"}})
+    d = put(kb, {"kind": "person", "label": {"ru": "Иванов П."}})
+    duplicates.scan(kb)
+    done = duplicates.merge_clear(kb, agent=PERSON)
+    assert [(m["survivor"], m["retired"]) for m in done["merged"]] == [(f"atm:{a}", f"atm:{b}")]
+    assert status(kb, b) == "superseded" and status(kb, d) != "superseded" and status(kb, c) != "superseded"
+    merges.undo(kb, done["merged"][0]["id"], agent=PERSON)
+    assert status(kb, b) == "auto_verified"
+
+
+def test_catalyst_merges_a_clear_pair_only_when_turned_on_and_it_can_be_undone(kb):
+    a, b = pair(kb)
+    auto_on(kb)
+    out = duplicates.scan(kb)
     [m] = out["merged"]
-    assert (m["survivor"], m["retired"]) == (f"atm:{a}", f"atm:{b}")
-    assert status(kb, b) == "superseded"
+    assert (m["survivor"], m["retired"]) == (f"atm:{a}", f"atm:{b}") and status(kb, b) == "superseded"
     text = lookup.get(kb, "atom", a)["summary_plain"]["ru"]
     assert "Главный инженер проекта." in text and "Подписал акт приёмки." in text
-    row = kb.execute("SELECT auto, rule, agent FROM record_merge WHERE id = %s", (m["id"],)).fetchone()
-    assert row == (True, "same_name", "model:catalyst")
-    reason = kb.execute("SELECT c.reason FROM record_merge m JOIN changeset c ON c.id = m.changeset_id "
-                        "WHERE m.id = %s", (m["id"],)).fetchone()[0]
-    assert reason == f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}"
     merges.undo(kb, m["id"], agent=PERSON)
     assert status(kb, b) == "auto_verified"
 
 
-def test_a_setting_off_only_queues(kb):
-    checked_pair(kb)
-    runs.set_flags(kb, auto_merge=False)
-    out = duplicates.scan(kb)
-    assert out["merged"] == [] and len(out["queued"]) == 1 and merged(kb) == 0
-
-
 def test_a_team_server_never_merges(kb):
-    checked_pair(kb)
+    pair(kb)
+    auto_on(kb)
     kb.execute("INSERT INTO meta (key, value) VALUES ('team', %s)", (Jsonb({"since": "2026-12-15T00:00:00Z"}),))
     assert duplicates.auto_setting(kb) is False
-    out = duplicates.scan(kb, auto=True)
-    assert out["merged"] == [] and len(out["queued"]) == 1
+    assert duplicates.scan(kb, auto=True)["merged"] == []
 
 
-def test_b_other_crystal_is_not_a_pair(kb):
+# --- что не явно (H1) ---
+
+@pytest.mark.parametrize("x, y", [("C++", "C#"), ("C", "C++"), (".NET", "NET")])
+def test_names_differing_only_in_symbols_are_not_clear(kb, x, y):
+    p = project(kb)
+    a = put(kb, {"kind": "software", "label": {"ru": x}, "about": [f"atm:{p}"]})
+    b = put(kb, {"kind": "software", "label": {"ru": y}, "about": [f"atm:{p}"]})
+    auto_on(kb)
+    duplicates.scan(kb)
+    assert status(kb, a) != "superseded" and status(kb, b) != "superseded"
+    assert duplicates.clear_blocker(kb, a, b) == "label"
+
+
+def test_two_people_with_one_full_name_and_no_shared_evidence_are_not_clear(kb):
+    a, b = pair(kb, about=False)
+    assert duplicates.clear_blocker(kb, a, b) == "evidence"
+
+
+def test_a_surname_alone_is_not_a_clear_person(kb):
+    p = project(kb)
+    a = put(kb, {"kind": "person", "label": {"ru": "Петров"}, "about": [f"atm:{p}"]})
+    b = put(kb, {"kind": "person", "label": {"ru": "Петров"}, "about": [f"atm:{p}"]})
+    assert duplicates.clear_blocker(kb, a, b) == "name_words"
+
+
+def test_documents_with_a_generic_title_and_other_files_are_not_clear():
+    doc = {"kind": "document", "label": {"ru": "Протокол совещания"}}
+    one = {**doc, "attachments": [{"object": "obj:a", "object_version": 1, "digest": "sha256:1"}]}
+    two = {**doc, "attachments": [{"object": "obj:b", "object_version": 1, "digest": "sha256:2"}]}
+    assert duplicates.payload_blocker(one, two, "thing") == "files"
+    assert duplicates.payload_blocker(one, dict(one), "thing") is None
+    assert duplicates.payload_blocker(one, doc, "thing") is None            # файл только у одной — не мешает
+
+
+def test_editions_that_differ_in_codes_are_not_clear(kb):
+    p = project(kb)
+    a = put(kb, {"kind": "document", "label": {"ru": "СП 20.13330"}, "codes": ["сп 20.13330.2016"], "about": [f"atm:{p}"]})
+    b = put(kb, {"kind": "document", "label": {"ru": "СП 20.13330"}, "codes": ["сп 20.13330.2011"], "about": [f"atm:{p}"]})
+    assert duplicates.clear_blocker(kb, a, b) == "codes"
+
+
+def test_a_record_a_person_cites_is_not_clear(kb):
+    a, b = pair(kb)
+    put(kb, {"kind": "note", "label": {"ru": "Звонок"}, "body": {"ru": "Договорились."}, "about": [f"atm:{b}"]},
+        agent=PERSON, status="verified")
+    assert duplicates.clear_blocker(kb, a, b) == "cited"
+    auto_on(kb)
+    assert duplicates.scan(kb)["merged"] == []
+
+
+def test_other_crystal_is_not_a_pair(kb):
     put(kb, dict(OWNER))
     work = crystals.create(kb, "Работа", agent=PERSON)["id"]
     put(kb, dict(OWNER), crystal=work)
-    assert duplicates.scan(kb) == {"pairs": 0, "merged": [], "queued": [], "skipped": 0}
-
-
-def test_c_other_kind_or_a_note_is_not_a_pair(kb):
-    put(kb, dict(OWNER))
-    put(kb, {"kind": "organization", "label": {"ru": "Пальчиковский В.В."}})
-    put(kb, {"kind": "note", "label": {"ru": "Совещание"}, "body": {"ru": "Сроки."}})
-    put(kb, {"kind": "note", "label": {"ru": "Совещание"}, "body": {"ru": "Бюджет."}})
     assert duplicates.scan(kb)["pairs"] == 0
-
-
-def test_d_initials_only_queue(kb):
-    put(kb, dict(OWNER))
-    put(kb, {"kind": "person", "label": {"ru": "В. В. Пальчиковский"}})
-    out = duplicates.scan(kb)
-    assert out["merged"] == [] and [q["rule"] for q in out["queued"]] == ["initials"]
-
-
-def test_e_record_edited_by_a_person_is_not_merged(kb):
-    a, b = checked_pair(kb)
-    edit(kb, b, {**OWNER, "summary_plain": {"ru": "Подписал акт приёмки 12 мая."}}, agent=PERSON)
-    out = duplicates.scan(kb)
-    assert out["merged"] == [] and len(out["queued"]) == 1
-
-
-def test_e_record_created_by_a_person_is_not_merged(kb):
-    put(kb, dict(OWNER))
-    put(kb, dict(OWNER), agent=PERSON)
-    assert duplicates.scan(kb)["merged"] == []
-
-
-def test_e_record_verified_by_a_person_is_not_merged(kb):
-    a, b = checked_pair(kb)
-    records.set_status(kb, "atom", a, "verified", agent=PERSON)
-    assert duplicates.scan(kb)["merged"] == []
-
-
-def test_f_pending_revision_blocks(kb):
-    a, b = checked_pair(kb)
-    records.commit(kb, [records.Item("atom", {**OWNER, "summary_plain": {"ru": "Иное."}}, b, review_state="pending")],
-                   agent="model:other")
-    assert duplicates.scan(kb)["merged"] == []
-
-
-def test_g_distinct_pair_is_skipped(kb):
-    a, b = checked_pair(kb)
-    duplicates.mark_distinct(kb, a, b, agent=PERSON, reason="Father and son.")
-    assert duplicates.scan(kb) == {"pairs": 0, "merged": [], "queued": [], "skipped": 0}
-
-
-def test_g_undone_pair_is_not_merged_again(kb):
-    a, b = checked_pair(kb)
-    [m] = duplicates.scan(kb)["merged"]
-    merges.undo(kb, m["id"], agent=PERSON)
-    out = duplicates.scan(kb)
-    assert out["merged"] == [] and len(out["queued"]) == 1
-
-
-def test_h_contradicting_numbers_queue(kb):
-    put(kb, {**OWNER, "summary_plain": {"ru": "Родился в 1961 году."}})
-    put(kb, {**OWNER, "summary_plain": {"ru": "Родился в 1958 году."}})
-    assert duplicates.scan(kb)["merged"] == []
-
-
-def test_h_same_numbers_do_not_block(kb):
-    put(kb, {**OWNER, "summary_plain": {"ru": "Родился в 1961 году."}})
-    put(kb, {**OWNER, "summary_plain": {"ru": "С 1961 года, инженер."}})
-    assert len(duplicates.scan(kb)["merged"]) == 1
-
-
-def test_h_contradicts_link_queues(kb):
-    a, b = checked_pair(kb)
-    link(kb, "contradicts", a, b)
-    assert duplicates.contradiction(kb, a, b) == "contradicts"
-    assert duplicates.scan(kb)["merged"] == []
 
 
 def test_two_notes_with_one_title_are_not_found(kb):
@@ -152,16 +167,52 @@ def test_two_notes_with_one_title_are_not_found(kb):
     assert duplicates.pairs(kb) == []
 
 
-def test_scan_is_idempotent(kb):
+def test_initials_only_are_proposed_one_by_one(kb):
     put(kb, dict(OWNER))
-    put(kb, {"kind": "person", "label": {"ru": "Пальчиковский"}})
+    put(kb, {"kind": "person", "label": {"ru": "В. В. Пальчиковский"}})
+    out = duplicates.scan(kb)
+    assert out["clear"] == 0 and [q["rule"] for q in out["queued"]] == ["initials"]
+
+
+def test_a_record_edited_by_a_person_is_not_merged_by_catalyst(kb):
+    a, b = pair(kb)
+    edit(kb, b, body(kb, b) | {"summary_plain": {"ru": "Подписал акт приёмки сам."}}, agent=PERSON)
+    auto_on(kb)
+    assert duplicates.scan(kb)["merged"] == []
+
+
+def test_pending_revision_blocks_catalyst(kb):
+    a, b = pair(kb)
+    records.commit(kb, [records.Item("atom", body(kb, b) | {"tags": ["x"]}, b, review_state="pending")],
+                   agent="model:other")
+    auto_on(kb)
+    assert duplicates.scan(kb)["merged"] == []
+
+
+def test_distinct_and_undone_pairs_are_not_merged_again(kb):
+    a, b = pair(kb)
+    auto_on(kb)
+    [m] = duplicates.scan(kb)["merged"]
+    merges.undo(kb, m["id"], agent=PERSON)
+    assert duplicates.clear_blocker(kb, a, b) == "undone" and duplicates.scan(kb)["merged"] == []
+
+
+def test_contradicting_numbers_and_links_are_not_clear(kb):
+    a, b = pair(kb, {"summary_plain": {"ru": "Родился в 1961 году."}}, {"summary_plain": {"ru": "Родился в 1958 году."}})
+    assert duplicates.clear_blocker(kb, a, b) == "contradiction:numbers"
+    c, d = pair(kb, {"key": "x1"}, {"key": "x2"})
+    link(kb, "contradicts", c, d)
+    assert duplicates.clear_blocker(kb, c, d) == "contradiction:contradicts"
+
+
+def test_scan_is_idempotent(kb):
+    pair(kb)
     first = duplicates.scan(kb)
     second = duplicates.scan(kb)
     assert len(first["queued"]) == 1 and second["queued"] == [] and second["skipped"] == 1
-    assert queued(kb) == 1
 
 
-# --- C1 рецензии: модель не обходит проверку человеком ---
+# --- C1: модель не обходит проверку человеком ---
 
 def _item(kb, record_id, reason):
     from amemo import review
@@ -177,32 +228,32 @@ def _open(kb, record_id):
 
 
 def test_c1_a_record_waiting_for_a_person_is_not_merged(kb):
-    put(kb, dict(OWNER))
-    b = put(kb, dict(OWNER), status="needs_review")
+    a, b = pair(kb)
+    records.set_status(kb, "atom", b, "needs_review", agent="model:cowork")
     _item(kb, b, "high_risk")
-    out = duplicates.scan(kb, auto=True)
-    assert out["merged"] == [] and status(kb, b) == "needs_review"
+    auto_on(kb)
+    assert duplicates.scan(kb)["merged"] == [] and status(kb, b) == "needs_review"
     assert "high_risk" in _open(kb, b)
 
 
 def test_c1_a_draft_is_not_merged(kb):
-    put(kb, dict(OWNER))
-    b = put(kb, dict(OWNER), status="draft")
-    assert duplicates.scan(kb, auto=True)["merged"] == [] and status(kb, b) == "draft"
+    a, b = pair(kb)
+    records.set_status(kb, "atom", b, "draft", agent="model:cowork")
+    auto_on(kb)
+    assert duplicates.scan(kb)["merged"] == [] and status(kb, b) == "draft"
 
 
 def test_c1_an_open_item_of_any_reason_blocks_a_model_merge(kb):
-    a, b = checked_pair(kb)
+    a, b = pair(kb)
     item = _item(kb, a, "audit")
     with pytest.raises(merges.MergeError) as e:
         merges.merge(kb, a, b, agent="model:catalyst", auto=True, rule="same_name")
     assert e.value.code == "merge_not_clear" and e.value.why == "review_item"
     assert kb.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0] == "queued"
-    assert status(kb, b) == "auto_verified"
 
 
 def test_c1_a_model_merge_never_raises_the_survivor_status(kb):
-    a, b = checked_pair(kb)
+    a, b = pair(kb)
     records.set_status(kb, "atom", a, "verified", agent="model:verifier")
     done = merges.merge(kb, a, b, agent="model:catalyst", auto=True, rule="same_name")
     assert status(kb, a) == "auto_verified"

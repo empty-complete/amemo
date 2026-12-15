@@ -7,13 +7,13 @@ import pytest
 
 from amemo import cli, db
 from amemo.maintenance import runner, runs
-from merge_support import OWNER, checked_pair, put as put_any
-
+from merge_support import OWNER, put as put_any
 
 
 def put(kb, body, agent="model:cowork", crystal=None, status="auto_verified"):
     """Запись модели, уже прошедшая автопроверку: только такие объединяет модель (C1 рецензии)."""
     return put_any(kb, body, agent=agent, crystal=crystal, status=status)
+
 
 @pytest.fixture
 def kb(pg):
@@ -34,36 +34,45 @@ def run(dsn, tmp_path, docs, capsys, monkeypatch):
     return call
 
 
-def test_the_pass_merges_and_queues_before_the_agents(kb):
-    checked_pair(kb)
+def clear_pair(kb):
+    """Пара одного человека с общим свидетельством — явная (H1 рецензии)."""
+    p = put(kb, {"kind": "project", "label": {"ru": "Метеостанция"}})
+    a = put(kb, {**OWNER, "summary_plain": {"ru": "Главный инженер."}, "about": [f"atm:{p}"]})
+    b = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт."}, "about": [f"atm:{p}"]})
+    return a, b
+
+
+def test_the_pass_proposes_before_the_agents_and_merges_nothing_by_default(kb):
+    clear_pair(kb)
     put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
     put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"]})
-    assert runner._duplicates(kb) == {"pairs": 2, "merged": 1, "queued": 1}
+    assert runner._duplicates(kb) == {"pairs": 2, "merged": 0, "queued": 2, "clear": 1}
 
 
-def test_owner_command_scans_and_tells_what_it_did(kb, run):
-    a, b = checked_pair(kb)
+def test_owner_command_scans_and_merges_the_clear_group(kb, run):
+    a, b = clear_pair(kb)
     code, out, err = run("duplicates", "scan")
     assert code == 0, err
-    assert out.splitlines()[0] == "Pairs found: 1. Merged: 1. Queued for review: 0."
+    assert out.splitlines()[0] == ("Pairs found: 1. Merged: 0. Queued for review: 1, clear: 1 "
+                                   "(merge them at once: amemo duplicates clear --merge).")
+    code, out, _ = run("duplicates", "clear")
+    assert out.splitlines()[0] == "Clear pairs: 1."
+    code, out, err = run("duplicates", "clear", "--merge")
+    assert code == 0, err
+    assert out.splitlines()[0] == "Merged: 1. Skipped: 0."
     assert f"merged atm:{b} into atm:{a} (undo: amemo duplicates undo " in out
     merge_id = kb.execute("SELECT id FROM record_merge").fetchone()[0]
     code, out, err = run("duplicates", "undo", str(merge_id))
     assert code == 0 and out.strip() == f"Undone: atm:{b} is separate from atm:{a} again"
 
 
-def test_owner_command_without_merging(kb, run):
-    checked_pair(kb)
-    code, out, _ = run("duplicates", "scan", "--no-merge", "--json")
-    done = json.loads(out)
-    assert code == 0 and done["merged"] == [] and len(done["queued"]) == 1
-
-
-def test_owner_turns_automatic_merging_off(kb, run):
+def test_owner_turns_catalyst_merging_on_and_off(kb, run):
+    code, out, _ = run("duplicates", "auto", "on")
+    assert code == 0 and out.strip() == "Catalyst merges obvious duplicates."
+    assert runs.state(kb)["auto_merge"] is True
+    clear_pair(kb)
+    code, out, _ = run("duplicates", "scan", "--json")
+    assert len(json.loads(out)["merged"]) == 1
     code, out, _ = run("duplicates", "auto", "off")
-    assert code == 0 and out.strip() == "Catalyst only queues duplicates for review."
+    assert out.strip() == "Catalyst only queues duplicates for review."
     assert runs.state(kb)["auto_merge"] is False
-    put(kb, dict(OWNER))
-    put(kb, dict(OWNER))
-    code, out, _ = run("duplicates", "scan")
-    assert out.splitlines()[0] == "Pairs found: 1. Merged: 0. Queued for review: 1."

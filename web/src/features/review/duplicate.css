@@ -56,3 +56,33 @@
   align-items: center;
   gap: var(--s-2xs);
 }
+
+/* группа явных пар над очередью */
+.clearpairs {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-sm);
+  padding: var(--s-xs) var(--s-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--r-panel);
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+}
+.clearpairs__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.clearpairs__head > span {
+  flex: 1;
+  min-width: 0;
+}
+.clearpairs__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: var(--s-md);
+  overflow-wrap: anywhere;
+}

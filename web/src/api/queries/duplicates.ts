@@ -13,7 +13,15 @@ export type MergeText = {
   body?: Record<string, string> | null;
 };
 
+export type ClearPair = components["schemas"]["MergeTarget"];
+
 export const dup = {
+  /** Явные пары очереди — одна группа на одно действие (H1 рецензии). */
+  clear: () =>
+    queryOptions({
+      queryKey: ["duplicates-clear"],
+      queryFn: async () => data(await api.GET("/duplicates/clear")),
+    }),
   /** Действующие записи того же вида с тем же названием — подсказка под полем записи. */
   candidates: (kind: string, label: string, exclude?: string | null) =>
     queryOptions({
@@ -75,4 +83,8 @@ export function createdAt(ref: string): string | null {
 export function older(a: string, b: string): string {
   const id = (r: string) => r.replace(/^(atm|ent):/, "");
   return id(a) <= id(b) ? a : b;
+}
+
+export async function mergeClear(items?: string[]) {
+  return data(await api.POST("/duplicates/clear/merge", { body: items ? { items } : {} }));
 }

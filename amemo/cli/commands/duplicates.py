@@ -1,8 +1,9 @@
 """amemo duplicates — дубликаты записей (спецификация 2026-12-15-amemo-duplicates-design, план, раздел 10).
 
 amemo duplicates scan [--no-merge] — найти пары записей одной вещи во всех кристаллах этой базы (кроме командных
-копий): явные дубликаты объединяет Каталист (если включено «Каталист объединяет явные дубликаты» и это не сервер
-команды; --no-merge — только в очередь), остальные пары встают в очередь проверки с причиной «дубликат».
+копий) и поставить их в очередь проверки с причиной «дубликат»; явные пары — одной группой. Каталист объединяет явные
+сам, только если включено «Каталист объединяет явные дубликаты» (выключено сразу; --no-merge — не объединять никогда).
+amemo duplicates clear [--merge] — показать группу явных пар; --merge — объединить их все (каждую можно отменить).
 amemo duplicates undo ID — отменить объединение (пока остающуюся запись не правили).
 amemo duplicates auto on|off — «Каталист объединяет явные дубликаты» (включено сразу; на сервере команды не действует).
 """
@@ -15,6 +16,9 @@ def register(sub, shared) -> None:
     dup, inner = group(sub, shared, "duplicates", "Find records of one thing, merge obvious ones, undo a merge")
     p = add(inner, shared, "scan", "Find duplicate pairs: merge obvious ones and queue the rest for review", run_scan)
     p.add_argument("--no-merge", action="store_true", help="queue every pair for review, merge nothing")
+    p = add(inner, shared, "clear", "Show the clear pairs waiting for review; --merge merges them all (person only)",
+            run_clear)
+    p.add_argument("--merge", action="store_true", help="merge every clear pair, each with its own undo")
     p = add(inner, shared, "undo", "Undo a merge while the remaining record is unchanged (person only)", run_undo)
     p.add_argument("id", metavar="ID", help="the merge id (shown on the record page and by scan --json)")
     p = add(inner, shared, "auto", "Let Catalyst merge obvious duplicates by itself, or only queue them (person only)",
@@ -24,7 +28,8 @@ def register(sub, shared) -> None:
 
 def _summary(d: dict) -> str:
     merged = len(d["merged"])
-    lines = [f"Pairs found: {d['pairs']}. Merged: {merged}. Queued for review: {len(d['queued'])}."]
+    lines = [f"Pairs found: {d['pairs']}. Merged: {merged}. Queued for review: {len(d['queued'])}, "
+             f"clear: {d.get('clear', 0)} (merge them at once: amemo duplicates clear --merge)."]
     for m in d["merged"]:
         lines.append(f"  merged {m['retired']} into {m['survivor']} (undo: amemo duplicates undo {m['id']})")
     for q in d["queued"]:
@@ -36,6 +41,27 @@ def run_scan(ctx, args) -> int:
     from ... import api
 
     ctx.emit(api.duplicates_scan(ctx.connect(), agent=ctx.agent, merge=not args.no_merge), _summary)
+    return 0
+
+
+def _clear(d: dict) -> str:
+    if "merged" in d:
+        lines = [f"Merged: {len(d['merged'])}. Skipped: {len(d['skipped'])}."]
+        lines += [f"  merged {m['retired']} into {m['survivor']} (undo: amemo duplicates undo {m['id']})"
+                  for m in d["merged"]]
+        return "\n".join(lines)
+    lines = [f"Clear pairs: {len(d['items'])}."]
+    lines += [f"  {i['retired']['label']} ({i['retired']['ref']}) into {i['survivor']['ref']}" for i in d["items"]]
+    return "\n".join(lines)
+
+
+def run_clear(ctx, args) -> int:
+    from ... import api
+
+    conn = ctx.connect()
+    done = (api.duplicates_merge_clear(conn, agent=ctx.agent) if args.merge
+            else api.duplicates_clear(conn))
+    ctx.emit(done, _clear)
     return 0
 
 
