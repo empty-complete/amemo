@@ -234,6 +234,15 @@ project crystal for the rest of the session; with a direct install the agent pas
 symbolic link. If the crystal is not connected on this device, or the member is a reader there, the agent is told so
 in one line and records go to the personal crystal.
 
+**A binding works only after you trust it on your device**, like workspace trust in an editor: a repository can name
+any crystal, so the file alone routes nothing. Run `amemo project trust` in the repository (or `amemo project bind`
+yourself, which counts as trusting it). Until then the agent is told that the project asks to be bound to the named
+crystal and that you have not confirmed it, and records go to your personal crystal. The confirmation is kept on this
+device for this repository and this crystal; if the file later names another crystal you are asked again, and
+`amemo project untrust` withdraws it. An agent cannot confirm: no MCP tool does, and the command refuses when an agent
+runs it. Only an agent with its own MCP session gets the "project crystal by default" behaviour; a client without a
+session id passes `crystal` itself.
+
 ### Kinds of records
 
 A team crystal accepts **decision**, **deviation**, **question** and **note** by default (the pack `team` ships the
@@ -333,8 +342,18 @@ These are known and accepted for now. Plan around them.
   kind a member's amemo does not have is kept and shown by its code.
 - **The kinds are checked when a record is written through the check.** A bundle import or a migration by an
   administrator brings records of any kind, and an edit that keeps an old kind passes after the list is narrowed.
-- **A `supersedes` link added later to an accepted deviation supersedes nothing**: only the moment a person accepts
-  the deviation does. Supersede the record by hand (its status) or write a new deviation.
+- **Upgrading keeps the kinds a team already uses.** A crystal that holds records when this version is installed
+  accepts the default four kinds plus every kind already in it (`upgraded_at` in `GET /api/v1/crystals/{id}/kinds`);
+  records written on a device before that moment are not refused for their kind. The record's time comes from the
+  member's device. A device whose server is older and sends no list does not restrict by kind.
+- **A deviation supersedes only when it first becomes verified**, and only through the `supersedes` links it has at
+  that moment. A link added later, an edit of the deviation or a confirmed audit item supersedes nothing; a record
+  the deviation superseded once and a person restored stays restored. Supersede a record by hand (its status) or
+  write a new deviation.
+- **A model holding a member's token without `X-Amemo-Agent` acts as that person**: it can accept deviations (and so
+  supersede records), write personal kinds into the team crystal, move the read mark, trust a binding from a plain
+  shell, and with an administrator's token change the kinds. Give agents a token only on a device you trust with your
+  own access.
 - **News of a status change at the very moment of the read mark may be listed twice**, never missed. A member who
   never marked anything sees the whole history of the crystal as new.
 - **Records written without a network go to the server with their current revision only.** Earlier local revisions
