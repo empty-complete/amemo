@@ -699,8 +699,8 @@ http_headers = { "X-Amemo-Agent" = "model:codex" }
 
 Плагин тонкий: навыки и команды отдаёт сам сервер MCP (навыки — расширением MCP Skills, команды — подсказками
 MCP), поэтому старый плагин работает с новым amemo. В плагине нет адреса чужой базы: он обращается к amemo на том же
-компьютере, у каждого — к своему. Каталог плагинов вручную: `/plugin marketplace add empty-complete/amemo`,
-затем `/plugin install amemo@amemo`.
+компьютере, у каждого — к своему. Каталог плагинов вручную: `/plugin marketplace add empty-complete/amemo#plugin-stable`,
+затем `/plugin install amemo@amemo`. Ветку `plugin-stable` двигает только выпуск amemo, поэтому плагин обновляется с выпусками, а не с каждым изменением.
 
 `amemo install claude-code` и `amemo install codex` подключают amemo к агенту — глобально или с `--project DIR`;
 `amemo install claude-desktop|gemini|cursor|kimi` — только сервер MCP.

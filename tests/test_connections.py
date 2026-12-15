@@ -174,12 +174,12 @@ def test_connect_claude_code_uses_the_marketplace_with_auto_update_and_drops_the
     result = connections.connect("claude-code", env)
     assert result.ok, result.error
     calls = claude()
-    assert ["plugin", "marketplace", "add", "empty-complete/amemo", "--scope", "user"] in calls
+    assert ["plugin", "marketplace", "add", "empty-complete/amemo#plugin-stable", "--scope", "user"] in calls
     assert ["plugin", "install", "amemo@amemo", "--scope", "user"] in calls
     after = json.loads(settings.read_text())
     assert after["model"] == "opus"
-    assert after["extraKnownMarketplaces"]["amemo"] == {"source": {"source": "github", "repo": "empty-complete/amemo"},
-                                                        "autoUpdate": True}
+    assert after["extraKnownMarketplaces"]["amemo"] == {
+        "source": {"source": "github", "repo": "empty-complete/amemo", "ref": "plugin-stable"}, "autoUpdate": True}
     assert "hooks" not in after or not any(install.is_our_hook(h) for groups in after["hooks"].values()
                                            for g in groups for h in g.get("hooks", []))
     assert install.inspect("claude-code", env) is None or "MCP" not in install.inspect("claude-code", env).detail
@@ -340,3 +340,21 @@ def test_check_tells_the_server_that_it_is_a_probe(env, home, tmp_path):
     path.write_text(json.dumps({"mcpServers": {"amemo": {"command": sys.executable, "args": [str(script), "ok"]}}}))
     assert connections.check("cursor", env).reason == "ok"
     assert marker.read_text() == "1"
+
+
+def test_marketplace_keeps_the_persons_auto_update_and_foreign_source():
+    off = {"extraKnownMarketplaces": {"amemo": {"source": {"source": "github", "repo": "empty-complete/amemo"},
+                                                "autoUpdate": False}}}
+    entry = connections.marketplace_settings(off)["extraKnownMarketplaces"]["amemo"]
+    assert entry["autoUpdate"] is False and entry["source"]["ref"] == "plugin-stable"
+    dev = {"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory", "path": "/src/amemo"}}}}
+    assert connections.marketplace_settings(dev) == dev
+    assert connections.other_marketplace(dev) == {"source": "directory", "path": "/src/amemo"}
+
+
+def test_a_foreign_amemo_marketplace_is_shown_on_the_claude_code_row(env, home):
+    (home / ".claude").mkdir()
+    (home / ".claude" / "settings.json").write_text(json.dumps(
+        {"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory", "path": "/src/amemo"}}}}))
+    row = connections.row(connections.BY_ID["claude-code"], env)
+    assert "other_marketplace" in row.problems and "/src/amemo" in row.detail

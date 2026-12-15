@@ -220,3 +220,8 @@ jobs:
             files+=(updates/amemo-setup-windows-x64.exe)
           fi
           gh release upload updates "${files[@]}" --clobber
+      - name: Plugin channel — move plugin-stable to this release (fast-forward only)
+        # Claude Code installs the amemo plugin from the marketplace at the ref plugin-stable and updates it from
+        # there (amemo/agents/connections.py, MARKETPLACE_REF). Only this job moves it, and only forward, so a push to
+        # main never reaches the installed plugins before a release.
+        run: git push origin "$GITHUB_SHA:refs/heads/plugin-stable"

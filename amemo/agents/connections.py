@@ -311,6 +311,13 @@ def _codex_tables(out: Row, env: Mapping[str, str]) -> bool:
 
 
 def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
+    try:
+        other = other_marketplace(install._load_json(_claude_settings(env), install._read(_claude_settings(env))))
+    except install.InstallError:
+        other = None
+    if other is not None:                         # the person's own marketplace source for amemo: kept, shown
+        out.problems.append("other_marketplace")
+        out.detail = f"extraKnownMarketplaces.amemo: {json.dumps(other, ensure_ascii=False)}"
     plugins = claude_plugins(env) or []
     try:
         direct = install.inspect("claude-code", env)
@@ -413,10 +420,29 @@ def _run(argv: list[str], env: Mapping[str, str]) -> tuple[int, str]:
     return done.returncode, (done.stderr or done.stdout or "").strip()
 
 
+OUR_SOURCE = {"source": "github", "repo": cowork.MARKETPLACE_REPO, "ref": cowork.MARKETPLACE_REF}
+
+
+def other_marketplace(data: dict) -> dict | None:
+    """Источник каталога amemo в настройках, который amemo не писал (свой каталог для разработки, форк); None — нет
+    или наш (тот же репозиторий)."""
+    known = data.get("extraKnownMarketplaces")
+    entry = known.get(cowork.MARKETPLACE) if isinstance(known, dict) else None
+    source = entry.get("source") if isinstance(entry, dict) else None
+    if source is None:
+        return None
+    if isinstance(source, dict) and source.get("source") == "github" and source.get("repo") == cowork.MARKETPLACE_REPO:
+        return None
+    return source if isinstance(source, dict) else {"source": source}
+
+
 def marketplace_settings(data: dict) -> dict:
-    """~/.claude/settings.json с каталогом amemo и автообновлением (extraKnownMarketplaces.amemo.autoUpdate):
-    у сторонних каталогов оно выключено по умолчанию, а marketplace.json включить его не может."""
+    """~/.claude/settings.json с каталогом amemo: источник — ветка выпуска (OUR_SOURCE), автообновление включено, если
+    человек сам его не задал (у сторонних каталогов оно выключено по умолчанию, а marketplace.json включить его не
+    может). Чужой источник каталога amemo не меняется."""
     data = json.loads(json.dumps(data))
+    if other_marketplace(data) is not None:
+        return data
     known = data.get("extraKnownMarketplaces")
     if known is None:
         known = data["extraKnownMarketplaces"] = {}
@@ -424,8 +450,9 @@ def marketplace_settings(data: dict) -> dict:
         raise install.InstallError("extraKnownMarketplaces is not a JSON object")
     entry = known.get(cowork.MARKETPLACE)
     entry = dict(entry) if isinstance(entry, dict) else {}
-    entry["source"] = {"source": "github", "repo": cowork.MARKETPLACE_REPO}
-    entry["autoUpdate"] = True
+    entry["source"] = dict(OUR_SOURCE)
+    if not isinstance(entry.get("autoUpdate"), bool):       # the person's own choice stays
+        entry["autoUpdate"] = True
     known[cowork.MARKETPLACE] = entry
     return data
 
@@ -448,7 +475,8 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
         return Result("claude-code", True, True)
     if change is not None:
         install._apply(change)
-    code, text = _run([claude, "plugin", "marketplace", "add", cowork.MARKETPLACE_REPO, "--scope", "user"], env)
+    code, text = _run([claude, "plugin", "marketplace", "add", f"{cowork.MARKETPLACE_REPO}#{cowork.MARKETPLACE_REF}",
+                       "--scope", "user"], env)
     if code != 0 and "already" not in text.lower():
         return Result("claude-code", False, change is not None, error=f"claude plugin marketplace add: {text}")
     code, text = _run([claude, "plugin", "install", cowork.MARKETPLACE_ID, "--scope", "user"], env)

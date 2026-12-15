@@ -189,3 +189,12 @@ def test_cowork_cli_formats_actions_and_warnings(home, env, capsys):
 def test_cli_rejects_project_for_cowork_and_out_for_other_agents(home, env, tmp_path):
     assert cli.main(["install", "cowork", "--project", str(tmp_path)], env=env) == 2
     assert cli.main(["install", "codex", "--out", str(tmp_path / "x.zip")], env=env) == 2
+
+
+def test_repository_plugin_hooks_only_call_the_mcp_tool():
+    """The marketplace plugin updates on every machine: its hooks may only call the amemo MCP tool, never a command."""
+    root = Path(__file__).resolve().parent.parent
+    hooks = json.loads((root / cowork.REPO_PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    handlers = [h for groups in hooks.values() for group in groups for h in group["hooks"]]
+    assert handlers and all(h["type"] == "mcp_tool" and h["server"] == cowork.PLUGIN_SERVER for h in handlers)
+    assert not (root / cowork.REPO_PLUGIN / "bin").exists()

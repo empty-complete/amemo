@@ -74,6 +74,7 @@ MIN_PLUGIN_API = 2                               # старее — «обнов
 PLUGIN_HEADER = "X-Amemo-Plugin"
 MARKETPLACE = "amemo"                            # имя каталога: плагин amemo@amemo
 MARKETPLACE_REPO = "empty-complete/amemo"
+MARKETPLACE_REF = "plugin-stable"                # ветка, которую двигает только выпуск (release.yml): не кончик main
 REPO_PLUGIN = "plugins/amemo"                    # папка плагина в репозитории (источник в marketplace.json)
 MARKETPLACE_ID = f"{NAME}@{MARKETPLACE}"
 HOOK_TOOL = "amemo_hook"

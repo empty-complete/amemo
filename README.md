@@ -709,8 +709,8 @@ same: every step is Accept or Skip. From a terminal: `amemo connect` (the list),
 
 The plugin is thin: the MCP server itself serves the skills (MCP Skills extension) and the commands (MCP prompts),
 so an old plugin keeps working with a new amemo. The plugin holds no address of anyone's database: it calls amemo
-on the same computer, everyone's own. To add the marketplace by hand: `/plugin marketplace add empty-complete/amemo`,
-then `/plugin install amemo@amemo`.
+on the same computer, everyone's own. To add the marketplace by hand: `/plugin marketplace add empty-complete/amemo#plugin-stable`,
+then `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with releases, not with every change.
 
 `amemo install claude-code` and `amemo install codex` connect amemo to an agent, globally or with `--project DIR`;
 `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.

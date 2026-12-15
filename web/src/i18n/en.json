@@ -2538,7 +2538,8 @@
     "problem": {
       "several_plugins": "Your Claude account has more than one amemo plugin. Remove the old ones: Customize → Plugins.",
       "plugin_and_direct": "The plugin and the direct installation are both set. «Fix» removes the direct one.",
-      "two_servers": "The settings have two amemo entries. «Fix» keeps one."
+      "two_servers": "The settings have two amemo entries. «Fix» keeps one.",
+      "other_marketplace": "The amemo marketplace in Claude Code's settings points at another source. amemo keeps it."
     },
     "way": {
       "plugin": "Plugin",
