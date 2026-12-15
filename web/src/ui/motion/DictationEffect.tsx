@@ -50,9 +50,12 @@ export function DictationEffect({
   stream,
   text,
   anchor,
+  closing = false,
   onStop,
 }: {
   phase: VoicePhase;
+  /** Dictation has ended: the scene collapses back into the field; nothing else is drawn. */
+  closing?: boolean;
   stream: MediaStream | null;
   text: string;
   anchor: HTMLElement | null;
@@ -96,7 +99,7 @@ export function DictationEffect({
   const scene = level !== "off" && !!card && hasCanvas2D();
   // Esc stops dictation while the scene is up
   useEffect(() => {
-    if (!scene || phase !== "recording") return;
+    if (!scene || phase !== "recording" || closing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
         e.preventDefault();
@@ -105,11 +108,11 @@ export function DictationEffect({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [scene, phase]);
+  }, [scene, phase, closing]);
 
   const state = phase === "transcribing" ? "processing" : speaking ? "speaking" : "listening";
   const meterForm = <LevelMeter read={meter.read} active={phase === "recording" && visible} />;
-  if (!scene || !card) return meterForm;
+  if (!scene || !card) return closing ? null : meterForm;
   return (
     <>
       <span className="fx-voice" aria-hidden="true" data-fx="scene" data-state={state} />
@@ -126,6 +129,7 @@ export function DictationEffect({
             still={effectsStill()}
             dark={dark}
             text={text}
+            closing={closing}
             onStop={() => stop.current()}
           />
         </EffectBoundary>,

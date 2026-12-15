@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VoiceRing } from "voice-ring";
 import { stillVoice } from "../effects";
 import { barValue, drawFrame, type Geometry, Lane, laneCount, stillLanes } from "../spectrum";
@@ -18,12 +18,15 @@ export interface SceneProps {
   still: boolean;
   dark: boolean;
   text: string;
+  /** Dictation has ended: the scene collapses back into the field, the microphone goes home. */
+  closing?: boolean;
   onStop: () => void;
 }
 
-const LINE = 18; // the line of recognised text under the ring
-const GAP = 4; // between the ring and the line
-const TOP = 8; // above the ring
+export const SCENE_HEIGHT = 200; // the scene grows over what is below the card, to this height
+const TOP = 18; // above the ring
+const GAP = 12; // between the ring and the text line
+const EDGE = 12; // the microphone's distance from the scene's corner
 const RING = 1.04; // the ring's radius over the core's
 
 /**
@@ -48,15 +51,27 @@ export default function DictationSceneLive(p: SceneProps) {
     };
   }, [p.card]);
 
+  // the microphone's own place in the card, without the shift into the scene's corner
+  const wrap = (p.mic?.closest(".dictation__micwrap") as HTMLElement | null) ?? null;
+  const [home, setHome] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+
   useLayoutEffect(() => {
     const measure = () => {
-      const width = p.card.clientWidth;
-      const height = p.card.clientHeight;
+      // the scene covers the card's border box and grows below it; the card itself keeps its size
+      const width = p.card.offsetWidth;
+      const height = Math.max(p.card.offsetHeight, SCENE_HEIGHT);
       const box = p.card.getBoundingClientRect();
-      const mic = p.mic?.getBoundingClientRect();
-      // the ring as large as the card allows with the text line under it: on the home card it is
-      // about 0.64 of the card's height, its centre at about 0.4
-      const ring = Math.max(18, Math.min((height - TOP - GAP - LINE - 6) / 2, height * 0.36, 96));
+      let mic: { x: number; y: number; w: number; h: number } | null = null;
+      if (wrap) {
+        const shift = wrap.style.transform;
+        wrap.style.transform = "";
+        const m = wrap.getBoundingClientRect();
+        wrap.style.transform = shift;
+        mic = { x: m.left - box.left, y: m.top - box.top, w: m.width, h: m.height };
+      }
+      setHome(mic);
+      // the ring is large and centred, with room for the text line under it and the microphone in the corner
+      const ring = Math.max(18, Math.min(height * 0.3, width * 0.2, 96));
       const cy = TOP + ring;
       setGeo({
         width,
@@ -65,14 +80,28 @@ export default function DictationSceneLive(p: SceneProps) {
         cy,
         r: ring / RING,
         foot: height - (cy + ring + GAP),
-        mic: mic && { x: mic.left + mic.width / 2 - box.left, y: mic.top + mic.height / 2 - box.top },
+        mic: mic && { x: EDGE + mic.w / 2, y: height - EDGE - mic.h / 2, r: Math.max(mic.w, mic.h) / 2 },
       });
     };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(p.card);
     return () => ro.disconnect();
-  }, [p.card, p.mic]);
+  }, [p.card, wrap]);
+
+  // the microphone moves into the scene's bottom corner on its own clear backing, and back when it closes
+  useLayoutEffect(() => {
+    if (!wrap || !home || !geo) return;
+    wrap.style.transform = p.closing
+      ? ""
+      : `translate(${EDGE - home.x}px, ${geo.height - EDGE - home.h - home.y}px)`;
+  }, [wrap, home, geo, p.closing]);
+  useLayoutEffect(
+    () => () => {
+      if (wrap) wrap.style.transform = "";
+    },
+    [wrap],
+  );
 
   // a still frame is drawn again when its state changes; a live loop reads the state from `live` every frame
   const stillState = p.still ? p.state : null;
@@ -153,10 +182,17 @@ export default function DictationSceneLive(p: SceneProps) {
   );
 
   if (!geo) return null;
+  const card = { "--scene-h": `${geo.height}px`, "--card-h": `${p.card.offsetHeight}px` } as CSSProperties;
   // voice-ring draws its ring at 0.23 of its canvas: the ring sits on the core's edge
   const ringSize = Math.round((geo.r * RING * 2) / 0.46);
   return (
-    <div className="fx-scene" aria-hidden="true" data-state={p.state}>
+    <div
+      className="fx-scene"
+      aria-hidden="true"
+      data-state={p.state}
+      data-closing={p.closing ? "" : undefined}
+      style={{ ...card, height: geo.height }}
+    >
       <canvas ref={canvas} className="fx-scene__canvas" style={{ width: geo.width, height: geo.height }} />
       <button
         type="button"

@@ -2671,17 +2671,28 @@ const scenes = {
         await open(page, "/ui/");
         const field = page.locator(".thought-composer");
         await field.waitFor();
-        await page.getByRole("button", { name: t("speech.idle") }).click();
-        await page.locator(".fx-scene__canvas").waitFor();
-        await page.waitForTimeout(900);
+        // the scene grows over what is below the card as an overlay: nothing below may move
+        const below = field.locator("xpath=following-sibling::*[1]");
+        await fxSteady(`41-fx-dictation-voice-${name}`, below, async () => {
+          await page.getByRole("button", { name: t("speech.idle") }).click();
+          await page.locator(".fx-scene__canvas").waitFor();
+          await page.waitForTimeout(900);
+        });
+        // the loud take waits for the line of what has been said so far under the ring
+        if (name === "loud") await page.locator(".fx-scene__text").filter({ hasText: /\S/ }).waitFor();
+        const scene = page.locator(".fx-scene");
+        const grown = await box(scene);
+        if (!grown || grown.height < 190) throw new Error(`сцена диктовки ниже 200 px: ${grown?.height}`);
         await shot(page, `41-fx-dictation-voice-${name}`, {
           state: await page.locator(".fx-voice").getAttribute("data-state"),
           card: await box(field),
+          scene: grown,
           ring: await box(page.locator(".fx-scene__ring")),
+          mic: await box(page.locator(".dictation__mic")),
           line: await box(page.locator(".fx-scene__text")),
         });
-        // the card alone, larger, to judge the pull
-        await clipShot(page, field, `41-fx-dictation-voice-${name}-card-${theme}-${viewportName}.png`);
+        // the scene alone, larger, to judge the pull and the microphone's clear zone
+        await clipShot(page, scene, `41-fx-dictation-voice-${name}-card-${theme}-${viewportName}.png`);
       },
     ]),
   ),

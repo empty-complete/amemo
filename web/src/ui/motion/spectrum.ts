@@ -26,8 +26,8 @@ export interface Geometry {
   cy: number;
   /** Core radius. */
   r: number;
-  /** Centre of the microphone button, kept clear of bars. */
-  mic?: { x: number; y: number };
+  /** The microphone button's centre and radius: no bar reaches it. */
+  mic?: { x: number; y: number; r: number } | null;
   /** Height of the text line at the bottom, where the bars fade out. */
   foot: number;
 }
@@ -79,7 +79,7 @@ export function drawFrame(
 ) {
   const { width, height, cx, cy, r } = g;
   ctx.clearRect(0, 0, width, height);
-  const maxH = Math.max(8, 2 * (cy - 6));
+  const maxH = Math.max(8, 2 * (cy - 12));
   ctx.lineCap = "round";
   ctx.strokeStyle = look.ink;
 
@@ -125,7 +125,8 @@ export function drawFrame(
       // and they fade into it
       const fade = smooth(r * 1.02, r * (1.2 + 0.15 * pull), dd);
       // the middle of a bar is drawn ahead of its ends, toward the core; never past the core's edge
-      const bend = Math.max(0, Math.min(e * e * pull * h * 0.8, dd - r)); // dots stay dots
+      // only real bars bend; the quiet dots stay dots (no chevrons next to the core)
+      const bend = Math.max(0, Math.min(e * e * pull * Math.max(0, h - 10) * 0.85, dd - r));
       const x = cx + side * dd;
       const ends = smooth(0, 36, Math.min(x, width - x)); // soft at the card's edges
       const lit = 1 + 0.6 * e * pull; // a little brighter just before the core takes them
@@ -147,11 +148,14 @@ export function drawFrame(
   ctx.fillStyle = foot;
   ctx.fillRect(0, height - g.foot - 10, width, g.foot + 10);
   if (g.mic) {
-    const m = ctx.createRadialGradient(g.mic.x, g.mic.y, 22, g.mic.x, g.mic.y, 44);
+    // a clear zone: nothing within 10 px of the button, a soft fade 14 px further out
+    const inner = g.mic.r + 10;
+    const outer = inner + 14;
+    const m = ctx.createRadialGradient(g.mic.x, g.mic.y, inner, g.mic.x, g.mic.y, outer);
     m.addColorStop(0, "rgba(0,0,0,1)");
     m.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = m;
-    ctx.fillRect(g.mic.x - 44, g.mic.y - 44, 88, 88);
+    ctx.fillRect(g.mic.x - outer, g.mic.y - outer, outer * 2, outer * 2);
   }
   ctx.globalCompositeOperation = "source-over";
 
