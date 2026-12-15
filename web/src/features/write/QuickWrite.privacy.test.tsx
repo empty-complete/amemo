@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { api } from "../../api/client";
 import { TopBar } from "../../app/shell/TopBar";
 import { server } from "../../mocks/node";
+import { continueFromList, DraftsOrHome } from "../../test/drafts";
 import cases from "../../test/quick-privacy.json";
 import { renderWithApp } from "../../test/render";
 import { publicText, readQuickDrafts } from "./quickDrafts";
@@ -22,12 +23,9 @@ async function openCapture() {
   return within(await screen.findByRole("dialog")).getByRole("textbox");
 }
 
+/** A draft is reopened from the drafts list: it opens in the home capture field. */
 async function reopenDraft(name: string) {
-  await renderWithApp(<TopBar />);
-  const field = await openCapture();
-  await userEvent.click(screen.getByText("Черновики", { exact: true }));
-  await userEvent.click(screen.getByRole("button", { name }));
-  return field;
+  return (await continueFromList(name)).field;
 }
 
 const original = "  <\u0085PRİVATE>paper kite</prıvate>Garden  \n\n  Path<\u001cprivate>blue paint";
@@ -89,9 +87,14 @@ test.each(["confirmed", "offline"])("only explicit public copy reaches transport
       delivery: outcome === "confirmed" ? "published" : "unconfirmed",
     },
   ]);
-  // A page reload recreates the sheet from browser storage for both outcomes.
+  // A page reload brings the original back for both outcomes: a saved public copy from the drafts list, an
+  // unconfirmed one in the home field, where it is still the current draft.
   cleanup();
-  expect(await reopenDraft("Garden")).toHaveValue(original);
+  if (outcome === "confirmed") expect(await reopenDraft("Garden")).toHaveValue(original);
+  else {
+    await renderWithApp(<DraftsOrHome />);
+    expect(await screen.findByRole("textbox", { name: "Записать мысль" })).toHaveValue(original);
+  }
   expect(requests).toHaveLength(1);
 });
 

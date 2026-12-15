@@ -182,6 +182,8 @@ const paths = {
     </>
   ),
   zip: <path d="M4 2h5l3 3v9H4ZM7 4.5h1.6M7 7h1.6M7 9.5h1.6" />,
+  /** Удалить: корзина. */
+  trash: <path d="M2.8 4.3h10.4M6.4 4.3V2.6h3.2v1.7M4.3 4.3l.6 9.1h6.2l.6-9.1M6.8 6.9v4M9.2 6.9v4" />,
 } as const;
 
 export type IconName = keyof typeof paths;

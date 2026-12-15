@@ -668,7 +668,12 @@ const scenes = {
     await shot(page, "10-nav-tree", {
       sidebarScroll: scroll,
       folders: await page.locator("#sidebar .ftoggle").count(),
+      // a folder with nothing inside has no chevron; the tree never says «Пусто»
+      withoutChevron: await page.locator("#sidebar span.ftoggle").count(),
+      emptyWord: await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count(),
     });
+    if (await page.locator("#sidebar .ftree").getByText("Пусто", { exact: true }).count())
+      throw new Error("the folder tree says «Пусто»");
   },
   // 11. колонка свёрнута в полосу (только на компьютере)
   async "11-nav-rail"(page) {
@@ -1229,10 +1234,10 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
-  // 39. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
+  // 45. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
   // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
   // блока); затем живой полный вид с замером времени кадра (crystal.json)
-  async "39-crystal"(shared) {
+  async "45-crystal"(shared) {
     // без видеокарты WebGL2 даёт только программный SwiftShader; новые Chromium включают его лишь по флагу —
     // иначе полный вид снимался бы откатом. Свой браузер только для этой сцены: остальные сцены — без WebGL,
     // как и раньше
@@ -1258,9 +1263,103 @@ const scenes = {
       await gpuBrowser.close();
     }
   },
+  // 39. черновики в библиотеке: строка «Черновики» под «Все записи», список, пустой список; карточка записи на главной
+  // одной высоты с черновиками и без. Черновики браузера кладутся в localStorage, как их пишет поле записи;
+  // мысль, оставленная службой на устройстве (held/), добавляется к ответу GET /drafts — в образце её нет.
+  async "39-drafts"(page) {
+    const card = page.locator(".thought-composer");
+    await open(page, "/ui/");
+    await card.waitFor();
+    const before = await box(card);
+    const scope = await page.evaluate(async () => {
+      const s = await (await fetch("/api/v1/session")).json();
+      return JSON.stringify([s.base, s.agent]);
+    });
+    const day = 86_400_000;
+    const drafts = [
+      ["Проверить В-2 после ночи с инеем\nСравнить с психрометром", {}, 2 * 3_600_000],
+      ["Обсудить обогрев корпуса", { delivery: "unconfirmed" }, day],
+      ["Код щита <private>4821</private> на площадке", {}, 3 * day],
+    ];
+    await page.evaluate(
+      ([list, sc]) => {
+        list.forEach(([text, extra, ago], i) => {
+          const id = `${"d".repeat(31)}${i}`;
+          const updated = new Date(Date.now() - ago).toISOString();
+          localStorage.setItem(
+            `amemo.capture:${id}`,
+            JSON.stringify({ id, text, about: null, homeScope: sc, lang: "ru", updated, ...extra }),
+          );
+        });
+      },
+      [drafts, scope],
+    );
+    const deviceList = (url) => url.pathname.endsWith("/api/v1/drafts");
+    await page.route(deviceList, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const at = new Date(Date.now() - 5 * day).toISOString();
+      body.drafts.push({
+        v: 1,
+        id: "e".repeat(32),
+        text: "Ставим мачту на 2 м",
+        slot: "ru",
+        about: null,
+        updated: at,
+        file: `held/${"e".repeat(32)}.0a1b2c3d.json`,
+        state: "conflict",
+        held: { reason: "conflict", at },
+      });
+      await route.fulfill({ response, json: body });
+    });
+    await open(page, "/ui/");
+    await card.waitFor();
+    const after = await box(card);
+    // the capture card keeps one height whether or not drafts exist
+    if (Math.abs((after?.height ?? 0) - (before?.height ?? 0)) > 0.5)
+      layoutFailures.push({ step: "39-drafts-home", what: "captureHeight", before, after });
+    layoutShift.push({ control: "drafts-capture-card", before, after });
+    if (phone) {
+      await openMenu(page);
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-menu");
+    } else {
+      await page.locator("#sidebar .library__drafts").waitFor();
+      await shot(page, "39-drafts-home", { card: after });
+    }
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .rows li").first().waitFor();
+    await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
+    await page.locator(".drafts .rows li").first().locator(".row__chk").check();
+    await page.locator(".drafts .selbar").waitFor();
+    await shot(page, "39-drafts-selected");
+    await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
+    await page
+      .locator(".drafts .rows li")
+      .first()
+      .getByRole("button", { name: t("drafts.delete") })
+      .click();
+    await page.getByRole("dialog").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "39-drafts-delete");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: t("crystals.cancel") })
+      .click();
+    await page.unroute(deviceList);
+    await page.evaluate(() => {
+      for (const k of Object.keys(localStorage))
+        if (k.startsWith("amemo.capture:")) localStorage.removeItem(k);
+    });
+    await open(page, "/ui/drafts");
+    await page.locator(".drafts .region-msg").waitFor();
+    await shot(page, "39-drafts-empty", {
+      entry: await page.locator("#sidebar .library__drafts").count(),
+    });
+  },
 };
 
-/** Сцена 39 в своём браузере с WebGL2 (см. выше). */
+/** Сцена 45 в своём браузере с WebGL2 (см. выше). */
 async function crystalScene(page) {
   const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
   const views = {};
@@ -1283,17 +1382,17 @@ async function crystalScene(page) {
       await page.waitForTimeout(300);
       await page
         .getByTestId("crystal-grid")
-        .screenshot({ path: join(out, `39-crystal-grid-${theme}-${viewportName}.png`) });
+        .screenshot({ path: join(out, `45-crystal-grid-${theme}-${viewportName}.png`) });
       await page.setViewportSize(size);
-      console.log("39-crystal-grid");
+      console.log("45-crystal-grid");
       // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути
       await page
         .getByTestId("crystal-pass")
-        .screenshot({ path: join(out, `39-crystal-pass-${theme}-${viewportName}.png`) });
-      console.log("39-crystal-pass");
+        .screenshot({ path: join(out, `45-crystal-pass-${theme}-${viewportName}.png`) });
+      console.log("45-crystal-pass");
     }
-    await spot.screenshot({ path: join(out, `39-crystal-spot-${state}-${theme}-${viewportName}.png`) });
-    console.log(`39-crystal-spot-${state}`);
+    await spot.screenshot({ path: join(out, `45-crystal-spot-${state}-${theme}-${viewportName}.png`) });
+    console.log(`45-crystal-spot-${state}`);
   }
   await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
   const stats = await page

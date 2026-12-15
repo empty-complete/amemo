@@ -173,7 +173,7 @@
 упрощённым видом, полный кристалл 128 px выбранного состояния и рядом упрощённые 128, 32 и 20 px того же
 состояния для сравнения. Параметры: `?state=thinking&t=1.5`. С `t` всё движение останавливается на этом
 времени: CSS — `animation-play-state: paused` и `animation-delay: −t`; холст — один кадр в момент t, без цикла.
-Сцены `39-crystal-grid` и `39-crystal-full-<состояние>` в `web/tools/ui-review.mjs` (обе темы — матрица CI).
+Сцены `45-crystal-grid` и `45-crystal-full-<состояние>` в `web/tools/ui-review.mjs` (обе темы — матрица CI).
 
 ---
 
@@ -327,7 +327,7 @@ bool hit(vec3 ro, vec3 rd, out float t0, out float t1, out int i0, out int i1) {
 ### Задача 2.4 — бюджет, замер, сцены, проверка снимков
 
 `.size-limit.json`: «Лениво: стеклянный кристалл Каталиста» `CrystalGlass-*.js` ≤ 8 kB; исключение из общего.
-`check-chunks.mjs`: `CrystalGlass` в списке ленивых. Сцена `39-crystal-full-*` с замером кадра в JSON.
+`check-chunks.mjs`: `CrystalGlass` в списке ленивых. Сцена `45-crystal-full-*` с замером кадра в JSON.
 После CI — скачать артефакт `ui-review`, посмотреть все сцены в 100 % и увеличенными, обе темы; сравнить малый
 и большой рядом; поправить и повторить.
 
