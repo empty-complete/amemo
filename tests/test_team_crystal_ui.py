@@ -454,3 +454,11 @@ def test_preview_and_join_share_one_counter_of_refused_codes(server_, world):
     for _ in range(access.JOIN_ATTEMPTS[0]):
         assert http.post(f"{V1}/join/preview", json={"code": "0" * 64}).status_code == 403
     assert http.post(f"{V1}/join", json={"code": "0" * 64, "name": "X"}).status_code == 429
+
+
+@pytest.mark.parametrize("method,path", [("PATCH", "members/.."), ("DELETE", "members/."), ("DELETE", "tokens/a/b"),
+                                         ("GET", "sync/state"), ("DELETE", "invitations/not-a-uuid")])
+def test_a_team_path_names_a_known_route_and_a_uuid(two, method, path):
+    a = two["a"]
+    with pytest.raises(api.BadRequest):
+        api.remote_team(a.conn, a.crystal, agent=a.agent, method=method, path=path)

@@ -1573,8 +1573,14 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
     _person_crystals(agent, "manages a team")
     head, _, tail = path.partition("/")
-    if (method, head + ("/" if tail else "")) not in TEAM_PATHS or "/" in tail or (tail and not tail.strip()):
+    if (method, head + ("/" if tail else "")) not in TEAM_PATHS:
         raise BadRequest(f"{method} team/{path}: not a team route")
+    if tail:
+        # участник, приглашение и токен называются UUID: «.», «..» и всё прочее сюда не попадает
+        try:
+            tail = str(uuid.UUID(tail))
+        except ValueError:
+            raise BadRequest(f"{method} team/{path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/team/{head}" + (f"/{quote(tail, safe='')}" if tail else "")
     query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before") and v not in (None, "")}
