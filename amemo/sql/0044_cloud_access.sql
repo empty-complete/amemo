@@ -34,7 +34,7 @@ CREATE TABLE oauth_grant (
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz,
     revoked_at timestamptz,
-    revoked_why text CHECK (revoked_why IN ('person', 'code_reuse', 'refresh_reuse', 'client'))
+    revoked_why text CHECK (revoked_why IN ('person', 'code_reuse', 'refresh_reuse', 'client', 'restored'))
 );
 
 -- Запрос входа ждёт решения человека в приложении. handle — секрет страницы ожидания (sha256), confirm — короткий

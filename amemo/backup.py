@@ -36,7 +36,8 @@ Vault backup versus portable bundle. A backup is the whole vault: original autho
 (proposals, verdicts with their run evidence, owner vetoes), splits with their stages and undo reports, molecules with
 their history, capture receipts and the author's exact strings come back exactly. Automatic work does not: run_credential
 rows never go into a new dump (NO_DATA), and restore (_quiesce) revokes credentials an older dump carried, fails runs
-still marked running, and releases the maintenance lease and reviewers' and agents' claims. Owner switches stay.
+still marked running, and releases the maintenance lease and reviewers' and agents' claims. Owner switches stay,
+except cloud access: its tokens and codes are never dumped, and a restore turns it off and revokes every grant.
 A bundle (amemo/bundle.py) carries records, authorship, splits and molecules to another vault, never review evidence.
 """
 from __future__ import annotations
@@ -92,7 +93,7 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote.
 NO_DATA = ("run_credential", "keeper_account", "remote", "sync_known", "sync_outbox", "sync_object", "sync_parked",
-           "sync_fetch")
+           "sync_fetch", "oauth_token", "oauth_request")      # токены и коды облачных чатов в копию не идут
 RESTORED_REASON = "restored from a backup"
 VERIFY_AGENT = "model:amemo-backup-verify"
 CHUNK = 1 << 20
@@ -673,6 +674,14 @@ def _quiesce(conn: psycopg.Connection) -> dict:
         if present("run_credential"):
             done["run_credential"] = conn.execute(
                 "UPDATE run_credential SET revoked_at = now() WHERE revoked_at IS NULL").rowcount
+        # доступ облачных чатов (amemo/oauth.py): копия возвращается с выключенным доступом и отозванными выдачами
+        # — отозванное после снимка не оживает, а включить доступ человек должен сам и снова
+        if present("oauth_grant"):
+            done["oauth_grant"] = conn.execute(
+                "UPDATE oauth_grant SET revoked_at = now(), revoked_why = 'restored' WHERE revoked_at IS NULL").rowcount
+        if present("cloud_access"):
+            done["cloud_access"] = conn.execute(
+                "UPDATE cloud_access SET enabled = false, changed_at = now() WHERE enabled").rowcount
         if present("maintenance_run"):
             done["maintenance_run"] = conn.execute(
                 "UPDATE maintenance_run SET state = 'failed', reason = %s, finished_at = now() "

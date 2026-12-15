@@ -459,3 +459,45 @@ def test_proxy_headers_are_never_local_even_with_cloud_access_off(svc):
     svc.put(f"{API}/address", json={"address": PUBLIC})          # the address is known, the access stays off
     assert svc.get(f"{V1}/search", params={"q": "x"}, headers={"Host": "amemo.example.ts.net"}).status_code == 403
     assert svc.post("/mcp", content=json.dumps(INIT), headers=MCP_HEADERS).status_code == 200     # this machine
+
+
+def _granted(conn) -> dict:
+    """A grant with live tokens straight through amemo.oauth (no HTTP): for backup and restore checks."""
+    cloud = oauth.configure(conn, enabled=True, address=PUBLIC)
+    client_id = oauth.register(conn, {"redirect_uris": [CALLBACK], "client_name": "Claude"})["client_id"]
+    started = oauth.authorize(conn, {"response_type": "code", "client_id": client_id, "redirect_uri": CALLBACK,
+                                     "code_challenge": CHALLENGE, "code_challenge_method": "S256"}, cloud)
+    oauth.decide(conn, started["id"], **_decision(conn, started))
+    location = oauth.wait(conn, started["handle"], cloud)["location"]
+    code = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))["code"]
+    issued = oauth.token(conn, {"grant_type": "authorization_code", "code": code, "client_id": client_id,
+                                "code_verifier": VERIFIER}, cloud)
+    return {**issued, "cloud": cloud}
+
+
+def _decision(conn, started) -> dict:
+    return {"approve": True}
+
+
+def test_backup_leaves_out_tokens_and_restore_turns_access_off(pgdb, tmp_path):
+    """P2-3: no token or code hash is dumped; a restored copy has cloud access off and every grant revoked."""
+    from amemo import backup, db, records
+    from amemo.records import Item
+    from test_backup import NOW
+
+    src, dst = pgdb(), pgdb()
+    with db.connect(src) as conn:
+        db.prepare(conn)
+        records.commit(conn, [Item("atom", {"kind": "fact", "label": {"ru": "Заметка"}})], agent="person:ann")
+        granted = _granted(conn)
+        assert oauth.authenticate(conn, granted["access_token"], granted["cloud"]) is not None
+    made = backup.create(src, tmp_path / "bk", now=NOW)
+    assert made["counts"].get("oauth_token", 0) == 0 and made["counts"].get("oauth_request", 0) == 0
+    report = backup.restore(made["manifest"], dst)
+    with db.connect(dst) as conn:
+        assert conn.execute("SELECT count(*) FROM oauth_token").fetchone()[0] == 0
+        assert conn.execute("SELECT enabled FROM cloud_access").fetchone()[0] is False
+        assert conn.execute("SELECT count(*) FROM oauth_grant WHERE revoked_at IS NULL").fetchone()[0] == 0
+        assert conn.execute("SELECT revoked_why FROM oauth_grant").fetchone()[0] == "restored"
+        assert oauth.authenticate(conn, granted["access_token"], oauth.state(conn)) is None
+    assert report["quiesced"]["oauth_grant"] == 1 and report["quiesced"]["cloud_access"] == 1
