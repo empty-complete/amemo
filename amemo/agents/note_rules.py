@@ -6,7 +6,8 @@
 (agents.memory.write) и при обходе — у заметок, записанных раньше (lessons.flag_existing). RULES — текст правил для
 агента, REFUSALS — английский текст отказа по коду; оба дословно проверяют тесты.
 
-placeholder() — причина связи-заглушка (раздел 4): меньше трёх слов или только слова вроде probe и test и числа.
+placeholder() — причина связи-заглушка (раздел 4): одно слово или только слова вроде probe и test и числа; две
+настоящие слова («Уточняет определение») — уже причина.
 """
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ LIMIT = "Refused: at most 3 notes per pass; none is a normal result."
 
 PLACEHOLDER_WORDS = frozenset({"probe", "test", "testing", "dummy", "placeholder", "tbd", "todo", "foo", "xxx",
                                "проба", "тест", "заглушка", "пробный"})
-PLACEHOLDER = ("Refused: the reason is a placeholder. Give one real sentence of at least three words about what one "
+PLACEHOLDER = ("Refused: the reason is a placeholder. Give one real sentence about what one "
                "thought gives the other; do not make probe or test calls, use dry_run.")
 
 
@@ -60,9 +61,9 @@ def refusal(codes: list[str]) -> str:
 
 
 def placeholder(reason: str | None) -> bool:
-    """Причина-заглушка: меньше трёх слов или только слова-заглушки и числа."""
+    """Причина-заглушка: одно слово или только слова-заглушки и числа."""
     words = re.findall(r"[^\W_]+", reason or "")
-    return len(words) < 3 or all(w.lower() in PLACEHOLDER_WORDS or w.isdigit() for w in words)
+    return len(words) < 2 or all(w.lower() in PLACEHOLDER_WORDS or w.isdigit() for w in words)
 
 
 # --- уроки служебной памяти (agents.lessons): техника работы, не текст записей ---

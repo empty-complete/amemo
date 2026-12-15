@@ -376,7 +376,7 @@ paths:
                 rel: { type: string, enum: [answers, refines, example_of, depends_on, contradicts, see_also] }
                 src: { $ref: "#/components/schemas/LinkEnd" }
                 dst: { $ref: "#/components/schemas/LinkEnd" }
-                reason: { type: string, description: "one real sentence of at least three words; probe or test reasons are 400 reason_placeholder" }
+                reason: { type: string, description: "one real sentence; a single word or only probe and test words is 400 reason_placeholder" }
                 rules_version: { type: string }
                 dry_run: { type: boolean, default: false, description: "check only: state would_create, duplicate or exists with the found offsets; nothing is written" }
       responses:

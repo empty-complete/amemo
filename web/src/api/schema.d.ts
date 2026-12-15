@@ -4953,7 +4953,7 @@ export interface operations {
                     rel: "answers" | "refines" | "example_of" | "depends_on" | "contradicts" | "see_also";
                     src: components["schemas"]["LinkEnd"];
                     dst: components["schemas"]["LinkEnd"];
-                    /** @description one real sentence of at least three words; probe or test reasons are 400 reason_placeholder */
+                    /** @description one real sentence; a single word or only probe and test words is 400 reason_placeholder */
                     reason: string;
                     rules_version: string;
                     /**

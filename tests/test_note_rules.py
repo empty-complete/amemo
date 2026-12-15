@@ -59,6 +59,7 @@ def test_rules_and_refusals_are_exact_english():
 @pytest.mark.parametrize("reason,expected", [
     ("probe", True), ("test 1", True), ("тест", True), ("ok", True), ("probe test 42", True),
     ("Проба проба тест", True), ("The second note gives the load for the first", False),
+    ("Уточняет определение", False), ("Same standard", False),
     ("Норма даёт значение для расчёта", False), ("A test result supports the claim", False)])
 def test_placeholder_reasons(reason, expected):
     assert nr.placeholder(reason) is expected
