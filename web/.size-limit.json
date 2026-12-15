@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты)",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -25,10 +25,31 @@
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
+      "!python/amemo_web/dist/assets/DictationSceneLive-*.js",
+      "!python/amemo_web/dist/assets/WaveLive-*.js",
+      "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js"
     ],
     "limit": "491 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: сцена диктовки (voice-ring и спектр)",
+    "path": "python/amemo_web/dist/assets/DictationSceneLive-*.js",
+    "limit": "24 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: волна сохранения (distortion-waves)",
+    "path": "python/amemo_web/dist/assets/WaveLive-*.js",
+    "limit": "30 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: знак ожидания Каталиста (thinking-orbs)",
+    "path": "python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
+    "limit": "12 kB",
     "gzip": true
   },
   {
@@ -126,7 +147,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "47 kB",
+    "limit": "48 kB",
     "gzip": true
   }
 ]
