@@ -335,5 +335,6 @@ test("доступность формы: поиск записи — combobox с
   save.focus();
   expect(save).toHaveFocus();
   expect(save).toHaveAccessibleDescription("Напишите, что не прошло.");
-  expect(within(screen.getByRole("form")).getByRole("status")).toHaveTextContent("Напишите, что не прошло.");
+  // живая строка «чего не хватает» (output выбранной записи — тоже role=status, поэтому по тексту)
+  expect(screen.getByText("Напишите, что не прошло.", { selector: "[aria-live]" })).toBeInTheDocument();
 });
