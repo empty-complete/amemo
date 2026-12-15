@@ -46,6 +46,15 @@ export function useConnectionActions() {
         qc.setQueryData(KEY, rest as Connections);
       },
     }),
+    /** Replace an amemo entry the person wrote: one program, only after the confirmation that showed both texts. */
+    replace: useMutation({
+      mutationFn: async (program: string) =>
+        data(await api.POST("/connections/connect", { body: { program, replace: true } })),
+      onSuccess: (done) => {
+        const { results: _results, ...rest } = done;
+        qc.setQueryData(KEY, rest as Connections);
+      },
+    }),
     check: useMutation({
       mutationFn: async (program: string) =>
         data(await api.POST("/connections/check", { body: { program } })),
@@ -75,20 +84,24 @@ export function mainAction(row: ConnectionRow): ConnectionRow["actions"][number]
   return null;
 }
 
-/** Programs the wizard connects with one «Принять»: found, on this computer, not connected yet. */
+/** Programs the wizard connects with one «Принять»: found, on this computer, not connected yet. A program whose
+ * settings hold the person's own amemo entry next to amemo's (conflict) needs the person's decision instead. */
 export function toConnect(rows: ConnectionRow[]): ConnectionRow[] {
   return rows.filter(
     (r) =>
       r.kind === "agent" &&
       r.installed &&
+      !r.conflict &&
       (r.actions.includes("connect") ||
         r.actions.includes("update_plugin") ||
         r.actions.includes("plugin_zip") ||
-        r.problems.includes("two_servers") ||
         r.problems.includes("plugin_and_direct") ||
-        r.state === "broken"),
+        (r.state === "broken" && r.actions.includes("fix"))),
   );
 }
+
+/** Found programs that wait for the person's choice: two descriptions of amemo in their settings. */
+export const toDecide = (rows: ConnectionRow[]) => rows.filter((r) => r.installed && !!r.conflict);
 
 // --- доступ из облака (ветка feat/cloud-access): только по проверке возможности ---
 

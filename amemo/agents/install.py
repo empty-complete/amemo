@@ -104,6 +104,7 @@ class Report:
     notes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     backups: list[Path] = field(default_factory=list)   # файлы, которые не меняются, но копируются перед записью
+    stamped: list[Path] = field(default_factory=list)   # замена описания человека: копия с меткой времени перед записью
 
     def to_json(self) -> dict:
         return {"agent": self.agent, "format": self.format, "project": str(self.project) if self.project else None,
@@ -290,6 +291,17 @@ def _parses(path: Path, text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def stamped_copy(path: Path) -> Path:
+    """Копия <файл>.amemo-ГГГГММДД-ЧЧММСС рядом с целью — перед заменой того, что человек написал сам (первая копия
+    .amemo-backup может быть старше его правки)."""
+    from datetime import datetime
+
+    target = Path(os.path.realpath(path))
+    copy = target.with_name(f"{target.name}.amemo-{datetime.now().strftime('%Y%m%d-%H%M%S')}")
+    shutil.copy2(target, copy)
+    return copy
 
 
 def _apply(change: Change) -> None:
@@ -718,6 +730,8 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
                                        "Remove the remaining amemo block manually.")
         else:
             after = put_toml(lay.mcp_toml, before, entry, replace=replace)
+            if outside_tables(before) and before is not None and after != before:
+                report.stamped.append(lay.mcp_toml)
             if outside_tables(before):
                 report.notes.append(f"{lay.mcp_toml}: replaced the amemo server described outside the amemo block")
         change = _text_change(lay.mcp_toml, after, before, mode, removing=remove)
@@ -794,6 +808,8 @@ def apply(report: Report, env: Mapping[str, str]) -> Report:
                 raise AgentCommandError(f"{e}; the previous entry of the amemo server is restored") from None
             raise
         removed = removed or command[1:3] == ["mcp", "remove"]
+    for path in report.stamped:
+        stamped_copy(path)
     for path in report.backups:
         backup(path)
     for change in report.changes:

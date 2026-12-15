@@ -102,7 +102,12 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [program], properties: { program: { type: string } } }
+            schema:
+              type: object
+              required: [program]
+              properties:
+                program: { type: string }
+                replace: { type: boolean, default: false, description: "replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts" }
       responses:
         "200":
           description: OK
@@ -3334,14 +3339,14 @@ components:
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
     ConnectionRow:
       type: object
-      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason]
+      required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict]
       properties:
         id: { type: string }
         name: { type: string }
         kind: { type: string, enum: [agent, cloud] }
         installed: { type: boolean }
         state: { type: string, enum: [connected, not_connected, old_version, never_called, broken, not_installed, unavailable] }
-        way: { type: [string, "null"], enum: [plugin, direct, command, address, upload, null] }
+        way: { type: [string, "null"], enum: [plugin, direct, command, address, upload, manual, null] }
         problems: { type: array, items: { type: string, enum: [several_plugins, plugin_and_direct, two_servers] } }
         detail: { type: [string, "null"] }
         plugin_version: { type: [string, "null"] }
@@ -3350,6 +3355,11 @@ components:
         last_seen: { type: [string, "null"] }
         actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, check] } }
         reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
+        conflict:
+          description: "two descriptions of amemo: the person's and amemo's, shown before a replace"
+          oneOf:
+            - { type: "null" }
+            - { type: object, required: [theirs, ours], properties: { theirs: { type: string }, ours: { type: string } } }
     ConnectionResult:
       type: object
       required: [program, ok, changed, left, error, notes]
@@ -3357,7 +3367,7 @@ components:
         program: { type: string }
         ok: { type: boolean }
         changed: { type: boolean }
-        left: { type: [string, "null"], enum: [upload_plugin, restart, null] }
+        left: { type: [string, "null"], enum: [upload_plugin, restart, decide, null] }
         error: { type: [string, "null"] }
         notes: { type: array, items: { type: string } }
     ConnectionCheck:

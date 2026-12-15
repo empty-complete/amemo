@@ -14,6 +14,7 @@ const base = {
   actions: [],
   reason: null,
   way: null,
+  conflict: null,
 } satisfies Partial<Row>;
 
 const rows = (): Row[] => [
@@ -54,6 +55,10 @@ const rows = (): Row[] => [
     problems: ["two_servers"],
     detail: "config.toml: duplicate key mcp_servers.amemo",
     actions: ["fix"],
+    conflict: {
+      theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\old\\\\amemo.exe"',
+      ours: '[mcp_servers.amemo]\ncommand = "amemo"',
+    },
   },
   {
     ...base,
@@ -105,6 +110,7 @@ const connected = (r: Row): Row => ({
   state: "never_called",
   problems: [],
   detail: null,
+  conflict: null,
   actions: ["check"],
   way: r.way ?? (r.id === "cursor" ? "address" : "command"),
 });
@@ -113,7 +119,7 @@ const connected = (r: Row): Row => ({
 export const handlersConnections = [
   http.get("/api/v1/connections", () => HttpResponse.json(st)),
   http.post("/api/v1/connections/connect", async ({ request }) => {
-    const { program } = (await request.json()) as { program: string };
+    const { program, replace } = (await request.json()) as { program: string; replace?: boolean };
     await delay(120);
     const results: components["schemas"]["ConnectionResult"][] = [];
     st = {
@@ -122,6 +128,17 @@ export const handlersConnections = [
         const wanted =
           program === "all" ? r.installed && r.kind === "agent" && r.state !== "connected" : r.id === program;
         if (!wanted) return r;
+        if (r.conflict && !replace) {
+          results.push({
+            program: r.id,
+            ok: false,
+            changed: false,
+            left: "decide",
+            error: "two entries",
+            notes: [],
+          });
+          return r;
+        }
         const left = r.id === "claude-app" ? "upload_plugin" : null;
         results.push({ program: r.id, ok: true, changed: true, left, error: null, notes: [] });
         return left ? r : connected(r);

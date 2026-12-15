@@ -2562,7 +2562,8 @@
     },
     "left": {
       "upload_plugin": "One step is left: upload the plugin in the Claude app. Customize → Plugins → Upload.",
-      "restart": "Restart the program."
+      "restart": "Restart the program.",
+      "decide": "{{name}}: the settings have two amemo entries. Choose in Settings → Connections."
     },
     "wizard": {
       "title": "Connect amemo",
@@ -2581,7 +2582,16 @@
       "done": "Done. These programs use amemo now.",
       "done_none": "Nothing was changed. You can connect programs later in Settings → Connections.",
       "already": "already connected",
-      "will_fix": "settings will be fixed"
+      "will_fix": "settings will be fixed",
+      "decide": "needs your decision"
+    },
+    "replace": {
+      "title": "Replace the amemo entry in {{name}}?",
+      "text": "The program's settings already hold your own amemo entry. amemo replaces it with its own and keeps a dated copy of the file.",
+      "theirs": "In the settings now:",
+      "ours": "amemo writes:",
+      "cancel": "Cancel",
+      "do": "Replace"
     }
   }
 }

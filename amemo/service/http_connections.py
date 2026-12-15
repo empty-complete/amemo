@@ -5,7 +5,8 @@
 агента и без токена). Сервер команды и общая служба отвечают 404: подключают программы на своём компьютере.
 
 GET  /api/v1/connections                 — строки программ, версии, wizard_due;
-POST /api/v1/connections/connect         — {"program": ИМЯ | "all"} → результаты;
+POST /api/v1/connections/connect         — {"program": ИМЯ | "all", "replace": false} → результаты; replace —
+                                           только для одной программы, после подтверждения человеком;
 POST /api/v1/connections/check           — {"program": ИМЯ} → reason ok | service_down | not_configured | old_version | failed;
 POST /api/v1/connections/wizard          — {"steps": {connect: accepted | skipped, cloud: …}} → мастер пройден.
 """
@@ -54,12 +55,16 @@ async def get_connections(request: Request) -> JSONResponse:
 async def post_connect(request: Request) -> JSONResponse:
     _local(request)
     session.person_only(request, "connecting programs to amemo")
-    program = _program(await _body(request), allow_all=True)
+    body = await _body(request)
+    program = _program(body, allow_all=True)
+    replace = body.get("replace", False)
+    if not isinstance(replace, bool) or (replace and program == "all"):
+        raise problems.Problem(400, "bad_request", "replace: true or false, and only for one program")
     env, state_dir = connections.environment(), request.app.state.settings.state
     if program == "all":
         results = await run_in_threadpool(connections.connect_all, env, state_dir)
     else:
-        results = [await run_in_threadpool(connections.connect, program, env)]
+        results = [await run_in_threadpool(lambda: connections.connect(program, env, replace=replace))]
     data = await run_in_threadpool(connections.summary, env, state_dir)
     return JSONResponse({"results": [r.to_json() for r in results], **data}, headers=NO_STORE)
 

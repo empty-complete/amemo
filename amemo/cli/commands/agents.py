@@ -53,6 +53,8 @@ def register(sub, shared) -> None:
                         "opencode), or all; without it — the list")
     p.add_argument("--check", action="store_true", help="call amemo the way PROGRAM does: initialize and one search")
     p.add_argument("--dry-run", action="store_true", help="preview the changes without applying them")
+    p.add_argument("--replace", action="store_true",
+                   help="replace an amemo entry that you wrote yourself (one program, not all); a dated copy is kept")
 
 
 def run_connect(ctx, args) -> int:
@@ -66,6 +68,9 @@ def run_connect(ctx, args) -> int:
     if args.program != "all" and args.program not in connections.BY_ID:
         raise CliError(f"unknown program {args.program!r}: one of {', '.join(connections.BY_ID)} or all", exit=USAGE,
                        code="connect")
+    if args.replace and args.program == "all":
+        raise CliError("--replace takes one program: Connect all never replaces what you wrote", exit=USAGE,
+                       code="connect")
     if args.check:
         if args.program == "all":
             raise CliError("--check takes one program", exit=USAGE, code="connect")
@@ -73,7 +78,7 @@ def run_connect(ctx, args) -> int:
         ctx.emit(result.to_json(), lambda d: f"{d['program']}: {d['reason']}" + (f" — {d['detail']}" if d["detail"] else ""))
         return 0 if result.ok else ENV
     results = connections.connect_all(ctx.env, state, dry_run=args.dry_run) if args.program == "all" else \
-        [connections.connect(args.program, ctx.env, dry_run=args.dry_run)]
+        [connections.connect(args.program, ctx.env, dry_run=args.dry_run, replace=args.replace)]
     data = {"results": [r.to_json() for r in results], "dry_run": args.dry_run}
     ctx.emit(data, lambda d: "\n".join(_result_line(r) for r in d["results"]) or "Nothing to connect.")
     return 0 if all(r.ok for r in results) else ENV
@@ -90,6 +95,8 @@ def _connection_line(row: dict) -> str:
 def _result_line(result: dict) -> str:
     if not result["ok"]:
         return f"{result['program']}: failed — {result['error']}"
+    if result["left"] == "decide":
+        return f"{result['program']}: needs your decision — {result['error']}"
     left = {"upload_plugin": " — upload the plugin ZIP in the Claude app: Customize → Plugins → Upload",
             "restart": " — restart the program"}.get(result["left"] or "", "")
     return f"{result['program']}: {'connected' if result['changed'] else 'already connected'}{left}"

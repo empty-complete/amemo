@@ -3,6 +3,7 @@
 // Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
 import { Button } from "@heroui/react";
 import { useState } from "react";
+import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Icon, type IconName } from "../../ui/icons";
@@ -20,6 +21,7 @@ import {
   useConnections,
 } from "./connections";
 import { openWizard } from "./wizardStore";
+import "../write/write.css";
 import "./connections.css";
 
 const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
@@ -53,9 +55,12 @@ function ProgramRow({
   const busy =
     (act.connect.isPending && act.connect.variables === row.id) ||
     (act.check.isPending && act.check.variables === row.id);
+  const [confirm, setConfirm] = useState(false);
   const run = () => {
     if (!action) return;
     if (action === "check") act.check.mutate(row.id);
+    else if (row.conflict)
+      setConfirm(true); // the person's own entry: show both texts before replacing it
     else act.connect.mutate(row.id);
   };
   const check = checked ?? (act.check.data?.program === row.id ? act.check.data : undefined);
@@ -108,6 +113,15 @@ function ProgramRow({
           </p>
         )}
       </div>
+      {confirm && row.conflict && (
+        <ReplaceDialog
+          name={row.name}
+          conflict={row.conflict}
+          busy={act.replace.isPending}
+          onCancel={() => setConfirm(false)}
+          onReplace={() => act.replace.mutate(row.id, { onSettled: () => setConfirm(false) })}
+        />
+      )}
       {action && (
         <Button
           size="sm"
@@ -120,6 +134,50 @@ function ProgramRow({
         </Button>
       )}
     </li>
+  );
+}
+
+/** Before amemo replaces an entry the person wrote: both texts side by side, nothing happens without «Заменить». */
+function ReplaceDialog({
+  name,
+  conflict,
+  busy,
+  onCancel,
+  onReplace,
+}: {
+  name: string;
+  conflict: { theirs: string; ours: string };
+  busy: boolean;
+  onCancel: () => void;
+  onReplace: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ModalOverlay
+      isOpen
+      onOpenChange={(open) => !open && !busy && onCancel()}
+      isDismissable
+      className="modal-overlay"
+    >
+      <Modal className="modal connwiz">
+        <Dialog className="modal__in" aria-describedby="connrep-text">
+          <Heading slot="title">{t("connections.replace.title", { name })}</Heading>
+          <p id="connrep-text">{t("connections.replace.text")}</p>
+          <p className="conn__meta muted">{t("connections.replace.theirs")}</p>
+          <pre className="conn__pre">{conflict.theirs}</pre>
+          <p className="conn__meta muted">{t("connections.replace.ours")}</p>
+          <pre className="conn__pre">{conflict.ours}</pre>
+          <div className="connwiz__actions">
+            <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
+              {t("connections.replace.cancel")}
+            </Button>
+            <Button autoFocus isPending={busy} onPress={onReplace}>
+              {t("connections.replace.do")}
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
   );
 }
 

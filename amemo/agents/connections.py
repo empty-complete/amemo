@@ -89,6 +89,7 @@ class Row:
     last_seen: str | None = None
     actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | check
     reason: str | None = None
+    conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -223,14 +224,9 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
         out.state, out.detail = "broken", str(e)
         out.actions.append("fix")
         return out
+    manual = False
     if agent == "codex":
-        lay = platforms.layout("codex", env)
-        try:
-            text = install._read(lay.mcp_toml) if lay.mcp_toml else None
-        except install.InstallError:
-            text = None
-        if install.outside_tables(text):
-            out.problems.append("two_servers")
+        manual = _codex_tables(out, env)
     if found is not None and found.status == "fail":
         out.state, out.detail = "broken", found.detail
         out.actions.append("fix")
@@ -239,8 +235,39 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
         out.actions.append("fix")
     if "two_servers" in out.problems and "fix" not in out.actions:
         out.actions.append("fix")
+    if manual and "two_servers" not in out.problems:
+        out.way = "manual"                        # the person's own description: amemo does not touch it
+        out.actions = [a for a in out.actions if a != "fix"]   # amemo does not fix what the person wrote
+        return _settle(out, True)
     out.way = "address" if agent in ("gemini", "cursor", "kimi") else "command"
     return _settle(out, found is not None)
+
+
+def _codex_tables(out: Row, env: Mapping[str, str]) -> bool:
+    """Описания amemo в config.toml Codex вне блока amemo. Одно, и файл читается, — подключение человека (way manual,
+    True). Рядом с блоком amemo или два своих — two_servers: файл не читается, Codex не запустится; conflict несёт оба
+    текста для подтверждения замены."""
+    lay = platforms.layout("codex", env)
+    try:
+        text = install._read(lay.mcp_toml) if lay.mcp_toml else None
+    except install.InstallError:
+        return False
+    spans = install.outside_tables(text)
+    if not spans or text is None:
+        return False
+    block = install._block_re(install._TOML_BEGIN, install._TOML_END).search(text)
+    try:
+        install.tomllib.loads(text)
+        parses = True
+    except install.tomllib.TOMLDecodeError:
+        parses = False
+    if block is None and parses:
+        return True
+    out.problems.append("two_servers")
+    command, _ = install.amemo_command(env)
+    out.conflict = {"theirs": "".join(text[a:b] for a, b in spans).strip(),
+                    "ours": install.toml_body(install.mcp_entry(command, lay.model)).strip()}
+    return False
 
 
 def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
@@ -329,7 +356,7 @@ class Result:
     program: str
     ok: bool
     changed: bool = False
-    left: str | None = None                      # один оставшийся шаг в чужом приложении: upload_plugin | restart
+    left: str | None = None                      # один оставшийся шаг: upload_plugin | restart | decide (решение человека)
     error: str | None = None
     notes: list[str] = field(default_factory=list)
 
@@ -394,8 +421,10 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
     return Result("claude-code", True, True, notes=notes)
 
 
-def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = True) -> Result:
-    """Подключить одну программу её лучшим способом. Ошибка — Result(ok=False, error=…), а не исключение."""
+def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False) -> Result:
+    """Подключить одну программу её лучшим способом. Ошибка — Result(ok=False, error=…), а не исключение.
+    replace — заменить описание amemo, которое человек написал сам (только по кнопке строки после подтверждения,
+    показавшего оба текста); «Подключить всё» и мастер так не делают."""
     if program not in BY_ID or BY_ID[program].kind == "cloud":
         return Result(program, False, error="this program cannot be connected from this computer")
     try:
@@ -404,7 +433,7 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
         if program == "claude-app":
             report = cowork.build(env, dry_run=dry_run)
             return Result(program, True, report.action is not None, left="upload_plugin", notes=[str(report.path)])
-        report = install.install(program, env, dry_run=dry_run, replace=replace and program == "codex")
+        report = install.install(program, env, dry_run=dry_run, replace=replace)
         left = "restart" if program == "claude-desktop" else None
         return Result(program, True, bool(report.changes or report.commands), left=left)
     except (install.InstallError, install.AgentCommandError, OSError) as e:
@@ -418,9 +447,13 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
     for current in rows(env, state_dir):
         if not current.installed or current.kind == "cloud":
             continue
+        if current.conflict is not None:          # the person's own description: never replaced by one button
+            results.append(Result(current.id, False, left="decide",
+                                  error="amemo is described twice in the settings: choose in Connections"))
+            continue
         wants = "connect" in current.actions or "update_plugin" in current.actions or \
-            bool({"two_servers", "plugin_and_direct"} & set(current.problems))
-        if current.id in AUTO and (wants or current.state == "broken"):
+            "plugin_and_direct" in current.problems
+        if current.id in AUTO and (wants or (current.state == "broken" and "fix" in current.actions)):
             results.append(connect(current.id, env, dry_run=dry_run))
         elif current.id == "claude-app" and "plugin_zip" in current.actions:
             results.append(connect("claude-app", env, dry_run=dry_run))

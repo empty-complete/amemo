@@ -123,6 +123,7 @@ test("знаки, главное действие и список для мас�
     last_seen: null,
     actions: ["connect", "check"],
     reason: null,
+    conflict: null,
   };
   expect(mainAction({ ...row, actions: ["connect", "check"] })).toBe("connect");
   expect(mainAction({ ...row, actions: ["check", "fix"] })).toBe("fix");
@@ -149,4 +150,26 @@ test("мастер не открывается, когда шагов нет, и
   await renderWithApp(<WithSession />);
   await waitFor(() => expect(marked).toBe(true));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("своё описание amemo заменяется только по «Исправить» строки после показа обоих текстов", async () => {
+  const user = userEvent.setup();
+  const bodies: unknown[] = [];
+  const seen = async ({ request }: { request: Request }) => {
+    if (request.url.endsWith("/connections/connect")) bodies.push(await request.clone().json());
+  };
+  server.events.on("request:start", seen);
+  await renderWithApp(<ConnectionsSection />);
+  await user.click(await screen.findByRole("button", { name: "Подключить всё" }));
+  await waitFor(() => expect(bodies).toEqual([{ program: "all" }]));
+  const list = screen.getByRole("list", { name: "Программы на этом компьютере" });
+  const codex = within(list).getByText("Codex").closest("li") as HTMLElement;
+  expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
+  await user.click(within(codex).getByRole("button", { name: "Исправить" }));
+  const dialog = await screen.findByRole("dialog", { name: "Заменить описание amemo в Codex?" });
+  expect(within(dialog).getByText(/old/)).toBeInTheDocument();
+  expect(bodies).toHaveLength(1);
+  await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
+  await waitFor(() => expect(bodies).toContainEqual({ program: "codex", replace: true }));
+  server.events.removeListener("request:start", seen);
 });

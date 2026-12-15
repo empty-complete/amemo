@@ -15,6 +15,7 @@ import {
   markOf,
   notYet,
   toConnect,
+  toDecide,
   useCloudAccess,
   useCloudStart,
   useConnectionActions,
@@ -34,6 +35,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const start = useCloudStart();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
+  const decide = toDecide(list.data?.programs ?? []);
   // every program found on this computer: those already connected are shown with a check and stay as they are
   const found = (list.data?.programs ?? []).filter((p) => p.kind === "agent" && p.installed);
   const hasCloud = cloud.data != null;
@@ -61,7 +63,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   };
   const s = cloud.data;
   const left = results.filter((r) => r.ok && r.left);
-  const failed = results.filter((r) => !r.ok);
+  const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && finish()} isDismissable className="modal-overlay">
@@ -73,7 +75,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               <p id="connwiz-text">{t("connections.wizard.connect")}</p>
               <ul className="connwiz__marks" aria-label={t("connections.found")}>
                 {found.map((p) => {
-                  const ready = !programs.some((x) => x.id === p.id);
+                  const ready = !programs.some((x) => x.id === p.id) && !decide.some((x) => x.id === p.id);
                   return (
                     <li key={p.id} className="connwiz__mark" data-ready={ready}>
                       <ProviderMark id={markOf(p.id)} size={20} />
@@ -83,6 +85,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                           <Icon name="check" size={13} />
                           {t("connections.wizard.already")}
                         </span>
+                      ) : decide.some((x) => x.id === p.id) ? (
+                        <span className="connwiz__note muted">{t("connections.wizard.decide")}</span>
                       ) : (
                         p.state === "broken" && (
                           <span className="connwiz__note muted">{t("connections.wizard.will_fix")}</span>
@@ -206,6 +210,12 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 <p key={r.program} className="conn__problem">
                   <Icon name="info" size={13} />
                   <span>{t(`connections.left.${r.left}`)}</span>
+                </p>
+              ))}
+              {decide.map((r) => (
+                <p key={r.id} className="conn__problem">
+                  <Icon name="warn" size={13} />
+                  <span>{t("connections.left.decide", { name: r.name })}</span>
                 </p>
               ))}
               {failed.map((r) => (

@@ -161,3 +161,15 @@
     align-items: stretch;
   }
 }
+.conn__pre {
+  max-height: 10rem;
+  margin: 0;
+  overflow: auto;
+  padding: var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: var(--surface-2, var(--background));
+  font-size: var(--t-meta);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

@@ -957,6 +957,7 @@ function connectionRows() {
     actions: [],
     reason: null,
     way: null,
+    conflict: null,
   };
   const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
   return [
@@ -993,6 +994,10 @@ function connectionRows() {
       problems: ["two_servers"],
       actions: ["fix"],
       detail: "config.toml: the table mcp_servers.amemo is defined twice (line 41)",
+      conflict: {
+        theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\Tools\\\\amemo\\\\amemo.exe"\nargs = ["mcp"]',
+        ours: '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:codex"]',
+      },
     },
     {
       ...base,
@@ -1078,7 +1083,7 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     (url) => url.pathname.endsWith("/api/v1/connections/connect"),
     (route) => {
       const results = state.programs
-        .filter((r) => r.kind === "agent" && r.installed && r.state !== "connected")
+        .filter((r) => r.kind === "agent" && r.installed && r.state !== "connected" && !r.conflict)
         .map((r) => ({
           program: r.id,
           ok: true,

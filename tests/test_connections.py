@@ -104,16 +104,43 @@ def test_found_program_goes_from_not_connected_to_never_called_to_connected(env,
     assert row.state == "connected" and row.last_seen
 
 
-def test_codex_duplicate_and_broken_settings_are_named(env, home):
+def test_codex_duplicate_is_never_replaced_by_one_button_only_by_an_explicit_replace(env, home):
     (home / ".codex").mkdir()
     install.install("codex", env)
     config = home / ".codex" / "config.toml"
     config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
+    before = config.read_text()
     row = connections.row(connections.BY_ID["codex"], env)
     assert "two_servers" in row.problems and row.state == "broken" and "fix" in row.actions
-    assert connections.connect("codex", env).ok                        # «Исправить» заменяет вставленное вручную
+    assert 'command = "old"' in row.conflict["theirs"] and "startup_timeout_sec" in row.conflict["ours"]
+    results = {r.program: r for r in connections.connect_all(env)}
+    assert results["codex"].left == "decide" and not results["codex"].ok
+    assert not connections.connect("codex", env).ok                 # no replace: refused
+    assert config.read_text() == before
+    assert connections.connect("codex", env, replace=True).ok        # the row's «Fix» after the confirmation
     row = connections.row(connections.BY_ID["codex"], env)
-    assert row.problems == [] and row.state == "never_called"
+    assert row.problems == [] and row.conflict is None and row.state == "never_called"
+    copies = list((home / ".codex").glob("config.toml.amemo-2*"))
+    assert len(copies) == 1 and copies[0].read_text() == before      # a dated copy of what was replaced
+
+
+def test_codex_single_hand_written_table_is_the_persons_connection(env, home):
+    (home / ".codex").mkdir()
+    config = home / ".codex" / "config.toml"
+    mine = '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:team"]\nenv = { AMEMO_DSN = "x" }\n'
+    config.write_text(mine, encoding="utf-8")
+    row = connections.row(connections.BY_ID["codex"], env)
+    assert row.way == "manual" and row.problems == [] and row.conflict is None
+    assert "connect" not in row.actions and "fix" not in row.actions
+    assert all(r.program != "codex" for r in connections.connect_all(env))
+    assert config.read_text() == mine
+
+
+def test_http_replace_is_only_for_one_program(app):
+    bad = app.post(f"{V1}/connections/connect", json={"program": "all", "replace": True}, headers=PERSON)
+    assert bad.status_code == 400
+    bad = app.post(f"{V1}/connections/connect", json={"program": "codex", "replace": "yes"}, headers=PERSON)
+    assert bad.status_code == 400
 
 
 def test_account_plugins_several_and_old_are_named(env, home):

@@ -2991,7 +2991,7 @@ export interface components {
             /** @enum {string} */
             state: "connected" | "not_connected" | "old_version" | "never_called" | "broken" | "not_installed" | "unavailable";
             /** @enum {string|null} */
-            way: "plugin" | "direct" | "command" | "address" | "upload" | null;
+            way: "plugin" | "direct" | "command" | "address" | "upload" | "manual" | null;
             problems: ("several_plugins" | "plugin_and_direct" | "two_servers")[];
             detail: string | null;
             plugin_version: string | null;
@@ -3001,13 +3001,18 @@ export interface components {
             actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "check")[];
             /** @enum {string|null} */
             reason: "needs_cloud" | "no_mcp" | null;
+            /** @description two descriptions of amemo: the person's and amemo's, shown before a replace */
+            conflict: null | {
+                theirs: string;
+                ours: string;
+            };
         };
         ConnectionResult: {
             program: string;
             ok: boolean;
             changed: boolean;
             /** @enum {string|null} */
-            left: "upload_plugin" | "restart" | null;
+            left: "upload_plugin" | "restart" | "decide" | null;
             error: string | null;
             notes: string[];
         };
@@ -5476,6 +5481,11 @@ export interface operations {
             content: {
                 "application/json": {
                     program: string;
+                    /**
+                     * @description replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts
+                     * @default false
+                     */
+                    replace?: boolean;
                 };
             };
         };
