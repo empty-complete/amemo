@@ -727,6 +727,9 @@ def _decide_step(conn, rid, *, approve, write, chosen=None):
         return ValueError(str(e))
     conn.execute("UPDATE oauth_request SET approved_at = now(), approved_scope = %s, approved_crystals = %s "
                  "WHERE id = %s", (granted, crystal_ids, rid))
+    # одно одобрение — один вход: прочие ждущие запросы отклоняются, окно закрывается (повтор ревью NEW-6)
+    conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE decision IS NULL "
+                 "AND approved_at IS NULL AND id <> %s", (rid,))
     close_window(conn)
     return {"id": str(rid), "decision": "approved", "confirm": code, "scope": granted,
             "crystals": [str(c) for c in crystal_ids]}

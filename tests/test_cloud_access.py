@@ -620,20 +620,20 @@ def test_sign_in_needs_the_connect_window_and_a_fresh_request(svc, kb):
     svc.open_()
     client_id = _register(svc)
     closed = _authorize(svc, client_id, window=False)
-    assert closed.status_code == 403 and "Подключить чат" in closed.text
+    assert closed.status_code == 400 and "Подключить чат" in closed.text
     assert svc.get(f"{API}/requests").json()["requests"] == []
     assert svc.post(f"{API}/window", headers={"X-Amemo-Agent": "model:x"}).status_code == 403   # person only
     assert svc.post(f"{API}/window").json()["window_until"] is not None
     first, second = _authorize(svc, client_id, window=False), _authorize(svc, client_id, window=False)
     assert first.status_code == second.status_code == 200
-    rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
-    assert svc.post(f"{API}/requests/{rid}", json={"decision": "approve"}).status_code == 200
-    assert svc.get(API).json()["window_until"] is None                # one approval closes the window
-    assert _authorize(svc, client_id, window=False).status_code == 403
-    other = svc.get(f"{API}/requests").json()["requests"][-1]
-    kb.execute("UPDATE oauth_request SET created_at = now() - interval '3 minutes' WHERE id = %s", (other["id"],))
-    old = svc.post(f"{API}/requests/{other['id']}", json={"decision": "approve"})
+    waiting = svc.get(f"{API}/requests").json()["requests"]
+    kb.execute("UPDATE oauth_request SET created_at = now() - interval '3 minutes' WHERE id = %s",
+               (waiting[1]["id"],))
+    old = svc.post(f"{API}/requests/{waiting[1]['id']}", json={"decision": "approve"})
     assert old.status_code == 409 and old.json()["code"] == "too_old"
+    assert svc.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve"}).status_code == 200
+    assert svc.get(API).json()["window_until"] is None                # one approval closes the window
+    assert _authorize(svc, client_id, window=False).status_code == 400
 
 
 def test_lookalike_names_are_marked_and_the_author_comes_from_the_host(svc):
@@ -1257,3 +1257,21 @@ def test_the_registration_ceiling_keeps_room_for_the_person(svc):
     assert svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": ["https://late.example/cb"]}).status_code == 429
     assert svc.post(f"{API}/window").status_code == 200
     assert _register(svc)                                            # claude.ai registers inside the window
+
+
+
+def test_one_approval_declines_the_others_and_a_closed_window_looks_like_any_refusal(svc):
+    """NEW-6: other requests that arrived in the same window are declined by the first approval; from outside, a
+    closed window gives the same page as an unknown client."""
+    svc.open_()
+    client_id = _register(svc)
+    first, second = _authorize(svc, client_id), _authorize(svc, client_id, window=False)
+    waiting = svc.get(f"{API}/requests").json()["requests"]
+    assert len(waiting) == 2
+    assert svc.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve"}).status_code == 200
+    assert [r["id"] for r in svc.get(f"{API}/requests").json()["requests"]] == [waiting[0]["id"]]
+    back = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": _handle(second)}, follow_redirects=False)
+    assert "error=access_denied" in back.headers["location"]
+    closed = _authorize(svc, client_id, window=False)
+    unknown = _authorize(svc, "amcl_unknown-client-0000", window=False)
+    assert (closed.status_code, closed.text) == (unknown.status_code, unknown.text)

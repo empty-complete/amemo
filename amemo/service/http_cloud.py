@@ -150,10 +150,10 @@ async def authorize(request: Request) -> Response:
             if document is not None:
                 found = await _db(request, lambda conn: oauth.store_client(conn, client_id, document))
         started = await _db(request, lambda conn: oauth.authorize(conn, params, cloud, found=found))
-    except oauth.WindowClosed:
-        return _page(language, "window", status=403)
-    except oauth.NoRedirect as e:
-        return _page(language, "error", detail=e.description, status=400)
+    except oauth.NoRedirect:
+        # закрытое окно, незнакомый клиент, чужой адрес возврата — одна страница: снаружи не узнать, открыто ли
+        # окно «Подключить чат» (повтор ревью NEW-6)
+        return _page(language, "refused", status=400)
     except oauth.RedirectError as e:
         return RedirectResponse(oauth.redirect(e.redirect_uri, {"error": e.error, "error_description": e.description,
                                                                 "state": e.state, "iss": cloud.issuer}),
@@ -269,6 +269,7 @@ TEXT = {
            "code_prompt": "Введите код, который показало приложение amemo на вашем компьютере.",
            "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
            "window": "Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
+           "refused": "Вход не начат. Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "done": "Вход завершён. Эту страницу можно закрыть.", "expired": "Время вышло. Начните вход снова.",
            "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
@@ -278,6 +279,8 @@ TEXT = {
            "code_prompt": "Type the code the amemo app on your computer shows.",
            "code_wrong": "The code is wrong. Tries left: {left}.",
            "window": "Open amemo on your computer, press «Connect a chat» and start the sign-in again.",
+           "refused": "The sign-in did not start. Open amemo on your computer, press «Connect a chat» and start the "
+                      "sign-in again.",
            "keep": "Keep this page open. It updates itself.",
            "done": "Sign-in is complete. You can close this page.", "expired": "Time is up. Start the sign-in again.",
            "unknown": "The sign-in request is not found. Start again.", "error": "Sign-in is not possible.",
