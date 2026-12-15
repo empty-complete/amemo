@@ -428,3 +428,37 @@ def test_jsonc_with_trailing_commas_is_a_manual_entry_too(home, env):
     with pytest.raises(install.ManualEntry):
         install.install("gemini", env)
     assert connections.row(connections.BY_ID["gemini"], env).state == "manual_entry"
+
+
+def test_undo_keeps_a_write_the_program_made_after_amemo(home, env, monkeypatch):
+    codex = home / ".codex"
+    codex.mkdir()
+    config = codex / "config.toml"
+    config.write_text('model = "o4"\n', encoding="utf-8")
+    real = install.write_atomic
+
+    def flaky(path, text, mode=0o644):
+        if Path(path).name == "AGENTS.md":
+            config.write_text(config.read_text() + 'model_reasoning = "high"\n', encoding="utf-8")   # Codex wrote
+            raise PermissionError("locked")
+        return real(path, text, mode)
+
+    monkeypatch.setattr(install, "write_atomic", flaky)
+    with pytest.raises(PermissionError):
+        install.install("codex", env)
+    assert 'model_reasoning = "high"' in config.read_text(encoding="utf-8")
+
+
+def test_the_connect_lock_has_a_time_limit_and_install_takes_it(home, env, tmp_path, capsys, monkeypatch):
+    from amemo.agents import connections
+
+    (home / ".cursor").mkdir()
+    state = tmp_path / "state"
+    monkeypatch.setattr(connections, "LOCK_WAIT", 0.5)
+    with connections.connect_lock(env, state):          # another connect holds the lock
+        result = connections.connect("cursor", env, state_dir=state)
+        assert not result.ok and "try again" in result.error
+        assert cli.main(["install", "cursor"], env={**env, "AMEMO_STATE": str(state)}) != 0
+        assert "try again" in capsys.readouterr().err
+    assert not (home / ".cursor" / "mcp.json").exists()
+    assert cli.main(["install", "cursor"], env={**env, "AMEMO_STATE": str(state)}) == 0

@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Mapping
 
 from .. import __version__
-from ..portable import file_lock, home as home_
+from ..portable import home as home_, try_file_lock
 from . import cowork, install, platforms, seen
 
 STATES = ("connected", "not_connected", "old_version", "never_called", "broken", "manual_entry", "not_installed",
@@ -589,21 +589,53 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False) -> Res
 LOCK = "connections.lock"
 
 
+LOCK_WAIT = 120.0                      # с: дольше другой подключатель не ждём — отказ словами
+
+
+class Busy(install.InstallError):
+    """Другой подключатель (кнопка, мастер, amemo connect или install) работает дольше LOCK_WAIT."""
+
+
 @contextmanager
-def connect_lock(env: Mapping[str, str], state_dir: Path | None):
-    """Один подключатель за раз на машине: служба (кнопки, мастер) и `amemo connect` ждут друг друга — двойное нажатие
-    или кнопка во время мастера не пишут одни файлы вперемешку и не ставят плагин дважды."""
+def connect_lock(env: Mapping[str, str], state_dir: Path | None, wait: float | None = None):
+    """Один подключатель за раз на машине: служба (кнопки, мастер), `amemo connect`, `amemo install` и `uninstall`
+    ждут друг друга — двойное нажатие или кнопка во время мастера не пишут одни файлы вперемешку и не ставят плагин
+    дважды. Ждём не дольше wait (LOCK_WAIT), потом Busy."""
+    import time
+
     folder = Path(state_dir) if state_dir is not None else home_(env) / ".cache" / "amemo"
     folder.mkdir(parents=True, exist_ok=True)
-    with file_lock(folder / LOCK):
+    deadline = time.monotonic() + (LOCK_WAIT if wait is None else wait)
+    while True:
+        with try_file_lock(folder / LOCK) as taken:
+            if taken:
+                yield
+                return
+        if time.monotonic() >= deadline:
+            raise Busy("another connection is being set up on this computer (Connections, the wizard or amemo "
+                       "connect/install); try again when it finishes")
+        time.sleep(0.2)
+
+
+@contextmanager
+def _held(lock):
+    """Отпустить уже взятый замок по выходе из блока."""
+    try:
         yield
+    finally:
+        lock.__exit__(None, None, None)
 
 
 def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False,
             state_dir: Path | None = None, shown: str | None = None) -> Result:
     """connect под замком подключения (connect_lock). shown — отпечаток описания человека, которое показал экран
     перед заменой (shown_hash): если в файле теперь другое, замена не идёт."""
-    with connect_lock(env, state_dir):
+    try:
+        lock = connect_lock(env, state_dir)
+        lock.__enter__()
+    except Busy as e:
+        return Result(program, False, error=str(e))
+    with _held(lock):
         try:
             if replace and shown is not None:
                 now = row(BY_ID[program], env) if program in BY_ID else None
@@ -638,7 +670,12 @@ def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, rep
 def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_run: bool = False) -> list[Result]:
     """«Подключить всё»: каждую найденную программу из AUTO, которая не подключена или подключена не лучшим способом,
     и zip плагина для приложения Claude, если плагина в аккаунте нет или он старый."""
-    with connect_lock(env, state_dir):
+    try:
+        lock = connect_lock(env, state_dir)
+        lock.__enter__()
+    except Busy as e:
+        return [Result("all", False, error=str(e))]
+    with _held(lock):
         try:
             return _connect_all(env, state_dir, dry_run=dry_run)
         finally:

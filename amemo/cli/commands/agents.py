@@ -119,6 +119,16 @@ def run_uninstall(ctx, args) -> int:
 
 
 def _run(ctx, args, *, remove: bool) -> int:
+    from ...agents import connections
+
+    try:
+        with connections.connect_lock(ctx.env, ctx.settings.state):
+            return _install(ctx, args, remove=remove)
+    except connections.Busy as e:
+        raise CliError(str(e), exit=ENV, code="install_busy") from None
+
+
+def _install(ctx, args, *, remove: bool) -> int:
     from ...agents import cowork, install
 
     if args.target != "cowork" and args.out is not None:
