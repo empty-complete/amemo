@@ -1084,6 +1084,7 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     plugin_api: 2,
     min_plugin_api: 2,
     wizard_due: state.due,
+    autostart: false,
     checked_at: new Date().toISOString(),
     programs: state.programs,
   });

@@ -685,10 +685,32 @@ def check(program: str, env: Mapping[str, str], state_dir: Path | None = None) -
     return Check(program, *check_stdio(command, extra, env))
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def autostart() -> bool | None:
+    """Запускается ли amemo вместе с системой: в Windows — значение в HKCU\…\Run с amemo (его ставит приложение для
+    Windows, tauri-plugin-autostart). Не Windows — None: сказать нельзя, экран молчит. Программы, подключённые
+    адресом, видят amemo только пока он запущен, а свободный порт может занять другая программа."""
+    if os.name != "nt":
+        return None
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            for i in range(winreg.QueryInfoKey(key)[1]):
+                name, value, _ = winreg.EnumValue(key, i)
+                if "amemo" in f"{name} {value}".lower():
+                    return True
+    except OSError:
+        return None
+    return False
+
+
 def summary(env: Mapping[str, str], state_dir: Path | None = None) -> dict:
     """Ответ GET /connections и `amemo connect --json` без действия."""
     return {"amemo_version": __version__, "plugin_api": cowork.PLUGIN_API, "min_plugin_api": cowork.MIN_PLUGIN_API,
-            "wizard_due": wizard_due(state_dir), "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "wizard_due": wizard_due(state_dir), "autostart": autostart(), "checked_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "programs": [r.to_json() for r in rows(env, state_dir)]}
 
 

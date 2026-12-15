@@ -2595,6 +2595,7 @@
       "cancel": "Cancel",
       "do": "Replace"
     },
-    "paste_hint": "Add this entry to mcpServers yourself:"
+    "paste_hint": "Add this entry to mcpServers yourself:",
+    "no_autostart": "amemo does not start with Windows. Until amemo runs, the programs cannot reach it."
   }
 }

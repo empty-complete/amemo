@@ -358,3 +358,10 @@ def test_a_foreign_amemo_marketplace_is_shown_on_the_claude_code_row(env, home):
         {"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory", "path": "/src/amemo"}}}}))
     row = connections.row(connections.BY_ID["claude-code"], env)
     assert "other_marketplace" in row.problems and "/src/amemo" in row.detail
+
+
+def test_autostart_is_unknown_outside_windows_and_listed(env, monkeypatch):
+    monkeypatch.setattr(connections.os, "name", "posix")
+    assert connections.autostart() is None
+    monkeypatch.setattr(connections, "autostart", lambda: False)
+    assert connections.summary(env)["autostart"] is False

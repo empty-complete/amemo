@@ -174,3 +174,9 @@ test("своё описание amemo заменяется только по «�
   await waitFor(() => expect(bodies).toContainEqual({ program: "codex", replace: true }));
   server.events.removeListener("request:start", seen);
 });
+
+test("amemo не запускается вместе с системой — одна фраза; не знаем — молчим", async () => {
+  resetConnections({ autostart: false });
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText(/не запускается вместе с Windows/)).toBeInTheDocument();
+});

@@ -241,6 +241,12 @@ export function ConnectionsSection() {
           {t("connections.wizard_open")}
         </Button>
       </div>
+      {list.data.autostart === false && (
+        <p className="conn__problem" role="note">
+          <Icon name="info" size={13} />
+          <span>{t("connections.no_autostart")}</span>
+        </p>
+      )}
       {act.connect.error && (
         <p className="conn__error" role="alert">
           {errorText(act.connect.error, t("region.offline"))}

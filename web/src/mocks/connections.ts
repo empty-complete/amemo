@@ -99,6 +99,7 @@ export const resetConnections = (over: Partial<Connections> = {}) => {
     plugin_api: 2,
     min_plugin_api: 2,
     wizard_due: false,
+    autostart: null,
     checked_at: "2026-12-15T10:00:00+03:00",
     programs: rows(),
     ...over,

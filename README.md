@@ -712,6 +712,12 @@ so an old plugin keeps working with a new amemo. The plugin holds no address of 
 on the same computer, everyone's own. To add the marketplace by hand: `/plugin marketplace add empty-complete/amemo#plugin-stable`,
 then `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with releases, not with every change.
 
+**Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code) call
+`127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same
+computer (shared Linux, WSL, remote desktop) can take that port. It then receives your memory requests and can
+slip in its own instructions. On a shared computer keep amemo running (autostart), or connect programs by command:
+Claude Code without the plugin (`amemo install claude-code`); Codex and Claude Desktop always connect that way.
+
 `amemo install claude-code` and `amemo install codex` connect amemo to an agent, globally or with `--project DIR`;
 `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
 `amemo uninstall …` removes exactly what was installed; `--dry-run` shows the changes first. After each write the

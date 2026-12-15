@@ -2595,6 +2595,7 @@
       "cancel": "Отмена",
       "do": "Заменить"
     },
-    "paste_hint": "Добавьте эту запись в mcpServers сами:"
+    "paste_hint": "Добавьте эту запись в mcpServers сами:",
+    "no_autostart": "amemo не запускается вместе с Windows. Пока amemo не запущен, программы его не видят."
   }
 }

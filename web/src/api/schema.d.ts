@@ -2964,6 +2964,8 @@ export interface components {
             }[];
         };
         Connections: {
+            /** @description amemo starts with the system (Windows: the Run key); null — cannot tell here */
+            autostart: boolean | null;
             amemo_version: string;
             plugin_api: number;
             min_plugin_api: number;
@@ -2975,6 +2977,7 @@ export interface components {
         /** @description Connections after an action, with what each connection did */
         ConnectionsDone: {
             results: components["schemas"]["ConnectionResult"][];
+            autostart: boolean | null;
             amemo_version: string;
             plugin_api: number;
             min_plugin_api: number;

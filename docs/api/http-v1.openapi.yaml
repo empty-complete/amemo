@@ -3317,8 +3317,9 @@ components:
               records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string } } } }
     Connections:
       type: object
-      required: [amemo_version, plugin_api, min_plugin_api, wizard_due, checked_at, programs]
+      required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
       properties:
+        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key); null — cannot tell here" }
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
@@ -3328,9 +3329,10 @@ components:
     ConnectionsDone:
       type: object
       description: "Connections after an action, with what each connection did"
-      required: [results, amemo_version, plugin_api, min_plugin_api, wizard_due, checked_at, programs]
+      required: [results, amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
       properties:
         results: { type: array, items: { $ref: "#/components/schemas/ConnectionResult" } }
+        autostart: { type: [boolean, "null"] }
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
