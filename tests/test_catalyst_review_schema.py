@@ -1,6 +1,4 @@
 """Миграция 0040: роль verifier, настройки проверки, столбцы verification, таблицы Каталиста."""
-import uuid
-
 import psycopg
 import pytest
 
@@ -29,4 +27,4 @@ def test_tables_exist(pg):
 def test_lesson_length(pg):
     db.prepare(pg)
     with pytest.raises(psycopg.errors.CheckViolation):
-        pg.execute("INSERT INTO catalyst_memory (id, text, origin) VALUES (%s, %s, 'pass')", (uuid.uuid4(), "x" * 301))
+        pg.execute("INSERT INTO catalyst_memory (id, text, origin) VALUES (%s, %s, 'pass')", (uuid7(), "x" * 301))

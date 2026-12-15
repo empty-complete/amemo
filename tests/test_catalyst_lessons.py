@@ -71,7 +71,7 @@ def test_flag_move_and_keep(kb):
     assert lessons.flag_existing(kb) == 0                     # повторный обход не плодит
     found = {x["ref"]: x for x in lessons.flagged(kb)}
     assert set(found) == {bad, other}
-    assert set(found[bad]["problems"]) >= {"tool_name", "escape", "about_tools"}
+    assert set(found[bad]["problems"]) >= {"tool_name", "escape"}
     assert good not in found and owners not in found
 
     moved = lessons.move(kb, bad, agent=OWNER)

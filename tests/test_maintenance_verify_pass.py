@@ -9,7 +9,8 @@ import pytest
 from amemo import check, db, records, review
 from amemo.check import Proposal
 from amemo.maintenance import runner, runs, status, verify
-from check_support import CHECK_PACK, PDF, atom, source_pdf
+from catalyst_support import distinct
+from check_support import CHECK_PACK
 from test_maintenance_runner import FakeExecutors, FakeStore
 
 PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
@@ -29,8 +30,7 @@ def kb(pg, monkeypatch):
 def fill(conn, store, docs, semantic=12, warnings=8):
     made = []
     for n in range(max(semantic, warnings)):
-        body = atom(f"@a{n}", label={"ru": f"Ветровое давление района II, запись {n}"},
-                    sources=[source_pdf(PDF, 2, PAGE2)])
+        body = distinct(n)
         result = check.submit(conn, store, docs, [Proposal("atom", body, None)], agent="model:writer")
         rec = result.records[0]
         if n >= semantic:

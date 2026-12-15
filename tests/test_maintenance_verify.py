@@ -8,6 +8,7 @@ import pytest
 from amemo import api, authorship, check, db, link_review, records, review
 from amemo.check import Proposal
 from amemo.maintenance import runs, verify
+from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_pdf
 
 AUTHOR = "model:writer"
@@ -26,8 +27,7 @@ def kb(pg, monkeypatch):
 
 
 def send(conn, store, docs, n, agent=AUTHOR) -> check.Submitted:
-    body = atom(f"@a{n}", label={"ru": f"Нормативное ветровое давление района II, запись {n}"},
-                sources=[source_pdf(PDF, 2, PAGE2)])
+    body = distinct(n)
     result = check.submit(conn, store, docs, [Proposal("atom", body, None)], agent=agent)
     assert result.state == "approved", result.report["issues"]
     return result

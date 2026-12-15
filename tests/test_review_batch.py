@@ -9,7 +9,8 @@ from amemo import api, check, db, folders, records, review, review_batch
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from amemo.maintenance import runs
-from check_support import CHECK_PACK, PDF, atom, source_pdf
+from catalyst_support import distinct
+from check_support import CHECK_PACK
 
 PERSON = "person:ann"
 PAGE2 = "Ветровой район II: w0 = 0,30 кПа"
@@ -30,7 +31,7 @@ def run(kb):
 
 
 def item(conn, store, docs, n, reason="warning", folder=None):
-    body = atom(f"@a{n}", label={"ru": f"Ветровое давление, запись {n}"}, sources=[source_pdf(PDF, 2, PAGE2)])
+    body = distinct(n)
     result = check.submit(conn, store, docs, [Proposal("atom", body, None)], agent="model:writer")
     rec = result.records[0]
     if folder:
@@ -64,7 +65,7 @@ def test_preview_lists_only_sure_and_not_high_risk(kb, store, docs, run):
     recommend(kb, run, risky, rr)
     out = review_batch.preview(kb)
     assert [i["item"] for i in out["items"]] == [sure] and out["count"] == 1
-    assert out["items"][0]["label"] == "Ветровое давление, запись 1"
+    assert out["items"][0]["label"] == "Снеговая нагрузка на кровлю павильона"
     assert review_batch.counts(kb) == {"warning": 1}
     assert bare not in [i["item"] for i in out["items"]]
 

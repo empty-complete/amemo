@@ -15,7 +15,7 @@ ALTER TABLE verification ADD COLUMN place jsonb CHECK (place IS NULL OR jsonb_ty
 -- Ссылки на пункты, вердикты и атомы — без внешних ключей: снятие командного кристалла (sync.purge) удаляет их
 -- строки, а эти таблицы — служебные следы прохода, которые не должны держать запись якорем.
 CREATE TABLE catalyst_verdict (
-    id              uuid PRIMARY KEY,
+    id              uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     run_id          uuid NOT NULL REFERENCES maintenance_run (id),
     review_item_id  uuid NOT NULL,
     revision_id     uuid NOT NULL,
@@ -37,7 +37,7 @@ CREATE UNIQUE INDEX catalyst_verdict_once ON catalyst_verdict (run_id, review_it
 CREATE INDEX catalyst_verdict_item ON catalyst_verdict (review_item_id, created_at DESC) WHERE state = 'published';
 
 CREATE TABLE review_batch (
-    id         uuid PRIMARY KEY,
+    id         uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     agent      text NOT NULL REFERENCES agent (id),
     reason     text,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -56,7 +56,7 @@ CREATE TABLE review_batch_item (
 );
 
 CREATE TABLE catalyst_memory (
-    id          uuid PRIMARY KEY,
+    id          uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     text        text NOT NULL CHECK (length(text) BETWEEN 1 AND 1000),
     origin      text NOT NULL CHECK (origin IN ('pass', 'moved')),
     moved_from  uuid,
