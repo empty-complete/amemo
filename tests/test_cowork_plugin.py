@@ -215,3 +215,10 @@ def test_release_moves_the_plugin_channel_first_and_only_forward():
     script = job["steps"][channel]["run"]
     assert "--force" not in script and "merge-base --is-ancestor" in script
     assert job["steps"][0]["with"]["fetch-depth"] == 0
+
+
+def test_the_plan_names_the_release_branch_of_the_marketplace():
+    root = Path(__file__).resolve().parent.parent
+    plan = (root / "docs" / "superpowers" / "plans" / "2026-12-15-amemo-connections.md").read_text(encoding="utf-8")
+    assert f"marketplace add {cowork.MARKETPLACE_REPO}#{cowork.MARKETPLACE_REF}" in plan
+    assert f"marketplace add {cowork.MARKETPLACE_REPO}`" not in plan and "autoUpdate = true" not in plan
