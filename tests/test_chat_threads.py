@@ -1,4 +1,4 @@
-"""Чаты с Каталистом: отдельные разговоры с границами, перенос прежней переписки миграцией 0038, первые вопросы по
+"""Чаты с Каталистом: отдельные разговоры с границами, перенос прежней переписки миграцией 0041, первые вопросы по
 состоянию кристалла, блок следующих вопросов из того же ответа модели и имя на языке интерфейса."""
 import hashlib
 import json
@@ -155,13 +155,13 @@ def test_chats_stay_on_this_device():
 
 
 def test_migration_makes_the_old_conversation_the_first_chat(pg, migrations_before):
-    with migrations_before("0038_chat_threads.sql") as new:
+    with migrations_before("0041_chat_threads.sql") as new:
         db.migrate(pg)
-        assert new[0] == "0038_chat_threads.sql"
+        assert new[0] == "0041_chat_threads.sql"
         for login, question in [("ann", "Где\n мой   камертон?"), ("ann", "Второй"), ("bob", "Боб спрашивает")]:
             pg.execute("INSERT INTO agent_chat_turn (login, slot, profile, client_key, question, answer, sources) "
                        "VALUES (%s, 'linker', %s, %s, %s, 'ответ', '[]')", (login, PROFILE, uuid.uuid4(), question))
-    assert "0038_chat_threads.sql" in db.migrate(pg)
+    assert "0041_chat_threads.sql" in db.migrate(pg)
     rows = pg.execute("SELECT th.login, th.title, count(t.id) FROM agent_chat_thread th "
                       "JOIN agent_chat_turn t ON t.thread = th.id GROUP BY th.login, th.title ORDER BY 1").fetchall()
     assert rows == [("ann", "Где мой камертон?", 2), ("bob", "Боб спрашивает", 1)]
