@@ -36,8 +36,9 @@ def test_amemo_project_bind_and_show(run, kb, tmp_path, monkeypatch):
     assert code == 0 and "Commit the file" in out, err
     assert binding.read(root).crystal == __import__("uuid").UUID(target)
     code, out, err = run("project", "show", "--json")
-    assert code == 0 and js(out)["state"] == "bound" and js(out)["crystal"] == target
-    assert js(out)["rules"].startswith(f"This project is bound to the amemo crystal {target}.")
+    # bind пишет файл и ставит запрос; доверяет только человек в приложении
+    assert code == 0 and js(out)["state"] == "untrusted" and js(out)["crystal"] == target
+    assert binding.listing(kb)["projects"][0]["state"] == "pending"
     other = api.crystal_create(kb, "Другой", agent="person:ann")["id"]
     code, _, err = run("project", "bind", other)
     assert code == 2 and "--force" in err
@@ -68,7 +69,7 @@ def test_amemo_news_lists_and_marks_read(run, kb, store, docs, tmp_path, monkeyp
     assert "nothing new" in run("news", crystal)[1]
 
 
-def test_amemo_project_trust_and_untrust(run, kb, tmp_path, monkeypatch):
+def test_amemo_project_trust_never_grants_trust_and_untrust_withdraws(run, kb, tmp_path, monkeypatch):
     from amemo import api, binding
 
     target = api.crystal_create(kb, "Манипулятор", agent="person:ann")["id"]
@@ -76,16 +77,14 @@ def test_amemo_project_trust_and_untrust(run, kb, tmp_path, monkeypatch):
     (root / ".git").mkdir(parents=True)
     (root / binding.FILE).write_text(f'crystal = "{target}"\n', encoding="utf-8")
     monkeypatch.chdir(root)
+    # без признаков агента (так запускает и модель, убрав CLAUDECODE) — всё равно только подсказка
+    code, out, err = run("project", "trust", extra={"CLAUDECODE": None})
+    assert code == 0 and "amemo app" in out, err
     assert js(run("project", "show", "--json")[1])["state"] == "untrusted"
-    code, _, err = run("project", "trust", extra={"CLAUDECODE": "1"})            # агент не подтверждает
-    assert code != 0 and js(run("project", "show", "--json")[1])["state"] == "untrusted"
-    code, out, err = run("project", "trust")
-    assert code == 0, err
+    binding.decide(kb, root, __import__("uuid").UUID(target), "trust", agent="person:ann")   # в приложении
     assert js(run("project", "show", "--json")[1])["state"] == "bound"
-    assert run("project", "untrust", extra={"CLAUDECODE": "1"})[0] != 0
     assert run("project", "untrust")[0] == 0
     assert js(run("project", "show", "--json")[1])["state"] == "untrusted"
-
 
 def test_amemo_news_read_refuses_a_truncated_list(run, kb, store, docs, tmp_path, monkeypatch):
     from amemo import api

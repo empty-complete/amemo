@@ -556,6 +556,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Repositories bound to a crystal by their .amemo.toml on this device: the ones waiting for the person's confirmation (an agent started a session there) and the trusted ones. Off on a team server */
+        get: operations["listProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trust or decline a waiting project, or withdraw a trusted one. Only the person signed in to the app (the session cookie): a request without it or with X-Amemo-Agent — 403. Off on a team server */
+        post: operations["decideProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/move": {
         parameters: {
             query?: never;
@@ -2461,6 +2495,20 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
+        };
+        ProjectList: {
+            projects: {
+                root: string;
+                /** Format: uuid */
+                crystal: string;
+                crystal_name: string | null;
+                /** @enum {string} */
+                state: "pending" | "trusted";
+                /** Format: date-time */
+                requested_at: string;
+                /** Format: date-time */
+                decided_at: string | null;
+            }[];
         };
         CrystalNews: {
             /** Format: uuid */
@@ -5242,6 +5290,67 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The repository root exactly as GET /projects gives it */
+                    root: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    /** @enum {string} */
+                    decision: "trust" | "decline" | "withdraw";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        root: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        /** @enum {string|null} */
+                        state: "trusted" | "declined" | null;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

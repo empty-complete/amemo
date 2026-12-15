@@ -146,6 +146,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/speech/transcribe"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
+    # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
+    ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
 }
 
 TOOLS: dict[str, Rule] = {

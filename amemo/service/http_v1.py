@@ -50,6 +50,7 @@ import importlib.resources
 import json
 import os
 import time
+import uuid
 from pathlib import Path
 
 import anyio
@@ -62,7 +63,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader, RangeNotSatisfiable, Response
 from starlette.routing import Route
 
-from .. import api, bundle, drafts, journal, private
+from .. import api, binding, bundle, drafts, journal, private
 from . import access, problems, session, timing
 from .app import API, connection, provider
 
@@ -648,6 +649,30 @@ async def post_crystal_read(request: Request) -> JSONResponse:
         conn, request.path_params["id"], owner=_owner(request), agent=request.state.agent, up_to=body.get("up_to"))))
 
 
+def get_projects(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(binding.listing(conn))
+
+
+async def decide_project(request: Request) -> JSONResponse:
+    """Доверять, отклонить или отозвать привязку проекта — только человек, вошедший в приложение (cookie сессии):
+    запрос без неё или с X-Amemo-Agent — 403; на сервере команды маршрут выключен (access.HTTP)."""
+    if request.app.state.team or not getattr(request.state, "cookie_person", False) \
+            or request.headers.get("x-amemo-agent") is not None:
+        raise api.Forbidden("only the person signed in to the amemo app confirms a project; an agent or a token "
+                            "cannot")
+    body = await _body(request)
+    root, crystal = body.get("root"), body.get("crystal")
+    if not isinstance(root, str) or not root or len(root) > 4096:
+        raise api.BadRequest("root: the repository root from GET /projects is required")
+    try:
+        crystal_id = uuid.UUID(str(crystal))
+    except ValueError:
+        raise api.BadRequest("crystal: the UUID of a crystal is required") from None
+    return JSONResponse(await _call(request, lambda conn: binding.decide(
+        conn, root, crystal_id, body.get("decision"), agent=request.state.agent)))
+
+
 # --- папки ---
 
 async def create_folder(request: Request) -> JSONResponse:
@@ -1057,6 +1082,8 @@ ROUTES = [
     Route(f"{API}/crystals/{{id}}/kinds", put_crystal_kinds, methods=["PUT"]),
     Route(f"{API}/crystals/{{id}}/news", get_crystal_news, methods=["GET"]),
     Route(f"{API}/crystals/{{id}}/read", post_crystal_read, methods=["POST"]),
+    Route(f"{API}/projects", get_projects, methods=["GET"]),
+    Route(f"{API}/projects/decide", decide_project, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),

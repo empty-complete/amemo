@@ -14,6 +14,7 @@ import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
 import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
 import { MergeDialog } from "./MergeDialog";
+import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
 
 const MAX_NAME = 80;
@@ -209,6 +210,7 @@ function CrystalList() {
           </Button>
         </div>
       )}
+      {person && <ProjectsBlock />}
       {merging && (
         <MergeDialog
           from={merging}

@@ -51,13 +51,18 @@ ALTER TABLE remote ADD COLUMN news jsonb;
 -- 4. Сервер команды: первая строка журнала записи, ревизии, связи или пункта («новое ли это после отметки»).
 CREATE INDEX sync_log_ref ON sync_log (ref, seq);
 
--- 5. Своё устройство: человек подтвердил привязку репозитория к кристаллу (amemo project trust, amemo project bind),
---    как доверие к папке в редакторе. Без строки .amemo.toml из репозитория не направляет записи модели в кристалл.
---    root — корень git (путь этого устройства), crystal — кристалл из файла: другой кристалл в файле — вопрос заново.
+-- 5. Своё устройство: привязка репозитория к кристаллу действует, только когда её подтвердил человек — в приложении
+--    amemo, под своей сессией (cookie), а не из CLI: процесс с оболочкой не отличить от модели. Хук, встретив
+--    неподтверждённую привязку, пишет запрос (pending); человек доверяет (trusted) или отклоняет (declined); отзыв
+--    удаляет строку. root — корень git ровно в том виде, в каком его получил хук (путь, присланный клиентом и
+--    переведённый hostpath): запрос и сверка — по одной форме, переименованная папка или ссылка доверия не наследуют.
 CREATE TABLE project_trust (
-    root       text NOT NULL CHECK (length(root) BETWEEN 1 AND 4096),
-    crystal    uuid NOT NULL,
-    trusted_at timestamptz NOT NULL DEFAULT now(),
-    trusted_by text NOT NULL CHECK (trusted_by LIKE 'person:%'),
+    root         text NOT NULL CHECK (length(root) BETWEEN 1 AND 4096),
+    crystal      uuid NOT NULL,
+    crystal_name text CHECK (length(crystal_name) <= 200),
+    state        text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'trusted', 'declined')),
+    requested_at timestamptz NOT NULL DEFAULT now(),
+    decided_at   timestamptz,
+    decided_by   text CHECK (decided_by IS NULL OR decided_by LIKE 'person:%'),
     PRIMARY KEY (root, crystal)
 );

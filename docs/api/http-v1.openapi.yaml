@@ -721,6 +721,37 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /projects:
+    get:
+      tags: [read]
+      operationId: listProjects
+      summary: "Repositories bound to a crystal by their .amemo.toml on this device: the ones waiting for the person's confirmation (an agent started a session there) and the trusted ones. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProjectList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /projects/decide:
+    post:
+      tags: [write]
+      operationId: decideProject
+      summary: "Trust or decline a waiting project, or withdraw a trusted one. Only the person signed in to the app (the session cookie): a request without it or with X-Amemo-Agent — 403. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [root, crystal, decision]
+              properties:
+                root: { type: string, description: "The repository root exactly as GET /projects gives it" }
+                crystal: { type: string, format: uuid }
+                decision: { type: string, enum: [trust, decline, withdraw] }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [root, crystal, state], properties: { root: { type: string }, crystal: { type: string, format: uuid }, state: { type: [string, "null"], enum: [trusted, declined, null] } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/move:
     post:
       tags: [write]
@@ -2683,6 +2714,23 @@ components:
         changed_at: { type: [string, "null"], format: date-time }
         upgraded_at: { type: [string, "null"], format: date-time, description: "The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. A queued record of a kind outside the list is rejected and stays with its author" }
         defaults: { type: object, required: [allowed, personal], properties: { allowed: { type: array, items: { type: string } }, personal: { type: array, items: { type: string } } } }
+
+    ProjectList:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items:
+            type: object
+            required: [root, crystal, crystal_name, state, requested_at, decided_at]
+            properties:
+              root: { type: string }
+              crystal: { type: string, format: uuid }
+              crystal_name: { type: [string, "null"] }
+              state: { type: string, enum: [pending, trusted] }
+              requested_at: { type: string, format: date-time }
+              decided_at: { type: [string, "null"], format: date-time }
 
     CrystalNews:
       type: object

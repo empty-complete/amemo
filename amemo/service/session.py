@@ -214,7 +214,7 @@ class Guard:
                                          "writing accepts only application/json, not "
                                          f"{media or 'a body without a type'}")
         state = scope.setdefault("state", {})
-        state.update(run_principal=None, team=None, role=None)
+        state.update(run_principal=None, team=None, role=None, cookie_person=False)
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip()
         if team:
@@ -246,8 +246,10 @@ class Guard:
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
+        # cookie_person — запрос пришёл с cookie человека этого запуска: только так подтверждается привязка проекта
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
-                     grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent)
+                     grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent,
+                     cookie_person=person)
         return None
 
     async def _team_principal(self, scope: Scope):

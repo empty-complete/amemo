@@ -309,3 +309,21 @@
 .crystal-target__glyph:focus-visible {
   outline: 2px solid var(--focus);
 }
+
+/* «Проекты»: репозитории, которые просят писать записи агентов в кристалл */
+.crystals-set__projects {
+  display: grid;
+  gap: var(--s-xs);
+  margin-top: var(--s-lg);
+  min-width: 0;
+}
+.crystals-set__subhead {
+  margin: 0;
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.projrow__path {
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+}

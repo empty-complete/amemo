@@ -1857,6 +1857,12 @@
     "info": "Hint"
   },
   "crystals": {
+    "projects_title": "Projects",
+    "projects_intro": "Agents in these repositories write project records to the crystal only after you trust it here.",
+    "project_pending": "waits for you",
+    "project_trust": "Trust",
+    "project_decline": "Decline",
+    "project_withdraw": "Withdraw",
     "switcher": "Crystal",
     "all": "All crystals",
     "count_one": "{{count}} crystal",
@@ -2089,6 +2095,7 @@
     }
   },
   "statusbar": {
+    "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",
     "model_tip": "Catalyst model: {{provider}}, {{model}}. Open Catalyst settings",
     "used": "Used",

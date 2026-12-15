@@ -4,9 +4,9 @@
 amemo project bind CRYSTAL — записать .amemo.toml в корень git (id кристалла этой базы и его имя); файл коммитит
 человек: привязка общая для всей команды. Кристалл — действующий и такой, куда человек пишет (подключённый
 командный — роль member или admin); другой файл заменяется только с --force. amemo project show — привязка этого
-репозитория для этой базы: кристалл, состояние и текст правил, который получит агент. amemo project trust —
-подтвердить привязку на этом устройстве (как доверие к папке в редакторе; bind человеком подтверждает сам), untrust —
-отозвать. Агент (модель) не подтверждает: команда отказывает, если её запускает агент.
+репозитория для этой базы: кристалл, состояние и текст правил, который получит агент. Подтверждает привязку только
+человек в приложении amemo, под своей сессией (процесс с оболочкой не отличить от модели): bind и trust ставят запрос,
+trust говорит, где подтвердить (--open открывает страницу), untrust отзывает доверие — отзыв только строже.
 """
 from __future__ import annotations
 
@@ -26,10 +26,10 @@ def register(sub, shared) -> None:
     p.add_argument("--force", action="store_true", help="replace a file that binds to another crystal")
     p = add(inner, shared, "show", "Show the binding of this repository and the rules an agent gets", run_show)
     p.add_argument("--dir", help="a folder inside the repository (default: the current folder)")
-    p = add(inner, shared, "trust", "Confirm the binding in .amemo.toml on this device (a person, not an agent)",
-            run_trust)
+    p = add(inner, shared, "trust", "Say where to confirm the binding of this repository: in the amemo app", run_trust)
     p.add_argument("--dir", help="a folder inside the repository (default: the current folder)")
-    p = add(inner, shared, "untrust", "Withdraw the confirmation of this repository's binding on this device",
+    p.add_argument("--open", action="store_true", help="open the page of the app in the browser")
+    p = add(inner, shared, "untrust", "Withdraw the trust in the crystal of this repository on this device",
             run_untrust)
     p.add_argument("--dir", help="a folder inside the repository (default: the current folder)")
 
@@ -60,10 +60,12 @@ def run_bind(ctx, args) -> int:
         path = binding.write(root, crystals.as_id(found["id"]), args.name or found["name"], force=args.force)
     except binding.BindingError as e:
         raise api.BadRequest(str(e)) from None
-    binding.trust(conn, root, crystals.as_id(found["id"]), agent=ctx.agent)   # bind человеком — и подтверждение
+    # bind не выдаёт доверия: ставит запрос, подтверждает человек в приложении
+    binding.request(conn, root, crystals.as_id(found["id"]), args.name or found["name"])
     ctx.emit({"path": str(path), "crystal": found["id"], "name": args.name or found["name"]},
              lambda d: f"Bound {root} to the crystal {d['name']} ({d['crystal']}): {d['path']}\n"
-                       "Commit the file: the binding is shared by everyone who works in this repository.")
+                       "Commit the file: the binding is shared by everyone who works in this repository.\n"
+                       f"Then confirm it on this device in the amemo app: Settings, Crystals ({_app_url(ctx)}).")
     return 0
 
 
@@ -86,7 +88,20 @@ def run_show(ctx, args) -> int:
     return 0
 
 
+APP_PAGE = "/ui/?settings=storage"        # Настройки, раздел с кристаллами и проектами
+
+
+def _app_url(ctx) -> str:
+    host = ctx.settings.host
+    host = f"[{host}]" if ":" in host else host
+    return f"http://{host}:{ctx.settings.port}{APP_PAGE}"
+
+
 def run_trust(ctx, args) -> int:
+    """Доверие из CLI не выдаётся: процесс с оболочкой не отличить от модели. Команда говорит, где подтвердить, и
+    по --open открывает страницу приложения; запрос подтверждения она ставит (его видно в приложении)."""
+    import webbrowser
+
     from ... import api, binding
 
     conn = ctx.connect()
@@ -97,18 +112,32 @@ def run_trust(ctx, args) -> int:
         raise api.BadRequest(str(e)) from None
     if found is None:
         raise api.BadRequest(f"{root} has no {binding.FILE}: amemo project bind CRYSTAL")
-    binding.trust(conn, root, found.crystal, agent=ctx.agent)
-    ctx.emit({"root": str(root), "crystal": str(found.crystal), "trusted": True},
-             lambda d: f"Agents in {d['root']} now write project records to the crystal {d['crystal']} by default")
+    name = conn.execute("SELECT name FROM crystal WHERE id = %s", (found.crystal,)).fetchone()
+    binding.request(conn, root, found.crystal, name[0] if name else found.name)
+    url = _app_url(ctx)
+    if args.open:
+        webbrowser.open(url)
+    ctx.emit({"root": str(root), "crystal": str(found.crystal), "trusted": False, "confirm_at": url},
+             lambda d: f"Confirm this project in the amemo app: Settings, Crystals, Projects ({d['confirm_at']}). "
+                       "Only you can confirm it there; a command cannot.")
     return 0
 
 
 def run_untrust(ctx, args) -> int:
-    from ... import binding
+    """Отозвать доверие можно и из CLI: отзыв только строже. Снимает доверие ко всем репозиториям кристалла из
+    .amemo.toml на этом устройстве (путь CLI может отличаться от пути хука)."""
+    from ... import api, binding
 
     conn = ctx.connect()
     root = _root(args)
-    removed = binding.untrust(conn, root, agent=ctx.agent)
-    ctx.emit({"root": str(root), "removed": removed},
-             lambda d: f"{d['root']}: the binding is no longer confirmed on this device")
+    try:
+        found = binding.read(root)
+    except binding.BindingError as e:
+        raise api.BadRequest(str(e)) from None
+    if found is None:
+        raise api.BadRequest(f"{root} has no {binding.FILE}")
+    removed = binding.withdraw_crystal(conn, found.crystal)
+    ctx.emit({"root": str(root), "crystal": str(found.crystal), "removed": removed},
+             lambda d: f"The crystal {d['crystal']} is no longer trusted for any repository on this device "
+                       f"({d['removed']} withdrawn)")
     return 0

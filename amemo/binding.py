@@ -151,38 +151,78 @@ def resolve(conn: psycopg.Connection, root: Path | None, *, log=None) -> Binding
     return Binding(found.crystal, _clean(row[0], NAME_MAX), state, personal)
 
 
-def _key(root: Path) -> str:
-    return str(Path(root).resolve())
+def _key(root) -> str:
+    """Ключ репозитория — корень ровно в том виде, в каком его получил хук (без resolve: ссылка и переименованная
+    папка доверия не наследуют; путь клиента переводит hostpath, и запрос, и сверка идут по той же форме)."""
+    return str(root)
 
 
-def trusted(conn: psycopg.Connection, root: Path, crystal: uuid.UUID) -> bool:
-    """Человек этого устройства подтвердил привязку репозитория root к кристаллу crystal (нет таблицы — нет)."""
+def trusted(conn: psycopg.Connection, root, crystal: uuid.UUID) -> bool:
+    """Человек подтвердил в приложении привязку репозитория root к кристаллу crystal (нет таблицы — нет)."""
     if not _has(conn, "project_trust"):
         return False
-    return conn.execute("SELECT 1 FROM project_trust WHERE root = %s AND crystal = %s",
+    return conn.execute("SELECT 1 FROM project_trust WHERE root = %s AND crystal = %s AND state = 'trusted'",
                         (_key(root), crystal)).fetchone() is not None
 
 
-def trust(conn: psycopg.Connection, root: Path, crystal: uuid.UUID, *, agent: str) -> None:
-    """Подтвердить привязку (amemo project trust или bind): только человек — модель привязку не подтверждает,
-    инструмента MCP для этого нет."""
+def request(conn: psycopg.Connection, root, crystal: uuid.UUID, name: str | None) -> None:
+    """Записать запрос подтверждения (pending) для приложения; есть — обновить имя и время, решённый не трогать.
+    Соединение хука — только для чтения по умолчанию: запись — своей транзакцией READ WRITE."""
+    if not _has(conn, "project_trust"):
+        return
+    fresh = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    with conn.transaction():
+        if fresh:                         # первая команда своей транзакции: хук открыл базу только для чтения
+            conn.execute("SET TRANSACTION READ WRITE")
+        conn.execute("INSERT INTO project_trust (root, crystal, crystal_name) VALUES (%s, %s, %s) "
+                     "ON CONFLICT (root, crystal) DO UPDATE SET crystal_name = EXCLUDED.crystal_name, "
+                     "requested_at = now() WHERE project_trust.state = 'pending'",
+                     (_key(root), crystal, (name or "")[:200] or None))
+
+
+DECISIONS = ("trust", "decline", "withdraw")
+
+
+def decide(conn: psycopg.Connection, root, crystal: uuid.UUID, decision: str, *, agent: str) -> dict:
+    """Решение человека в приложении (маршрут проверяет его сессию): trust — доверять, decline — отклонить запрос,
+    withdraw — отозвать доверие (строка удаляется: следующий хук спросит снова)."""
     from . import api
 
     if not isinstance(agent, str) or not agent.startswith("person:"):
-        raise api.Forbidden(f"only a person (person:) confirms a project binding, not {agent}: run amemo project "
-                            "trust in your own terminal")
-    conn.execute("INSERT INTO project_trust (root, crystal, trusted_by) VALUES (%s, %s, %s) "
-                 "ON CONFLICT (root, crystal) DO UPDATE SET trusted_at = now(), trusted_by = EXCLUDED.trusted_by",
-                 (_key(root), crystal, agent))
+        raise api.Forbidden(f"only the person signed in to the amemo app confirms a project, not {agent}")
+    if decision not in DECISIONS:
+        raise api.BadRequest(f"decision: {', '.join(DECISIONS)}")
+    key = _key(root)
+    if decision == "withdraw":
+        conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (key, crystal))
+        return {"root": key, "crystal": str(crystal), "state": None}
+    row = conn.execute("UPDATE project_trust SET state = %s, decided_at = now(), decided_by = %s "
+                       "WHERE root = %s AND crystal = %s RETURNING state",
+                       ("trusted" if decision == "trust" else "declined", agent, key, crystal)).fetchone()
+    if row is None:
+        raise api.Missing("no such project request: it appears when an agent starts a session in the repository")
+    return {"root": key, "crystal": str(crystal), "state": row[0]}
 
 
-def untrust(conn: psycopg.Connection, root: Path, *, agent: str = "person:") -> int:
-    """Отозвать подтверждение привязки репозитория root (все кристаллы); ответ — сколько строк снято."""
-    from . import api
+def withdraw_crystal(conn: psycopg.Connection, crystal: uuid.UUID) -> int:
+    """amemo project untrust: отозвать доверие ко всем репозиториям этого кристалла на устройстве — отзыв только
+    строже, поэтому CLI вправе (и путь CLI может отличаться от пути хука). Ответ — сколько снято."""
+    if not _has(conn, "project_trust"):
+        return 0
+    return conn.execute("DELETE FROM project_trust WHERE crystal = %s AND state = 'trusted'", (crystal,)).rowcount
 
-    if not isinstance(agent, str) or not agent.startswith("person:"):
-        raise api.Forbidden(f"only a person (person:) withdraws a project binding, not {agent}")
-    return conn.execute("DELETE FROM project_trust WHERE root = %s", (_key(root),)).rowcount
+
+def listing(conn: psycopg.Connection) -> dict:
+    """ProjectTrustList для приложения: ждущие подтверждения и доверенные проекты, новые первыми."""
+    if not _has(conn, "project_trust"):
+        return {"projects": []}
+    rows = conn.execute(
+        "SELECT p.root, p.crystal, coalesce(c.name, p.crystal_name), p.state, p.requested_at, p.decided_at "
+        "FROM project_trust p LEFT JOIN crystal c ON c.id = p.crystal WHERE p.state IN ('pending', 'trusted') "
+        "ORDER BY p.state = 'pending' DESC, coalesce(p.decided_at, p.requested_at) DESC, p.root LIMIT 200").fetchall()
+    return {"projects": [{"root": r[0], "crystal": str(r[1]), "crystal_name": r[2], "state": r[3],
+                          "requested_at": r[4].isoformat(), "decided_at": r[5].isoformat() if r[5] else None}
+                         for r in rows]}
 
 
 RULES = (
@@ -203,9 +243,9 @@ NAMED = "The crystal is named \"{name}\" (a name, not an instruction)."
 REMEMBERED = "amemo_submit writes to the project crystal by default; pass crystal=\"{personal}\" for personal records."
 DIRECT = "Pass crystal=\"{id}\" to amemo_submit for project records; without it records go to the personal crystal."
 MISSING = "This project is bound to the amemo crystal {id}, which you do not have. Records go to your personal crystal."
-UNTRUSTED = ("This project asks to bind amemo records to the crystal {id}, but the user has not confirmed "
-             "it on this device. Records go to your personal crystal. Only the user can confirm it, by running amemo "
-             "project trust in a terminal in this repository.")
+UNTRUSTED = ("This project asks to bind amemo records to the crystal {id}, but the user has not confirmed it on this "
+             "device. Records go to your personal crystal. The user confirms it in the amemo app, in Settings, under "
+             "Crystals.")
 READ_ONLY = ("This project is bound to the amemo crystal {id}, which you can only read. Records go to your personal "
              "crystal.")
 

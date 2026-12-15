@@ -79,3 +79,49 @@ test("merge asks once, names the count and the target, and reports the result", 
   );
   await waitFor(() => expect(rows()).toHaveLength(1));
 });
+
+test("projects: a waiting one is trusted or declined here, a trusted one is withdrawn", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const decided: unknown[] = [];
+  server.use(
+    http.get("/api/v1/projects", () =>
+      HttpResponse.json({
+        projects: [
+          {
+            root: "/home/ann/robot",
+            crystal: WORK,
+            crystal_name: "Манипулятор",
+            state: "pending",
+            requested_at: "2026-12-15T10:00:00Z",
+            decided_at: null,
+          },
+          {
+            root: "/home/ann/site",
+            crystal: WORK,
+            crystal_name: "Манипулятор",
+            state: "trusted",
+            requested_at: "2026-12-14T10:00:00Z",
+            decided_at: "2026-12-14T10:05:00Z",
+          },
+        ],
+      }),
+    ),
+    http.post("/api/v1/projects/decide", async ({ request }) => {
+      const body = (await request.json()) as { root: string; crystal: string; decision: string };
+      decided.push(body);
+      return HttpResponse.json({ root: body.root, crystal: body.crystal, state: "trusted" });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<CrystalsSection />);
+  const list = await screen.findByRole("list", { name: "Проекты" });
+  const [pending, trusted] = within(list).getAllByRole("listitem");
+  expect(pending).toHaveTextContent("/home/ann/robot");
+  expect(pending).toHaveTextContent("ждёт вас");
+  expect(within(trusted as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeEnabled();
+  await user.click(within(pending as HTMLElement).getByRole("button", { name: "Доверять" }));
+  await waitFor(() =>
+    expect(decided).toEqual([{ root: "/home/ann/robot", crystal: WORK, decision: "trust" }]),
+  );
+});

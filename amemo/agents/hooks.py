@@ -407,6 +407,12 @@ def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: s
     if on_binding is not None:
         # помнить только действующую привязку; иначе — забыть прежнюю (файл убрали, сменили, не подтвердили)
         on_binding(bound.crystal if bound is not None and bound.state == "bound" else None)
+    if bound is not None and bound.state == "untrusted":
+        # запрос подтверждения — в приложение: человек решает там, под своей сессией
+        try:
+            binding_.request(conn, root, bound.crystal, bound.name)
+        except Exception as e:            # noqa: BLE001 — не записали запрос: текст агенту тот же
+            log(env_, "SessionStart", f"project request: {type(e).__name__}: {e}")
     if bound is not None:
         lines += ["", binding_.rules_text(bound, remembered=remembered)]
         if session and _SESSION_ID.fullmatch(session):
