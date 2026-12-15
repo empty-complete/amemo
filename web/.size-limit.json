@@ -32,7 +32,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js"
     ],
-    "limit": "503 kB",
+    "limit": "500 kB",
     "gzip": true
   },
   {
@@ -92,7 +92,7 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
-    "limit": "20 kB",
+    "limit": "19 kB",
     "gzip": true
   },
   {
