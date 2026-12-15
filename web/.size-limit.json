@@ -42,7 +42,7 @@
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
     ],
-    "limit": "529 kB",
+    "limit": "528 kB",
     "gzip": true
   },
   {
