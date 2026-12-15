@@ -20,6 +20,7 @@ import { Route as RecordsRouteImport } from './routes/records'
 import { Route as ReviewRouteImport } from './routes/review'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ShellDemoRouteImport } from './routes/shell-demo'
 import { Route as AtomRefRouteImport } from './routes/atom/$ref'
 import { Route as EntityRefRouteImport } from './routes/entity/$ref'
 import { Route as ObjectIdRouteImport } from './routes/object/$id'
@@ -80,6 +81,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShellDemoRoute = ShellDemoRouteImport.update({
+  id: '/shell-demo',
+  path: '/shell-demo',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AtomRefRoute = AtomRefRouteImport.update({
   id: '/atom/$ref',
   path: '/atom/$ref',
@@ -113,6 +119,7 @@ export interface FileRoutesByFullPath {
   '/review': typeof ReviewRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
+  '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
   '/entity/$ref': typeof EntityRefRoute
   '/object/$id': typeof ObjectIdRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/review': typeof ReviewRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
+  '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
   '/entity/$ref': typeof EntityRefRoute
   '/object/$id': typeof ObjectIdRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/review': typeof ReviewRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
+  '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
   '/entity/$ref': typeof EntityRefRoute
   '/object/$id': typeof ObjectIdRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/review'
     | '/search'
     | '/settings'
+    | '/shell-demo'
     | '/atom/$ref'
     | '/entity/$ref'
     | '/object/$id'
@@ -184,6 +194,7 @@ export interface FileRouteTypes {
     | '/review'
     | '/search'
     | '/settings'
+    | '/shell-demo'
     | '/atom/$ref'
     | '/entity/$ref'
     | '/object/$id'
@@ -201,6 +212,7 @@ export interface FileRouteTypes {
     | '/review'
     | '/search'
     | '/settings'
+    | '/shell-demo'
     | '/atom/$ref'
     | '/entity/$ref'
     | '/object/$id'
@@ -219,6 +231,7 @@ export interface RootRouteChildren {
   ReviewRoute: typeof ReviewRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRoute
+  ShellDemoRoute: typeof ShellDemoRoute
   AtomRefRoute: typeof AtomRefRoute
   EntityRefRoute: typeof EntityRefRoute
   ObjectIdRoute: typeof ObjectIdRoute
@@ -304,6 +317,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shell-demo': {
+      id: '/shell-demo'
+      path: '/shell-demo'
+      fullPath: '/shell-demo'
+      preLoaderRoute: typeof ShellDemoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/atom/$ref': {
       id: '/atom/$ref'
       path: '/atom/$ref'
@@ -347,6 +367,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReviewRoute: ReviewRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRoute,
+  ShellDemoRoute: ShellDemoRoute,
   AtomRefRoute: AtomRefRoute,
   EntityRefRoute: EntityRefRoute,
   ObjectIdRoute: ObjectIdRoute,
