@@ -1,0 +1,433 @@
+"""Доступ из облачных чатов (план 2026-12-15-amemo-cloud-access): вход OAuth службы для облачного клиента.
+
+Облачный запрос в тестах — запрос на облачный порт (http://127.0.0.1:8768): так его видит служба за туннелем.
+Человек — cookie своей службы (Sec-Fetch-Site: same-origin на /session). Проверка адреса наружу подменена."""
+import base64
+import hashlib
+import json
+import re
+import urllib.parse
+
+import pytest
+
+from amemo import oauth
+from amemo.service import access
+
+V1 = "/api/v1"
+API = f"{V1}/cloud-access"
+CLOUD = "http://127.0.0.1:8768"
+PUBLIC = "https://amemo.example.ts.net"
+RESOURCE = f"{PUBLIC}/mcp"
+CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+PERSON = {"Sec-Fetch-Site": "same-origin"}
+VERIFIER = "v" * 43 + "erifier-0123456789"
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}}
+MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+FORM = {"Content-Type": "application/x-www-form-urlencoded"}
+
+
+@pytest.fixture
+def svc(serve, kb, docs, tmp_path, monkeypatch):
+    """Личная служба; human() — cookie человека в клиенте; open_() — доступ включён с адресом PUBLIC."""
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (True, "ok"))
+    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state")})
+
+    def human():
+        assert client.get(f"{V1}/session", headers=PERSON).status_code == 200
+
+    def open_():
+        human()
+        assert client.put(f"{API}/address", json={"address": PUBLIC}).status_code == 200
+        body = client.post(f"{API}/start").json()
+        assert body["state"] == "on" and body["connector_url"] == RESOURCE, body
+        return body
+
+    client.human, client.open_ = human, open_
+    return client
+
+
+def _register(client, uris=(CALLBACK,), name="Claude") -> str:
+    made = client.post(f"{CLOUD}/oauth/register", json={"redirect_uris": list(uris), "client_name": name})
+    assert made.status_code == 201, made.text
+    assert made.json()["token_endpoint_auth_method"] == "none"
+    return made.json()["client_id"]
+
+
+def _authorize(client, client_id, *, scope="amemo.read", redirect_uri=CALLBACK, **extra):
+    params = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
+              "code_challenge": CHALLENGE, "code_challenge_method": "S256", "state": "st-1", "scope": scope,
+              "resource": RESOURCE, **extra}
+    return client.get(f"{CLOUD}/oauth/authorize", params=params, follow_redirects=False)
+
+
+def _handle(page) -> str:
+    found = re.search(r"request=(amow_[A-Za-z0-9_%-]+)", page.text)
+    assert found, page.text
+    return urllib.parse.unquote(found.group(1))
+
+
+def _approve(client, *, write=False) -> None:
+    waiting = client.get(f"{API}/requests").json()["requests"]
+    assert len(waiting) == 1
+    done = client.post(f"{API}/requests/{waiting[0]['id']}", json={"decision": "approve", "write": write})
+    assert done.status_code == 200, done.text
+
+
+def _code(client, handle) -> str:
+    back = client.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
+    assert back.status_code == 303, back.text
+    location = back.headers["location"]
+    assert location.startswith(CALLBACK + "?")
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(location).query))
+    assert query["state"] == "st-1" and query["iss"] == PUBLIC
+    return query["code"]
+
+
+def _token(client, **form):
+    return client.post(f"{CLOUD}/oauth/token", content=urllib.parse.urlencode(form), headers=FORM)
+
+
+def _sign_in(client, *, write=False, scope="amemo.read amemo.write") -> dict:
+    client_id = _register(client)
+    handle = _handle(_authorize(client, client_id, scope=scope))
+    _approve(client, write=write)
+    code = _code(client, handle)
+    issued = _token(client, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
+                    code_verifier=VERIFIER, resource=RESOURCE)
+    assert issued.status_code == 200, issued.text
+    return {**issued.json(), "client_id": client_id, "code": code}
+
+
+def _mcp(client, body, token=None, session=None, url=f"{CLOUD}/mcp"):
+    headers = {**MCP_HEADERS, **({"Authorization": f"Bearer {token}"} if token else {}),
+               **({"Mcp-Session-Id": session} if session else {})}
+    return client.post(url, content=json.dumps(body), headers=headers)
+
+
+def _open_mcp(client, token) -> str:
+    opened = _mcp(client, INIT, token)
+    assert opened.status_code == 200, opened.text
+    sid = opened.headers["mcp-session-id"]
+    assert _mcp(client, {"jsonrpc": "2.0", "method": "notifications/initialized"}, token, sid).status_code == 202
+    return sid
+
+
+def _tool(client, token, sid, name, arguments) -> dict:
+    answer = _mcp(client, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                           "params": {"name": name, "arguments": arguments}}, token, sid)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["result"]
+
+
+# --- выключено по умолчанию ---
+
+def test_off_by_default_nothing_answers(svc):
+    status = svc.get(API).json()
+    assert status["enabled"] is False and status["state"] == "off" and status["connector_url"] is None
+    for method, path in (("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-authorization-server"),
+                         ("GET", "/oauth/authorize"), ("POST", "/mcp"), ("GET", "/health"), ("GET", f"{V1}/search")):
+        assert svc.request(method, f"{CLOUD}{path}").status_code == 404, path
+    # и с адресом, но выключенным доступом
+    svc.human()
+    svc.put(f"{API}/address", json={"address": PUBLIC})
+    assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource").status_code == 404
+
+
+def test_oauth_routes_never_answer_on_the_local_port(svc):
+    svc.open_()
+    for path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server",
+                 "/oauth/instance"):
+        assert svc.get(path).status_code == 404, path
+
+
+def test_turning_on_and_the_address_are_person_only(svc):
+    assert svc.post(f"{API}/start").json()["code"] == "person_required"
+    assert svc.put(f"{API}/address", json={"address": PUBLIC}).json()["code"] == "person_required"
+    svc.human()
+    assert svc.post(f"{API}/start", headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
+    assert svc.put(f"{API}/address", json={"address": "http://x.example"}).json()["code"] == "bad_address"
+    assert svc.put(f"{API}/address", json={"address": "https://x.example:8443"}).json()["code"] == "bad_address"
+    assert svc.put(f"{API}/address", json={"address": "https://x.example/mcp"}).json()["code"] == "bad_address"
+
+
+def test_public_address_normalised():
+    assert oauth.public_url("HTTPS://Amemo.Example.ts.net/") == "https://amemo.example.ts.net"
+    assert oauth.public_url("https://amemo.example.ts.net:443") == "https://amemo.example.ts.net"
+    for bad in ("https://127.0.0.1", "https://user@x.example", "https://x.example?a=1", "ftp://x.example", ""):
+        with pytest.raises(oauth.CloudError):
+            oauth.public_url(bad)
+
+
+# --- описание и регистрация ---
+
+def test_metadata_documents(svc):
+    svc.open_()
+    for path in ("/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"):
+        body = svc.get(f"{CLOUD}{path}").json()
+        assert body["resource"] == RESOURCE and body["authorization_servers"] == [PUBLIC]
+    server = svc.get(f"{CLOUD}/.well-known/oauth-authorization-server").json()
+    assert server["issuer"] == PUBLIC and server["code_challenge_methods_supported"] == ["S256"]
+    assert server["token_endpoint_auth_methods_supported"] == ["none"]
+    assert server["client_id_metadata_document_supported"] is True
+    assert server["authorization_response_iss_parameter_supported"] is True
+    assert "offline_access" in server["scopes_supported"]
+    assert server["token_endpoint"] == f"{PUBLIC}/oauth/token"
+    unauth = _mcp(svc, INIT)
+    assert unauth.status_code == 401
+    assert f'resource_metadata="{PUBLIC}/.well-known/oauth-protected-resource/mcp"' in \
+        unauth.headers["www-authenticate"]
+
+
+def test_registration_rejects_bad_redirects(svc):
+    svc.open_()
+    for uris in ([], ["http://evil.example/cb"], ["https://x.example/cb#frag"], ["javascript:alert(1)"],
+                 ["https://u:p@x.example/cb"]):
+        made = svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": uris})
+        assert made.status_code == 400 and made.json()["error"] == "invalid_redirect_uri", uris
+    assert _register(svc, uris=("http://127.0.0.1:33418/callback",))
+
+
+# --- вход ---
+
+def test_full_flow_and_no_token_without_the_person(svc):
+    svc.open_()
+    client_id = _register(svc)
+    page = _authorize(svc, client_id)
+    assert page.status_code == 200 and "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    handle = _handle(page)
+    waiting = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
+    assert waiting.status_code == 200 and "amow_" in waiting.text      # ждёт, кода нет
+    pending = svc.get(f"{API}/requests").json()["requests"]
+    assert pending[0]["client_name"] == "Claude" and pending[0]["redirect_host"] == "claude.ai"
+    assert pending[0]["confirm"] in page.text
+    # из облака не одобрить, и не человеку тоже
+    assert svc.post(f"{CLOUD}{API}/requests/{pending[0]['id']}",
+                    json={"decision": "approve"}).status_code == 404
+    assert svc.post(f"{API}/requests/{pending[0]['id']}", json={"decision": "approve"},
+                    headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
+    _approve(svc)
+    code = _code(svc, handle)
+    second = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
+    assert second.status_code == 200 and "code=" not in second.text            # второго кода нет
+    issued = _token(svc, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
+                    code_verifier=VERIFIER, resource=RESOURCE)
+    assert issued.status_code == 200, issued.text
+    body = issued.json()
+    assert body["token_type"] == "Bearer" and body["expires_in"] == 3600 and body["scope"] == "amemo.read"
+    assert issued.headers["cache-control"] == "no-store"
+    sid = _open_mcp(svc, body["access_token"])
+    found = _tool(svc, body["access_token"], sid, "amemo_search", {"query": "станция"})
+    assert not found.get("isError"), found
+    grants = svc.get(f"{API}/grants").json()["grants"]
+    assert grants[0]["agent"] == "model:cloud-claude" and grants[0]["write"] is False
+    assert grants[0]["last_used_at"] is not None
+
+
+def test_deny_redirects_with_access_denied(svc):
+    svc.open_()
+    handle = _handle(_authorize(svc, _register(svc)))
+    rid = svc.get(f"{API}/requests").json()["requests"][0]["id"]
+    assert svc.post(f"{API}/requests/{rid}", json={"decision": "deny"}).status_code == 200
+    back = svc.get(f"{CLOUD}/oauth/authorize/wait", params={"request": handle}, follow_redirects=False)
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(back.headers["location"]).query))
+    assert back.status_code == 303 and query["error"] == "access_denied" and "code" not in query
+
+
+def test_foreign_redirect_and_unknown_client_get_a_page_not_a_redirect(svc):
+    svc.open_()
+    client_id = _register(svc)
+    for page in (_authorize(svc, client_id, redirect_uri="https://evil.example/cb"),
+                 _authorize(svc, client_id, redirect_uri=CALLBACK + "/"),
+                 _authorize(svc, "amcl_unknown-client-0000")):
+        assert page.status_code == 400 and "location" not in page.headers
+    assert svc.get(f"{API}/requests").json()["requests"] == []
+
+
+def test_pkce_s256_is_required_and_errors_go_back_to_the_client(svc):
+    svc.open_()
+    client_id = _register(svc)
+    for extra in ({"code_challenge_method": "plain"}, {"code_challenge": "short"}, {"response_type": "token"},
+                  {"resource": "https://other.example/mcp"}):
+        back = _authorize(svc, client_id, **extra)
+        assert back.status_code == 303, extra
+        query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(back.headers["location"]).query))
+        assert back.headers["location"].startswith(CALLBACK) and query["state"] == "st-1" and query["error"]
+
+
+def test_wrong_verifier_and_code_reuse(svc):
+    svc.open_()
+    client_id = _register(svc)
+    handle = _handle(_authorize(svc, client_id))
+    _approve(svc)
+    code = _code(svc, handle)
+    wrong = _token(svc, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
+                   code_verifier="w" * 43)
+    assert wrong.status_code == 400 and wrong.json()["error"] == "invalid_grant"
+    again = _token(svc, grant_type="authorization_code", code=code, redirect_uri=CALLBACK, client_id=client_id,
+                   code_verifier=VERIFIER)
+    assert again.status_code == 400 and again.json()["error"] == "invalid_grant"
+    assert svc.get(f"{API}/grants").json()["grants"] == []             # повтор кода отозвал доступ
+
+
+def test_code_reuse_after_success_revokes_the_tokens(svc):
+    svc.open_()
+    signed = _sign_in(svc)
+    again = _token(svc, grant_type="authorization_code", code=signed["code"], redirect_uri=CALLBACK,
+                   client_id=signed["client_id"], code_verifier=VERIFIER)
+    assert again.status_code == 400
+    assert _mcp(svc, INIT, signed["access_token"]).status_code == 401
+
+
+def test_refresh_rotates_and_reuse_revokes_the_chain(svc):
+    svc.open_()
+    signed = _sign_in(svc)
+    fresh = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
+                   client_id=signed["client_id"])
+    assert fresh.status_code == 200, fresh.text
+    new = fresh.json()
+    assert new["refresh_token"] != signed["refresh_token"] and new["access_token"] != signed["access_token"]
+    assert _mcp(svc, INIT, new["access_token"]).status_code == 200
+    replay = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
+                    client_id=signed["client_id"])
+    assert replay.status_code == 400 and replay.json()["error"] == "invalid_grant"
+    assert _mcp(svc, INIT, new["access_token"]).status_code == 401       # вся цепочка отозвана
+    dead = _token(svc, grant_type="refresh_token", refresh_token=new["refresh_token"], client_id=signed["client_id"])
+    assert dead.status_code == 400
+
+
+def test_revoked_grant_stops_at_once(svc):
+    svc.open_()
+    signed = _sign_in(svc)
+    assert _mcp(svc, INIT, signed["access_token"]).status_code == 200
+    grant = svc.get(f"{API}/grants").json()["grants"][0]["id"]
+    assert svc.delete(f"{API}/grants/{grant}", headers={"X-Amemo-Agent": "model:x"}).status_code == 403
+    assert svc.delete(f"{API}/grants/{grant}").status_code == 204
+    assert _mcp(svc, INIT, signed["access_token"]).status_code == 401
+
+
+def test_turning_off_and_a_new_address_stop_the_tokens(svc):
+    svc.open_()
+    signed = _sign_in(svc)
+    assert svc.post(f"{API}/stop").json()["state"] == "off"
+    assert _mcp(svc, INIT, signed["access_token"]).status_code == 404
+    svc.post(f"{API}/start")
+    assert _mcp(svc, INIT, signed["access_token"]).status_code == 200
+    svc.put(f"{API}/address", json={"address": "https://other.example.ts.net"})
+    assert _mcp(svc, INIT, signed["access_token"]).status_code == 401    # другой ресурс — токен не его
+
+
+# --- объём ---
+
+def test_read_only_cannot_write_and_never_gets_maintenance_tools(svc):
+    svc.open_()
+    signed = _sign_in(svc, write=False)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    refused = _tool(svc, token, sid, "amemo_helpful", {"retrieval_id": "x", "refs": []})
+    assert refused["isError"] and refused["structuredContent"]["code"] == "insufficient_scope"
+    hook = _tool(svc, token, sid, "amemo_hook", {"event": "SessionStart"})
+    assert hook["isError"] and hook["structuredContent"]["code"] == "off_for_cloud"
+
+
+def test_write_scope_needs_the_person_choice(svc):
+    svc.open_()
+    signed = _sign_in(svc, write=True)
+    assert signed["scope"] == "amemo.read amemo.write"
+    sid = _open_mcp(svc, signed["access_token"])
+    hook = _tool(svc, signed["access_token"], sid, "amemo_link_changes", {})
+    assert hook["isError"] and hook["structuredContent"]["code"] == "off_for_cloud"
+    assert svc.get(f"{API}/grants").json()["grants"][0]["write"] is True
+
+
+def test_cloud_tool_table_follows_the_role_table():
+    reader = {n for n, r in access.TOOLS.items() if r.role == access.READER}
+    member = {n for n, r in access.TOOLS.items() if r.role == access.MEMBER}
+    assert {n for n, v in access.CLOUD_TOOLS.items() if v == "read"} == reader
+    assert {n for n, v in access.CLOUD_TOOLS.items() if v == "write"} == member
+    assert "amemo_submit" in member and "amemo_hook" not in reader | member
+    assert access.cloud_tool_refusal("amemo_search", write=False) is None
+    assert access.cloud_tool_refusal("amemo_submit", write=False).code == "insufficient_scope"
+    assert access.cloud_tool_refusal("amemo_submit", write=True) is None
+    assert access.cloud_tool_refusal("amemo_keeper_note", write=True).code == "off_for_cloud"
+
+
+# --- откуда пришёл запрос ---
+
+def test_cloud_request_is_never_the_person(svc):
+    svc.open_()                                   # в клиенте теперь cookie человека — его шлют и в облако
+    assert svc.get(f"{CLOUD}{V1}/session").status_code == 404
+    assert svc.post(f"{CLOUD}{API}/stop").status_code == 404
+    assert svc.get(API).json()["enabled"] is True
+    signed = _sign_in(svc)
+    answer = _mcp(svc, INIT, signed["access_token"])
+    assert "set-cookie" not in answer.headers
+
+
+def test_forged_local_headers_on_the_main_port_require_sign_in(svc):
+    svc.open_()
+    for headers in ({"X-Forwarded-For": "127.0.0.1"}, {"Forwarded": "for=127.0.0.1"},
+                    {"CF-Connecting-IP": "127.0.0.1"}, {"Tailscale-User-Login": "x"},
+                    {"Host": "amemo.example.ts.net"}):
+        answer = svc.post("/mcp", content=json.dumps(INIT), headers={**MCP_HEADERS, **headers})
+        assert answer.status_code == 401, headers
+        assert svc.get(f"{V1}/session", headers=headers).status_code == 404, headers
+    assert svc.post("/mcp", content=json.dumps(INIT), headers=MCP_HEADERS).status_code == 200   # своя машина
+
+
+def test_cloud_host_and_origin_are_checked(svc):
+    svc.open_()
+    assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource",
+                   headers={"Host": "evil.example"}).status_code == 421
+    assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource",
+                   headers={"Host": "amemo.example.ts.net"}).status_code == 200
+    assert svc.get(f"{CLOUD}/.well-known/oauth-protected-resource",
+                   headers={"Origin": "https://evil.example"}).status_code == 403
+
+
+def test_rate_limits_per_route(svc):
+    svc.open_()
+    codes = [svc.post(f"{CLOUD}/oauth/register", json={"redirect_uris": [CALLBACK]}).status_code
+             for _ in range(12)]
+    assert codes[:10] == [201] * 10 and codes[10] == 429
+    wrong = [_mcp(svc, INIT, "amo_" + "x" * 43).status_code for _ in range(31)]
+    assert wrong[:30] == [401] * 30 and wrong[30] == 429
+
+
+def test_secrets_are_stored_as_hashes(svc, kb):
+    svc.open_()
+    signed = _sign_in(svc)
+    stored = [r[0] for r in kb.execute("SELECT hash FROM oauth_token")]
+    assert signed["access_token"] not in stored and oauth.digest(signed["access_token"]) in stored
+    assert kb.execute("SELECT count(*) FROM oauth_request WHERE code_hash = %s",
+                      (signed["code"],)).fetchone()[0] == 0
+
+
+def test_cimd_client_document(svc, monkeypatch):
+    svc.open_()
+    url = "https://chatgpt.com/oauth/client.json"
+    monkeypatch.setattr(oauth, "fetch_cimd", lambda u: ("ChatGPT", ("https://chatgpt.com/connector_platform_oauth_redirect",))
+                        if u == url else None)
+    page = _authorize(svc, url, redirect_uri="https://chatgpt.com/connector_platform_oauth_redirect")
+    assert page.status_code == 200, page.text
+    assert svc.get(f"{API}/requests").json()["requests"][0]["client_host"] == "chatgpt.com"
+
+
+def test_cimd_fetch_refuses_local_and_mismatched_documents(monkeypatch):
+    assert oauth.fetch_cimd("http://x.example/c.json") is None
+    assert oauth.fetch_cimd("https://x.example/") is None
+    monkeypatch.setattr(oauth, "_public_host", lambda host: False)
+    assert oauth.fetch_cimd("https://localhost/c.json") is None
+    monkeypatch.setattr(oauth, "_public_host", lambda host: True)
+    monkeypatch.setattr(oauth, "_fetch", lambda url, **kw: json.dumps(
+        {"client_id": "https://other.example/c.json", "redirect_uris": [CALLBACK]}).encode())
+    assert oauth.fetch_cimd("https://x.example/c.json") is None
+
+
+def test_not_available_on_a_shared_token_service(serve, kb, tmp_path):
+    path = tmp_path / "tokens.toml"
+    from amemo import settings
+    path.write_text(f'[[token]]\nhash = "{settings.token_hash("t")}"\nagent = "model:x"\nwrite = true\n')
+    client = serve({"AMEMO_TOKENS": str(path)})
+    assert client.get(API, headers={"Authorization": "Bearer t"}).status_code == 404

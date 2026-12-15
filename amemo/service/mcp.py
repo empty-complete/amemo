@@ -14,6 +14,10 @@
 участника; какой инструмент кому доступен, решает таблица access.TOOLS (_Server.call_tool, до инструмента): нет
 строки — отказ, читатель не пишет.
 
+Облачный чат (вход OAuth, amemo/oauth.py): агент — model:cloud-<клиент> выданного доступа, владелец вызова — человек
+службы; какой инструмент доступен, решает access.CLOUD_TOOLS (_Server.call_tool, до инструмента): чтение — при
+amemo.read, запись — только при amemo.write, прочее — никогда.
+
 Задача сессии (usefulness.session_activity): у stdio — одна на процесс, у /mcp — на сессию SDK (Mcp-Session-Id).
 Клиент протокола 2026-07-28 и новее сессий не открывает: его задача — на вход (токен или локальная служба) и агента,
 новая после IDLE_CUT тишины; helpful такого клиента сверяет саму выдачу — её агента и вход по метке её задачи
@@ -252,7 +256,7 @@ class _Server(MCPServer):
     форме, что прочие ошибки (failure: problem+json bad_request), а не голым текстом SDK."""
 
     async def call_tool(self, name, arguments, context=None):
-        refusal = _team_refusal(name, context)
+        refusal = _team_refusal(name, context) or _cloud_refusal(name, context)
         if refusal is not None:
             return failure(_Refused(refusal.status, refusal.code, refusal.detail))
         try:
@@ -280,6 +284,18 @@ def _team_refusal(name: str, context):
         return None
     model = state.get("mcp_agent") != state["team"].agent
     return access.tool_refusal(name, state["team"], model=model)
+
+
+def _cloud_refusal(name: str, context):
+    """Облачный чат (вход OAuth): решение таблицы access.CLOUD_TOOLS до инструмента — чтение при amemo.read, запись
+    только при amemo.write, прочее (прогоны обслуживания, Каталист, хук) — никогда; иначе None."""
+    from . import access
+
+    request = getattr(getattr(context, "request_context", None), "request", None)
+    state = getattr(request, "scope", {}).get("state") if request is not None else None
+    if not state or state.get("cloud") is None:
+        return None
+    return access.cloud_tool_refusal(name, write=state["cloud"].write)
 
 
 @contextlib.contextmanager

@@ -110,16 +110,54 @@ def serve(settings: Settings, *, no_auth: bool = False, provider=None, log_level
           runner: Callable | None = None, warn: Callable[[str], None] | None = None) -> None:
     """Проверить открытость и запустить службу до остановки (Ctrl+C). runner — замена uvicorn.run (тесты),
     warn — куда писать предупреждение (по умолчанию stderr и журнал службы)."""
-    warning = exposure(settings, no_auth=no_auth, team=bool(settings.dsn) and team_mode(settings))
+    team = app_team(settings)
+    warning = exposure(settings, no_auth=no_auth, team=team)
     from .app import create_app            # после проверки: отказ не открывает пул и не трогает базу
 
     app = create_app(settings, provider=provider)
     if warning:
         (warn or _warn)(warning)
-    if runner is None:
-        import uvicorn
-        runner = uvicorn.run
-    runner(app, host=settings.host, port=settings.port, log_level=log_level, server_header=False)
+    extra = {}
+    if cloud_listener(settings, team=team):
+        extra["cloud_port"] = settings.cloud_port
+    (runner or listen)(app, host=settings.host, port=settings.port, log_level=log_level, server_header=False, **extra)
+
+
+def app_team(settings: Settings) -> bool:
+    return bool(settings.dsn) and team_mode(settings)
+
+
+def cloud_listener(settings: Settings, *, team: bool) -> bool:
+    """Слушать ли облачный порт: только личная служба на этой машине (адрес loopback, без файла токенов, не сервер
+    команды). Сам порт ничего не отдаёт, пока доступ из облака выключен (session.Guard)."""
+    return settings.cloud_port is not None and not team and settings.tokens is None and loopback(settings.host)
+
+
+def listen(app, *, host: str, port: int, log_level: str, server_header: bool, cloud_port: int | None = None) -> None:
+    """uvicorn на порту службы и, если задан, на облачном порту 127.0.0.1:cloud_port — один сервер, два сокета.
+    Облачный порт занят — служба работает без него (app.state.cloud_listening = False, экран называет причину)."""
+    import socket
+
+    import uvicorn
+
+    config = uvicorn.Config(app, host=host, port=port, log_level=log_level, server_header=server_header)
+    main = config.bind_socket()
+    main.set_inheritable(False)                     # перезапуск после обновления (os.execv) не наследует порт
+    sockets = [main]
+    if cloud_port is not None:
+        cloud = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            cloud.bind(("127.0.0.1", cloud_port))
+        except OSError as e:
+            cloud.close()
+            log.warning("the cloud port 127.0.0.1:%d is not available (%s): cloud chats cannot connect", cloud_port, e)
+            app.state.cloud_listening = False
+        else:
+            cloud.set_inheritable(False)
+            sockets.append(cloud)
+            app.state.cloud_listening = True
+            log.info("cloud port: 127.0.0.1:%d (answers only while cloud access is on)", cloud_port)
+    uvicorn.Server(config).run(sockets=sockets)
 
 
 def _warn(text: str) -> None:

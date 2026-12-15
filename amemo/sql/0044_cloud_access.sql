@@ -1,0 +1,72 @@
+-- Доступ из облачных чатов (план 2026-12-15-amemo-cloud-access): настройка, клиенты OAuth, ожидающие запросы,
+-- выданный доступ и токены. Только локально: не уходит на сервер команды и не участвует в синхронизации
+-- (amemo/sync_schema.py, local). Секреты — только sha256 (hex); сами токены и коды показываются клиенту один раз.
+
+-- Одна строка: включён ли доступ, публичный адрес (https://host без пути) и метка этой службы для проверки адреса.
+CREATE TABLE cloud_access (
+    id boolean PRIMARY KEY DEFAULT true CHECK (id),
+    enabled boolean NOT NULL DEFAULT false,
+    public_url text CHECK (public_url ~ '^https://[a-z0-9.-]+$'),
+    instance text NOT NULL CHECK (instance ~ '^[A-Za-z0-9_-]{16,64}$'),
+    checked_at timestamptz,
+    check_ok boolean,
+    changed_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Клиент OAuth: зарегистрированный (dcr, id выдан службой) или по документу метаданных (cimd, id — его https-адрес).
+CREATE TABLE oauth_client (
+    id text PRIMARY KEY CHECK (char_length(id) BETWEEN 8 AND 512),
+    kind text NOT NULL CHECK (kind IN ('dcr', 'cimd')),
+    name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
+    redirect_uris text[] NOT NULL CHECK (cardinality(redirect_uris) BETWEEN 1 AND 5),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    fetched_at timestamptz
+);
+
+-- Выданный доступ: что человек подтвердил. Отзыв (человеком или при повторе кода и обновления) гасит все его токены.
+CREATE TABLE oauth_grant (
+    id uuid PRIMARY KEY,
+    client text NOT NULL REFERENCES oauth_client (id) ON DELETE CASCADE,
+    client_name text NOT NULL,
+    agent text NOT NULL CHECK (agent ~ '^model:cloud-[a-z0-9_.-]+$'),
+    scope text NOT NULL CHECK (scope IN ('amemo.read', 'amemo.read amemo.write')),
+    resource text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz,
+    revoked_why text CHECK (revoked_why IN ('person', 'code_reuse', 'refresh_reuse', 'client'))
+);
+
+-- Запрос входа ждёт решения человека в приложении. handle — секрет страницы ожидания (sha256), confirm — короткий
+-- код сверки, который видно и на странице, и в приложении. После одобрения — один код (code_hash), не дольше CODE_TTL.
+CREATE TABLE oauth_request (
+    id uuid PRIMARY KEY,
+    handle_hash text NOT NULL UNIQUE,
+    confirm text NOT NULL CHECK (confirm ~ '^[A-Z0-9]{3}-[A-Z0-9]{3}$'),
+    client text NOT NULL REFERENCES oauth_client (id) ON DELETE CASCADE,
+    redirect_uri text NOT NULL,
+    state text,
+    code_challenge text NOT NULL CHECK (code_challenge ~ '^[A-Za-z0-9_-]{43}$'),
+    scope text NOT NULL,
+    resource text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    decision text CHECK (decision IN ('approved', 'denied')),
+    decided_at timestamptz,
+    grant_id uuid REFERENCES oauth_grant (id) ON DELETE CASCADE,
+    code_hash text UNIQUE,
+    code_expires_at timestamptz,
+    code_used_at timestamptz
+);
+CREATE INDEX oauth_request_waiting ON oauth_request (expires_at) WHERE decision IS NULL;
+
+-- Токены доступа и обновления; used_at у обновления — уже заменён новым (повтор — отзыв доступа).
+CREATE TABLE oauth_token (
+    hash text PRIMARY KEY CHECK (hash ~ '^[0-9a-f]{64}$'),
+    grant_id uuid NOT NULL REFERENCES oauth_grant (id) ON DELETE CASCADE,
+    kind text NOT NULL CHECK (kind IN ('access', 'refresh')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz
+);
+CREATE INDEX oauth_token_grant ON oauth_token (grant_id);

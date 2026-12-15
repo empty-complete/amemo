@@ -37,6 +37,15 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 страницы (Sec-Fetch-Site: same-origin) или с источника из AMEMO_UI_ORIGINS. Сама выдача — здесь, в заголовке ответа:
 секрет не выходит из промежуточного слоя. Записи GET-ом служба не делает, поэтому проверки записи — по методу.
 
+Доступ из облачных чатов (план 2026-12-15-amemo-cloud-access, amemo/oauth.py): облачный запрос — пришедший на
+облачный порт (Settings.cloud_port, слушается только на 127.0.0.1; туннель смотрит туда), что служба узнаёт по
+локальному сокету соединения (scope["server"], его ставит uvicorn по getsockname), а не по заголовку. При включённом
+доступе облачным считается и запрос на основной порт с заголовками посредника (Forwarded, X-Forwarded-*, …) или с
+публичным именем в Host: заголовок может сделать запрос только строже, но никогда — «своим». Облачный запрос не
+получает cookie человека и не считается человеком; он достаёт только до адресов OAuth (http_cloud.CLOUD_ROUTES) и до
+/mcp с токеном доступа; остальное — 404, как и всё, пока доступ выключен. Частота — по маршруту (за туннелем все
+приходят с 127.0.0.1).
+
 Известный предел: Sec-Fetch-Site и Origin задаёт любой клиент, поэтому процесс от имени пользователя получает
 cookie человека одним запросом; подтверждение проекта (amemo.binding) от такой программы не защищено.
 """
@@ -90,6 +99,10 @@ RUN_SECRET = "amemo.run_secret"          # scope key between _refusal and __call
 TEAM_SECRET = "amemo.team_secret"        # то же для токена участника: между _refusal и _team_principal
 AGENT_HEADER = "x-amemo-agent"
 TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
+# заголовки посредника: при включённом доступе из облака запрос с ними на основной порт — облачный (только строже)
+FORWARD_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip",
+                   "cf-connecting-ip", "cf-ray", "true-client-ip", "ngrok-trace-id")
+FORWARD_PREFIXES = ("tailscale-", "x-forwarded-")
 
 
 def _bracketed(host: str) -> str:
@@ -154,6 +167,7 @@ class Guard:
         self.origins = frozenset(settings.ui_origins)
         self.public_origin = settings.public_url
         self.trusted = access.networks(settings.trusted_proxies)
+        self.cloud_port = settings.cloud_port
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":          # веб-сокетов у службы нет: рукопожатие отклоняется сразу
@@ -167,6 +181,13 @@ class Guard:
         if not team and app_state is not None and await _team_switched(app_state):
             refusal = problems.response(503, "team_restart", "team mode was initialised (amemo team init): restart "
                                         "the service — the tokens file no longer applies")
+        elif not team and self._is_cloud(scope, app_state):
+            refusal = await self._cloud(scope, app_state)
+            if refusal is not None:
+                await refusal(scope, receive, send)
+            else:                                 # облачному запросу cookie человека не выдаётся никогда
+                await self.app(scope, receive, send)
+            return
         else:
             refusal = self._refusal(scope, team=team, tokens=getattr(app_state, "tokens", None))
         if refusal is None and RUN_SECRET in scope:
@@ -227,7 +248,7 @@ class Guard:
                                          "writing accepts only application/json, not "
                                          f"{media or 'a body without a type'}")
         state = scope.setdefault("state", {})
-        state.update(run_principal=None, team=None, role=None, cookie_person=False)
+        state.update(run_principal=None, team=None, role=None, cookie_person=False, cloud_request=False, cloud=None)
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip()
         if team:
@@ -265,6 +286,75 @@ class Guard:
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
                      grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent,
                      cookie_person=person)
+        return None
+
+    def _is_cloud(self, scope: Scope, app_state) -> bool:
+        """Облачный ли запрос: пришёл на облачный порт (сокет, не заголовок); при включённом доступе — ещё и с
+        заголовками посредника или публичным именем в Host на основном порту."""
+        server = scope.get("server")
+        if self.cloud_port is not None and server is not None and len(server) > 1 and server[1] == self.cloud_port:
+            return True
+        cloud = getattr(app_state, "cloud", None)
+        if cloud is None or not cloud.enabled:
+            return False
+        headers = Headers(scope=scope)
+        if any(name in headers for name in FORWARD_HEADERS) \
+                or any(key.decode("latin-1").lower().startswith(FORWARD_PREFIXES) for key, _ in scope["headers"]):
+            return True
+        public = urlsplit(cloud.public_url).hostname if cloud.public_url else None
+        return public is not None and hostname(headers.get("host", "")) == public
+
+    async def _cloud(self, scope: Scope, app_state):
+        """Облачный запрос: доступ включён, Host и Origin — публичный адрес, маршрут из http_cloud.CLOUD_ROUTES,
+        частота по маршруту; у /mcp — токен доступа OAuth (oauth.authenticate при каждом запросе). Ответ-отказ или
+        None (агент запроса — модель выданного доступа)."""
+        from .. import oauth
+        from . import http_cloud
+
+        headers = Headers(scope=scope)
+        method, path = scope["method"], scope["path"]
+        state = scope.setdefault("state", {})
+        state.update(run_principal=None, team=None, role=None, cookie_person=False, cloud_request=True, cloud=None,
+                     agent=self.settings.model_agent, can_write=False, grant_agent=None, token=None, owner=None)
+        cloud = getattr(app_state, "cloud", None)
+        if cloud is None or not cloud.serving:
+            return problems.response(404, "not_found", "no such address")
+        host = headers.get("host")
+        public = urlsplit(cloud.public_url).hostname
+        if host is None or hostname(host) not in {public, *LOCAL_HOSTS}:
+            return problems.response(421, "bad_host", "the request names another host")
+        origin = headers.get("origin")
+        if origin is not None and _origin(origin) != cloud.public_url:
+            return problems.response(403, "bad_origin", "a request from a foreign page")
+        bucket = http_cloud.CLOUD_ROUTES.get((method, path))
+        if bucket is None:
+            return problems.response(404, "not_found", "no such address")
+        if method in WRITE_METHODS and path not in http_cloud.FORM_ROUTES:
+            media = headers.get("content-type", "").partition(";")[0].strip().lower()
+            if (media or _has_body(headers)) and media != "application/json":
+                return problems.response(415, "unsupported_media_type", "only application/json")
+        limits = app_state.cloud_limits
+        if bucket != "mcp":
+            wait = limits[bucket].blocked("all")
+            if wait is not None:
+                return _too_many(wait, "too many requests to this address")
+            limits[bucket].hit("all")
+            return None
+        scheme, _, bearer = headers.get("authorization", "").partition(" ")
+        bearer = bearer.strip() if scheme.lower() == "bearer" else ""
+        principal = None
+        if bearer.startswith(oauth.ACCESS_PREFIX) and len(bearer) <= 128:
+            principal = await anyio.to_thread.run_sync(_cloud_principal, scope["app"], bearer, cloud)
+        if principal is None:
+            if bearer:                       # предъявленный неверный токен; верный не блокируется никогда
+                wait = limits["bearer_fail"].blocked("all")
+                if wait is not None:
+                    return _too_many(wait, "too many wrong tokens")
+                limits["bearer_fail"].hit("all")
+            return problems.response(401, "auth_required", "sign-in is required: connect amemo in the chat again",
+                                     headers={"WWW-Authenticate": http_cloud.challenge(cloud, invalid=bool(bearer))})
+        state.update(agent=principal.agent, can_write=principal.write, token=f"oauth:{principal.grant_id}",
+                     owner=self.settings.agent, cloud=principal)
         return None
 
     async def _team_principal(self, scope: Scope):
@@ -366,6 +456,16 @@ def _refused(app, address: str, key) -> None:
                               detail={"route": f"{key[0]} {key[1]}", **detail})
     except Exception:                                 # noqa: BLE001 — журнал доступа не роняет ответ 401
         pass
+
+
+def _cloud_principal(app, secret: str, cloud):
+    from .. import oauth
+
+    try:
+        with app.state.pool.connection() as conn:
+            return oauth.authenticate(conn, secret, cloud)
+    except Exception:                       # база недоступна: нет доказательства — нет входа
+        return None
 
 
 def _model_owner(app, principal, model: str):
