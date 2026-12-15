@@ -130,11 +130,12 @@
   overflow: hidden;
   background: var(--surface);
   box-shadow: 0 18px 40px -12px rgb(0 0 0 / 22%);
-  animation: fx-scene-open var(--am-dur-shape, 500ms) var(--am-ease-shape, cubic-bezier(0.38, 1.21, 0.22, 1)) both;
+  animation: fx-scene-open var(--am-dur-shape, 500ms) var(--am-ease-shape, cubic-bezier(0.38, 1.21, 0.22, 1))
+    both;
 }
 .fx-scene[data-closing] {
-  animation: fx-scene-close var(--am-dur-shape-fast, 350ms) var(--am-ease-standard, cubic-bezier(0.2, 0, 0, 1))
-    both;
+  animation: fx-scene-close var(--am-dur-shape-fast, 350ms)
+    var(--am-ease-standard, cubic-bezier(0.2, 0, 0, 1)) both;
 }
 @keyframes fx-scene-open {
   from {
