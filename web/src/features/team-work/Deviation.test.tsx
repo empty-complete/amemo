@@ -119,9 +119,11 @@ test("страница отклонения: «Было», «Не прошло»
   const was = await screen.findByRole("region", { name: "Было" });
   expect(await within(was).findByRole("link", { name: "Анкер М10" })).toBeInTheDocument();
   expect(
-    within(screen.getByRole("region", { name: "Не прошло" })).getByText("М10 не держит газобетон."),
+    await within(screen.getByRole("region", { name: "Не прошло" })).findByText("М10 не держит газобетон."),
   ).toBeVisible();
-  expect(within(screen.getByRole("region", { name: "Решили" })).getByText("Поставили М12.")).toBeVisible();
+  expect(
+    await within(screen.getByRole("region", { name: "Решили" })).findByText("Поставили М12."),
+  ).toBeVisible();
   expect(screen.getByRole("region", { name: "К чему относится" })).toHaveTextContent("Узел крепления фасада");
   expect(screen.queryByText(/станет заменённой/)).not.toBeInTheDocument();
 });
@@ -241,4 +243,20 @@ test("без разрешённой заметки «было» нельзя в�
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Вписать текстом" })).not.toBeInTheDocument(),
   );
+});
+
+test("части решения и отклонения — Markdown: список и ссылки не теряются", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const v = view({
+    payload: {
+      kind: "decision",
+      label: { ru: "Крепление фасада" },
+      body: { ru: "Решили:\n\n- анкер М12\n- шаг 600 мм\n\nСм. [[Узел К-1]]." },
+    },
+  });
+  await renderWithApp(<RecordParts view={v} />, "/");
+  const part = await screen.findByRole("region", { name: "Решение" });
+  expect(await within(part).findAllByRole("listitem")).toHaveLength(2);
+  expect(within(part).getByRole("link", { name: "Узел К-1" })).toBeInTheDocument();
+  expect(part).not.toHaveTextContent("- анкер");
 });

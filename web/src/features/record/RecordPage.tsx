@@ -452,7 +452,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} />
                 {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
-                <RecordParts view={view} />
+                <RecordParts view={view} target={target} />
                 {PARTED.has(kind) && (kind === "deviation" || body) ? null : body ? (
                   <Body text={body} target={target} />
                 ) : (

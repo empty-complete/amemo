@@ -10,6 +10,7 @@ import type { components } from "../../api/schema";
 import { agentName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
 import "./team-work.css";
 
@@ -33,8 +34,21 @@ const Ref = ({ r }: { r: { ref: string; label: string } }) => (
   <Link {...recordPath(r.ref)}>{r.label || r.ref}</Link>
 );
 
+const toSearch = (label: string): WikiTarget => ({ to: "/search", search: { q: label } });
+
+/** Текст части — тем же Body, что и тело записи: Markdown, [[ссылки]] и формулы работают; пусто — тире. */
+function PartText({ text, target }: { text: string; target: (label: string) => WikiTarget }) {
+  return text ? <Body text={text} target={target} /> : <p className="tw-part__text">—</p>;
+}
+
 /** Части отклонения, решения и состояние вопроса. Без своих частей у вида — ничего. */
-export function RecordParts({ view }: { view: View }) {
+export function RecordParts({
+  view,
+  target = toSearch,
+}: {
+  view: View;
+  target?: (label: string) => WikiTarget;
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const p = view.payload as unknown as Payload;
@@ -63,10 +77,10 @@ export function RecordParts({ view }: { view: View }) {
           </p>
         </Part>
         <Part name={t("teamwork.deviation.failed")}>
-          <p className="tw-part__text">{pickText(p.body, lang) || "—"}</p>
+          <PartText text={pickText(p.body, lang)} target={target} />
         </Part>
         <Part name={t("teamwork.deviation.decided")}>
-          <p className="tw-part__text">{pickText(p.description, lang) || "—"}</p>
+          <PartText text={pickText(p.description, lang)} target={target} />
         </Part>
         {!!view.about?.length && (
           <Part name={t("teamwork.deviation.about")}>
@@ -89,7 +103,7 @@ export function RecordParts({ view }: { view: View }) {
     return (
       <div className="tw-parts">
         <Part name={t("teamwork.parts.decision")}>
-          <p className="tw-part__text">{body}</p>
+          <PartText text={body} target={target} />
         </Part>
       </div>
     );
