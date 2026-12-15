@@ -45,6 +45,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -536,7 +537,7 @@ def discover() -> list[Path]:
     уже задали AMEMO_PACKS: явная настройка главнее (и пакета team тоже)."""
     extra = [Path(p) for p in os.environ.get("AMEMO_PACKS", "").split(os.pathsep) if p]
     named = {n for n in (manifest_name(p) for p in extra) if n}
-    taken = {*SHIPPED, *named}
+    taken = {"core", *named}
     root = installed_root()
     installed = []
     if root.is_dir():
@@ -544,12 +545,36 @@ def discover() -> list[Path]:
             name = manifest_name(d) if d.is_dir() and not d.name.startswith(".") else None
             if name and name == d.name and name not in taken:
                 installed.append(d)
+                named.add(name)
+    # поставленный пакет пользователя с именем team главнее поставляемого (как AMEMO_PACKS)
     return [CORE_PACK, *([] if "team" in named else [TEAM_PACK]), *extra, *installed]
 
 
-def load_packs(paths: list[Path] | None = None) -> list[Pack]:
-    """Пакеты для загрузки в базу; все проверки согласованности — здесь, с местом ошибки."""
+def _yields(team: Pack, others: list[Pack], reserved: frozenset[str]) -> bool:
+    """Поставляемый пакет team уступает: вид, шаблон или пара шаблона, которые он вводит, уже есть у пакета
+    пользователя или у своих видов базы (reserved) — иначе база не подготовилась бы после обновления."""
+    kinds = {c.code for c in team.concepts if c.scheme == "kind"}
+    codes = {t.code for t in team.templates} | {t.applies_to for t in team.templates if t.applies_to}
+    for p in others:
+        if p.name == "core":
+            continue
+        if kinds & {c.code for c in p.concepts if c.scheme == "kind"}:
+            return True
+        if codes & ({t.code for t in p.templates} | {t.applies_to for t in p.templates if t.applies_to}):
+            return True
+    return bool((kinds | codes) & reserved)
+
+
+def load_packs(paths: list[Path] | None = None, *, reserved: frozenset[str] = frozenset()) -> list[Pack]:
+    """Пакеты для загрузки в базу; все проверки согласованности — здесь, с местом ошибки. reserved — коды своих видов
+    базы (packs/mine): поставляемый пакет team, который ввёл бы такой же код, не загружается."""
     packs = [load_pack(p) for p in (discover() if paths is None else paths)]
+    shipped = [p for p in packs if p.path == TEAM_PACK]
+    if shipped and _yields(shipped[0], [p for p in packs if p.path != TEAM_PACK], reserved):
+        logging.getLogger("amemo.packs").warning(
+            "the shipped pack team is not loaded: a pack of this installation or an own kind already defines "
+            "the kind or template deviation")
+        packs = [p for p in packs if p.path != TEAM_PACK]
     if not any(p.name == "core" for p in packs):
         raise PackError("the core (the pack core) is required")
     seen_packs = set()

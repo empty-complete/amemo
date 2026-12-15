@@ -389,3 +389,28 @@ def test_a_device_with_an_older_server_does_not_restrict_by_kind(two):
     a.exchange()
     assert server.execute("SELECT 1 FROM atom WHERE id = %s", (uuid.UUID(made[4:]),)).fetchone()
     assert api.crystal_kinds(a.conn, a.crystal)["restricted"] is False
+
+
+# --- M2: пакет team уступает пакету пользователя с тем же именем или с видом deviation ---
+
+def _pack(folder, name: str, version: str, kinds: list[str]):
+    (folder / "vocab").mkdir(parents=True)
+    (folder / "pack.yaml").write_text(f"name: {name}\nversion: {version}\n", encoding="utf-8")
+    concepts = "".join(f"- code: {k}\n  label:\n    ru: {k}\n    en: {k}\n" for k in kinds)
+    (folder / "vocab" / "kind.yaml").write_text(f"scheme: kind\nconcepts:\n{concepts}", encoding="utf-8")
+    return folder
+
+
+def test_a_user_pack_with_the_kind_deviation_still_prepares(pg, monkeypatch, tmp_path):
+    own = _pack(tmp_path / "ours", "ours", "1.0.0", ["deviation", "visit"])
+    monkeypatch.setenv("AMEMO_PACKS", str(own))
+    db.prepare(pg)
+    assert pg.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'deviation'").fetchone() == ("ours",)
+    assert pg.execute("SELECT count(*) FROM pack WHERE name = 'team'").fetchone()[0] == 0
+
+
+def test_an_installed_pack_named_team_is_used_instead_of_the_shipped_one(pg, monkeypatch, tmp_path):
+    _pack(packs.installed_root() / "team", "team", "9.0.0", ["retro"])
+    db.prepare(pg)
+    assert pg.execute("SELECT version FROM pack WHERE name = 'team'").fetchall() == [("9.0.0",)]
+    assert pg.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'retro'").fetchone() == ("team",)
