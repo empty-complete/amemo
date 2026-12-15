@@ -13,6 +13,7 @@ import type { FieldIssues } from "./proposal";
 let rejected: { key: string; issues: FieldIssues } | null = null;
 
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { DeviationForm } from "../team-work/DeviationForm";
 import { emptyDraft, NEW_REF } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import "../record/record.css";
@@ -52,12 +53,37 @@ export function NewRecord({
   related: linkTarget,
   issue,
   folder,
+  was,
 }: {
   about?: string;
   kind?: string;
   related?: string;
   issue?: string;
   /** Папка из меню дерева: путь или «-» — корень. */
+  folder?: string;
+  /** Отклонение: что было (страница записи, «Записать отклонение»). */
+  was?: string;
+}) {
+  if (kind === "deviation")
+    return (
+      <article className="note note--new">
+        <DeviationForm was={was} />
+      </article>
+    );
+  return <GenericNew about={subject} kind={kind} related={linkTarget} issue={issue} folder={folder} />;
+}
+
+function GenericNew({
+  about: subject,
+  kind,
+  related: linkTarget,
+  issue,
+  folder,
+}: {
+  about?: string;
+  kind?: string;
+  related?: string;
+  issue?: string;
   folder?: string;
 }) {
   const { t } = useTranslation();
@@ -105,6 +131,11 @@ export function NewRecord({
         extraLinks={related ? [{ src: NEW_REF, dst: related, rel: "see_also" }] : []}
         folder={folder === undefined ? undefined : folder === "-" ? "" : folder}
         issues={issuesNow ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
+        onKind={(code) => {
+          if (code !== "deviation") return false;
+          void navigate({ to: "/new", search: { kind: "deviation", was: related ?? about } });
+          return true;
+        }}
         onQueued={back}
         onCancel={back}
         onRejected={(d, issues) => {

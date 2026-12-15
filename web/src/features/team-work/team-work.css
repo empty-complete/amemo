@@ -1,0 +1,349 @@
+/* Экраны работы команды: «Новое», отклонение, виды записей. Поверхности, радиусы и отступы — токены аморфной
+   оболочки (src/styles/amorph.css), цвета текста — общие переменные темы. */
+
+/* --- «Новое» --- */
+.tw-news {
+  display: grid;
+  gap: var(--am-space-16);
+  max-width: 52rem;
+}
+.tw-news__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--am-space-8);
+}
+.tw-news__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--am-space-8);
+}
+.tw-news__note {
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+.tw-news__day h2 {
+  margin: 0 0 var(--am-space-4);
+  font-size: var(--t-label);
+  font-weight: 500;
+  color: var(--muted);
+}
+.tw-news__day ol {
+  display: grid;
+  gap: var(--am-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tw-news__row {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--am-space-12);
+  padding: var(--am-space-12);
+  border-radius: var(--am-radius-16);
+  background: var(--am-surface-container-low);
+}
+.tw-news__row[data-opened] {
+  background: transparent;
+}
+.tw-news__icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--am-radius-full);
+  background: var(--am-surface-container-highest);
+  color: var(--ink-2);
+}
+.tw-news__row[data-event="divergence"] .tw-news__icon {
+  color: var(--warning, var(--danger));
+}
+.tw-news__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.tw-news__title {
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tw-news__title:hover .tw-news__label {
+  text-decoration: underline;
+}
+.tw-news__row[data-opened] .tw-news__title {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.tw-news__what {
+  color: var(--ink-2);
+}
+.tw-news__second {
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+}
+.tw-news__second a {
+  color: inherit;
+}
+.tw-news__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--am-space-4);
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.tw-news__end {
+  height: 1px;
+}
+@media (max-width: 600px) {
+  .tw-news__row {
+    grid-template-columns: 2rem minmax(0, 1fr);
+  }
+  .tw-news__act {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
+/* полоса над списком или над записью */
+.tw-band {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--am-space-8);
+  margin: 0;
+  padding: var(--am-space-12) var(--am-space-16);
+  border-radius: var(--am-radius-16);
+  background: var(--am-surface-container);
+  color: var(--foreground);
+  font-size: var(--t-label);
+}
+.tw-band > svg {
+  margin-top: 2px;
+  color: var(--muted);
+}
+.tw-band--warn > svg {
+  color: var(--warning, var(--danger));
+}
+.tw-band__sub {
+  display: block;
+  color: var(--muted);
+}
+.tw-band a {
+  color: inherit;
+  font-weight: 500;
+}
+
+/* --- части записи: отклонение, решение, вопрос --- */
+.tw-parts {
+  display: grid;
+  gap: var(--am-space-12);
+  margin: var(--am-space-12) 0;
+}
+.tw-part {
+  display: grid;
+  gap: var(--am-space-4);
+  padding: var(--am-space-12) var(--am-space-16);
+  border-radius: var(--am-radius-16);
+  background: var(--am-surface-container-low);
+}
+.tw-part__name {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tw-part__text {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.tw-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--am-space-4);
+  padding: 2px var(--am-space-8);
+  border-radius: var(--am-radius-full);
+  background: var(--am-surface-container-high);
+  font-size: var(--t-label);
+}
+.tw-state[data-state="open"] > svg {
+  color: var(--warning, var(--accent));
+}
+.tw-state[data-state="closed"] > svg {
+  color: var(--success, var(--accent));
+}
+.note--superseded .title,
+.note--superseded .body,
+.note--superseded .tw-parts {
+  opacity: 0.6;
+}
+.tw-chain {
+  display: grid;
+  gap: var(--am-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tw-chain li {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: var(--am-space-8);
+  font-size: var(--t-label);
+}
+.tw-chain li[aria-current="true"] {
+  font-weight: 500;
+}
+.tw-chain__meta {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+
+/* --- форма отклонения --- */
+.tw-form {
+  display: grid;
+  gap: var(--am-space-16);
+  max-width: 44rem;
+}
+.tw-form__field {
+  display: grid;
+  gap: var(--am-space-4);
+}
+.tw-form__field > label,
+.tw-form__legend {
+  font-weight: 500;
+}
+.tw-form__help {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.tw-form__area {
+  width: 100%;
+  min-height: 5.5rem;
+  padding: var(--am-space-8) var(--am-space-12);
+  border: 1px solid var(--am-outline-variant);
+  border-radius: var(--am-radius-12);
+  background: var(--am-surface);
+  color: var(--foreground);
+  font: inherit;
+  resize: none;
+}
+.tw-form__area:focus-visible {
+  outline: 2px solid var(--am-primary);
+  outline-offset: 1px;
+}
+.tw-form__area[aria-invalid="true"] {
+  border-color: var(--am-error);
+}
+.tw-form__picked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--am-space-8);
+}
+.tw-form__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--am-space-4);
+  max-width: 100%;
+  padding: 4px var(--am-space-4) 4px var(--am-space-12);
+  border-radius: var(--am-radius-full);
+  background: var(--am-surface-container-high);
+  overflow-wrap: anywhere;
+}
+.tw-form__options {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: var(--am-space-4);
+  border-radius: var(--am-radius-12);
+  background: var(--am-surface-container);
+  list-style: none;
+}
+.tw-form__options button {
+  width: 100%;
+  padding: var(--am-space-8);
+  border: 0;
+  border-radius: var(--am-radius-8);
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tw-form__options button:is(:hover, :focus-visible) {
+  background: var(--am-surface-container-highest);
+}
+.tw-form__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--am-space-12);
+}
+.tw-form__missing {
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+.tw-form__error {
+  color: var(--am-error);
+  font-size: var(--t-label);
+}
+
+/* --- виды записей кристалла --- */
+.tw-kinds {
+  display: grid;
+  gap: var(--am-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tw-kinds li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--am-space-12);
+  padding: var(--am-space-8) var(--am-space-12);
+  border-radius: var(--am-radius-12);
+}
+.tw-kinds li:nth-child(odd) {
+  background: var(--am-surface-container-low);
+}
+.tw-kinds__name {
+  font-weight: 500;
+}
+.tw-kinds__meta {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.tw-kinds__state {
+  color: var(--muted);
+  font-size: var(--t-label);
+}
+.tw-kinds-modal {
+  width: min(560px, calc(100% - 2 * var(--am-space-16)));
+}
+.tw-kinds-modal .modal__in {
+  max-height: min(80dvh, 720px);
+  overflow: auto;
+}
+.tw-kinds__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--am-space-8);
+}
+.modal__in .tw-kinds__crystal {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}

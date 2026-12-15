@@ -1,0 +1,84 @@
+// «Новое», отметка «прочитано» и виды записей кристалла в моках (спецификация 2026-12-14-amemo-team-screens-design).
+// По умолчанию «Нового» нет и кристалл принимает любые виды; тесты подставляют события и список через teamWorkMock.
+import { HttpResponse, http } from "msw";
+
+type Event = {
+  event: "created" | "superseded" | "divergence" | "question_closed";
+  kind: string;
+  ref: string;
+  label: string | null;
+  by: { uid: string | null; name: string | null; agent: string | null };
+  at: string;
+  related?: { ref: string; label: string | null } | null;
+};
+
+const state = {
+  news: new Map<string, { events: Event[]; offline?: boolean; mark?: string | null }>(),
+  reads: [] as { crystal: string; up_to?: string }[],
+  kinds: new Map<string, { allowed: string[] | null; team?: boolean }>(),
+  counts: {} as Record<string, number>,
+  puts: [] as { crystal: string; allowed: string[] }[],
+};
+
+export const teamWorkMock = {
+  state,
+  reset() {
+    state.news.clear();
+    state.reads = [];
+    state.kinds.clear();
+    state.counts = {};
+    state.puts = [];
+  },
+};
+
+const view = (crystal: string) => {
+  const k = state.kinds.get(crystal);
+  const allowed = k?.allowed ?? null;
+  return {
+    crystal,
+    restricted: allowed !== null,
+    stored: allowed !== null,
+    allowed,
+    personal: ["person"],
+    team: !!k?.team,
+    changed_at: null,
+    upgraded_at: null,
+    defaults: { allowed: ["decision", "deviation", "question", "note"], personal: ["person"] },
+    counts: state.counts,
+  };
+};
+
+export const handlersTeamWork = [
+  http.get("/api/v1/crystals/:id/news", ({ params, request }) => {
+    const id = String(params.id);
+    const all = new URL(request.url).searchParams.get("all") === "true";
+    const n = state.news.get(id);
+    const events = (n?.events ?? []).filter(
+      (e) => all || e.event !== "created" || ["decision", "deviation", "question"].includes(e.kind),
+    );
+    return HttpResponse.json({
+      crystal: id,
+      all,
+      topic: null,
+      unread: events.length,
+      events: events.map((e) => ({ related: null, ...e })),
+      cursor: n?.offline ? "" : "42",
+      mark: n?.mark ?? null,
+      ...(n?.offline ? { offline: true, fetched_at: "2026-12-14T08:00:00Z" } : {}),
+    });
+  }),
+  http.post("/api/v1/crystals/:id/read", async ({ params, request }) => {
+    const body = (await request.json().catch(() => ({}))) as { up_to?: string };
+    state.reads.push({ crystal: String(params.id), up_to: body.up_to });
+    state.news.delete(String(params.id));
+    return HttpResponse.json({ crystal: String(params.id), mark: body.up_to ?? null });
+  }),
+  http.get("/api/v1/crystals/:id/kinds", ({ params }) => HttpResponse.json(view(String(params.id)))),
+  http.put("/api/v1/crystals/:id/kinds", async ({ params, request }) => {
+    const body = (await request.json()) as { allowed: string[] };
+    const id = String(params.id);
+    state.puts.push({ crystal: id, allowed: body.allowed });
+    state.kinds.set(id, { allowed: body.allowed, team: state.kinds.get(id)?.team });
+    return HttpResponse.json(view(id));
+  }),
+];

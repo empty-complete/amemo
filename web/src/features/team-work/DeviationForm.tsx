@@ -1,0 +1,380 @@
+// Форма отклонения (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): «Было», «Не прошло», «Решили»,
+// «К чему относится». Пока нет «было», «не прошло» и «решили» — «Запомнить» недоступна и под кнопкой одна фраза,
+// чего не хватает. «Было» текстом — запись вида «заметка» в том же пакете, которую отклонение заменяет (план,
+// отступление 2). Название — из первой фразы «Решили», его можно исправить.
+import { Button } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { issueText } from "../../api/issues";
+import { q } from "../../api/queries";
+import { IconButton } from "../../ui/IconButton";
+import { type LangString, pickText, typedString } from "../../ui/lang";
+import { recordPath } from "../records/RecordList";
+import type { LinkProposal, Proposal } from "../write/proposal";
+import { useAutoGrow } from "../write/useAutoGrow";
+import { useSubmit } from "../write/useSubmit";
+import "./team-work.css";
+
+type Picked = { ref: string; label: string } | null;
+
+const SELF = "@x";
+const WAS = "@was";
+const TITLE_MAX = 80;
+
+/** Первая фраза текста, не длиннее max знаков (по слову). */
+export function firstSentence(text: string, max = TITLE_MAX): string {
+  const line = text.trim().split(/\n/)[0] ?? "";
+  const sentence = (line.match(/^.*?[.!?…](?=\s|$)/)?.[0] ?? line).replace(/[.!?…]+$/, "").trim();
+  if (sentence.length <= max) return sentence;
+  const cut = sentence.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 20)).trim()}…`;
+}
+
+export type DeviationInput = {
+  was: Picked;
+  wasText: string;
+  failed: string;
+  decided: string;
+  about: Picked;
+  label: string;
+};
+
+/** Чего не хватает: первое пустое из обязательных; null — можно запомнить. */
+export function missing(v: DeviationInput): "was" | "failed" | "decided" | "about" | null {
+  if (!v.was && !v.wasText.trim()) return "was";
+  if (!v.failed.trim()) return "failed";
+  if (!v.decided.trim()) return "decided";
+  if (!v.about && !v.wasText.trim()) return "about";
+  return null;
+}
+
+/** Пакет отклонения: запись вида deviation, связь supersedes к «было» (или к новой заметке с текстом «было»). */
+export function deviationBatch(
+  v: DeviationInput,
+  lang: string,
+): { proposals: Proposal[]; links: LinkProposal[] } {
+  const text = (s: string): LangString => typedString(s.trim(), lang);
+  const wasRef = v.was?.ref ?? WAS;
+  const about = v.about?.ref ?? wasRef;
+  const title = v.label.trim() || firstSentence(v.decided);
+  const deviation: Proposal = {
+    target: "atom",
+    record_id: null,
+    payload: {
+      ref: SELF,
+      kind: "deviation",
+      label: text(title),
+      summary_plain: text(firstSentence(v.failed, 200) || title),
+      body: text(v.failed),
+      description: text(v.decided),
+      about: [about],
+      basis: "author",
+    },
+  };
+  const proposals: Proposal[] = [deviation];
+  if (!v.was) {
+    proposals.unshift({
+      target: "atom",
+      record_id: null,
+      payload: {
+        ref: WAS,
+        kind: "note",
+        label: text(firstSentence(v.wasText)),
+        summary_plain: text(firstSentence(v.wasText, 200)),
+        body: text(v.wasText),
+        basis: "author",
+      },
+    });
+  }
+  return { proposals, links: [{ rel: "supersedes", src: SELF, dst: wasRef }] };
+}
+
+function RecordPick({
+  id,
+  value,
+  onChange,
+  search,
+  invalid,
+}: {
+  id: string;
+  value: Picked;
+  onChange: (p: Picked) => void;
+  search: string;
+  invalid?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [text, setText] = useState("");
+  const found = useQuery({ ...q.pick("atom", text.trim()), enabled: text.trim().length > 1 });
+  if (value)
+    return (
+      <div className="tw-form__picked">
+        <span className="tw-form__chip" id={id}>
+          {value.label || value.ref}
+          <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
+        </span>
+      </div>
+    );
+  const items = found.data?.items ?? [];
+  return (
+    <div className="tw-form__field">
+      <input
+        id={id}
+        className="fld"
+        placeholder={search}
+        aria-invalid={invalid || undefined}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      {text.trim().length > 1 && found.isSuccess && (
+        <ul className="tw-form__options" aria-label={search}>
+          {items.length ? (
+            items.map((x) => (
+              <li key={x.ref}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange({ ref: x.ref, label: x.label });
+                    setText("");
+                  }}
+                >
+                  {x.label}
+                </button>
+              </li>
+            ))
+          ) : (
+            <li className="tw-form__help">{t("teamwork.deviation.nothing_found")}</li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Area({
+  id,
+  value,
+  onChange,
+  help,
+  placeholder,
+  invalid,
+}: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  help: string;
+  placeholder?: string;
+  invalid?: boolean;
+}) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(area, value, 3, 12);
+  return (
+    <>
+      <textarea
+        ref={area}
+        id={id}
+        className="tw-form__area"
+        value={value}
+        placeholder={placeholder}
+        aria-describedby={`${id}-help`}
+        aria-invalid={invalid || undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <span className="tw-form__help" id={`${id}-help`}>
+        {help}
+      </span>
+    </>
+  );
+}
+
+/** Отказ проверки приходит после окна отмены, когда человек уже ушёл: форма открывается снова с тем же текстом. */
+let rejected: { was?: string; input: DeviationInput; text: boolean; issues: string[] } | null = null;
+
+/** /new?kind=deviation[&was=<ref>] — форма отклонения. */
+export function DeviationForm({ was: wasRef }: { was?: string }) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const navigate = useNavigate();
+  const submit = useSubmit();
+  const base = useId();
+  const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef });
+  const [back0] = useState(() => (rejected && rejected.was === wasRef ? rejected : null));
+  useEffect(() => {
+    if (rejected && rejected === back0) rejected = null;
+  }, [back0]);
+  const [v, setV] = useState<DeviationInput>(
+    back0?.input ?? { was: null, wasText: "", failed: "", decided: "", about: null, label: "" },
+  );
+  const [textMode, setTextMode] = useState(back0?.text ?? false);
+  const [labelEdited, setLabelEdited] = useState(!!back0?.input.label);
+  const [issues, setIssues] = useState<string[]>(back0?.issues ?? []);
+  const [tried, setTried] = useState(false);
+  // «было» со страницы записи: подставлено; «к чему относится» — её «о чём», иначе она сама
+  useEffect(() => {
+    const rec = source.data;
+    if (!rec) return;
+    const label = pickText((rec.payload as { label?: LangString }).label, lang) || rec.ref;
+    const about = rec.about?.[0];
+    setV((x) => ({
+      ...x,
+      was: x.was ?? { ref: rec.ref, label },
+      about: x.about ?? (about ? { ref: about.ref, label: about.label } : { ref: rec.ref, label }),
+    }));
+  }, [source.data, lang]);
+  const set = (patch: Partial<DeviationInput>) => setV((x) => ({ ...x, ...patch }));
+  const title = labelEdited ? v.label : firstSentence(v.decided);
+  const lack = missing({ ...v, label: title });
+  const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
+  const save = () => {
+    setTried(true);
+    if (lack) return;
+    const batch = deviationBatch({ ...v, label: title }, lang);
+    setIssues([]);
+    submit(batch, {
+      label: title,
+      what: t("teamwork.news.event.deviation").toLowerCase(),
+      kind: "deviation",
+      about: [v.about?.ref ?? v.was?.ref ?? ""].filter((x) => x.startsWith("atm:")),
+      onDone: (r) => {
+        const made = (r?.records ?? []) as { ref?: string }[];
+        const ref = made[batch.proposals.length - 1]?.ref;
+        if (ref) void navigate(recordPath(ref));
+      },
+      onIssues: (list, message) => {
+        rejected = {
+          was: wasRef,
+          input: { ...v, label: labelEdited ? v.label : "" },
+          text: textMode,
+          issues: list.length ? list.map((x) => issueText(x)) : [message],
+        };
+        void navigate({ to: "/new", search: { kind: "deviation", was: wasRef } as never });
+      },
+    });
+    back();
+  };
+  const id = (x: string) => `${base}-${x}`;
+  const bad = (x: string) => tried && lack === x;
+  return (
+    <form
+      className="tw-form"
+      aria-labelledby={id("title")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <h1 id={id("title")} className="title">
+        {t("teamwork.deviation.title")}
+      </h1>
+      {issues.length > 0 && (
+        <div className="tw-form__error" role="alert">
+          <p>{t("teamwork.deviation.rejected")}</p>
+          <ul>
+            {issues.map((x) => (
+              <li key={x}>{x}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="tw-form__field">
+        <label htmlFor={id("was")}>{t("teamwork.deviation.was")}</label>
+        {textMode ? (
+          <Area
+            id={id("was")}
+            value={v.wasText}
+            onChange={(x) => set({ wasText: x })}
+            help={t("teamwork.deviation.was_help")}
+            placeholder={t("teamwork.deviation.was_text_placeholder")}
+            invalid={bad("was")}
+          />
+        ) : (
+          <>
+            <RecordPick
+              id={id("was")}
+              value={v.was}
+              onChange={(p) => set({ was: p, ...(p && !v.about ? { about: p } : {}) })}
+              search={t("teamwork.deviation.was_search")}
+              invalid={bad("was")}
+            />
+            <span className="tw-form__help">{t("teamwork.deviation.was_help")}</span>
+          </>
+        )}
+        {!wasRef && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="tw-form__switch"
+            onPress={() => {
+              setTextMode((m) => !m);
+              set({ was: null, wasText: "" });
+            }}
+          >
+            {textMode ? t("teamwork.deviation.was_pick") : t("teamwork.deviation.was_text")}
+          </Button>
+        )}
+      </div>
+      <div className="tw-form__field">
+        <label htmlFor={id("failed")}>{t("teamwork.deviation.failed")}</label>
+        <Area
+          id={id("failed")}
+          value={v.failed}
+          onChange={(x) => set({ failed: x })}
+          help={t("teamwork.deviation.failed_help")}
+          invalid={bad("failed")}
+        />
+      </div>
+      <div className="tw-form__field">
+        <label htmlFor={id("decided")}>{t("teamwork.deviation.decided")}</label>
+        <Area
+          id={id("decided")}
+          value={v.decided}
+          onChange={(x) => set({ decided: x })}
+          help={t("teamwork.deviation.decided_help")}
+          invalid={bad("decided")}
+        />
+      </div>
+      <div className="tw-form__field">
+        <label htmlFor={id("about")}>{t("teamwork.deviation.about")}</label>
+        <RecordPick
+          id={id("about")}
+          value={v.about}
+          onChange={(p) => set({ about: p })}
+          search={t("teamwork.deviation.about_search")}
+          invalid={bad("about")}
+        />
+        <span className="tw-form__help">{t("teamwork.deviation.about_help")}</span>
+      </div>
+      <div className="tw-form__field">
+        <label htmlFor={id("label")}>{t("teamwork.deviation.label")}</label>
+        <input
+          id={id("label")}
+          className="fld"
+          value={title}
+          maxLength={200}
+          aria-describedby={`${id("label")}-help`}
+          onChange={(e) => {
+            setLabelEdited(true);
+            set({ label: e.target.value });
+          }}
+        />
+        <span className="tw-form__help" id={`${id("label")}-help`}>
+          {t("teamwork.deviation.label_help")}
+        </span>
+      </div>
+      <div className="tw-form__foot">
+        <Button type="submit" isDisabled={!!lack} aria-describedby={lack ? id("lack") : undefined}>
+          {t("teamwork.deviation.save")}
+        </Button>
+        <Button variant="ghost" onPress={back}>
+          {t("teamwork.deviation.cancel")}
+        </Button>
+        {lack && (
+          <span className="tw-form__missing" id={id("lack")}>
+            {t(`teamwork.deviation.missing.${lack}`)}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}

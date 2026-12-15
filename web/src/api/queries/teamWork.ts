@@ -26,8 +26,7 @@ export const tw = {
   kinds: (crystal: string) =>
     queryOptions({
       queryKey: ["crystal-kinds", crystal],
-      queryFn: async () =>
-        data(await api.GET("/crystals/{id}/kinds", { params: { path: { id: crystal } } })),
+      queryFn: async () => data(await api.GET("/crystals/{id}/kinds", { params: { path: { id: crystal } } })),
       staleTime: 60_000,
       retry: false,
     }),

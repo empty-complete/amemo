@@ -14,6 +14,7 @@ import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
 import { handlersTeam } from "./team";
+import { handlersTeamWork } from "./teamWork";
 
 const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 
@@ -21,6 +22,7 @@ export const worker = setupWorker(
   ...handlersF(async () => (await fetch(bundleZipUrl)).arrayBuffer()),
   ...handlersU,
   ...handlersTeam,
+  ...handlersTeamWork,
   ...handlersCrystals,
   ...chatHandlers(),
   ...handlersLinking,

@@ -255,3 +255,28 @@
 .sidebar .syncmark svg {
   color: inherit;
 }
+
+/* счётчик «Нового» в колонке: в полосе значков — точка у значка */
+.sidebar__news-n {
+  min-width: 1.25rem;
+  padding: 0 var(--am-space-4);
+  border-radius: var(--am-radius-full);
+  background: var(--am-primary);
+  color: var(--am-on-primary);
+  text-align: center;
+  line-height: 1.25rem;
+}
+.sidebar .sidebar__news-n {
+  color: var(--am-on-primary);
+}
+.sidebar[data-rail] .sidebar__news-n {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  min-width: 8px;
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+}

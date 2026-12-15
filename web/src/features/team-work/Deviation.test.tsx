@@ -1,0 +1,186 @@
+// Отклонение (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): неполная форма не запоминается, пакет
+// полной формы, страница отклонения тремя частями, черновик модели, заменённая запись с цепочкой, вопрос.
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import type { components } from "../../api/schema";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
+import { RecordParts, ReplacementChain, SupersededBar } from "./RecordParts";
+
+type View = components["schemas"]["RecordView"];
+
+const view = (over: Partial<View> & { payload: Record<string, unknown> }): View =>
+  ({
+    ref: "atm:x1",
+    target: "atom",
+    revision: 1,
+    status: "verified",
+    review_state: "accepted",
+    recorded_at: "2026-12-14T09:00:00Z",
+    agent: "person:anna",
+    sources: [],
+    open_items: [],
+    about: [{ ref: "atm:node", label: "Узел крепления фасада" }],
+    ...over,
+  }) as unknown as View;
+
+const link = (rel: string, direction: "in" | "out", ref: string, label: string, kind?: string) => ({
+  id: `${rel}-${ref}`,
+  rel,
+  direction,
+  other: { ref, label, ...(kind ? { kind } : {}) },
+  agent: "person:boris",
+  created_at: "2026-12-14T10:00:00Z",
+});
+
+test("форма: пока нет частей, «Запомнить» недоступна и под ней одна фраза, чего не хватает", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<DeviationForm />, "/new");
+  const save = await screen.findByRole("button", { name: "Запомнить" });
+  expect(save).toBeDisabled();
+  expect(screen.getByText("Укажите, что было.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Вписать текстом" }));
+  await user.type(screen.getByLabelText("Было"), "Анкер М10 по проекту");
+  expect(screen.getByText("Напишите, что не прошло.")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Не прошло"), "М10 не держит газобетон.");
+  expect(screen.getByText("Напишите, что решили.")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Решили"), "Поставили М12 с химической капсулой. Проверили.");
+  expect(save).toBeEnabled();
+  expect(screen.getByLabelText("Название")).toHaveValue("Поставили М12 с химической капсулой");
+});
+
+test("пакет отклонения: вид, три части, «к чему относится» и связь supersedes к «было»", () => {
+  const batch = deviationBatch(
+    {
+      was: { ref: "atm:o1", label: "Анкер М10" },
+      wasText: "",
+      failed: "М10 не держит газобетон.",
+      decided: "Поставили М12.",
+      about: { ref: "atm:node", label: "Узел" },
+      label: "",
+    },
+    "ru",
+  );
+  expect(batch.proposals).toHaveLength(1);
+  expect(batch.proposals[0]?.payload).toMatchObject({
+    ref: "@x",
+    kind: "deviation",
+    label: { ru: "Поставили М12" },
+    body: { ru: "М10 не держит газобетон." },
+    description: { ru: "Поставили М12." },
+    about: ["atm:node"],
+    basis: "author",
+  });
+  expect(batch.links).toEqual([{ rel: "supersedes", src: "@x", dst: "atm:o1" }]);
+});
+
+test("«было» текстом — заметка в том же пакете, которую отклонение заменяет", () => {
+  const input = {
+    was: null,
+    wasText: "Анкер М10",
+    failed: "Не держит.",
+    decided: "М12.",
+    about: null,
+    label: "",
+  };
+  expect(missing(input)).toBeNull();
+  const batch = deviationBatch(input, "ru");
+  expect(batch.proposals.map((p) => p.payload.kind)).toEqual(["note", "deviation"]);
+  expect(batch.proposals[1]?.payload.about).toEqual(["@was"]);
+  expect(batch.links).toEqual([{ rel: "supersedes", src: "@x", dst: "@was" }]);
+});
+
+test("название — первая фраза, длинная обрезается по слову", () => {
+  expect(firstSentence("Поставили М12. Проверили.")).toBe("Поставили М12");
+  expect(firstSentence("слово ".repeat(30)).length).toBeLessThanOrEqual(81);
+});
+
+test("страница отклонения: «Было», «Не прошло», «Решили», «К чему относится» подписанными частями", async () => {
+  server.use(
+    http.get("/api/v1/records/:ref/links", () =>
+      HttpResponse.json([link("supersedes", "out", "atm:o1", "Анкер М10", "decision")]),
+    ),
+  );
+  const v = view({
+    payload: {
+      kind: "deviation",
+      label: { ru: "М10 заменили на М12" },
+      body: { ru: "М10 не держит газобетон." },
+      description: { ru: "Поставили М12." },
+    },
+  });
+  await renderWithApp(<RecordParts view={v} />, "/");
+  const was = await screen.findByRole("region", { name: "Было" });
+  expect(await within(was).findByRole("link", { name: "Анкер М10" })).toBeInTheDocument();
+  expect(
+    within(screen.getByRole("region", { name: "Не прошло" })).getByText("М10 не держит газобетон."),
+  ).toBeVisible();
+  expect(within(screen.getByRole("region", { name: "Решили" })).getByText("Поставили М12.")).toBeVisible();
+  expect(screen.getByRole("region", { name: "К чему относится" })).toHaveTextContent("Узел крепления фасада");
+  expect(screen.queryByText(/станет заменённой/)).not.toBeInTheDocument();
+});
+
+test("черновик модели: одна фраза, что исходная запись заменится после проверки человеком", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const v = view({
+    status: "needs_review",
+    agent: "model:claude-code",
+    payload: { kind: "deviation", label: { ru: "М10 → М12" }, body: { ru: "a" }, description: { ru: "b" } },
+  });
+  await renderWithApp(<RecordParts view={v} />, "/");
+  expect(
+    await screen.findByText("Исходная запись станет заменённой, когда человек проверит это отклонение."),
+  ).toBeInTheDocument();
+});
+
+test("заменённая запись: полоса «Заменена отклонением» и цепочка замен", async () => {
+  server.use(
+    http.get("/api/v1/records/:ref/links", ({ params }) =>
+      HttpResponse.json(
+        params.ref === "atm:o1"
+          ? [link("supersedes", "in", "atm:x1", "М10 заменили на М12", "deviation")]
+          : [],
+      ),
+    ),
+  );
+  const v = view({
+    ref: "atm:o1",
+    status: "superseded",
+    payload: { kind: "decision", label: { ru: "Анкер М10" } },
+  });
+  await renderWithApp(
+    <>
+      <SupersededBar view={v} />
+      <ReplacementChain view={v} />
+    </>,
+    "/",
+  );
+  const bar = await screen.findByRole("note");
+  expect(bar).toHaveTextContent("Заменена отклонением:");
+  expect(await within(bar).findByRole("link", { name: "М10 заменили на М12" })).toBeInTheDocument();
+  const chain = await screen.findByRole("region", { name: "Цепочка замен" });
+  const items = within(chain).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent("Анкер М10");
+  expect(items[1]).toHaveTextContent("М10 заменили на М12");
+  expect(items[1]).toHaveTextContent("boris");
+});
+
+test("вопрос: «Открыт» или «Закрыт решением»", async () => {
+  server.use(
+    http.get("/api/v1/records/:ref/links", ({ params }) =>
+      HttpResponse.json(
+        params.ref === "atm:q2" ? [link("answers", "in", "atm:d2", "Шаг — 600 мм", "decision")] : [],
+      ),
+    ),
+  );
+  const open = view({ ref: "atm:q1", payload: { kind: "question", label: { ru: "Чем крепить?" } } });
+  const { unmount } = await renderWithApp(<RecordParts view={open} />, "/");
+  expect(await screen.findByText("Открыт")).toBeInTheDocument();
+  unmount();
+  const closed = view({ ref: "atm:q2", payload: { kind: "question", label: { ru: "Какой шаг?" } } });
+  await renderWithApp(<RecordParts view={closed} />, "/");
+  expect(await screen.findByText("Закрыт решением:")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Шаг — 600 мм" })).toBeInTheDocument();
+});

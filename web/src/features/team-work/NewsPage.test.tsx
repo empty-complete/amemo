@@ -1,0 +1,96 @@
+// «Новое» (спецификация 2026-12-14-amemo-team-screens-design, раздел 1): строка каждого события, отметка
+// «прочитано», «Нет связи», пусто.
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MAIN_CRYSTAL } from "../../mocks/db";
+import { teamWorkMock } from "../../mocks/teamWork";
+import { renderWithApp } from "../../test/render";
+import { NewsPage } from "./NewsPage";
+
+const today = new Date().toISOString();
+const by = { uid: "0193b7c2-0000-7000-8000-00000000b001", name: "Борис Ким", agent: "person:boris" };
+const EVENTS = [
+  { event: "created", kind: "decision", ref: "atm:d1", label: "Фасад крепим на анкеры М12", by, at: today },
+  {
+    event: "created",
+    kind: "deviation",
+    ref: "atm:x1",
+    label: "Анкер М10 заменили на М12",
+    by,
+    at: today,
+    related: { ref: "atm:o1", label: "Анкер М10" },
+  },
+  { event: "created", kind: "question", ref: "atm:q1", label: "Чем крепить кронштейн?", by, at: today },
+  {
+    event: "question_closed",
+    kind: "question",
+    ref: "atm:q2",
+    label: "Какой шаг анкеров?",
+    by,
+    at: today,
+    related: { ref: "atm:d2", label: "Шаг — 600 мм" },
+  },
+  { event: "divergence", kind: "decision", ref: "atm:v1", label: "Утеплитель 150 мм", by, at: today },
+] as const;
+
+test("строка каждого события: вид, название, вторая строка, кто; у расхождения — «Разобрать»", async () => {
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: EVENTS.map((e) => ({ ...e })) });
+  await renderWithApp(<NewsPage />, "/");
+  const day = await screen.findByRole("region", { name: "Сегодня" });
+  const rows = within(day).getAllByRole("listitem");
+  expect(rows).toHaveLength(5);
+  expect(within(day).getByRole("link", { name: /Решение · Фасад крепим на анкеры М12/ })).toBeInTheDocument();
+  expect(
+    within(day).getByRole("link", { name: /Отклонение · Анкер М10 заменили на М12/ }),
+  ).toBeInTheDocument();
+  expect(within(day).getByText("Заменяет:")).toBeInTheDocument();
+  expect(within(day).getByRole("link", { name: "Анкер М10" })).toBeInTheDocument();
+  expect(within(day).getByRole("link", { name: /Вопрос · Чем крепить кронштейн/ })).toBeInTheDocument();
+  expect(within(day).getByRole("link", { name: /Вопрос закрыт · Какой шаг анкеров/ })).toBeInTheDocument();
+  expect(within(day).getByRole("link", { name: "Шаг — 600 мм" })).toBeInTheDocument();
+  expect(within(day).getByRole("link", { name: /Расхождение · Утеплитель 150 мм/ })).toBeInTheDocument();
+  expect(within(day).getByRole("button", { name: "Разобрать" })).toBeInTheDocument();
+  expect(within(day).getAllByText("Борис Ким")).toHaveLength(5);
+});
+
+test("«Отметить всё прочитанным» шлёт cursor ответа и список пустеет", async () => {
+  const user = userEvent.setup();
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }] });
+  await renderWithApp(<NewsPage />, "/");
+  await screen.findByRole("region", { name: "Сегодня" });
+  await user.click(screen.getByRole("button", { name: "Отметить всё прочитанным" }));
+  await waitFor(() => expect(teamWorkMock.state.reads).toEqual([{ crystal: MAIN_CRYSTAL, up_to: "42" }]));
+  expect(await screen.findByText("Нового нет.")).toBeInTheDocument();
+});
+
+test("без связи — последнее полученное и строка «Нет связи»; отметка не двигается", async () => {
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }], offline: true });
+  await renderWithApp(<NewsPage />, "/");
+  expect(await screen.findByText("Нет связи. Список может быть неполным.")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Фасад крепим/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Отметить всё прочитанным" })).toBeDisabled();
+});
+
+test("пусто: «Нового нет.» и дата последней отметки", async () => {
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [], mark: "2026-12-14T10:00:00+00:00" });
+  await renderWithApp(<NewsPage />, "/");
+  expect(await screen.findByText("Нового нет.")).toBeInTheDocument();
+  expect(screen.getByText(/Последняя отметка:/)).toBeInTheDocument();
+});
+
+test("«Всё» добавляет заметки", async () => {
+  const note = {
+    event: "created",
+    kind: "note",
+    ref: "atm:n1",
+    label: "Замер у окна",
+    by,
+    at: today,
+  } as const;
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...note }] });
+  const { unmount } = await renderWithApp(<NewsPage />, "/");
+  expect(await screen.findByText("Нового нет.")).toBeInTheDocument();
+  unmount();
+  await renderWithApp(<NewsPage all />, "/");
+  expect(await screen.findByRole("link", { name: /Замер у окна/ })).toBeInTheDocument();
+});
