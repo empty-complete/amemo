@@ -103,6 +103,7 @@ class Report:
     remove: bool = False
     notes: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    backups: list[Path] = field(default_factory=list)   # файлы, которые не меняются, но копируются перед записью
 
     def to_json(self) -> dict:
         return {"agent": self.agent, "format": self.format, "project": str(self.project) if self.project else None,
@@ -604,9 +605,10 @@ def skill_text(name: str) -> str:
 
 # --- план ---
 
-def _json_change(path: Path, edit, mode: int, *, removing: bool) -> Change | None:
+def _json_change(path: Path, edit, mode: int, *, removing: bool, seed: Path | None = None) -> Change | None:
+    """seed — файла path нет: правка начинается с содержимого seed (сам seed не меняется)."""
     before = _read(path)
-    data = _load_json(path, before)
+    data = _load_json(path, before) if seed is None else _load_json(seed, _read(seed))
     after = edit(data)
     if after == data and before is not None:
         return None
@@ -669,10 +671,15 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
     # MCP
     if lay.servers_json is not None:
         server = server_entry(lay.server_form, command, lay.model, env)
+        seed = lay.servers_seed if not remove and _read(lay.servers_json) is None else None
         change = _json_change(lay.servers_json, drop_mcp if remove else (lambda d: put_mcp(d, server)), mode,
-                              removing=remove)
+                              removing=remove, seed=seed)
         if change is not None:
             report.changes.append(change)
+        if seed is not None:
+            report.backups.append(seed)
+            report.notes.append(f"{lay.servers_json} did not exist: it starts from {seed}, so the servers set up there "
+                                f"stay. Backup: {seed.name}{BACKUP}")
     if lay.opencode_json is not None:
         change = _json_change(lay.opencode_json, lambda data: _opencode_mcp(data, entry, remove), mode,
                               removing=remove)
@@ -787,6 +794,8 @@ def apply(report: Report, env: Mapping[str, str]) -> Report:
                 raise AgentCommandError(f"{e}; the previous entry of the amemo server is restored") from None
             raise
         removed = removed or command[1:3] == ["mcp", "remove"]
+    for path in report.backups:
+        backup(path)
     for change in report.changes:
         _apply(change)
     if report.remove:

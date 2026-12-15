@@ -88,6 +88,7 @@ class Layout:
     hook_form: str = "sh"           # sh — строка для sh -c; exec — command и args без оболочки; cmd — для cmd.exe /C
     servers_json: Path | None = None  # JSON с mcpServers, который пишет сам amemo (Claude Desktop, Gemini, Cursor, Kimi)
     server_form: str = "stdio"      # stdio — {command, args, env}; url — {url, headers}; httpUrl — {httpUrl, headers}
+    servers_seed: Path | None = None  # servers_json ещё нет: начать его с этого файла (Claude Desktop из MSIX)
     notes: tuple[str, ...] = ()     # объявления этой установки (автовыбор, ограничения формата)
 
 
@@ -103,9 +104,16 @@ def system_name(system: str | None = None) -> str:
     return "windows" if WINDOWS else "darwin" if sys.platform == "darwin" else "linux"
 
 
+MSIX_FAMILY = "Claude_pzs8sxrjxfjjc"           # семейство пакета Claude из Microsoft Store (точное имя)
+
+
+class Unclear(ValueError):
+    """amemo не может сказать, какой файл настроек читает программа: ничего не пишется, строка говорит об этом."""
+
+
 def desktop_configs(env: Mapping[str, str], system: str | None = None) -> tuple[Path | None, Path | None]:
     """Файлы настроек Claude Desktop: (обычный, копия пакета MSIX). Первый — None под Linux, второй — None, если пакета
-    MSIX нет. Приложение из MSIX читает второй."""
+    MSIX с семейством MSIX_FAMILY нет. Приложение из MSIX читает второй."""
     system = system_name(system)
     home = _home(env)
     if system == "darwin":
@@ -115,15 +123,64 @@ def desktop_configs(env: Mapping[str, str], system: str | None = None) -> tuple[
     roaming = Path(env.get("APPDATA") or home / "AppData" / "Roaming")
     local = Path(env.get("LOCALAPPDATA") or home / "AppData" / "Local")
     plain = roaming / "Claude" / "claude_desktop_config.json"
-    packages = sorted((local / "Packages").glob("Claude_*")) if (local / "Packages").is_dir() else []
-    msix = packages[0] / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json" if packages else None
+    package = local / "Packages" / MSIX_FAMILY
+    msix = package / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json" if package.is_dir() else None
     return plain, msix
 
 
-def desktop_config(env: Mapping[str, str], system: str | None = None) -> Path | None:
-    """Файл, который читает Claude Desktop: копия MSIX, если пакет есть, иначе обычный."""
+def _servers(path: Path) -> dict | None:
+    """mcpServers файла без записи amemo; None — файла нет или он не читается (это скажет установщик)."""
+    import json
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return None
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        return {}
+    return {k: v for k, v in servers.items() if k != SERVER}
+
+
+def desktop_target(env: Mapping[str, str], system: str | None = None) -> tuple[Path, Path | None]:
+    """Файл, который читает Claude Desktop, и файл, с которого его начать (или None).
+
+    - macOS и Windows без пакета MSIX — обычный файл;
+    - пакет MSIX_FAMILY есть, его копии нет, а обычный файл есть — пишется копия MSIX, начатая с содержимого
+      обычного файла (иначе новая копия спрятала бы его серверы: приложение читает копию, как только она есть);
+    - есть оба и mcpServers в них (кроме amemo) различаются — Unclear с обоими путями;
+    - в Packages есть Claude_*, но не MSIX_FAMILY — Unclear: какой файл читает приложение, сказать нельзя.
+    Linux — Unclear: приложения нет."""
+    system = system_name(system)
     plain, msix = desktop_configs(env, system)
-    return msix or plain
+    if plain is None:
+        raise Unclear("Claude Desktop has no Linux build: there is nothing to set up on this computer")
+    if system == "windows" and msix is None:
+        local = Path(env.get("LOCALAPPDATA") or _home(env) / "AppData" / "Local")
+        others = sorted(p.name for p in (local / "Packages").glob("Claude_*")) if (local / "Packages").is_dir() else []
+        if others:
+            raise Unclear(f"found the Claude package {', '.join(others)}, not {MSIX_FAMILY}: amemo cannot tell which "
+                          f"settings file Claude Desktop reads, so it writes nothing")
+    if msix is None:
+        return plain, None
+    if not msix.exists():
+        return msix, (plain if plain.exists() else None)
+    if plain.exists():
+        mine, theirs = _servers(msix), _servers(plain)
+        if mine is not None and theirs is not None and mine != theirs:
+            raise Unclear(f"Claude Desktop has two settings files with different MCP servers: {msix} (the one the "
+                          f"Store app reads) and {plain}. Make them the same, then connect again")
+    return msix, None
+
+
+def desktop_config(env: Mapping[str, str], system: str | None = None) -> Path | None:
+    """Файл, который читает Claude Desktop (desktop_target), или None, если сказать нельзя."""
+    try:
+        return desktop_target(env, system)[0]
+    except Unclear:
+        return None
 
 
 def _home(env: Mapping[str, str]) -> Path:
@@ -183,10 +240,9 @@ def layout(agent: str, env: Mapping[str, str], project: Path | None = None, *,
         if project is not None:
             raise ValueError(f"{agent} has no project settings: install it without --project")
         if agent == "claude-desktop":
-            path = desktop_config(env, system)
-            if path is None:
-                raise ValueError("Claude Desktop has no Linux build: there is nothing to set up on this computer")
+            path, seed = desktop_target(env, system)
             return Layout(agent, "claude-desktop", DESKTOP_FORMAT, None, servers_json=path, server_form="stdio",
+                          servers_seed=seed,
                           notes=("Quit and start Claude Desktop again to load the amemo server.",))
         if agent == "gemini":
             return Layout(agent, "gemini", SERVERS_FORMAT, None, servers_json=home / ".gemini" / "settings.json",

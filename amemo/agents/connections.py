@@ -213,6 +213,11 @@ def _settle(out: Row, configured: bool) -> Row:
 
 def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     try:
+        platforms.layout(agent, env)
+    except platforms.Unclear as e:              # amemo cannot tell which file the program reads: it writes nothing
+        out.state, out.detail = "broken", str(e)
+        return out
+    try:
         found = install.inspect(agent, env)
     except (OSError, install.InstallError) as e:
         out.state, out.detail = "broken", str(e)

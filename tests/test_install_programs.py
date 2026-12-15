@@ -200,3 +200,52 @@ def test_cli_lists_the_new_programs(home, env, capsys, monkeypatch):
                                                               "action": "создан"}]
     assert cli.main(["uninstall", "cursor"], env=env) == 0
     assert not (home / ".cursor" / "mcp.json").exists()
+
+
+# --- Claude Desktop из Microsoft Store (MSIX): какой файл читает приложение ---
+
+def _store(home, env, monkeypatch, family="Claude_pzs8sxrjxfjjc"):
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "windows")
+    win = {**env, "APPDATA": str(home / "Roaming"), "LOCALAPPDATA": str(home / "Local")}
+    (home / "Local" / "Packages" / family).mkdir(parents=True)
+    plain = home / "Roaming" / "Claude" / "claude_desktop_config.json"
+    msix = home / "Local" / "Packages" / family / "LocalCache" / "Roaming" / "Claude" / "claude_desktop_config.json"
+    return win, plain, msix
+
+
+def test_desktop_msix_copy_starts_from_the_plain_file_so_its_servers_stay(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    plain.parent.mkdir(parents=True)
+    mine = {"mcpServers": {"filesystem": {"command": "npx", "args": ["fs"]}, "github": {"command": "gh-mcp"}},
+            "globalShortcut": "Ctrl+Space"}
+    plain.write_text(json.dumps(mine), encoding="utf-8")
+    install.install("claude-desktop", win)
+    data = read_json(msix)                         # the file the Store app reads
+    assert data["mcpServers"]["filesystem"] == mine["mcpServers"]["filesystem"]
+    assert data["mcpServers"]["github"] == mine["mcpServers"]["github"] and data["globalShortcut"] == "Ctrl+Space"
+    assert "amemo" in data["mcpServers"]
+    assert read_json(plain) == mine                # the plain file itself is not changed
+    assert plain.with_name(plain.name + install.BACKUP).exists()
+
+
+def test_desktop_two_files_with_different_servers_are_refused_with_both_paths(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    for path, servers in ((plain, {"a": {"command": "a"}}), (msix, {"b": {"command": "b"}})):
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+    with pytest.raises(install.InstallError) as refused:
+        install.install("claude-desktop", win)
+    assert str(plain) in str(refused.value) and str(msix) in str(refused.value)
+    assert "amemo" not in read_json(plain)["mcpServers"] and "amemo" not in read_json(msix)["mcpServers"]
+
+
+def test_desktop_unknown_package_family_writes_nothing_and_the_row_says_so(home, env, monkeypatch):
+    from amemo.agents import connections
+
+    win, plain, msix = _store(home, env, monkeypatch, family="Claude_someoneelse")
+    plain.parent.mkdir(parents=True)
+    with pytest.raises(install.InstallError, match="cannot tell"):
+        install.install("claude-desktop", win)
+    assert not plain.exists() and not msix.exists()
+    row = connections.row(connections.BY_ID["claude-desktop"], win)
+    assert row.state == "broken" and "cannot tell" in row.detail and "connect" not in row.actions
