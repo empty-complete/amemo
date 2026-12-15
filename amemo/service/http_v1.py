@@ -533,7 +533,8 @@ async def merge_records(request: Request) -> JSONResponse:
     body = await _body(request)
     done = await _call(request, lambda conn: api.merge_records(
         conn, survivor=body.get("survivor"), retired=body.get("retired"), text=body.get("text"),
-        review_item=body.get("review_item"), agent=request.state.agent, store=request.app.state.store))
+        review_item=body.get("review_item"), agent=request.state.agent, store=request.app.state.store,
+        choices=body.get("choices")))
     return JSONResponse(done, status_code=201)
 
 

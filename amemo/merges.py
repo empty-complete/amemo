@@ -35,8 +35,6 @@ from .ids import uuid7
 
 LIVE = duplicates.LIVE
 REDIRECT = "merged_into"
-TEXT_FIELDS = ("summary_plain", "body", "description")        # тексты по языкам: A, затем B, если его там нет
-UNION_FIELDS = ("tags", "codes")
 EDITABLE = ("label", "aliases", "summary_plain", "body")      # что человек правит в объединённом тексте
 RULES = ("same_name", "other_name", "initials", "meaning", "chosen")
 CATALYST = "model:catalyst"
@@ -51,9 +49,9 @@ class MergeError(ValueError):
 
     STATUS = {"merge_missing": 404, "merge_not_found": 404, "merge_text": 400, "merge_self": 400}
 
-    def __init__(self, message: str, *, code: str, why: str | None = None):
+    def __init__(self, message: str, *, code: str, why: str | None = None, conflicts: list | None = None):
         super().__init__(message)
-        self.code, self.why = code, why
+        self.code, self.why, self.conflicts = code, why, conflicts
         self.status = self.STATUS.get(code, 409)
 
 
@@ -91,48 +89,135 @@ def _union(first: list, second: list) -> list:
     return out
 
 
-def merged_body(a: dict, b: dict, a_ref: str, b_ref: str) -> dict:
-    """Объединённое тело: основа — A; названия B, не совпавшие после приведения, — в aliases; другие названия, tags,
-    codes, about (без A и B), sources — объединение без повторов; тексты по языкам — текст A, затем через пустую
-    строку текст B, если приведённого текста B в A ещё нет. Остальные поля — из A."""
-    body = {k: v for k, v in a.items()}
-    taken = set(names.labels(a))
-    aliases = list(a.get("aliases") or [])
-    seen = taken | set(names.aliases(a))
-    label_b = b.get("label") if isinstance(b.get("label"), dict) else {}
-    for name in list(label_b.values()) + list(b.get("aliases") or []):
-        if isinstance(name, str) and names.norm(name) and names.norm(name) not in seen:
-            seen.add(names.norm(name))
-            aliases.append(name)
-    if aliases:
-        body["aliases"] = aliases
-    for field in UNION_FIELDS:
-        merged = _union(a.get(field) or [], b.get(field) or [])
-        if merged:
-            body[field] = merged
-    about = [r for r in _union(a.get("about") or [], b.get("about") or []) if r not in (a_ref, b_ref)]
-    if about:
-        body["about"] = about
-    else:
-        body.pop("about", None)
-    sources = _union(a.get("sources") or [], b.get("sources") or [])
-    if sources:
-        body["sources"] = sources
-    for field in TEXT_FIELDS:
-        ta, tb = a.get(field) or {}, b.get(field) or {}
-        if not isinstance(ta, dict) or not isinstance(tb, dict) or not tb:
+# Как каждое поле тела атома (model_v1.AtomPayload) входит в объединённое тело (H2 рецензии): ни одно поле второй
+# записи не пропадает молча. tests/test_merges.py сверяет этот словарь со схемой: новое поле без правила — ошибка теста.
+FIELD_RULES: dict[str, str] = {
+    "ref": "skip",                  # @имя пачки, в хранимом теле его нет
+    "key": "survivor",              # ключ второй записи остаётся у неё и ведёт на остающуюся
+    "kind": "same",                 # объединяются только записи одного вида
+    "label": "label",               # название остающейся; названия второй — в другие названия
+    "aliases": "union", "codes": "union", "tags": "union", "about": "union", "sources": "union",
+    "attachments": "union", "derived_from": "union", "qualifiers": "union",
+    "summary_plain": "text", "body": "text", "description": "text", "retrieval_context": "text",
+    "content": "content",           # величины — объединение, одна величина с разными значениями — выбор человека
+    "external_ids": "map",          # ключи — объединение, один ключ с разными значениями — выбор человека
+    "edition_of": "single", "valid_from": "single", "valid_to": "single", "rank": "single", "scope": "single",
+    "basis": "single", "confidence": "single",
+    "provenance": "survivor",       # происхождение остающейся; происхождение второй остаётся в её истории
+}
+EMPTY = (None, [], {}, "")
+
+
+def _text_slots(value) -> dict:
+    """LangString или прежняя строка (устаревшая форма) — как {слот: текст}."""
+    if isinstance(value, str):
+        return {"ru": value} if value.strip() else {}
+    return {k: v for k, v in (value or {}).items() if isinstance(v, str) and v.strip()} if isinstance(value, dict) \
+        else {}
+
+
+def _merge_text(va, vb):
+    """Текст по языкам: текст A, затем через пустую строку текст B, если точно такого текста в A нет (сравнение
+    как есть: «-5 °C» и «5 C» — разные тексты)."""
+    ta, tb = _text_slots(va), _text_slots(vb)
+    if not tb:
+        return va
+    out = dict(ta)
+    for slot, text in tb.items():
+        mine = out.get(slot)
+        if not mine:
+            out[slot] = text
+        elif text.strip() not in mine:
+            out[slot] = f"{mine}\n\n{text}"
+    return out
+
+
+def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) -> dict:
+    """План объединения тел: body — объединённое тело; conflicts — [{field, survivor, retired}] одиночных значений,
+    которые различаются и ещё не выбраны (choices: {поле: "survivor" | "retired"}); changes — поля, которые у
+    остающейся изменятся; left — поля второй записи, которые останутся только в её истории (ключ, происхождение)."""
+    choices = choices or {}
+    body = {k: v for k, v in a.items() if k != "ref"}
+    conflicts: list[dict] = []
+
+    def single(field, va, vb):
+        if vb in EMPTY or va == vb:
+            return va
+        if va in EMPTY:
+            return vb
+        pick = choices.get(field)
+        if pick == "retired":
+            return vb
+        if pick != "survivor":
+            conflicts.append({"field": field, "survivor": va, "retired": vb})
+        return va
+
+    for field, rule in FIELD_RULES.items():
+        va, vb = a.get(field), b.get(field)
+        if rule in ("skip", "same", "survivor"):
             continue
-        out = dict(ta)
-        for slot, text in tb.items():
-            if not isinstance(text, str) or not text.strip():
-                continue
-            mine = out.get(slot)
-            if not isinstance(mine, str) or not mine.strip():
-                out[slot] = text
-            elif names.norm(text) not in names.norm(mine):
-                out[slot] = f"{mine}\n\n{text}"
-        body[field] = out
-    return body
+        if rule == "label":
+            seen = set(names.labels(a)) | set(names.aliases(a))
+            aliases = list(a.get("aliases") or [])
+            labels_b = list(vb.values()) if isinstance(vb, dict) else ([vb] if isinstance(vb, str) else [])
+            for name in labels_b + list(b.get("aliases") or []):
+                if isinstance(name, str) and names.norm(name) and names.norm(name) not in seen:
+                    seen.add(names.norm(name))
+                    aliases.append(name)
+            if aliases:
+                body["aliases"] = aliases
+        elif rule == "union":
+            if field == "aliases":
+                continue                                # собраны вместе с названиями
+            merged = _union(va or [], vb or [])
+            if field == "about":
+                merged = [r for r in merged if r not in (a_ref, b_ref)]
+            if merged:
+                body[field] = merged
+            else:
+                body.pop(field, None)
+        elif rule == "text":
+            out = _merge_text(va, vb)
+            if out not in EMPTY:
+                body[field] = out
+        elif rule == "map":
+            if isinstance(vb, dict):
+                out = dict(va) if isinstance(va, dict) else {}
+                for k, v in vb.items():
+                    out[k] = single(f"{field}.{k}", out.get(k), v)
+                body[field] = out
+        elif rule == "content":
+            if isinstance(vb, dict):
+                out = dict(va) if isinstance(va, dict) else {}
+                values = {}
+                for v in list(out.get("values") or []) + list(vb.get("values") or []):
+                    values.setdefault(v.get("property") if isinstance(v, dict) else _key(v), []).append(v)
+                merged_values = []
+                for prop, vs in values.items():
+                    distinct_ = _union([], vs)
+                    if len(distinct_) > 1:
+                        merged_values.append(single(f"content.values[{prop}]", distinct_[0], distinct_[1]))
+                    else:
+                        merged_values.append(distinct_[0])
+                if merged_values:
+                    out["values"] = merged_values
+                for part in ("formula", "table"):
+                    value = single(f"content.{part}", out.get(part), vb.get(part))
+                    if value not in EMPTY:
+                        out[part] = value
+                body[field] = out
+        elif rule == "single":
+            value = single(field, va, vb)
+            if value not in EMPTY:
+                body[field] = value
+    changes = [f for f in FIELD_RULES if f != "ref" and _key(body.get(f)) != _key(a.get(f))]
+    left = [f for f in ("key", "provenance") if b.get(f) not in EMPTY and _key(b.get(f)) != _key(a.get(f))]
+    return {"body": body, "conflicts": conflicts, "changes": changes, "left": left}
+
+
+def merged_body(a: dict, b: dict, a_ref: str, b_ref: str) -> dict:
+    """Объединённое тело без выбора человека (одиночные значения — остающейся): для предложения и проверок."""
+    return plan(a, b, a_ref, b_ref)["body"]
 
 
 def _with_text(body: dict, text: dict) -> dict:
@@ -159,11 +244,12 @@ def proposal(conn: psycopg.Connection, survivor, retired) -> dict:
     pa = verbatim.overlay(conn, "atom", ca[1], ca[2])
     pb = verbatim.overlay(conn, "atom", cb[1], cb[2])
     same, differs = compare(pa, pb)
-    return {"survivor": f"atm:{a}", "retired": f"atm:{b}", "revision": ca[0],
-            "body": merged_body(pa, pb, f"atm:{a}", f"atm:{b}"), "same": same, "differs": differs}
+    p = plan(pa, pb, f"atm:{a}", f"atm:{b}")
+    return {"survivor": f"atm:{a}", "retired": f"atm:{b}", "revision": ca[0], "body": p["body"], "same": same,
+            "differs": differs, "conflicts": p["conflicts"], "changes": p["changes"], "left": p["left"]}
 
 
-COMPARED = ("label", "aliases", "summary_plain", "body", "tags", "about", "sources", "codes")
+COMPARED = tuple(f for f in FIELD_RULES if f not in ("ref", "kind"))
 
 
 def compare(a: dict, b: dict) -> tuple[list[str], list[str]]:
@@ -273,7 +359,7 @@ def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
 
 
 def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
-          rule: str = "chosen", review_item=None) -> dict:
+          rule: str = "chosen", review_item=None, choices: dict | None = None) -> dict:
     """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
     auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
     changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved."""
@@ -297,17 +383,26 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             raise MergeError("both records need a current revision", code="merge_missing")
         reason = (f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}" if auto
                   else f"merge atm:{b} into atm:{a}")
+        author_b = conn.execute("SELECT c.agent FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
+                                "WHERE r.atom_id = %s", (b,)).fetchone()[0]
+        if author_b != agent:                 # текст второй записи — её автора, а не того, кто объединил
+            reason += f"; the text taken from atm:{b} was written by {author_b}"
         cs = records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
                                     check_report=None, at=at)
         pa = verbatim.overlay(conn, "atom", ca[1], ca[2])
         pb = verbatim.overlay(conn, "atom", cb[1], cb[2])
-        body = merged_body(pa, pb, f"atm:{a}", f"atm:{b}")
+        p = plan(pa, pb, f"atm:{a}", f"atm:{b}", None if auto else choices)
+        if p["conflicts"]:
+            fields = ", ".join(c["field"] for c in p["conflicts"])
+            raise MergeError(f"the records differ in {fields}: choose which value stays (choices)",
+                             code="merge_choice_required", conflicts=p["conflicts"])
+        body = p["body"]
         if text is not None:
             body = _with_text(body, text)
         body = legacy_entities.as_atom_payload(body)
-        plan = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=rows[a][2])
-        records._prepare_body(conn, plan, {})
-        rev = records._write_revision(conn, plan, cs, agent, reason, at)
+        planned = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=rows[a][2])
+        records._prepare_body(conn, planned, {})
+        rev = records._write_revision(conn, planned, cs, agent, reason, at)
         records.set_status_locked(conn, "atom", b, "superseded", agent=agent, reason=f"merged into atm:{a}", at=at)
         if auto and RANK[rows[b][3]] < RANK[rows[a][3]]:
             # текст менее проверенной записи вошёл в остающуюся: её статус — не выше меньшего из двух

@@ -155,7 +155,8 @@ def to_problem(exc: BaseException) -> Problem:
         status, code = FOLDER.get(exc.code, (422, "folder_invalid"))
         return Problem(status, code, message)
     if isinstance(exc, MergeError):
-        return Problem(exc.status, exc.code, message, **({"why": exc.why} if exc.why else {}))
+        return Problem(exc.status, exc.code, message, **({"why": exc.why} if exc.why else {}),
+                       **({"conflicts": exc.conflicts} if exc.conflicts else {}))
     if isinstance(exc, CrystalError):
         status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
         return Problem(status, code, message)

@@ -2115,7 +2115,12 @@
       "merged_again": "Cannot undo: the record was merged again",
       "edited_later": "Cannot undo: the record was edited since",
       "status_changed": "Cannot undo: the record's status changed"
-    }
+    },
+    "choose": "The records hold different values: choose which stays",
+    "from_kept": "from the one that stays",
+    "from_other": "from the other",
+    "changes": "Changes on the record that stays",
+    "left": "Stays only in the other record's history"
   },
   "dup": {
     "title": "Duplicate",
@@ -2145,7 +2150,23 @@
       "tags": "tags",
       "about": "about",
       "sources": "sources",
-      "codes": "codes"
+      "codes": "codes",
+      "key": "key",
+      "provenance": "provenance",
+      "attachments": "files",
+      "content": "values",
+      "valid_from": "valid from",
+      "valid_to": "valid to",
+      "external_ids": "external codes",
+      "edition_of": "edition of",
+      "description": "description",
+      "retrieval_context": "search context",
+      "qualifiers": "qualifiers",
+      "rank": "rank",
+      "scope": "scope",
+      "basis": "basis",
+      "confidence": "confidence",
+      "derived_from": "derived from"
     },
     "after_later": "Later — the item stays in the queue; you can come back to it.",
     "clear_title": "Clear duplicates",

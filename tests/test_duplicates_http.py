@@ -27,7 +27,7 @@ def test_person_merges_previews_undoes_and_marks_different(start, kb):
     a, b = owner_pair(kb)
     client = start(person=True)
     preview = client.get(f"{V1}/merges/preview", params={"survivor": f"atm:{a}", "retired": f"atm:{b}"}).json()
-    assert preview["survivor"] == f"atm:{a}" and preview["differs"] == ["summary_plain"]
+    assert preview["survivor"] == f"atm:{a}" and preview["differs"] == ["key", "summary_plain"]
     text = {**{k: preview["body"][k] for k in ("label",)}, "summary_plain": {"ru": "Главный инженер; подписал акт."}}
     done = client.post(f"{V1}/merges", json={"survivor": f"atm:{a}", "retired": f"atm:{b}", "text": text})
     assert done.status_code == 201, done.text

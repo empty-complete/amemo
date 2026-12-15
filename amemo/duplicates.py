@@ -334,6 +334,10 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     why = payload_blocker(pa, pb, vocab.naming(conn, ka))
     if why is not None:
         return why
+    from . import merges
+    conflicts = merges.plan(pa, pb, f"atm:{older}", f"atm:{newer}")["conflicts"]
+    if conflicts:
+        return f"conflict:{conflicts[0]['field']}"
     if not _evidence(conn, older, newer, pa, pb):
         return "evidence"
     if _citers(conn, older) != _citers(conn, newer):

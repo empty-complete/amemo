@@ -26,7 +26,7 @@ def test_pair_item_sits_on_the_newer_record_and_shows_both(kb):
     view = api.review_item(kb, item["id"])
     pair = view["pair"]
     assert pair["other"]["ref"] == f"atm:{a}" and view["record"]["ref"] == f"atm:{b}"
-    assert pair["rule"] == "same_name" and pair["same"] == ["label"] and pair["differs"] == ["summary_plain"]
+    assert pair["rule"] == "same_name" and pair["same"] == ["label"] and pair["differs"] == ["key", "summary_plain"]
     assert pair["proposal"]["survivor"] == f"atm:{a}" and pair["proposal"]["retired"] == f"atm:{b}"
 
 

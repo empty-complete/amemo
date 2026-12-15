@@ -3193,6 +3193,16 @@ export interface components {
             body: Record<string, never>;
             same: string[];
             differs: string[];
+            /** @description Single values that differ: the person chooses which stays */
+            conflicts?: {
+                field: string;
+                survivor?: unknown;
+                retired?: unknown;
+            }[];
+            /** @description Fields of the survivor that change */
+            changes?: string[];
+            /** @description Fields of the retired record kept only in its history (its key, its provenance) */
+            left?: string[];
         };
         ReviewStats: {
             /**
@@ -6066,6 +6076,10 @@ export interface operations {
                      * @description The duplicate item this decides: it is closed
                      */
                     review_item?: string;
+                    /** @description Which value stays where the two records hold different single values (the conflicts of the preview); without a choice the merge answers 409 merge_choice_required with conflicts */
+                    choices?: {
+                        [key: string]: "survivor" | "retired";
+                    };
                 };
             };
         };

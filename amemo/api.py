@@ -1523,7 +1523,7 @@ def _team_copy_remote(conn: psycopg.Connection, ref: str):
 
 
 def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str,
-                  store=None) -> dict:
+                  store=None, choices=None) -> dict:
     """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
     текст (text — правка человека: label, aliases, summary_plain, body). Записи подключённого командного кристалла
     объединяет сервер команды (нужна связь); копия догоняет сразу."""
@@ -1537,12 +1537,16 @@ def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, rev
     if remote is not None:
         from . import sync
         body = {"survivor": survivor, "retired": retired, **({"text": text} if text is not None else {}),
+                **({"choices": choices} if choices is not None else {}),
                 **({"review_item": str(review_item)} if review_item is not None else {})}
         result = sync.forward(conn, remote, "POST", "/api/v1/merges", body, agent=agent)
         _catch_up(conn, remote, store)
         return result
     item = _item_id(review_item) if review_item is not None else None
-    return merges.merge(conn, survivor, retired, agent=agent, text=text, review_item=item)
+    if choices is not None and not (isinstance(choices, dict) and all(v in ("survivor", "retired")
+                                                                   for v in choices.values())):
+        raise BadRequest('choices: an object {field: "survivor" | "retired"} is required')
+    return merges.merge(conn, survivor, retired, agent=agent, text=text, review_item=item, choices=choices)
 
 
 def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:

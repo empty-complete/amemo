@@ -107,6 +107,10 @@ export function MergeDialog({
   const [long, setLong] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [choices, setChoices] = useState<Record<string, "survivor" | "retired">>({});
+  const conflicts = preview.data?.conflicts ?? [];
+  const field = (f: string) => t(`dup.f.${f}`, { defaultValue: f.replaceAll("_", " ") });
+  const shown = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
   // предложенный текст приходит заново, когда меняется, какая запись остаётся
   useEffect(() => {
     if (!body) return;
@@ -139,6 +143,7 @@ export function MergeDialog({
         survivor,
         retired,
         text,
+        ...(conflicts.length ? { choices } : {}),
         ...(reviewItem ? { review_item: reviewItem } : {}),
       });
       refreshAfterMerge(qc);
@@ -205,6 +210,45 @@ export function MergeDialog({
                   onChange={(e) => setSummary(e.target.value)}
                 />
               </label>
+              {conflicts.length > 0 && (
+                <fieldset className="merge__conflicts">
+                  <legend className="merge__lbl">{t("merge.choose")}</legend>
+                  {conflicts.map((c) => (
+                    <RadioGroup
+                      key={c.field}
+                      aria-label={field(c.field)}
+                      className="merge__keep"
+                      value={choices[c.field] ?? null}
+                      onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
+                    >
+                      <span className="merge__lbl">{field(c.field)}</span>
+                      {(["survivor", "retired"] as const).map((side) => (
+                        <Radio key={side} value={side} className="merge__opt">
+                          {({ isSelected }) => (
+                            <>
+                              <span className="merge__name">{shown(c[side])}</span>
+                              <span className="muted merge__when">
+                                {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
+                              </span>
+                              {isSelected && <Icon name="check" />}
+                            </>
+                          )}
+                        </Radio>
+                      ))}
+                    </RadioGroup>
+                  ))}
+                </fieldset>
+              )}
+              {!!preview.data?.changes?.length && (
+                <p className="muted">
+                  {t("merge.changes")}: {preview.data.changes.map(field).join(", ")}
+                </p>
+              )}
+              {!!preview.data?.left?.length && (
+                <p className="muted">
+                  {t("merge.left")}: {preview.data.left.map(field).join(", ")}
+                </p>
+              )}
               {(body?.body || long) && (
                 <label className="merge__field">
                   <span className="merge__lbl">{t("merge.body")}</span>
@@ -222,7 +266,13 @@ export function MergeDialog({
             <Button size="sm" variant="ghost" onPress={onClose}>
               {t("merge.cancel")}
             </Button>
-            <Button size="sm" isDisabled={!other || !body || !label.trim() || busy} onPress={submit}>
+            <Button
+              size="sm"
+              isDisabled={
+                !other || !body || !label.trim() || busy || conflicts.some((c) => !choices[c.field])
+              }
+              onPress={submit}
+            >
               <Icon name="merge" />
               {t("merge.do")}
             </Button>

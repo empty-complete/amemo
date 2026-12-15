@@ -29,7 +29,7 @@ def test_owner_pair_merges_into_one_live_record(kb):
     assert len(lookup.history(kb, "atom", b)) == 1                      # ревизии второй записи не тронуты
     assert lookup.history(kb, "atom", a)[-1]["changeset_id"] == uuid.UUID(done["changeset_id"])
     reason, agent = kb.execute("SELECT reason, agent FROM changeset WHERE id = %s", (done["changeset_id"],)).fetchone()
-    assert reason == f"merge atm:{b} into atm:{a}" and agent == PERSON
+    assert reason.startswith(f"merge atm:{b} into atm:{a}") and agent == PERSON
     row = kb.execute("SELECT survivor, retired, survivor_before, survivor_after, retired_status, auto, rule "
                      "FROM record_merge WHERE id = %s", (done["id"],)).fetchone()
     assert row == (a, b, 1, 2, "draft", False, "chosen")
@@ -109,7 +109,7 @@ def test_person_text_replaces_the_proposal(kb):
 def test_proposal_shows_what_is_same_and_what_differs(kb):
     a, b = owner_pair(kb)
     p = merges.proposal(kb, a, b)
-    assert p["same"] == ["label"] and p["differs"] == ["summary_plain"]
+    assert p["same"] == ["label"] and p["differs"] == ["key", "summary_plain"]
     assert p["body"]["summary_plain"]["ru"].endswith("Подписал акт приёмки.")
     assert lookup.history(kb, "atom", a)[-1]["n"] == 1                   # предложение ничего не пишет
 
@@ -140,3 +140,61 @@ def test_merge_is_one_changeset_in_both_histories(kb):
                         (b,)).fetchone()
     assert logged == (PERSON, f"merged into atm:{a}")
     assert kb.execute("SELECT count(*) FROM link WHERE changeset_id = %s", (done["changeset_id"],)).fetchone()[0] == 1
+
+
+# --- H2 рецензии: ни одно поле второй записи не пропадает молча ---
+
+def test_every_field_of_the_record_schema_has_a_merge_rule():
+    from amemo import model_v1
+    assert set(merges.FIELD_RULES) == set(model_v1.AtomPayload.model_fields)
+
+
+def test_merge_keeps_attachments_values_and_single_fields_of_the_retired_record(kb, store, docs):
+    from amemo import objects
+    file = objects.ingest(kb, store, docs, "Заметки/узел.md", agent=PERSON)
+    a = put(kb, {"kind": "artifact", "label": {"ru": "Анкер М10"}})
+    b = put(kb, {"kind": "artifact", "label": {"ru": "Анкер М10"}, "valid_from": "2020-01-01",
+                 "attachments": [{"object": f"obj:{file.object_id}", "object_version": 1}],
+                 "content": {"values": [{"property": "load", "amount": 3.5, "unit": "kN"}]},
+                 "external_ids": {"gost": "28456"}})
+    p = merges.proposal(kb, a, b)
+    assert {"attachments", "content", "valid_from", "external_ids"} <= set(p["changes"]) and p["conflicts"] == []
+    merges.merge(kb, a, b, agent=PERSON)
+    cur = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+    assert cur["attachments"][0]["object"] == f"obj:{file.object_id}"
+    assert cur["content"]["values"][0]["amount"] == 3.5
+    assert cur["valid_from"] == "2020-01-01" and cur["external_ids"] == {"gost": "28456"}
+
+
+def test_different_single_values_need_the_person_to_choose(kb):
+    a = put(kb, {"kind": "artifact", "label": {"ru": "Анкер М10"}, "valid_from": "2019-01-01"})
+    b = put(kb, {"kind": "artifact", "label": {"ru": "Анкер М10"}, "valid_from": "2020-01-01"})
+    assert merges.proposal(kb, a, b)["conflicts"] == [
+        {"field": "valid_from", "survivor": "2019-01-01", "retired": "2020-01-01"}]
+    with pytest.raises(merges.MergeError) as e:
+        merges.merge(kb, a, b, agent=PERSON)
+    assert e.value.code == "merge_choice_required" and e.value.conflicts[0]["field"] == "valid_from"
+    merges.merge(kb, a, b, agent=PERSON, choices={"valid_from": "retired"})
+    cur = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+    assert cur["valid_from"] == "2020-01-01"
+
+
+def test_text_is_compared_exactly_and_legacy_strings_are_kept():
+    a = {"kind": "fact", "label": {"ru": "Температура"}, "summary_plain": {"ru": "Летом 5 C."}}
+    b = {"kind": "fact", "label": {"ru": "Температура"}, "summary_plain": {"ru": "-5 °C"}, "body": "Старый текст."}
+    body = merges.plan(a, b, "atm:a", "atm:b")["body"]
+    assert body["summary_plain"]["ru"] == "Летом 5 C.\n\n-5 °C"
+    assert body["body"] == {"ru": "Старый текст."}
+
+
+def test_the_key_and_provenance_of_the_retired_record_are_listed_as_left_behind():
+    a = {"kind": "person", "label": {"ru": "П"}, "key": "p1"}
+    b = {"kind": "person", "label": {"ru": "П"}, "key": "p2"}
+    assert merges.plan(a, b, "atm:a", "atm:b")["left"] == ["key"]
+
+
+def test_a_person_merge_names_the_author_of_the_taken_text(kb):
+    a, b = owner_pair(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    reason = kb.execute("SELECT reason FROM changeset WHERE id = %s", (done["changeset_id"],)).fetchone()[0]
+    assert reason == f"merge atm:{b} into atm:{a}; the text taken from atm:{b} was written by {MODEL}"

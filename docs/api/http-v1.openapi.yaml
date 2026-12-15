@@ -1247,6 +1247,7 @@ paths:
                     summary_plain: { type: [object, "null"] }
                     body: { type: [object, "null"] }
                 review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+                choices: { type: object, additionalProperties: { type: string, enum: [survivor, retired] }, description: "Which value stays where the two records hold different single values (the conflicts of the preview); without a choice the merge answers 409 merge_choice_required with conflicts" }
       responses:
         "201":
           description: Merged
@@ -3514,6 +3515,18 @@ components:
         body: { type: object, description: "Proposed merged body (amem.atom/1): the survivor, plus names and texts of the other one it lacks" }
         same: { type: array, items: { type: string } }
         differs: { type: array, items: { type: string } }
+        conflicts:
+          type: array
+          description: "Single values that differ: the person chooses which stays"
+          items:
+            type: object
+            required: [field]
+            properties:
+              field: { type: string }
+              survivor: {}
+              retired: {}
+        changes: { type: array, items: { type: string }, description: "Fields of the survivor that change" }
+        left: { type: array, items: { type: string }, description: "Fields of the retired record kept only in its history (its key, its provenance)" }
 
     ReviewStats:
       type: object

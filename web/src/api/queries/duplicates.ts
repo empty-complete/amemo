@@ -52,6 +52,7 @@ export async function mergeRecords(body: {
   retired: string;
   text?: MergeText;
   review_item?: string;
+  choices?: Record<string, "survivor" | "retired">;
 }): Promise<MergeResult> {
   return data(await api.POST("/merges", { body: body as never }));
 }

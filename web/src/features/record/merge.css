@@ -79,3 +79,10 @@
   flex: none;
   font-size: var(--t-label);
 }
+.merge__conflicts {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
