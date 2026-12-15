@@ -1308,3 +1308,39 @@ def test_news_reads_only_granted_crystals_and_counts_no_private_events(svc, kb, 
         for entry in answer["structuredContent"]["crystals"]:
             if isinstance(entry, dict) and "unread" in entry and "events" in entry:
                 assert entry["unread"] == len(entry["events"]), entry
+
+
+def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
+    """NEW-8: the chat sees a record without its references to hidden records; its edit keeps them in the stored
+    record. Where a hidden reference cannot be kept safely (the body text), the edit is refused and nothing changes."""
+    from amemo import crystals, records
+    from amemo.records import Item
+
+    svc.open_()
+    team = str(crystals.create(kb, "Team", agent="person:ann")["id"])
+    hidden = _note(kb, "team target", crystal=team)
+    seen = _note(kb, "visible target")
+    made = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": "about both"}, "body": {"en": "plain"},
+                                             "about": [hidden, seen], "basis": "author"})], agent="person:ann")
+    edited = str(made.revisions[0].record_id)
+    mention = _note(kb, "mentions hidden", body=f"see {hidden}")
+    signed = _sign_in(svc, write=True)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    shown = _tool(svc, token, sid, "amemo_get", {"refs": [f"atm:{edited}"]})["structuredContent"]["records"][0]
+    assert hidden not in json.dumps(shown)                       # the chat does not see the hidden reference
+    payload = {"kind": "note", "label": {"en": "about both, renamed"}, "body": {"en": "plain"}, "about": [seen],
+               "basis": "author"}
+    done = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "record_id": edited,
+                                                                  "base_revision": 1, "payload": payload}]})
+    assert not done.get("isError"), done
+    stored = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (edited,)).fetchone()[0]
+    assert stored["label"]["en"] == "about both, renamed"
+    assert hidden in json.dumps(stored["about"]) and seen in json.dumps(stored["about"])     # nothing was lost
+    before = _rows(kb, mention)
+    refused = _tool(svc, token, sid, "amemo_submit", {"proposals": [{
+        "target": "atom", "record_id": mention.split(":")[1], "base_revision": 1,
+        "payload": {"kind": "note", "label": {"en": "mentions hidden"}, "body": {"en": "see atm:hidden"},
+                    "basis": "author"}}]})
+    assert refused.get("isError") and refused["structuredContent"]["code"] == "hidden_references"
+    assert _rows(kb, mention) == before

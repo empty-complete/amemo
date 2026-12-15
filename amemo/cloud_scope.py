@@ -131,6 +131,56 @@ def _record_ids(arguments) -> set[str]:
     return found
 
 
+def _ref_list(value) -> bool:
+    """Поле-список ссылок: каждый элемент — ссылка atm:/ent: или словарь с ref."""
+    return isinstance(value, list) and bool(value) and all(
+        isinstance(item, str) and _REF_UUID.search(item) or isinstance(item, dict) and isinstance(item.get("ref"), str)
+        for item in value)
+
+
+def keep_hidden(conn: psycopg.Connection, proposals):
+    """Облачная правка видимой записи (повтор ревью NEW-8). Чат видел запись без ссылок на скрытые записи (clean
+    убрал их из списков about, derived_from и подобных и спрятал в тексте). Поля-списки ссылок получают скрытые
+    элементы текущей ревизии обратно — запись ничего не теряет. Если скрытая ссылка стоит где-то ещё (текст тела,
+    вложенные поля), восстановить её надёжно нельзя: правка отклоняется понятным сообщением, а не сохраняет запись,
+    потерявшую данные."""
+    from . import api, visibility
+
+    allowed = visibility.current()
+    if allowed is None or not isinstance(proposals, list):
+        return proposals
+    scope = Scope(frozenset(allowed))
+    out = []
+    for proposal in proposals:
+        record_id = proposal.get("record_id") if isinstance(proposal, dict) else None
+        payload = proposal.get("payload") if isinstance(proposal, dict) else None
+        if record_id is None or not isinstance(payload, dict):
+            out.append(proposal)
+            continue
+        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (str(record_id),)).fetchone()
+        current = row[0] if row else None
+        if not isinstance(current, dict):
+            out.append(proposal)
+            continue
+        bad = outside(conn, scope, _ids(current), _ref_ids(current))
+        if not bad:
+            out.append(proposal)
+            continue
+        merged = dict(payload)
+        for key, value in current.items():
+            hidden = [item for item in value if _ids(item) & bad] if _ref_list(value) else []
+            if hidden:
+                mine = merged.get(key) if isinstance(merged.get(key), list) else []
+                merged[key] = list(mine) + [item for item in hidden if item not in mine]
+                visibility.keep(i for item in hidden for i in _ids(item) & bad)   # проверка пакета их найдёт
+            elif _ids(value) & bad:
+                raise api.Conflict("this record refers to records this chat cannot see (in its text or details): "
+                                   "edit it in the amemo app, so that nothing it refers to is lost",
+                                   code="hidden_references")
+        out.append({**proposal, "payload": merged})
+    return out
+
+
 def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:
     """Роли графа считаются по всем кристаллам: облачному чату — только если ему выданы все действующие."""
     from .service import problems

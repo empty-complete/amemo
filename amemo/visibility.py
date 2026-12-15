@@ -16,6 +16,9 @@ from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
 
 _crystals: ContextVar[frozenset[uuid.UUID] | None] = ContextVar("amemo_visible_crystals", default=None)
+# записи, которые облачная правка возвращает в свою запись (cloud_scope.keep_hidden): проверка пакета должна их
+# найти, хотя чату они не видны; только на время этого вызова и только эти id
+_kept: ContextVar[frozenset[str]] = ContextVar("amemo_kept_records", default=frozenset())
 
 
 def current() -> frozenset[uuid.UUID] | None:
@@ -26,11 +29,18 @@ def current() -> frozenset[uuid.UUID] | None:
 @contextlib.contextmanager
 def using(crystals: Iterable[uuid.UUID]) -> Iterator[frozenset[uuid.UUID]]:
     allowed = frozenset(uuid.UUID(str(c)) for c in crystals)
-    token = _crystals.set(allowed)
+    token, kept = _crystals.set(allowed), _kept.set(frozenset())
     try:
         yield allowed
     finally:
+        _kept.reset(kept)
         _crystals.reset(token)
+
+
+def keep(ids) -> None:
+    """Разрешить на остаток вызова записи ids, которые облачная правка возвращает туда, где они уже стояли."""
+    if _crystals.get() is not None:
+        _kept.set(_kept.get() | frozenset(str(uuid.UUID(str(i))) for i in ids))
 
 
 def sql(alias: str) -> str:
@@ -43,5 +53,9 @@ def sql(alias: str) -> str:
     if not alias.replace("_", "").isalnum():
         raise ValueError(f"bad alias {alias!r}")
     listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
-    return (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
+    seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
             f"WHERE vis_c.atom_id = {alias}.id AND vis_c.payload #>> '{{scope,visibility}}' = 'private'))")
+    kept = _kept.get()
+    if not kept:
+        return seen
+    return f"({seen} OR {alias}.id = ANY('{{{','.join(sorted(kept))}}}'::uuid[]))"
