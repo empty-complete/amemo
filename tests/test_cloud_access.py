@@ -1467,3 +1467,29 @@ def test_the_status_names_the_real_cloud_port(serve, kb, docs, tmp_path):
     """The address hint shows the port the tunnel must lead to: the one this service really uses."""
     client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state"), "AMEMO_CLOUD_PORT": "9123"})
     assert client.get(API).json()["cloud_port"] == 9123
+
+
+def test_an_edit_does_not_bring_back_a_record_retired_while_it_was_checked(kb, docs, store, monkeypatch):
+    """The _end_redirect race: a record is merged (superseded) after the check passed and before the write. The
+    write refuses (check._decide reads the status again under FOR NO KEY UPDATE and raises _Retired) instead of
+    bringing the record back into use and ending its merge redirect. A regression guard: the code already did it."""
+    from amemo import api, check, records
+    from amemo.records import Item
+
+    made = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": "soon merged"}, "body": {"en": "x"},
+                                             "summary_plain": {"en": "x"}, "basis": "author"})], agent="person:ann")
+    rid = made.revisions[0].record_id
+    real = check._write
+
+    def merged_meanwhile(conn, *args, **kwargs):
+        conn.execute("UPDATE atom SET status = 'superseded' WHERE id = %s", (rid,))
+        return real(conn, *args, **kwargs)
+
+    monkeypatch.setattr(check, "_write", merged_meanwhile)
+    with pytest.raises(api.CheckRejected) as refused:            # check._decide re-reads the status under the lock
+        api.submit(kb, store, docs, agent="model:cloud-x", proposals=[{
+            "target": "atom", "record_id": str(rid), "base_revision": 1,
+            "payload": {"kind": "note", "label": {"en": "edited"}, "body": {"en": "x"}, "summary_plain": {"en": "x"},
+                        "basis": "assumed"}}])
+    assert "retired_record" in json.dumps(refused.value.issues, default=str)
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (rid,)).fetchone()[0] == "superseded"
