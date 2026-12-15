@@ -39,7 +39,7 @@
       "!python/amemo_web/dist/assets/ClearPairs-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
     ],
-    "limit": "525 kB",
+    "limit": "524 kB",
     "gzip": true
   },
   {
