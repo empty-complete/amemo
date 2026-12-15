@@ -1611,6 +1611,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maintenance/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a running pass is doing, with record titles, for Catalyst's crystal and the progress line; the crystal owner only
+         * @description Read-only, from what a pass already records: the linker's scan position (seen of total in its window) and the latest records it read, the latest proposals and verdicts of the pass with the record each touched, and a summary of the last finished pass. 403 for anyone but the crystal owner; a team server has no maintenance.
+         */
+        get: operations["getMaintenanceProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bundles/export": {
         parameters: {
             query?: never;
@@ -4344,6 +4364,59 @@ export interface components {
         };
         ChatStarters: {
             starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
+        };
+        MaintenanceProgress: {
+            running: boolean;
+            run: {
+                /** Format: uuid */
+                id: string;
+                /** @enum {string} */
+                role: "linker" | "reviewer";
+                /** Format: date-time */
+                started_at: string;
+            } | null;
+            /**
+             * @description reading — the linker pages through changed records; reviewing — the reviewer judges proposals
+             * @enum {string|null}
+             */
+            phase: "reading" | "reviewing" | null;
+            /** @description Records in the linker's window; null while reviewing */
+            total: number | null;
+            /** @description Records the linker has read so far */
+            seen: number;
+            /** @description The latest records the linker read, oldest first */
+            recent: {
+                ref: string;
+                label: string;
+            }[];
+            /** @description The latest proposals and verdicts of this pass, oldest first, each with the record it touched */
+            events: {
+                id: string;
+                ref: string;
+                label: string;
+                /** @enum {string} */
+                outcome: "linked" | "grouped" | "classified" | "split" | "accepted" | "rejected" | "deferred" | "countered";
+                /** Format: date-time */
+                at: string;
+            }[];
+            proposed: null | components["schemas"]["MaintenanceCounts"];
+            last: {
+                result: string;
+                reasons: string[];
+                /** Format: date-time */
+                finished_at: string | null;
+                proposed?: components["schemas"]["MaintenanceCounts"];
+            } | null;
+        };
+        MaintenanceCounts: {
+            /** @description Link proposals */
+            links: number;
+            /** @description Group proposals */
+            groups: number;
+            /** @description Classify and split proposals */
+            other: number;
+            /** @description Reviewer verdicts */
+            verdicts: number;
         };
         MaintenanceStatus: {
             enabled: boolean;
@@ -8082,6 +8155,28 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMaintenanceProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceProgress"];
+                };
+            };
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

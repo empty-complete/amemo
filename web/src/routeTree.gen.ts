@@ -24,6 +24,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShellDemoRouteImport } from './routes/shell-demo'
 import { Route as AtomRefRouteImport } from './routes/atom/$ref'
 import { Route as EntityRefRouteImport } from './routes/entity/$ref'
+import { Route as LabCrystalRouteImport } from './routes/lab.crystal'
 import { Route as ObjectIdRouteImport } from './routes/object/$id'
 import { Route as ReviewItemIdRouteImport } from './routes/review_.$itemId'
 
@@ -102,6 +103,11 @@ const EntityRefRoute = EntityRefRouteImport.update({
   path: '/entity/$ref',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LabCrystalRoute = LabCrystalRouteImport.update({
+  id: '/lab/crystal',
+  path: '/lab/crystal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ObjectIdRoute = ObjectIdRouteImport.update({
   id: '/object/$id',
   path: '/object/$id',
@@ -129,6 +135,7 @@ export interface FileRoutesByFullPath {
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
   '/entity/$ref': typeof EntityRefRoute
+  '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review/$itemId': typeof ReviewItemIdRoute
 }
@@ -148,6 +155,7 @@ export interface FileRoutesByTo {
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
   '/entity/$ref': typeof EntityRefRoute
+  '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review/$itemId': typeof ReviewItemIdRoute
 }
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
   '/entity/$ref': typeof EntityRefRoute
+  '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review_/$itemId': typeof ReviewItemIdRoute
 }
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/shell-demo'
     | '/atom/$ref'
     | '/entity/$ref'
+    | '/lab/crystal'
     | '/object/$id'
     | '/review/$itemId'
   fileRoutesByTo: FileRoutesByTo
@@ -208,6 +218,7 @@ export interface FileRouteTypes {
     | '/shell-demo'
     | '/atom/$ref'
     | '/entity/$ref'
+    | '/lab/crystal'
     | '/object/$id'
     | '/review/$itemId'
   id:
@@ -227,6 +238,7 @@ export interface FileRouteTypes {
     | '/shell-demo'
     | '/atom/$ref'
     | '/entity/$ref'
+    | '/lab/crystal'
     | '/object/$id'
     | '/review_/$itemId'
   fileRoutesById: FileRoutesById
@@ -247,6 +259,7 @@ export interface RootRouteChildren {
   ShellDemoRoute: typeof ShellDemoRoute
   AtomRefRoute: typeof AtomRefRoute
   EntityRefRoute: typeof EntityRefRoute
+  LabCrystalRoute: typeof LabCrystalRoute
   ObjectIdRoute: typeof ObjectIdRoute
   ReviewItemIdRoute: typeof ReviewItemIdRoute
 }
@@ -358,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EntityRefRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lab/crystal': {
+      id: '/lab/crystal'
+      path: '/lab/crystal'
+      fullPath: '/lab/crystal'
+      preLoaderRoute: typeof LabCrystalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/object/$id': {
       id: '/object/$id'
       path: '/object/$id'
@@ -391,6 +411,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShellDemoRoute: ShellDemoRoute,
   AtomRefRoute: AtomRefRoute,
   EntityRefRoute: EntityRefRoute,
+  LabCrystalRoute: LabCrystalRoute,
   ObjectIdRoute: ObjectIdRoute,
   ReviewItemIdRoute: ReviewItemIdRoute,
 }

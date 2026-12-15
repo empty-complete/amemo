@@ -1,0 +1,137 @@
+"""The progress of a running pass for the owner's own interface (Catalyst's crystal, the status bar, the chat panel).
+
+Read-only: everything comes from what a pass already records. A linker run pages through its window with
+amemo_link_changes and the server keeps the position (maintenance_run.scan_cursor, scan_seen); its proposals carry
+proposer_run_id and created_at (link_proposal, enrich_proposal). A reviewer run stages verdicts (link_review).
+
+progress() answers: is a pass running, which run and phase, how far (seen of total for the linker), the latest
+records it read with their titles, the latest proposals and verdicts with the records they touch, and a summary of
+the last finished pass. Titles are shown to the owner only (the HTTP route checks that).
+"""
+from __future__ import annotations
+
+from datetime import datetime
+
+from .. import lang, private
+from .scan import INACTIVE
+
+RECENT = 12
+# what a proposal did to a record, one word for the crystal's chip
+ENRICH_OUTCOME = {"group": "grouped", "classify": "classified", "split": "split"}
+VERDICT_OUTCOME = {"accept": "accepted", "reject": "rejected", "defer": "deferred", "counter": "countered"}
+
+_T = "greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at))"
+_WINDOW = (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE a.status <> ALL(%s) AND {_T} <= %s "
+           f"AND (%s::timestamptz IS NULL OR {_T} > %s)")
+
+
+def _iso(v: datetime | None) -> str | None:
+    return v.isoformat() if v else None
+
+
+def _label(value) -> str:
+    return private.strip(lang.pick(value) or "").strip()
+
+
+def _labels(conn, ids) -> dict[str, str]:
+    ids = list(dict.fromkeys(str(i) for i in ids))
+    if not ids:
+        return {}
+    rows = conn.execute("SELECT atom_id, payload->'label' FROM atom_current WHERE atom_id = ANY(%s::uuid[])",
+                        (ids,)).fetchall()
+    return {str(r[0]): _label(r[1]) for r in rows}
+
+
+def _scan(conn, run: dict) -> dict:
+    """Total of the linker's window and the latest records it read (up to the server-side position)."""
+    since, until = run["interval_start"], run["interval_end"]
+    if until is None:
+        return {"total": None, "recent": []}
+    args = (list(INACTIVE), until, since, since)
+    total = conn.execute(f"SELECT count(*) {_WINDOW}", args).fetchone()[0]
+    seen = run["scan_seen"] or 0
+    if not seen:
+        return {"total": total, "recent": []}
+    # the cursor is the position after the last page; without one the window was read to its end (or from the start)
+    cursor = run["scan_cursor"]
+    if cursor:
+        from .scan import _decode
+
+        t, atom = _decode(cursor)
+        bound, bound_args = f" AND ({_T}, c.atom_id) <= (%s, %s::uuid)", (t, atom)
+    else:
+        bound, bound_args = "", ()
+    rows = conn.execute(f"SELECT c.atom_id, c.payload->'label' {_WINDOW}{bound} ORDER BY {_T} DESC, c.atom_id DESC "
+                        f"LIMIT %s", (*args, *bound_args, min(seen, RECENT))).fetchall()
+    return {"total": total, "recent": [{"ref": f"atm:{r[0]}", "label": _label(r[1])} for r in reversed(rows)]}
+
+
+def _events(conn, run_ids: list, since: datetime) -> tuple[list[dict], dict]:
+    """The latest proposals and verdicts of this pass, each with the record it touched, and the counts."""
+    links = conn.execute(
+        "SELECT id, src_atom, created_at FROM link_proposal WHERE proposer_run_id = ANY(%s::uuid[]) "
+        "ORDER BY created_at DESC LIMIT %s", (run_ids, RECENT)).fetchall()
+    enrich = conn.execute(
+        "SELECT id, op, atoms[1], created_at FROM enrich_proposal WHERE proposer_run_id = ANY(%s::uuid[]) "
+        "ORDER BY created_at DESC LIMIT %s", (run_ids, RECENT)).fetchall()
+    verdicts = conn.execute(
+        "SELECT r.id, r.verdict, p.src_atom, r.created_at FROM link_review r JOIN link_proposal p "
+        "ON p.id = r.proposal_id WHERE r.reviewer_run_id = ANY(%s::uuid[]) ORDER BY r.created_at DESC LIMIT %s",
+        (run_ids, RECENT)).fetchall()
+    counts = conn.execute(
+        "SELECT (SELECT count(*) FROM link_proposal WHERE proposer_run_id = ANY(%s::uuid[])), "
+        "       (SELECT count(*) FROM enrich_proposal WHERE proposer_run_id = ANY(%s::uuid[]) AND op = 'group'), "
+        "       (SELECT count(*) FROM enrich_proposal WHERE proposer_run_id = ANY(%s::uuid[]) AND op <> 'group'), "
+        "       (SELECT count(*) FROM link_review WHERE reviewer_run_id = ANY(%s::uuid[]))",
+        (run_ids,) * 4).fetchone()
+    raw = ([(f"link:{r[0]}", r[1], "linked", r[2]) for r in links]
+           + [(f"enrich:{r[0]}", r[2], ENRICH_OUTCOME.get(r[1], r[1]), r[3]) for r in enrich]
+           + [(f"review:{r[0]}", r[2], VERDICT_OUTCOME.get(r[1], r[1]), r[3]) for r in verdicts])
+    raw = sorted((e for e in raw if e[3] >= since), key=lambda e: e[3])[-RECENT:]
+    labels = _labels(conn, [e[1] for e in raw])
+    events = [{"id": e[0], "ref": f"atm:{e[1]}", "label": labels.get(str(e[1]), ""), "outcome": e[2],
+               "at": _iso(e[3])} for e in raw]
+    return events, {"links": counts[0], "groups": counts[1], "other": counts[2], "verdicts": counts[3]}
+
+
+def progress(conn) -> dict:
+    running = conn.execute(
+        "SELECT id, role, started_at, interval_start, interval_end, scan_cursor, scan_seen, scan_complete_at "
+        "FROM maintenance_run WHERE state = 'running' ORDER BY started_at DESC LIMIT 1").fetchone()
+    st = conn.execute("SELECT last_result, last_reasons, last_run_at FROM maintenance_state WHERE id = 1"
+                      ).fetchone()
+    last = None
+    if st and st[0]:
+        last = {"result": st[0], "reasons": list(st[1] or []), "finished_at": _iso(st[2])}
+    if running is None:
+        if last and last["finished_at"] and last["result"] in ("done", "failed"):
+            # the runs of the pass that finished last: both end before its result is written, the linker within its
+            # 20-minute limit and the reviewer's after it
+            ids = [r[0] for r in conn.execute(
+                "SELECT id FROM maintenance_run WHERE finished_at <= %s AND finished_at > %s - interval '45 minutes' "
+                "ORDER BY started_at DESC LIMIT 2", (st[2], st[2])).fetchall()]
+            if ids:
+                start = conn.execute("SELECT min(started_at) FROM maintenance_run WHERE id = ANY(%s::uuid[])",
+                                     (ids,)).fetchone()[0]
+                last["proposed"] = _events(conn, ids, start)[1]
+        return {"running": False, "run": None, "phase": None, "total": None, "seen": 0, "recent": [],
+                "events": [], "proposed": None, "last": last}
+    keys = ("id", "role", "started_at", "interval_start", "interval_end", "scan_cursor", "scan_seen",
+            "scan_complete_at")
+    run = dict(zip(keys, running))
+    # the pass: this run and, for a reviewer, the linker run just before it
+    ids = [run["id"]]
+    start = run["started_at"]
+    if run["role"] == "reviewer":
+        prev = conn.execute("SELECT id, started_at FROM maintenance_run WHERE role = 'linker' AND started_at < %s "
+                            "ORDER BY started_at DESC LIMIT 1", (run["started_at"],)).fetchone()
+        if prev:
+            ids.append(prev[0])
+            start = prev[1]
+    scanned = _scan(conn, run) if run["role"] == "linker" else {"total": None, "recent": []}
+    events, proposed = _events(conn, ids, start)
+    return {"running": True,
+            "run": {"id": str(run["id"]), "role": run["role"], "started_at": _iso(run["started_at"])},
+            "phase": "reading" if run["role"] == "linker" else "reviewing",
+            "total": scanned["total"], "seen": run["scan_seen"] or 0, "recent": scanned["recent"],
+            "events": events, "proposed": proposed, "last": last}

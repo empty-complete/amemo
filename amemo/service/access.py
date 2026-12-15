@@ -141,6 +141,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/chat/threads/{{slot}}/{{thread_id}}"): CAT, ("GET", f"{V}/chat/starters"): CAT,
     ("POST", f"{V}/chat/conversations/{{slot}}/turns/{{turn_id:uuid}}/apply"): CAT,
     ("GET", f"{V}/maintenance"): CAT, ("PUT", f"{V}/maintenance"): CAT, ("POST", f"{V}/maintenance/run"): CAT,
+    ("GET", f"{V}/maintenance/progress"): CAT,
     # выключено: ключи прогонов обслуживания и история проверки связей
     ("GET", f"{V}/link-proposals"): RUN, ("POST", f"{V}/link-proposals"): RUN, ("GET", f"{V}/link-proposals/{{id}}"): RUN,
     ("POST", f"{V}/link-proposals/{{id}}/resolve"): RUN, ("POST", f"{V}/link-proposals/{{id}}/release"): RUN,

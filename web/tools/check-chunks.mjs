@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 const path = process.argv[2] ?? "python/amemo_web/dist/.vite/manifest.json";
 const manifest = JSON.parse(readFileSync(path, "utf8"));
 const LAZY =
-  /MapCanvas|Map3D|layout-|physics-|markdownRenderer|RecordEditor|PdfPage|SourceView|BodyEditor|KindDrawer|codemirror|katex|force-graph|3d-force-graph|three|pdfjs|codemirror|DictationSceneLive|ThinkingOrbLive|WaveLive|voice-ring|distortion-waves|thinking-orbs/i;
+  /MapCanvas|Map3D|CrystalGlass|layout-|physics-|markdownRenderer|RecordEditor|PdfPage|SourceView|BodyEditor|KindDrawer|codemirror|katex|force-graph|3d-force-graph|three|pdfjs|codemirror|DictationSceneLive|ThinkingOrbLive|WaveLive|voice-ring|distortion-waves|thinking-orbs/i;
 
 const entries = Object.entries(manifest).filter(([, c]) => c.isEntry);
 if (!entries.length) throw new Error("в манифесте нет входа");
