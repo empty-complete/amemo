@@ -5,8 +5,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { refreshAfterMerge, undoMerge } from "../../api/queries/duplicates";
+import { createdAt, refreshAfterMerge, undoMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
+import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { recordPath } from "../records/RecordList";
@@ -16,8 +17,9 @@ type Merges = components["schemas"]["RecordMerges"];
 type MergeView = components["schemas"]["MergeView"];
 
 function Row({ m, into, person }: { m: MergeView; into: boolean; person: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
+  const made = createdAt(m.ref);
   const [error, setError] = useState<string | null>(null);
   const undo = async () => {
     setError(null);
@@ -33,6 +35,7 @@ function Row({ m, into, person }: { m: MergeView; into: boolean; person: boolean
       <Icon name="merge" />
       <span>
         {into ? t("merge.into") : t("merge.from")} <Link {...recordPath(m.ref)}>{m.label ?? m.ref}</Link>
+        {made && <span className="muted"> · {formatDate(made, i18n.language, true)}</span>}
         {m.auto && <span className="muted"> · {t("merge.by_catalyst")}</span>}
       </span>
       {person && m.undoable && (

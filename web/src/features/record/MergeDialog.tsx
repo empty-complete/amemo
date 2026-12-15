@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import {
+  createdAt,
   dup,
   type MergeResult,
   type MergeText,
@@ -15,6 +16,7 @@ import {
   older,
   refreshAfterMerge,
 } from "../../api/queries/duplicates";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import "../write/write.css";
 import "./merge.css";
@@ -27,6 +29,13 @@ const LIVE = ["draft", "needs_review", "auto_verified", "verified"];
 function slotOf(value: Lang | undefined, lang: string): string {
   if (!value || value[lang] !== undefined) return lang;
   return Object.keys(value)[0] ?? lang;
+}
+
+/** «Название · 15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
+function When({ ref_ }: { ref_: string }) {
+  const { i18n } = useTranslation();
+  const at = createdAt(ref_);
+  return at ? <span className="muted merge__when">{formatDate(at, i18n.language, true)}</span> : null;
 }
 
 function Picker({ kind, current, onPick }: { kind: string; current: string; onPick: (r: Rec) => void }) {
@@ -55,7 +64,8 @@ function Picker({ kind, current, onPick }: { kind: string; current: string; onPi
               className="merge__hit"
               onClick={() => onPick({ ref: h.ref, label: h.label ?? h.ref })}
             >
-              {h.label ?? h.ref}
+              <span className="merge__name">{h.label ?? h.ref}</span>
+              <When ref_={h.ref} />
             </button>
           </li>
         ))}
@@ -164,6 +174,7 @@ export function MergeDialog({
                         <span className="merge__name" title={names[ref]}>
                           {names[ref]}
                         </span>
+                        <When ref_={ref} />
                         {isSelected && <Icon name="check" />}
                       </>
                     )}

@@ -62,6 +62,15 @@ export function refreshAfterMerge(qc: QueryClient) {
   void qc.invalidateQueries();
 }
 
+/** Когда запись создана — из её id (UUIDv7: первые 48 бит — миллисекунды); не UUIDv7 — null. Две записи с одним
+ * названием различаются этим временем. */
+export function createdAt(ref: string): string | null {
+  const id = ref.replace(/^(atm|ent):/, "");
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(id)) return null;
+  const ms = Number.parseInt(id.replace(/-/g, "").slice(0, 12), 16);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
 /** Старшая из двух записей (id UUIDv7 растёт со временем создания) — по умолчанию она остаётся. */
 export function older(a: string, b: string): string {
   const id = (r: string) => r.replace(/^(atm|ent):/, "");

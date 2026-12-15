@@ -2114,6 +2114,7 @@
       "about": "about",
       "sources": "sources",
       "codes": "codes"
-    }
+    },
+    "after_later": "Later — the item stays in the queue; you can come back to it."
   }
 }

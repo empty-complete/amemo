@@ -65,3 +65,17 @@
   flex: 1;
   min-width: 0;
 }
+.merge__hit .merge__name {
+  flex: 1;
+}
+.merge__when {
+  flex: none;
+  font-size: var(--t-label);
+}
+.merge__hit .merge__name {
+  flex: 1;
+}
+.merge__when {
+  flex: none;
+  font-size: var(--t-label);
+}

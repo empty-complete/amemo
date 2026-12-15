@@ -63,7 +63,7 @@ export function DuplicateDecide({
       <ul className="decide__after muted">
         <li id="dup-after-merge">{t("dup.after_merge")}</li>
         <li id="dup-after-different">{t("dup.after_different")}</li>
-        <li id="dup-after-later">{t("review.after_skip")}</li>
+        <li id="dup-after-later">{t("dup.after_later")}</li>
       </ul>
       {error && (
         <p className="fielderr" role="alert">

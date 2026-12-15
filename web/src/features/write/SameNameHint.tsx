@@ -6,7 +6,8 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { dup } from "../../api/queries/duplicates";
+import { createdAt, dup } from "../../api/queries/duplicates";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { recordPath } from "../records/RecordList";
 
@@ -28,7 +29,7 @@ export function SameNameHint({
   label: string;
   exclude?: string | null;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const vocab = useQuery(q.vocab("kind"));
   const entry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
     (e) => e.code === kind,
@@ -53,6 +54,9 @@ export function SameNameHint({
         {items.map((c) => (
           <li key={c.ref}>
             <Link {...recordPath(c.ref)}>{c.label ?? c.ref}</Link>
+            {createdAt(c.ref) && (
+              <span className="muted"> · {formatDate(createdAt(c.ref) as string, i18n.language)}</span>
+            )}
           </li>
         ))}
       </ul>
