@@ -2,11 +2,12 @@
 // конца: что Каталист делает словами и сколько сделано, затем одна строка итога со ссылкой на проверку; ошибка —
 // что случилось и что делать. Источник — GET /maintenance (state, runs, last_run, pending). Когда служба отдаёт
 // progress {done, total} (ветка feat/catalyst-crystal), строка показывает «34 из 120»; до того — сколько идёт.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import {
   type MaintenanceStatus,
   reasonBase,
@@ -80,6 +81,8 @@ export function PassStatus() {
   const [now, setNow] = useState(() => Date.now());
   const s = status.data;
   const running = s?.state === "running";
+  // ход прохода — общий запрос с кристаллом Каталиста (GET /maintenance/progress): «34 из 120»
+  const pass = useQuery({ ...q.maintenanceProgress(), enabled: running || !!asked }).data;
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => setNow(Date.now()), 15_000);
@@ -114,7 +117,10 @@ export function PassStatus() {
   if (running || run.isPending || waiting) {
     const stage = s?.runs.find((r) => r.state === "running");
     const what = stage?.role === "reviewer" ? t("chat.pass.reviewing") : t("chat.pass.linking");
-    const progress = progressOf(s);
+    const progress =
+      pass?.running && pass.phase === "reading" && pass.total
+        ? { done: pass.seen, total: pass.total }
+        : progressOf(s);
     const how = progress
       ? t("chat.pass.progress", { done: progress.done, total: progress.total })
       : elapsed(

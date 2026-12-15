@@ -1,7 +1,9 @@
 // Моки фонового связывания и истории связей: /maintenance — снимок синтетического режима службы
 // (amemo.maintenance.status.synthetic), /link-proposals и /link-vetoes — пустая история. Тесты подставляют свои ответы.
 import { HttpResponse, http } from "msw";
+import type { MaintenanceProgress } from "../api/queries";
 import synthetic from "../features/maintenance/synthetic.json";
+import { db } from "./db";
 
 let state = structuredClone(synthetic.idle);
 
@@ -51,7 +53,66 @@ const SAMPLE = {
 };
 export const resetMaintenance = () => {
   state = structuredClone(synthetic.idle);
+  pass = null;
 };
+
+// Обход в моках: после POST /maintenance/run «читает» записи образца по одной в 0,9 с и предлагает связь
+// каждой третьей — у кристалла Каталиста в режиме моков настоящие названия и настоящий ход, а не круг
+const STEP_MS = 900;
+let pass: { started: number; refs: { ref: string; label: string }[] } | null = null;
+let lastPass: { finished: number; links: number } | null = null;
+
+function progress(): MaintenanceProgress {
+  const idle = {
+    running: false,
+    run: null,
+    phase: null,
+    total: null,
+    seen: 0,
+    recent: [],
+    events: [],
+    proposed: null,
+    last: lastPass
+      ? {
+          result: "done",
+          reasons: [],
+          finished_at: new Date(lastPass.finished).toISOString(),
+          proposed: { links: lastPass.links, groups: 0, other: 0, verdicts: 0 },
+        }
+      : null,
+  };
+  if (!pass) return idle;
+  const total = pass.refs.length;
+  const seen = Math.min(total, Math.floor((Date.now() - pass.started) / STEP_MS));
+  const linked = pass.refs.slice(0, seen).filter((_, i) => i % 3 === 2);
+  if (seen >= total) {
+    lastPass = { finished: Date.now(), links: linked.length };
+    pass = null;
+    return { ...idle, last: progress().last };
+  }
+  const started = pass.started;
+  const at = (i: number) => new Date(started + (i + 1) * STEP_MS).toISOString();
+  return {
+    running: true,
+    run: {
+      id: "0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+      role: "linker",
+      started_at: new Date(pass.started).toISOString(),
+    },
+    phase: "reading",
+    total,
+    seen,
+    recent: pass.refs.slice(Math.max(0, seen - 12), seen),
+    events: pass.refs
+      .slice(0, seen)
+      .map((r, i) => ({ ...r, i }))
+      .filter((r) => r.i % 3 === 2)
+      .slice(-12)
+      .map((r) => ({ id: `link:${r.i}`, ref: r.ref, label: r.label, outcome: "linked", at: at(r.i) })),
+    proposed: { links: linked.length, groups: 0, other: 0, verdicts: 0 },
+    last: idle.last,
+  };
+}
 
 export const handlersLinking = [
   http.get("/api/v1/maintenance", () => HttpResponse.json(state)),
@@ -96,7 +157,15 @@ export const handlersLinking = [
     state.state = state.paused ? "paused" : state.enabled ? "idle" : "off";
     return HttpResponse.json(state);
   }),
-  http.post("/api/v1/maintenance/run", () => HttpResponse.json(state, { status: 202 })),
+  http.post("/api/v1/maintenance/run", () => {
+    if (!pass)
+      pass = {
+        started: Date.now(),
+        refs: db.records.slice(0, 18).map((r) => ({ ref: r.ref, label: String(r.label ?? r.ref) })),
+      };
+    return HttpResponse.json(state, { status: 202 });
+  }),
+  http.get("/api/v1/maintenance/progress", () => HttpResponse.json(progress())),
   // у записи образца «история» связь ln-1 прошла независимую проверку — для вида «Почему?» в режиме моков
   http.get("/api/v1/link-proposals", ({ request }) => {
     const atom = new URL(request.url).searchParams.get("atom");
