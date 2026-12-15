@@ -24,7 +24,7 @@ RETIRED = ("rejected", "deprecated", "superseded")
 NOTE = "Catalyst's recommendation accepted as a group"
 
 # действующая рекомендация пункта: последняя опубликованная на ту же ревизию
-_REC = ("(SELECT v.recommend, v.sure, v.reason, v.decided_at, v.run_id FROM catalyst_verdict v "
+_REC = ("(SELECT v.recommend, v.sure, v.reason, v.decided_at, v.run_id, v.id FROM catalyst_verdict v "
         "WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state = 'published' "
         "AND v.revision_id = ri.atom_revision_id ORDER BY v.created_at DESC, v.id DESC LIMIT 1)")
 _ELIGIBLE = (
@@ -65,10 +65,11 @@ def preview(conn, *, reason=None, crystal=None, folder=None) -> dict:
     if reason is not None and reason not in review.REASONS:
         raise api.BadRequest(f"reason: one of {', '.join(review.REASONS)}")
     rows = conn.execute(
-        f"SELECT ri.id, ri.record_id, ri.reason, rec.recommend, rec.reason, ar.payload->'label' {_ELIGIBLE} "
+        f"SELECT ri.id, ri.record_id, ri.reason, rec.recommend, rec.reason, ar.payload->'label', rec.id {_ELIGIBLE} "
         "ORDER BY ri.created_at, ri.id", _params(reason=reason, crystal=crystal, folder=folder)).fetchall()
     items = [{"item": str(r[0]), "ref": f"atm:{r[1]}", "reason": r[2], "recommend": r[3], "why": r[4],
-              "label": private.strip(lang.pick(r[5]) or "").strip() or f"atm:{r[1]}"} for r in rows]
+              "label": private.strip(lang.pick(r[5]) or "").strip() or f"atm:{r[1]}", "recommendation": str(r[6])}
+             for r in rows]
     return {"items": items, "count": len(items)}
 
 
@@ -83,18 +84,27 @@ def _open_on(conn, revision_id) -> set[str]:
 
 
 def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
-    """Принять рекомендации перечисленных пунктов (их показал preview). Каждый проверяется заново; не подходящий —
-    в skipped с кодом. Ответ: {batch, applied: [{item, ref, status}], skipped: [{item, code}]}."""
+    """Принять рекомендации, которые показал preview: items — [{item, recommendation}] с id показанной рекомендации.
+    Если хоть одна из них с тех пор сменилась (обход опубликовал новую), не применяется ничего: api.Conflict
+    recommendation_changed — человек решает по тому, что видел, и «принять» не становится «отклонить». Каждый пункт
+    проверяется заново; не подходящий — в skipped с кодом. Ответ: {batch, applied: [{item, ref, status}], skipped}."""
     _person(agent)
-    if not isinstance(items, list) or not items or not all(isinstance(i, str) for i in items) or len(items) > 500:
-        raise api.BadRequest("items: a list of 1-500 item ids from the preview")
+    if (not isinstance(items, list) or not items or len(items) > 500
+            or not all(isinstance(i, dict) and isinstance(i.get("item"), str)
+                       and isinstance(i.get("recommendation"), str) for i in items)):
+        raise api.BadRequest("items: a list of 1-500 {item, recommendation} pairs from the preview")
     try:
-        wanted = [str(uuid.UUID(i)) for i in items]
+        shown = {str(uuid.UUID(i["item"])): str(uuid.UUID(i["recommendation"])) for i in items}
     except ValueError:
-        raise api.BadRequest("items: item ids (UUID) from the preview") from None
+        raise api.BadRequest("items: item and recommendation ids (UUID) from the preview") from None
+    wanted = list(shown)
     ok = {str(r[0]): r for r in conn.execute(
-        f"SELECT ri.id, ri.record_id, ri.atom_revision_id, rec.recommend {_ELIGIBLE}",
+        f"SELECT ri.id, ri.record_id, ri.atom_revision_id, rec.recommend, rec.id {_ELIGIBLE}",
         _params(ids=wanted)).fetchall()}
+    changed = [i for i, rec in shown.items() if i in ok and str(ok[i][4]) != rec]
+    if changed:
+        raise api.Conflict(f"Catalyst's advice changed since the list was shown for {len(changed)} item(s); "
+                           "open the list again", code="recommendation_changed")
     batch = uuid7()
     with conn.transaction():
         records._ensure_agent(conn, agent)
@@ -105,7 +115,7 @@ def apply(conn, items, *, agent: str, reason: str | None = None) -> dict:
         if row is None:
             skipped.append({"item": item, "code": "not_eligible"})
             continue
-        _, record_id, revision_id, recommend = row
+        _, record_id, revision_id, recommend, _rec = row
         before = conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0]
         open_before = _open_on(conn, revision_id) - {item}
         try:

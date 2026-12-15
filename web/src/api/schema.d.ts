@@ -5984,6 +5984,11 @@ export interface operations {
                         items: {
                             /** Format: uuid */
                             item: string;
+                            /**
+                             * Format: uuid
+                             * @description Id of the advice shown; send it back to apply
+                             */
+                            recommendation: string;
                             ref: string;
                             reason: components["schemas"]["ReviewReason"];
                             /** @enum {string} */
@@ -6007,7 +6012,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    items: string[];
+                    /** @description Exactly what the preview showed; 409 recommendation_changed when any advice changed since */
+                    items: {
+                        /** Format: uuid */
+                        item: string;
+                        /** Format: uuid */
+                        recommendation: string;
+                    }[];
                     /** @description The group the person accepted, for the history */
                     reason?: string | null;
                 };

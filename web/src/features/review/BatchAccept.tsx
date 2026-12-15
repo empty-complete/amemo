@@ -39,7 +39,7 @@ export function BatchAccept({
     setFailure("");
     try {
       const out = await reviewBatchApi.apply(
-        items.map((i) => i.item),
+        items.map((i) => ({ item: i.item, recommendation: i.recommendation })),
         reason,
       );
       for (const k of BATCH_KEYS) void qc.invalidateQueries({ queryKey: [k] });

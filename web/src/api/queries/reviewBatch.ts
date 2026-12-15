@@ -12,7 +12,7 @@ export const reviewBatchApi = {
         params: { query: { reason: reason as Reason, crystal, folder } },
       }),
     ),
-  apply: async (items: string[], reason: string) =>
+  apply: async (items: { item: string; recommendation: string }[], reason: string) =>
     data(await api.POST("/review/batch", { body: { items, reason } })),
   undo: async (id: string) => data(await api.POST("/review/batch/{id}/undo", { params: { path: { id } } })),
 };

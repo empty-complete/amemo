@@ -288,7 +288,9 @@ def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, st
                    "reason, state) SELECT %s, %s, id, atom_revision_id, 'recommendation', 'accept', true, "
                    "'Looks fine to me.', 'published' FROM review_item WHERE id = %s", (uuid7(), run, item_id))
     assert review_batch.preview(kb)["items"] == []
-    out = review_batch.apply(kb, [audit, calibration], agent="person:ann")
+    shown = [{"item": i, "recommendation": str(kb.execute(
+        "SELECT id FROM catalyst_verdict WHERE review_item_id = %s", (i,)).fetchone()[0])} for i in (audit, calibration)]
+    out = review_batch.apply(kb, shown, agent="person:ann")
     assert out["applied"] == [] and {x["code"] for x in out["skipped"]} == {"not_eligible"}
 
 

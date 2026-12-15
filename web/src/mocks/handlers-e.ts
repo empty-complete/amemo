@@ -34,6 +34,7 @@ const recOf = (i: object) => (i as { recommendation?: Rec | null }).recommendati
 const NOT_BATCH = ["semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration"];
 const sureOne = (i: { reason: string }) => !NOT_BATCH.includes(i.reason) && !!recOf(i)?.sure;
 const batches: Record<string, string[]> = {};
+const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у совета один id
 
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
 export const handlersE = [
@@ -114,7 +115,8 @@ export const handlersE = [
     return HttpResponse.json({ items, count: items.length });
   }),
   http.post("/api/v1/review/batch", async ({ request }) => {
-    const { items } = (await request.json()) as { items: string[] };
+    const { items: shown } = (await request.json()) as { items: { item: string; recommendation: string }[] };
+    const items = shown.map((s) => s.item);
     const batch = crypto.randomUUID();
     const applied = [];
     for (const id of items) {

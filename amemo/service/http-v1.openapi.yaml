@@ -1023,9 +1023,10 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [item, ref, reason, recommend, why, label]
+                      required: [item, ref, reason, recommend, why, label, recommendation]
                       properties:
                         item: { type: string, format: uuid }
+                        recommendation: { type: string, format: uuid, description: "Id of the advice shown; send it back to apply" }
                         ref: { type: string }
                         reason: { $ref: "#/components/schemas/ReviewReason" }
                         recommend: { type: string, enum: [accept, reject] }
@@ -1044,7 +1045,17 @@ paths:
               type: object
               required: [items]
               properties:
-                items: { type: array, minItems: 1, maxItems: 500, items: { type: string, format: uuid } }
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  description: "Exactly what the preview showed; 409 recommendation_changed when any advice changed since"
+                  items:
+                    type: object
+                    required: [item, recommendation]
+                    properties:
+                      item: { type: string, format: uuid }
+                      recommendation: { type: string, format: uuid }
                 reason: { type: [string, "null"], description: "The group the person accepted, for the history" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReviewBatchResult" } } } }

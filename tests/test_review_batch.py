@@ -51,6 +51,16 @@ def recommend(conn, run, item_id, rec, recommend="accept", sure=True):
                  (uuid7(), run, item_id, rec["revision_id"], recommend, sure, "Замечание не меняет смысла."))
 
 
+def pairs(conn, *ids):
+    """Что показал preview: пункт и id его действующей рекомендации."""
+    out = []
+    for i in ids:
+        row = conn.execute("SELECT id FROM catalyst_verdict WHERE review_item_id = %s AND state = 'published' "
+                           "ORDER BY created_at DESC, id DESC LIMIT 1", (i,)).fetchone()
+        out.append({"item": i, "recommendation": str(row[0])})
+    return out
+
+
 def status(conn, rec):
     return conn.execute("SELECT status FROM atom WHERE id = %s", (rec["record_id"],)).fetchone()[0]
 
@@ -76,7 +86,7 @@ def test_apply_and_undo(kb, store, docs, run):
     recommend(kb, run, a, ra)
     recommend(kb, run, b, rb, recommend="reject")
     before = status(kb, ra)
-    out = review_batch.apply(kb, [a, b], agent=PERSON, reason="warning")
+    out = review_batch.apply(kb, pairs(kb, a, b), agent=PERSON, reason="warning")
     assert [x["status"] for x in out["applied"]] == ["verified", "rejected"] and out["skipped"] == []
     assert kb.execute("SELECT agent, note FROM verification WHERE review_item_id = %s", (a,)).fetchone() == (
         PERSON, review_batch.NOTE)
@@ -97,7 +107,7 @@ def test_skips_what_changed(kb, store, docs, run):
     recommend(kb, run, a, ra)
     recommend(kb, run, b, rb)
     review.resolve(kb, b, "refuted", agent=PERSON)              # человек решил иначе между просмотром и применением
-    out = review_batch.apply(kb, [a, b], agent=PERSON)
+    out = review_batch.apply(kb, pairs(kb, a, b), agent=PERSON)
     assert [x["item"] for x in out["applied"]] == [a] and out["skipped"] == [{"item": b, "code": "not_eligible"}]
     records.set_status(kb, "atom", ra["record_id"], "needs_review", agent=PERSON, reason="changed my mind")
     undone = review_batch.undo(kb, out["batch"], agent=PERSON)
@@ -110,7 +120,7 @@ def test_only_a_person(kb, store, docs, run):
     recommend(kb, run, a, ra)
     for agent in ("model:keeper", "model:claude-code"):
         with pytest.raises(api.Forbidden):
-            review_batch.apply(kb, [a], agent=agent)
+            review_batch.apply(kb, pairs(kb, a), agent=agent)
     assert status(kb, ra) == "draft"
 
 
@@ -138,19 +148,35 @@ def test_only_the_persons_own_session_accepts_over_http(kb, store, docs, run, se
     recommend(kb, run, a, ra)
     # без cookie человека запрос локальной службы — от модели: отказ
     model = serve({"AMEMO_PACKS": str(CHECK_PACK)})
-    assert model.post("/api/v1/review/batch", json={"items": [a]}).status_code == 403
+    assert model.post("/api/v1/review/batch", json={"items": pairs(kb, a)}).status_code == 403
     # токен с именем человека — тоже не сессия человека
     path = tokens_file(tmp_path, ("t-ann", PERSON, True))
     token = serve({"AMEMO_PACKS": str(CHECK_PACK), "AMEMO_TOKENS": path})
-    r = token.post("/api/v1/review/batch", json={"items": [a]}, headers={"Authorization": "Bearer t-ann"})
+    r = token.post("/api/v1/review/batch", json={"items": pairs(kb, a)}, headers={"Authorization": "Bearer t-ann"})
     assert r.status_code == 403
     assert status(kb, ra) == "draft"
     # человек в своей сессии (cookie этого запуска)
     person = serve({"AMEMO_PACKS": str(CHECK_PACK)})
     assert person.get("/api/v1/session", headers=SAME).status_code == 200
-    r = person.post("/api/v1/review/batch", json={"items": [a]}, headers=SAME)
+    r = person.post("/api/v1/review/batch", json={"items": pairs(kb, a)}, headers=SAME)
     assert r.status_code == 200, r.text
     assert [x["item"] for x in r.json()["applied"]] == [a]
     undo = person.post(f"/api/v1/review/batch/{r.json()['batch']}/undo", headers=SAME)
     assert undo.status_code == 200 and status(kb, ra) == "draft"
     assert model.post(f"/api/v1/review/batch/{r.json()['batch']}/undo").status_code == 403
+
+
+def test_advice_changed_after_the_list_applies_nothing(kb, store, docs, run):
+    """M3: между списком и нажатием обход опубликовал «отклонить» поверх «принять» — не применяется ничего."""
+    a, ra = item(kb, store, docs, 1)
+    b, rb = item(kb, store, docs, 2)
+    recommend(kb, run, a, ra)
+    recommend(kb, run, b, rb)
+    shown = review_batch.preview(kb)["items"]
+    later = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    recommend(kb, later, a, ra, recommend="reject")
+    with pytest.raises(api.Conflict) as e:
+        review_batch.apply(kb, [{"item": x["item"], "recommendation": x["recommendation"]} for x in shown],
+                           agent=PERSON)
+    assert e.value.code == "recommendation_changed"
+    assert status(kb, ra) == "draft" == status(kb, rb)
