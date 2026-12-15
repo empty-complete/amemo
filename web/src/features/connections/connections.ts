@@ -48,8 +48,8 @@ export function useConnectionActions() {
     }),
     /** Replace an amemo entry the person wrote: one program, only after the confirmation that showed both texts. */
     replace: useMutation({
-      mutationFn: async (program: string) =>
-        data(await api.POST("/connections/connect", { body: { program, replace: true } })),
+      mutationFn: async ({ program, shown }: { program: string; shown: string }) =>
+        data(await api.POST("/connections/connect", { body: { program, replace: true, shown } })),
       onSuccess: (done) => {
         const { results: _results, ...rest } = done;
         qc.setQueryData(KEY, rest as Connections);

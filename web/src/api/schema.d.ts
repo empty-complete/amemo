@@ -3010,6 +3010,7 @@ export interface components {
             conflict: null | {
                 theirs: string;
                 ours: string;
+                hash: string;
             };
         };
         ConnectionResult: {
@@ -5491,6 +5492,8 @@ export interface operations {
                      * @default false
                      */
                     replace?: boolean;
+                    /** @description with replace: conflict.hash of the text the person saw; a different file is not replaced */
+                    shown?: string;
                 };
             };
         };

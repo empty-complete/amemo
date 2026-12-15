@@ -108,6 +108,7 @@ paths:
               properties:
                 program: { type: string }
                 replace: { type: boolean, default: false, description: "replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts" }
+                shown: { type: string, description: "with replace: conflict.hash of the text the person saw; a different file is not replaced" }
       responses:
         "200":
           description: OK
@@ -3362,7 +3363,7 @@ components:
           description: "two descriptions of amemo: the person's and amemo's, shown before a replace"
           oneOf:
             - { type: "null" }
-            - { type: object, required: [theirs, ours], properties: { theirs: { type: string }, ours: { type: string } } }
+            - { type: object, required: [theirs, ours, hash], properties: { theirs: { type: string }, ours: { type: string }, hash: { type: string } } }
     ConnectionResult:
       type: object
       required: [program, ok, changed, left, error, notes]

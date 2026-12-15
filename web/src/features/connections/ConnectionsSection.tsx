@@ -135,7 +135,12 @@ function ProgramRow({
           conflict={row.conflict}
           busy={act.replace.isPending}
           onCancel={() => setConfirm(false)}
-          onReplace={() => act.replace.mutate(row.id, { onSettled: () => setConfirm(false) })}
+          onReplace={() =>
+            act.replace.mutate(
+              { program: row.id, shown: row.conflict?.hash ?? "" },
+              { onSettled: () => setConfirm(false) },
+            )
+          }
         />
       )}
       {action && (
@@ -183,7 +188,7 @@ function ReplaceDialog({
   onReplace,
 }: {
   name: string;
-  conflict: { theirs: string; ours: string };
+  conflict: { theirs: string; ours: string; hash: string };
   busy: boolean;
   onCancel: () => void;
   onReplace: () => void;

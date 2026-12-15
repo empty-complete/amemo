@@ -171,7 +171,9 @@ test("своё описание amemo заменяется только по «�
   expect(within(dialog).getByText(/old/)).toBeInTheDocument();
   expect(bodies).toHaveLength(1);
   await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
-  await waitFor(() => expect(bodies).toContainEqual({ program: "codex", replace: true }));
+  await waitFor(() =>
+    expect(bodies).toContainEqual({ program: "codex", replace: true, shown: "sha256:shown" }),
+  );
   server.events.removeListener("request:start", seen);
 });
 

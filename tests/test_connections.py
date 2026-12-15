@@ -476,3 +476,22 @@ def test_the_release_branch_answer_is_kept_for_an_hour(monkeypatch):
     monkeypatch.setattr(connections, "_REF", {})
     assert connections.release_ref() is True and connections.release_ref() is True
     assert len(calls) == 1 and calls[0][0].endswith("/git/ref/heads/plugin-stable") and calls[0][1] <= 5
+
+
+def test_a_replace_goes_only_while_the_file_holds_the_text_that_was_shown(env, home):
+    (home / ".codex").mkdir()
+    install.install("codex", env)
+    config = home / ".codex" / "config.toml"
+    config.write_text(config.read_text() + '\n[mcp_servers.amemo]\ncommand = "old"\n', encoding="utf-8")
+    shown = connections.row(connections.BY_ID["codex"], env).conflict["hash"]
+    config.write_text(config.read_text().replace('"old"', '"edited meanwhile"'), encoding="utf-8")
+    before = config.read_text()
+    result = connections.connect("codex", env, replace=True, shown=shown)
+    assert not result.ok and "changed after you looked" in result.error and config.read_text() == before
+    fresh = connections.row(connections.BY_ID["codex"], env).conflict["hash"]
+    assert connections.connect("codex", env, replace=True, shown=fresh).ok
+
+
+def test_http_replace_needs_the_shown_hash(app):
+    bad = app.post(f"{V1}/connections/connect", json={"program": "codex", "replace": True}, headers=PERSON)
+    assert bad.status_code == 400 and "shown" in bad.json()["detail"]

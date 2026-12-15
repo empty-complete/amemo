@@ -60,12 +60,16 @@ async def post_connect(request: Request) -> JSONResponse:
     replace = body.get("replace", False)
     if not isinstance(replace, bool) or (replace and program == "all"):
         raise problems.Problem(400, "bad_request", "replace: true or false, and only for one program")
+    shown = body.get("shown")
+    if replace and not (isinstance(shown, str) and shown.startswith("sha256:")):
+        raise problems.Problem(400, "bad_request", "shown: the hash of the text the person saw (conflict.hash) is "
+                               "required with replace")
     env, state_dir = connections.environment(), request.app.state.settings.state
     if program == "all":
         results = await run_in_threadpool(connections.connect_all, env, state_dir)
     else:
         results = [await run_in_threadpool(lambda: connections.connect(program, env, replace=replace,
-                                                                       state_dir=state_dir))]
+                                                                       state_dir=state_dir, shown=shown))]
     data = await run_in_threadpool(connections.summary, env, state_dir)
     return JSONResponse({"results": [r.to_json() for r in results], **data}, headers=NO_STORE)
 

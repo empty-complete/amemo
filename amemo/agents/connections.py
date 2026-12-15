@@ -318,6 +318,13 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     return _settle(out, found is not None)
 
 
+def shown_hash(text: str) -> str:
+    """Отпечаток текста, который человек видел перед заменой: замена идёт, только если в файле всё ещё он."""
+    import hashlib
+
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def _codex_tables(out: Row, env: Mapping[str, str]) -> bool:
     """Описания amemo в config.toml Codex вне блока amemo. Одно, и файл читается, — подключение человека (way manual,
     True). Рядом с блоком amemo или два своих — two_servers: файл не читается, Codex не запустится; conflict несёт оба
@@ -340,8 +347,9 @@ def _codex_tables(out: Row, env: Mapping[str, str]) -> bool:
         return True
     out.problems.append("two_servers")
     command, _ = install.amemo_command(env)
-    out.conflict = {"theirs": "".join(text[a:b] for a, b in spans).strip(),
-                    "ours": install.toml_body(install.mcp_entry(command, lay.model)).strip()}
+    theirs = "".join(text[a:b] for a, b in spans).strip()
+    out.conflict = {"theirs": theirs, "ours": install.toml_body(install.mcp_entry(command, lay.model)).strip(),
+                    "hash": shown_hash(theirs)}
     return False
 
 
@@ -592,10 +600,17 @@ def connect_lock(env: Mapping[str, str], state_dir: Path | None):
 
 
 def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, replace: bool = False,
-            state_dir: Path | None = None) -> Result:
-    """connect под замком подключения (connect_lock)."""
+            state_dir: Path | None = None, shown: str | None = None) -> Result:
+    """connect под замком подключения (connect_lock). shown — отпечаток описания человека, которое показал экран
+    перед заменой (shown_hash): если в файле теперь другое, замена не идёт."""
     with connect_lock(env, state_dir):
         try:
+            if replace and shown is not None:
+                now = row(BY_ID[program], env) if program in BY_ID else None
+                current = (now.conflict or {}).get("hash") if now is not None else None
+                if current != shown:
+                    return Result(program, False, error="the settings changed after you looked at them: nothing was "
+                                                        "replaced; look at both texts again")
             return _connect(program, env, dry_run=dry_run, replace=replace)
         finally:
             forget_plugins()

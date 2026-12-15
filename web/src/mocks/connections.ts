@@ -59,6 +59,7 @@ const rows = (): Row[] => [
     conflict: {
       theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\old\\\\amemo.exe"',
       ours: '[mcp_servers.amemo]\ncommand = "amemo"',
+      hash: "sha256:shown",
     },
   },
   {

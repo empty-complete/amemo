@@ -998,6 +998,7 @@ function connectionRows() {
       conflict: {
         theirs: '[mcp_servers.amemo]\ncommand = "C:\\\\Tools\\\\amemo\\\\amemo.exe"\nargs = ["mcp"]',
         ours: '[mcp_servers.amemo]\ncommand = "amemo"\nargs = ["mcp", "--agent", "model:codex"]',
+        hash: "sha256:shown",
       },
     },
     {
