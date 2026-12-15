@@ -259,7 +259,8 @@ def available(request: Request) -> oauth.Cloud:
 def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
     """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
     error. Пока адрес задаёт человек, needs_sign_in и needs_approval не встречаются (их даст помощник Tailscale)."""
-    listening = getattr(request.app.state, "cloud_listening", None)
+    listener = getattr(request.app.state, "cloud_listener", None)
+    listening = listener.listening if listener is not None else None
     address = cloud.public_url
     body = {"enabled": cloud.enabled, "state": "off", "address": address,
             "connector_url": cloud.resource if address else None, "action_url": None, "detail": None,
@@ -309,13 +310,20 @@ async def start(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "opening amemo to cloud chats")
     await _status(request, lambda conn: oauth.configure(conn, enabled=True))
+    listener = getattr(request.app.state, "cloud_listener", None)
+    if listener is not None:
+        await listener.ensure()
     return await _checked(request)
 
 
 async def stop(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "closing amemo to cloud chats")
-    return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
+    answer = await _status(request, lambda conn: oauth.configure(conn, enabled=False))
+    listener = getattr(request.app.state, "cloud_listener", None)
+    if listener is not None:
+        await listener.stop()
+    return answer
 
 
 async def set_address(request: Request) -> JSONResponse:

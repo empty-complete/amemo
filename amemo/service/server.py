@@ -134,30 +134,89 @@ def cloud_listener(settings: Settings, *, team: bool) -> bool:
 
 
 def listen(app, *, host: str, port: int, log_level: str, server_header: bool, cloud_port: int | None = None) -> None:
-    """uvicorn на порту службы и, если задан, на облачном порту 127.0.0.1:cloud_port — один сервер, два сокета.
-    Облачный порт занят — служба работает без него (app.state.cloud_listening = False, экран называет причину)."""
-    import socket
+    """uvicorn на порту службы. cloud_port — облачный порт: его слушает CloudListener, и только пока доступ из облака
+    включён (порт не занят зря и не спорит с другой службой на соседнем порту)."""
+    import uvicorn
+
+    if cloud_port is not None:
+        app.state.cloud_listener = CloudListener(app, cloud_port, log_level)
+    uvicorn.run(app, host=host, port=port, log_level=log_level, server_header=server_header)
+
+
+class CloudListener:
+    """Облачный порт 127.0.0.1:port — второй сервер uvicorn в том же цикле событий и с тем же приложением, без своего
+    lifespan и без разбора заголовков посредника (scope["server"] — сокет, на нём решение session.Guard). ensure()
+    поднимает его (задачи — в группе lifespan службы, task_group), stop() гасит. Порт занят — listening = False."""
+
+    START_WAIT = 5.0
+
+    def __init__(self, app, port: int, log_level: str) -> None:
+        self.app, self.port, self.log_level = app, port, log_level
+        self.task_group = None                        # lifespan службы
+        self.server = None
+        self.listening: bool | None = None
+
+    async def ensure(self) -> None:
+        import socket
+
+        import anyio
+        import uvicorn
+
+        if self.task_group is None or (self.server is not None and not self.server.should_exit):
+            return
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.bind(("127.0.0.1", self.port))
+        except OSError as e:
+            sock.close()
+            self.listening = False
+            log.warning("the cloud port 127.0.0.1:%d is not available (%s): cloud chats cannot connect", self.port, e)
+            return
+        sock.set_inheritable(False)
+        config = uvicorn.Config(self.app, host="127.0.0.1", port=self.port, lifespan="off", proxy_headers=False,
+                                log_level=self.log_level, server_header=False)
+        server = _QuietServer(config)
+        self.server = server
+        self.task_group.start_soon(self._run, server, sock)
+        with anyio.move_on_after(self.START_WAIT):
+            while not server.started and self.server is server:
+                await anyio.sleep(0.05)
+        self.listening = bool(server.started)
+        if self.listening:
+            log.info("cloud port: 127.0.0.1:%d", self.port)
+
+    async def _run(self, server, sock) -> None:
+        try:
+            await server.serve(sockets=[sock])
+        finally:
+            sock.close()
+            if self.server is server:
+                self.server = None
+
+    async def stop(self) -> None:
+        if self.server is not None:
+            self.server.should_exit = True
+            self.server = None
+        self.listening = None
+
+
+def _quiet_server_class():
+    import contextlib
 
     import uvicorn
 
-    config = uvicorn.Config(app, host=host, port=port, log_level=log_level, server_header=server_header)
-    main = config.bind_socket()
-    main.set_inheritable(False)                     # перезапуск после обновления (os.execv) не наследует порт
-    sockets = [main]
-    if cloud_port is not None:
-        cloud = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            cloud.bind(("127.0.0.1", cloud_port))
-        except OSError as e:
-            cloud.close()
-            log.warning("the cloud port 127.0.0.1:%d is not available (%s): cloud chats cannot connect", cloud_port, e)
-            app.state.cloud_listening = False
-        else:
-            cloud.set_inheritable(False)
-            sockets.append(cloud)
-            app.state.cloud_listening = True
-            log.info("cloud port: 127.0.0.1:%d (answers only while cloud access is on)", cloud_port)
-    uvicorn.Server(config).run(sockets=sockets)
+    class Quiet(uvicorn.Server):
+        """Сигналы остановки ловит основной сервер службы; второй их не перехватывает."""
+
+        @contextlib.contextmanager
+        def capture_signals(self):
+            yield
+
+    return Quiet
+
+
+def _QuietServer(config):
+    return _quiet_server_class()(config)
 
 
 def _warn(text: str) -> None:

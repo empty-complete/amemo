@@ -111,6 +111,11 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_sync_loop, app)
                 if app.state.cloud is not None:
                     tasks.start_soon(_cloud_sweeper, app)
+                    listener = app.state.cloud_listener
+                    if listener is not None:
+                        listener.task_group = tasks
+                        if app.state.cloud.enabled:
+                            await listener.ensure()
                 try:
                     yield
                 finally:
@@ -151,7 +156,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.cloud = None                            # lifespan: настройка доступа из облака у личной службы (_cloud)
     app.state.cloud_limits = http_cloud.limits()
     http_cloud.redact_access_log()                    # ручка страницы ожидания входа — не в журнал обращений
-    app.state.cloud_listening = None                  # server.listen: слушается ли облачный порт
+    app.state.cloud_listener = None                   # server.listen: облачный порт (CloudListener), в тестах — нет
     return app
 
 

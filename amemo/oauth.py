@@ -152,7 +152,12 @@ def public_url(text) -> str:
     if port not in (None, 443):
         raise CloudError("cloud chats connect only on port 443: remove the port from the address")
     host = (parts.hostname or "").lower().rstrip(".")
-    if not _HOST.fullmatch(host) or len(host) > 253:
+    try:
+        ipaddress.ip_address(host)
+        literal = True
+    except ValueError:
+        literal = False
+    if literal or not _HOST.fullmatch(host) or len(host) > 253 or host.rsplit(".", 1)[-1].isdigit():
         raise CloudError("the public address needs a DNS name such as amemo.example.ts.net")
     return f"https://{host}"
 
