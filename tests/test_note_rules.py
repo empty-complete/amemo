@@ -99,3 +99,14 @@ def test_at_most_three_notes_per_pass(kb, store):
     assert len(keeper_notes(kb)) == 4
     origins = authorship.origins(kb, [n["ref"] for n in keeper_notes(kb)])
     assert set(origins.values()) == {authorship.KEEPER_AGENT}
+
+
+def test_the_note_limit_counts_the_whole_pass(kb, store):
+    """L3: предел три заметки — на обход: второй запуск того же обхода продолжает счёт."""
+    first = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    later = runs.start(kb, role="reviewer", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    for i in range(3):
+        memory.write(kb, store, None, f"Наблюдение номер {i + 1} о материале владельца", run_id=first)
+    with pytest.raises(api.Rejected) as refused:
+        memory.write(kb, store, None, "Ещё одно наблюдение о материале", run_id=later)
+    assert refused.value.code == "note_limit"

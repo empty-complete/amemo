@@ -74,8 +74,13 @@ def recall(conn, query: str | None = None, *, provider=None) -> list[dict]:
 
 
 def _written_in_pass(conn, run_id) -> int:
-    """Сколько заметок Каталист создал с начала запуска run_id (атомы с исходным автором KEEPER_AGENT)."""
-    row = conn.execute("SELECT started_at FROM maintenance_run WHERE id = %s", (run_id,)).fetchone()
+    """Сколько заметок Каталист создал с начала обхода, к которому относится запуск run_id: обход начинается
+    запуском связывателя, поэтому отсчёт — от последнего такого запуска не позже этого (атомы с исходным автором
+    KEEPER_AGENT). Предел — на обход, а не на один запуск."""
+    row = conn.execute(
+        "SELECT coalesce((SELECT max(l.started_at) FROM maintenance_run l WHERE l.role = 'linker' "
+        "AND l.started_at <= r.started_at), r.started_at) FROM maintenance_run r WHERE r.id = %s",
+        (run_id,)).fetchone()
     if row is None:
         return 0
     return conn.execute(f"SELECT count(*) FROM atom a WHERE a.created_at >= %s "
