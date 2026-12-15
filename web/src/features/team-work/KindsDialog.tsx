@@ -16,6 +16,7 @@ import { RegionState } from "../../ui/RegionState";
 import type { Crystal } from "../crystals/choice";
 import { kindLabel } from "../records/RecordList";
 import { Switch } from "../settings/Row";
+import "./parts.css";
 import "./team-work.css";
 
 export function KindsDialog({

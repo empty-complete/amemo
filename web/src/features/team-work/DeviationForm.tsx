@@ -17,6 +17,7 @@ import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
 import { useAllowedKinds } from "./allowed";
 import { takeOver } from "./handoff";
+import "./parts.css";
 import "./team-work.css";
 
 type Picked = { ref: string; label: string } | null;

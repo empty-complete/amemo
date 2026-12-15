@@ -13,7 +13,7 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
-import "./team-work.css";
+import "./parts.css";
 
 type View = components["schemas"]["RecordView"];
 type Payload = { kind?: string; body?: LangString; description?: LangString; label?: LangString };

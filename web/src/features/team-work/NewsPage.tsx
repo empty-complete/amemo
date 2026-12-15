@@ -28,6 +28,7 @@ import {
   relatedWord,
   rememberOpened,
 } from "./news";
+import "./parts.css";
 import "./team-work.css";
 
 function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crystalName?: string }) {
