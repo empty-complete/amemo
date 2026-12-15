@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -26,6 +26,9 @@ export function useFolderMove(folders: Folder[] | undefined) {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [focus, setFocus] = useState<string | null>(null);
+  // the tree on screen comes from its own queries (by crystal and author): look again once they have arrived
+  const loading = useIsFetching({ queryKey: ["folders"] });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: loading — the trees on screen changed
   useEffect(() => {
     if (!focus || choice || !paths.has(focus)) return;
     const row = document.querySelector<HTMLElement>(`[data-folder-path="${CSS.escape(focus)}"]`);
@@ -37,7 +40,7 @@ export function useFolderMove(folders: Folder[] | undefined) {
       }
       setFocus(null);
     }
-  }, [choice, focus, paths]);
+  }, [choice, focus, paths, loading]);
 
   const destination = ({ parent, name }: Choice) =>
     (parent ? `${parent}/` : "") + name.trim().normalize("NFC");

@@ -281,6 +281,12 @@ def test_folders(serve, world):
     projects = next(f for f in body["folders"] if f["path"] == "Проекты")
     assert projects["count"] == 1 and projects["children"][0]["path"] == "Проекты/Ветер"
     assert (body["unfiled"], body["total"]) == (4, 5)
+    # one crystal's tree and the author filter go through the same route; a bad value is refused
+    client = serve()
+    mine = contract.check(client.get(f"{V1}/folders", params={"author": "library"}), "/folders")
+    assert mine["keeper"] == 0 and mine["total"] == 5
+    assert client.get(f"{V1}/folders", params={"author": "robots"}).status_code == 400
+    assert client.get(f"{V1}/folders", params={"crystal": "x"}).status_code == 400
 
 
 def test_records_list_filters_and_about(serve, world):
