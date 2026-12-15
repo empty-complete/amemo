@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
 import { IconButton } from "../../ui/IconButton";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { RecordCards } from "../../ui/RecordCard";
@@ -299,6 +300,7 @@ function Conversation({
           </button>
         </p>
       )}
+      <CatalystPass line={false} />
       <PassStatus />
       <Composer ref={composer} value={text} onChange={setText} onSend={() => submit(text)} canSend={!busy} />
     </>

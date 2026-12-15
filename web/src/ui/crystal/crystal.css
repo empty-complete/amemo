@@ -1,0 +1,278 @@
+/* Кристалл Каталиста: цвет, свет и движение упрощённого вида; гало общее с полным видом.
+   Облик состояний задаёт look.ts через переменные --cr-*; здесь только как их рисовать. */
+
+@property --cr-level {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.cr {
+  /* свет кристалла — основной хроматический цвет темы; когда у «Оформления» появится свой основной цвет,
+     эта строка переводится на него */
+  --cr-light: var(--focus);
+  --cr-tone: var(--cr-light);
+  /* тело стекла несёт цвет света: синее в работе, тёплое «нужен человек», серое во сне */
+  --cr-glass: color-mix(in oklab, var(--cr-tone) 42%, oklch(36% 0.008 258));
+  --cr-face-hi: oklch(97% 0.004 250);
+  --cr-glass-a: 0.8;
+  --cr-rim: oklch(100% 0 0 / 0.55);
+  --cr-edge: oklch(100% 0 0 / 0.3);
+  --cr-face-a: 0.5;
+  --cr-hl: oklch(100% 0 0 / 0.75);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--cr-size);
+  height: var(--cr-size);
+  vertical-align: middle;
+  line-height: 0;
+  /* по наведению — подсказка; сам кристалл не нажимается, нажимает обёртка */
+  cursor: inherit;
+}
+[data-theme="light"] .cr {
+  /* на бумажном фоне стекло темнее по краям, иначе кристалл теряется */
+  --cr-glass: color-mix(in oklab, var(--cr-tone) 55%, oklch(52% 0.01 258));
+  --cr-face-hi: oklch(95% 0.006 250);
+  --cr-glass-a: 0.88;
+  --cr-rim: color-mix(in oklab, var(--cr-tone) 35%, oklch(22% 0.02 260 / 0.85));
+  --cr-edge: oklch(100% 0 0 / 0.38);
+  --cr-face-a: 0.5;
+  --cr-hl: oklch(100% 0 0 / 0.85);
+}
+.cr[data-tone="warm"] {
+  /* тёплый свет: янтарь, светлее, чем текст предупреждения, — свет, а не надпись */
+  --cr-tone: color-mix(in oklab, var(--warning) 55%, oklch(82% 0.15 75));
+}
+.cr[data-tone="fault"] {
+  --cr-tone: color-mix(in oklab, var(--danger) 70%, var(--muted));
+}
+.cr[data-tone="dim"] {
+  --cr-tone: var(--muted);
+}
+
+.cr__halo {
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--cr-tone) 50%, transparent),
+    color-mix(in oklab, var(--cr-tone) 14%, transparent) 55%,
+    transparent
+  );
+  opacity: calc(var(--cr-glow) * 0.75);
+  pointer-events: none;
+  transition: opacity 400ms var(--ease);
+}
+.cr[data-tier="flat"] .cr__halo {
+  inset: -8%;
+  opacity: calc(var(--cr-glow) * 0.55);
+}
+.cr__float,
+.cr__lean {
+  position: absolute;
+  inset: 0;
+}
+.cr__lean {
+  transform: translateY(calc(var(--cr-drop) * var(--cr-size))) rotate(var(--cr-tilt));
+  transition: transform 500ms var(--ease);
+}
+.cr__svg,
+.cr__glass-host {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.cr__glass-host canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.cr__glass {
+  fill: var(--cr-glass);
+  fill-opacity: var(--cr-glass-a);
+}
+.cr__half--crown {
+  fill: color-mix(in oklab, var(--cr-tone) 55%, var(--cr-glass));
+}
+.cr__half--pavilion {
+  fill: color-mix(in oklab, var(--cr-tone) 20%, var(--cr-glass));
+}
+.cr__face {
+  fill-opacity: var(--cr-face-a);
+}
+.cr__core {
+  opacity: var(--cr-glow);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 400ms var(--ease);
+}
+.cr__core-hot {
+  stop-color: color-mix(in oklab, var(--cr-tone) 30%, white);
+}
+.cr__core-mid {
+  stop-color: color-mix(in oklab, var(--cr-tone) 80%, white);
+  stop-opacity: 0.75;
+}
+.cr__core-edge {
+  stop-color: var(--cr-tone);
+  stop-opacity: 0;
+}
+.cr__swirl {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.cr__sweep {
+  opacity: 0;
+}
+.cr__edges polyline {
+  fill: none;
+  stroke: var(--cr-edge);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.cr__rim {
+  fill: none;
+  stroke: var(--cr-rim);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.cr[data-tier="large"] .cr__rim,
+.cr[data-tier="large"] .cr__edges polyline {
+  stroke-width: 1.25;
+}
+.cr__highlight {
+  opacity: 0.7;
+}
+.cr[data-tone="dim"] .cr__highlight {
+  opacity: 0.4;
+}
+
+/* громкость голоса: «слушает» светится в пределах 0,6–1, переход сглажен */
+.cr[data-state="listening"] .cr__core {
+  opacity: calc(var(--cr-glow) * (0.6 + 0.4 * var(--cr-level)));
+  transition: --cr-level 260ms var(--ease);
+}
+
+/* ——— движение ——— */
+@keyframes cr-float {
+  0%,
+  100% {
+    transform: translateY(calc(var(--cr-float) * -1px));
+  }
+  50% {
+    transform: translateY(calc(var(--cr-float) * 1px));
+  }
+}
+@keyframes cr-breathe {
+  0%,
+  100% {
+    opacity: calc(var(--cr-glow) * 0.82);
+  }
+  50% {
+    opacity: var(--cr-glow);
+  }
+}
+@keyframes cr-beat {
+  0%,
+  100% {
+    opacity: calc(var(--cr-glow) * 0.72);
+  }
+  35% {
+    opacity: var(--cr-glow);
+  }
+}
+@keyframes cr-flash {
+  0% {
+    opacity: var(--cr-glow);
+    transform: scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+  100% {
+    opacity: var(--cr-glow);
+    transform: scale(1);
+  }
+}
+@keyframes cr-swirl {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes cr-sway {
+  0%,
+  100% {
+    transform: translateY(calc(var(--cr-drop) * var(--cr-size))) rotate(calc(var(--cr-tilt) - var(--cr-sway)));
+  }
+  50% {
+    transform: translateY(calc(var(--cr-drop) * var(--cr-size))) rotate(calc(var(--cr-tilt) + var(--cr-sway)));
+  }
+}
+@keyframes cr-sweep {
+  0% {
+    transform: translateX(-0.2px);
+    opacity: 0;
+  }
+  20%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(1.05px);
+    opacity: 0;
+  }
+}
+
+/* «все» и «спокойные»: парение и дыхание света */
+.cr:is([data-motion="all"], [data-motion="calm"]) .cr__float {
+  animation: cr-float 4s ease-in-out infinite;
+}
+.cr:is([data-motion="all"], [data-motion="calm"]):is(
+    [data-state="idle"],
+    [data-state="attention"],
+    [data-state="thinking"],
+    [data-state="sleeping"]
+  )
+  .cr__core {
+  animation: cr-breathe 4s ease-in-out infinite;
+}
+.cr:is([data-motion="all"], [data-motion="calm"])[data-state="done"] .cr__core {
+  animation: cr-flash 0.7s var(--ease) 1 both;
+}
+/* только «все»: вращение (полоса света по граням), закрутка, биение, покачивание */
+.cr[data-motion="all"][data-state="answering"] .cr__core {
+  animation: cr-beat 0.9s ease-in-out infinite;
+}
+.cr[data-motion="all"][data-state="thinking"] .cr__swirl {
+  opacity: 0.85;
+  animation: cr-swirl 2.6s linear infinite;
+}
+.cr[data-motion="all"][data-state="attention"] .cr__lean {
+  animation: cr-sway 2.4s ease-in-out infinite;
+}
+.cr[data-motion="all"]:not([data-tier="flat"]) .cr__sweep {
+  animation: cr-sweep var(--cr-sweep) ease-in-out infinite;
+}
+.cr[data-motion="all"][data-spin="0"] .cr__sweep {
+  animation: none;
+}
+
+/* неподвижный кадр для снимков: всё стоит на времени --cr-t */
+.cr[data-still] *,
+.cr[data-still] {
+  animation-play-state: paused !important;
+  animation-delay: calc(var(--cr-t) * -1s) !important;
+  transition: none !important;
+}
+.cr[data-still][data-state="done"] .cr__core {
+  animation-delay: -0.25s !important;
+}

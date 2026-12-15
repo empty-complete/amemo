@@ -1,0 +1,57 @@
+/* Демо-страница кристалла (routes/lab.crystal.tsx): только раскладка для снимков. */
+.crlab {
+  display: grid;
+  gap: var(--s-lg);
+  padding: var(--s-lg);
+}
+.crlab__spot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xl);
+}
+.crlab__spot figure {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.crlab__spot figcaption,
+.crlab__grid th {
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 400;
+  text-align: start;
+}
+.crlab__grid {
+  border-collapse: collapse;
+}
+.crlab__grid td,
+.crlab__grid th {
+  padding: 6px 14px;
+  vertical-align: middle;
+}
+.crlab__bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: var(--t-meta);
+}
+@media (max-width: 40rem) {
+  .crlab {
+    padding: var(--s-sm);
+  }
+  .crlab__grid td,
+  .crlab__grid th {
+    padding: 4px 6px;
+  }
+  .crlab__line {
+    display: none;
+  }
+}
+.crlab__pass {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-xs);
+  max-width: 24rem;
+}

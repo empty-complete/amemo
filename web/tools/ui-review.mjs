@@ -1951,6 +1951,35 @@ const scenes = {
       foot: await box(page.locator(".foot .provmark--inline").first()),
     });
   },
+  // 45. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
+  // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
+  // блока); затем живой полный вид с замером времени кадра (crystal.json)
+  async "45-crystal"(shared) {
+    // без видеокарты WebGL2 даёт только программный SwiftShader; новые Chromium включают его лишь по флагу —
+    // иначе полный вид снимался бы откатом. Свой браузер только для этой сцены: остальные сцены — без WebGL,
+    // как и раньше
+    const gpuBrowser = await chromium.launch({
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
+    });
+    const ctx = await gpuBrowser.newContext({ ...device, colorScheme: theme, locale: "ru-RU" });
+    await ctx.addInitScript((th) => {
+      try {
+        localStorage.setItem("amemo.locale", "ru");
+        localStorage.setItem("amemo.theme", th);
+      } catch {
+        // без хранилища тема и язык — по умолчанию
+      }
+    }, theme);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(TIMEOUT);
+    void shared;
+    try {
+      await crystalScene(page);
+    } finally {
+      await gpuBrowser.close();
+    }
+  },
   // 40–46. командный кристалл. Служба образца — не участник команды: ответы маршрутов подключённого кристалла
   // подменяются (форма — по контракту: CrystalRemote, RemotePreview, CrystalSyncPlan, SyncRecordState,
   // PublishPreview, ReviewItemView, Team*)
@@ -2565,6 +2594,70 @@ const scenes = {
   "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
 };
+
+/** Снимок по рамке элемента, без ожидания «устойчивости»: неподвижный кадр кристалла стоит, а проверка Playwright
+ * на телефоне иногда так и не дожидается его. */
+async function clipShot(page, locator, file) {
+  await locator.scrollIntoViewIfNeeded();
+  const b = await locator.boundingBox();
+  if (!b) throw new Error(`нет рамки для ${file}`);
+  await page.screenshot({ path: join(out, file), clip: b });
+}
+
+/** Сцена 45 в своём браузере с WebGL2 (см. выше). */
+async function crystalScene(page) {
+  const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
+  const views = {};
+  for (const state of states) {
+    await open(page, `/ui/lab/crystal?state=${state}&t=0.6`, 300);
+    const spot = page.getByTestId("crystal-spot");
+    await spot.waitFor();
+    const first = spot.locator(".cr").first();
+    if ((await first.getAttribute("data-view")) === "full")
+      await first
+        .locator("canvas")
+        .waitFor({ timeout: 5000 })
+        .catch(() => {});
+    await page.waitForTimeout(300);
+    views[state] = await first.getAttribute("data-view");
+    await clipShot(page, spot, `45-crystal-spot-${state}-${theme}-${viewportName}.png`);
+    console.log(`45-crystal-spot-${state}`);
+    if (state === "idle") {
+      // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути — до сетки: её снимок
+      // с выключенными анимациями доводит конечные анимации плашек до конца, и они гаснут
+      await clipShot(page, page.getByTestId("crystal-pass"), `45-crystal-pass-${theme}-${viewportName}.png`);
+      console.log("45-crystal-pass");
+      // сетка выше окна: на время снимка окно вытягивается, чтобы все восемь строк были в 100 %
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: size.width, height: 2100 });
+      await page.waitForTimeout(300);
+      await page
+        .getByTestId("crystal-grid")
+        // сетка — неподвижные формы; на телефоне вытянутое окно не даёт сетке «устояться» без этого
+        .screenshot({
+          path: join(out, `45-crystal-grid-${theme}-${viewportName}.png`),
+          animations: "disabled",
+        });
+      await page.setViewportSize(size);
+      console.log("45-crystal-grid");
+    }
+  }
+  await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
+  const stats = await page
+    .waitForFunction(() => window.__crystalStats, null, { timeout: 15_000 })
+    .then((h) => h.jsonValue())
+    .catch(() => null);
+  const gpu = await page.evaluate(() => {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return null;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  });
+  writeFileSync(
+    join(out, "crystal.json"),
+    `${JSON.stringify({ theme, viewport: viewportName, views, gpu, frame: stats }, null, 2)}\n`,
+  );
+}
 
 // Микрофон без устройства: тон 220 Гц через Web Audio; __fxGain — его громкость (0 — тишина, «слушает»)
 const FAKE_MIC = () => {

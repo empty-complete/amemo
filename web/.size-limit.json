@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении)",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении); кристалл Каталиста со значком и состояниями — около 5 kB",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -25,6 +25,8 @@
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
+      "!python/amemo_web/dist/assets/CrystalGlass-*.js",
+      "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",
       "!python/amemo_web/dist/assets/DictationSceneLive-*.js",
       "!python/amemo_web/dist/assets/WaveLive-*.js",
@@ -32,7 +34,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js"
     ],
-    "limit": "500 kB",
+    "limit": "505 kB",
     "gzip": true
   },
   {
@@ -78,6 +80,12 @@
     "name": "Лениво: общая укладка и живая физика графа 2D и 3D",
     "path": "python/amemo_web/dist/assets/physics-*.js",
     "limit": "47 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: стеклянный кристалл Каталиста (свой шейдер WebGL2, без библиотек)",
+    "path": "python/amemo_web/dist/assets/CrystalGlass-*.js",
+    "limit": "8 kB",
     "gzip": true
   },
   {
@@ -151,14 +159,14 @@
     "gzip": true
   },
   {
-    "name": "CSS приложения (HeroUI — только используемые компоненты)",
+    "name": "CSS приложения (HeroUI — только используемые компоненты; кристалл Каталиста — около 1,5 kB)",
     "path": [
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
-    "limit": "48 kB",
+    "limit": "50 kB",
     "gzip": true
   }
 ]

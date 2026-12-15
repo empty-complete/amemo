@@ -1,0 +1,146 @@
+/* Обход на кристалле: сцена с кристаллом посередине, плашки летят слева направо сквозь него. */
+.crpass {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  gap: var(--s-2xs);
+  margin-block: var(--s-xs);
+}
+.crpass__stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  justify-self: stretch;
+  width: min(100%, 24rem);
+  margin-inline: auto;
+  height: calc(var(--crpass-size) + 24px);
+  /* плашки появляются и тают у краёв сцены, без резкой обрезки */
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+.crpass__chip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 11rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  animation: crpass-fly var(--crpass-fly, 2.6s) linear both;
+  animation-delay: var(--crpass-delay, 0s);
+}
+.crpass__stage > .cr {
+  /* кристалл поверх плашек: плашка входит в него и выходит из него, а не проходит перед ним */
+  z-index: 1;
+}
+.crpass__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.crpass__mark {
+  display: inline-flex;
+  width: 0;
+  overflow: hidden;
+  color: var(--cr-light, var(--focus));
+  animation: crpass-mark var(--crpass-fly, 2.6s) linear both;
+  animation-delay: var(--crpass-delay, 0s);
+}
+.crpass__chip[data-outcome="read"] .crpass__mark {
+  color: var(--muted);
+}
+.crpass__chip[data-outcome="rejected"] .crpass__mark {
+  color: var(--danger);
+}
+.crpass__flash {
+  position: absolute;
+  width: calc(var(--crpass-size) * 0.9);
+  height: calc(var(--crpass-size) * 0.9);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--focus) 55%, transparent), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+.crpass__flash[data-on] {
+  animation: crpass-flash 0.55s var(--ease) 1 both;
+}
+.crpass__line {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.crpass__link {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@keyframes crpass-fly {
+  0% {
+    transform: translateX(-10.5rem) scale(1);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  36% {
+    transform: translateX(-1.2rem) scale(0.78);
+    opacity: 1;
+  }
+  42% {
+    transform: translateX(0) scale(0.3);
+    opacity: 0;
+  }
+  56% {
+    transform: translateX(0.4rem) scale(0.35);
+    opacity: 0;
+  }
+  64% {
+    transform: translateX(1.8rem) scale(0.82);
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(10.5rem) scale(1);
+    opacity: 0;
+  }
+}
+@keyframes crpass-mark {
+  0%,
+  55% {
+    width: 0;
+  }
+  62%,
+  100% {
+    width: 12px;
+  }
+}
+@keyframes crpass-flash {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* неподвижный кадр для снимков: плашки стоят на своих точках пути */
+.crpass[data-still] .crpass__chip,
+.crpass[data-still] .crpass__mark,
+.crpass[data-still] .crpass__flash {
+  animation-play-state: paused;
+}
