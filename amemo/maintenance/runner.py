@@ -289,7 +289,9 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
 def _duplicates(conn) -> dict:
     """Задача обхода «дубликаты» (спецификация 2026-12-15-amemo-duplicates-design): пары признаков 1–3, явные
     объединяются (настройка auto_merge), остальные — в очередь. Сбой не останавливает обход: он в итоге."""
-    from .. import duplicates
+    from .. import duplicates, team
+    if team.initialised(conn):                  # Каталист на сервере команды выключен; пары там ставит человек
+        return {"skipped": "team"}
     try:
         found = duplicates.scan(conn)
     except Exception as e:                       # noqa: BLE001 — итог прохода, а не падение

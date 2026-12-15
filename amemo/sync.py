@@ -1259,6 +1259,16 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     return answer.json()
 
 
+# отложено из-за кода, которого эта версия не знает: вид связи или записи (внешний ключ на словарь), значение
+# перечня (CHECK-перечень) — копия ждёт обновления amemo, а не человека (рецензия PR #197, L1)
+_UNKNOWN_CODE = re.compile(r"concept|_scheme_\w*fkey|_check\b|violates check constraint", re.IGNORECASE)
+
+
+def needs_update(reasons) -> bool:
+    """Отложенные документы говорят, что сервер пишет коды, которых эта версия не знает."""
+    return any(isinstance(r, str) and _UNKNOWN_CODE.search(r) for r in reasons)
+
+
 def _gaps(conn, remote: Remote) -> list[str]:
     """Чего не хватает копии, которая получила всё: отложенные документы (с главной причиной)."""
     out = []
@@ -1267,6 +1277,9 @@ def _gaps(conn, remote: Remote) -> list[str]:
                           {"r": remote.id}).fetchone()
     if parked[0]:
         out.append(f"{parked[0]} documents of the server are set aside and not applied (for example: {parked[1]})")
+        if needs_update([parked[1]]):
+            out.append("the server writes kinds or values this version of amemo does not know: update amemo, then "
+                       "the set-aside documents apply by themselves")
     lost = len(lost_revisions(conn, remote))
     if lost:
         out.append(f"{lost} revisions the server had are not on it any more (restored from a backup?): they stay "
@@ -1414,6 +1427,7 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
+            "needs_update": needs_update([r["reason"] for r in reasons]),
             "lost": len(lost_revisions(conn, remote)),
             "synced_at": row[0].isoformat() if row[0] else None}
 
