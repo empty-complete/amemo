@@ -122,6 +122,26 @@ export function hasWebGL2(): boolean {
 }
 export function resetWebGL2Probe(value: boolean | null = null) {
   gl2 = value;
+  fastGl = value;
+}
+
+let fastGl: boolean | null = null;
+/** WebGL2 drawn by a GPU, not by a software renderer (SwiftShader, llvmpipe, Microsoft Basic Render Driver), where
+ * a full-area effect would stall the page. Test hook: amemo.effects.anygl=1 accepts any renderer. */
+export function hasFastWebGL2(): boolean {
+  if (!hasWebGL2()) return false;
+  if (read("amemo.effects.anygl") === "1") return true;
+  if (fastGl !== null) return fastGl;
+  try {
+    const ctx = document.createElement("canvas").getContext("webgl2");
+    const info = ctx?.getExtension("WEBGL_debug_renderer_info");
+    const renderer = info && ctx ? String(ctx.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "";
+    fastGl = !!ctx && !/swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer);
+    ctx?.getExtension("WEBGL_lose_context")?.loseContext();
+  } catch {
+    fastGl = false;
+  }
+  return fastGl;
 }
 
 /** The theme in force on <html> (data-theme), followed live. */

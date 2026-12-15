@@ -64,7 +64,11 @@ function fakeServices() {
 
 test.beforeEach(async ({ page }) => {
   // the built app is served on its own origin, which the shared Russian profile does not cover
-  await page.addInitScript(() => localStorage.setItem("amemo.locale", "ru"));
+  await page.addInitScript(() => {
+    localStorage.setItem("amemo.locale", "ru");
+    // CI draws WebGL in software (SwiftShader), where the app leaves the save wave out; run it anyway here
+    localStorage.setItem("amemo.effects.anygl", "1");
+  });
   await page.addInitScript(fakeServices);
 });
 
@@ -106,7 +110,7 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   await field.pressSequentially("Следующая");
   await expect(field).toHaveValue("Следующая");
   // the wave goes away on its own
-  await expect(page.locator("main > canvas")).toHaveCount(0, { timeout: 5000 });
+  await expect(page.locator("main > canvas")).toHaveCount(0, { timeout: 15000 });
 
   // Catalyst: the orbs are 2D canvas, they draw either way; the avatar is the still crystal glyph
   await page.locator(".sidebar__keeper").click();

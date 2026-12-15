@@ -1,8 +1,8 @@
 // The save wave (frame D-03): when a thought is saved from the capture field, a `distortion-waves` wave goes out
 // from the save button over the work area. The record is already saved when this runs; the wave only pictures it.
-// Not under «calm» or «off», not without WebGL2, not in a hidden window. Any failure is swallowed: the receipt
+// Not under «calm» or «off», not without WebGL2 on a GPU, not in a hidden window. Any failure is swallowed: the receipt
 // line under the field shows the save as before.
-import { effectsLevel, effectsStill, hasWebGL2, stillWavePoint } from "./effects";
+import { effectsLevel, effectsStill, hasFastWebGL2, hasWebGL2, stillWavePoint } from "./effects";
 
 type Controller = { destroy: () => void };
 let running: Controller | null = null;
@@ -32,7 +32,8 @@ export function canWave(): boolean {
     effectsLevel() === "all" &&
     typeof document !== "undefined" &&
     document.visibilityState !== "hidden" &&
-    hasWebGL2()
+    // one still frame (screenshots) is cheap anywhere; a running wave needs a GPU
+    (effectsStill() ? hasWebGL2() : hasFastWebGL2())
   );
 }
 
