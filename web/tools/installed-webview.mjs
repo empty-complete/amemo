@@ -123,6 +123,10 @@ async function get(page, path) {
   return response.json();
 }
 
+async function deviceFiles() {
+  return (await readdir(join(state, "drafts"))).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
+}
+
 const keyboard = await installed(19171, {}, async (page, child) => {
   await ready(page);
   const before = await get(page, "/base");
@@ -151,12 +155,17 @@ const keyboard = await installed(19171, {}, async (page, child) => {
   await page.keyboard.insertText(last);
   await expect(field).toHaveValue(`${first}\n${last}`);
   await page.screenshot({ path: join(report, "keyboard.png") });
-  const submitting = page.waitForResponse(
-    (r) => r.url() === `${api}/submit` && r.request().method() === "POST",
-  );
-  await page.keyboard.press("Control+Enter");
-  const submitted = await submitting;
+  // Closing the sheet confirms the submission. Its generation-specific device
+  // cleanup runs separately and must finish before the window is hidden.
+  const [submitted, removed] = await Promise.all([
+    page.waitForResponse((r) => r.url() === `${api}/submit` && r.request().method() === "POST"),
+    page.waitForResponse((r) => r.url().startsWith(`${api}/drafts/`) && r.request().method() === "DELETE"),
+    page.keyboard.press("Control+Enter"),
+  ]);
   assert.equal(submitted.status(), 200);
+  assert.equal(removed.status(), 204);
+  assert.ok(new URL(removed.url()).searchParams.get("updated"));
+  assert.deepEqual(await deviceFiles(), [], "online capture left a pending device draft");
   const [{ ref }] = (await submitted.json()).records;
   await expect(sheet).toHaveCount(0);
   const record = await get(page, `/records/${ref}`);
@@ -189,6 +198,7 @@ if ([TrayCheck]::IsWindowVisible($window)) { throw "window did not hide" }`;
   assert.equal(queued.status(), 202);
   const { id } = await queued.json();
   await expect.poll(async () => (await get(page, `/catalyst/jobs/${id}`)).state).toBe("completed");
+  assert.deepEqual(await deviceFiles(), [], "a pending device draft appeared in the tray");
   return { ref, vault: before.base_id, initialAtoms: before.counts.atoms };
 });
 
@@ -220,7 +230,7 @@ const saved = await installed(19172, outage, async (page) => {
   await expect(panel.getByRole("button", { name: offlineTitle })).toBeVisible();
   await page.screenshot({ path: join(report, "offline-draft.png") });
   const dir = join(state, "drafts");
-  const files = (await readdir(dir)).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
+  const files = await deviceFiles();
   assert.equal(files.length, 1);
   const file = join(dir, files[0]);
   const draft = JSON.parse(await readFile(file, "utf8"));
