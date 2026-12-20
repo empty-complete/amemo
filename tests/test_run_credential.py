@@ -12,7 +12,8 @@ MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": 
 
 
 @pytest.fixture
-def kb(pg):
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_AGENT", "person:ann")
     db.prepare(pg)
     return pg
 

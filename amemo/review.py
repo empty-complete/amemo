@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, records
+from . import authorship, records, visibility
+from .maintenance import access
 from .ids import uuid7
 from .records import as_target
 
@@ -97,7 +98,7 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
     retired = status in CLOSING_STATUSES
     return conn.execute(
         f"UPDATE review_item i SET state = 'obsolete', closed_at = %(at)s FROM {target}_revision v "
-        f"WHERE v.id = i.{target}_revision_id AND i.record_id = %(id)s AND i.state = ANY(%(open)s) "
+        f"WHERE {visible_item('i')} AND v.id = i.{target}_revision_id AND i.record_id = %(id)s AND i.state = ANY(%(open)s) "
         "AND (%(retired)s OR (v.id IS DISTINCT FROM %(cur)s "
         "     AND (v.review_state <> 'pending' OR v.n < coalesce(%(n)s, 0)) "
         # расхождение не закрывается само, пока правка ждёт решения: иначе следующая правка молча сняла бы вопрос
@@ -228,6 +229,11 @@ PUBLIC_ONLY = ("AND NOT EXISTS (SELECT 1 FROM atom_current pc WHERE pc.atom_id =
                "WHERE ta.id = ri.record_id) ")
 
 
+def visible_item(alias="ri") -> str:
+    return (f"({visibility.record_sql(alias + '.record_id')} AND {access.revision_sql(alias + '.atom_revision_id', alias + '.record_id')} "
+            f"AND {access.references_sql(alias + '.details')})")
+
+
 def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None = None, limit: int = 1,
           lease: timedelta = LEASE, now: datetime | None = None, public_only: bool = False) -> list[dict]:
     """Захватить самые старые пункты, которые агент вправе решать (разд. 8.4): queued или с истёкшей арендой.
@@ -259,7 +265,7 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
         while len(out) < limit:
             rows = conn.execute(
                 f"{_ITEM} WHERE (ri.state = 'queued' OR (ri.state = 'claimed' AND ri.claimed_until < %(now)s)) "
-                "AND ri.reason = ANY(%(reasons)s) "
+                f"AND {visible_item()} AND ri.reason = ANY(%(reasons)s) "
                 "AND NOT (ri.reason = 'semantic' AND %(model)s AND cs.agent IS NOT DISTINCT FROM %(agent)s) "
                 # модель не проверяет и запись, которую написала сама (исходный автор — ревизия 1), даже правленную
                 f"AND NOT (%(model)s AND {authorship.origin_sql('atom', 'ri.record_id')} "
@@ -290,7 +296,7 @@ def release(conn: psycopg.Connection, item_id: uuid.UUID | str, *, agent: str) -
     _require_autocommit(conn)
     item_id = _id(item_id)
     with conn.transaction():
-        row = conn.execute("SELECT state, claimed_by, closed_at FROM review_item WHERE id = %s FOR UPDATE",
+        row = conn.execute(f"SELECT state, claimed_by, closed_at FROM review_item ri WHERE id = %s AND {visible_item()} FOR UPDATE",
                            (item_id,)).fetchone()
         if row is None:
             raise ReviewError(f"no queue item {item_id}", code="not_found")
@@ -349,7 +355,7 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
     if place is not None and not isinstance(place, dict):
         raise ReviewError("place: an object {source, quote} is required", code="invalid")
     now = _now(now)
-    head = conn.execute("SELECT target, record_id FROM review_item WHERE id = %s", (item_id,)).fetchone()
+    head = conn.execute(f"SELECT target, record_id FROM review_item ri WHERE id = %s AND {visible_item()}", (item_id,)).fetchone()
     if head is None:
         raise ReviewError(f"no queue item {item_id}", code="not_found")
     target, record_id = head
@@ -358,7 +364,10 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
             records._ensure_agent(conn, agent)
             last = records._lock(conn, target, record_id)
             at = max(now, last)
-            item = _row(conn.execute(f"{_ITEM} WHERE ri.id = %s FOR UPDATE OF ri", (item_id,)).fetchone())
+            row = conn.execute(f"{_ITEM} WHERE ri.id = %s AND {visible_item()} FOR UPDATE OF ri", (item_id,)).fetchone()
+            if row is None:
+                raise ReviewError("no such queue item", code="not_found")
+            item = _row(row)
             # порядок: закрыт ли → устарел ли (закрыть, даже если решающий не вправе) → аренда и права
             if item["state"] in ("done", "obsolete"):
                 raise _closed(conn, f"the item {item_id} is already closed ({item['state']})", item_id,
@@ -561,7 +570,7 @@ def item(conn: psycopg.Connection, item_id: uuid.UUID | str) -> dict:
     """Один пункт очереди — в форме строки items (и с revision_id: ревизия, о которой спрашивают); экран пункта
     берёт его отсюда. Нет такого пункта — ReviewError not_found, неверный id — invalid."""
     item_id = _id(item_id)
-    row = conn.execute(f"{_ITEM} WHERE ri.id = %s", (item_id,)).fetchone()
+    row = conn.execute(f"{_ITEM} WHERE ri.id = %s AND {visible_item()}", (item_id,)).fetchone()
     if row is None:
         raise ReviewError(f"no queue item {item_id}", code="not_found")
     return _row(row)
@@ -577,7 +586,7 @@ def items(conn: psycopg.Connection, *, state: str | None = None, reason: str | N
         raise ReviewError(f"items: reason {reason!r} — allowed are {', '.join(REASONS)}", code="invalid")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
         raise ReviewError(f"items: limit {limit!r} — an integer from 1 is required", code="invalid")
-    where, params = [], {"limit": limit}
+    where, params = [visible_item()], {"limit": limit}
     if state is not None:
         where.append("ri.state = %(state)s")
         params["state"] = state
@@ -613,7 +622,7 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
         "count(*) FILTER (WHERE state = 'claimed' AND claimed_until >= %(now)s), "
         "count(*) FILTER (WHERE state = 'claimed' AND claimed_until < %(now)s), "
         "extract(epoch FROM %(now)s - min(created_at) FILTER (WHERE state = 'queued'))::float8 "
-        "FROM review_item WHERE state = ANY(%(open)s) GROUP BY reason", {"now": now, "open": list(OPEN)}).fetchall()
+        f"FROM review_item ri WHERE {visible_item()} AND state = ANY(%(open)s) GROUP BY reason", {"now": now, "open": list(OPEN)}).fetchall()
     queue = {r: {"queued": 0, "claimed": 0, "expired": 0, "oldest_queued_age_s": None} for r in REASONS}
     for reason, queued, claimed, expired, age in q:
         queue[reason] = {"queued": queued, "claimed": claimed, "expired": expired, "oldest_queued_age_s": age}
@@ -621,25 +630,31 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
     done = {r: {"count": 0, "median_s": None} for r in REASONS}
     for reason, n, median in conn.execute(
             "SELECT reason, count(*), percentile_cont(0.5) WITHIN GROUP "
-            "(ORDER BY extract(epoch FROM closed_at - created_at))::float8 FROM review_item "
-            "WHERE state = 'done' AND closed_at > %s AND closed_at <= %s GROUP BY reason", (since, now)):
+            "(ORDER BY extract(epoch FROM closed_at - created_at))::float8 FROM review_item ri "
+            f"WHERE {visible_item()} AND state = 'done' AND closed_at > %s AND closed_at <= %s GROUP BY reason", (since, now)):
         done[reason] = {"count": n, "median_s": median}
-    obsolete = conn.execute("SELECT count(*) FROM review_item WHERE state = 'obsolete' "
+    obsolete = conn.execute(f"SELECT count(*) FROM review_item ri WHERE {visible_item()} AND state = 'obsolete' "
                             "AND closed_at > %s AND closed_at <= %s", (since, now)).fetchone()[0]
 
-    states = dict(conn.execute("SELECT state, count(*) FROM changeset WHERE created_at > %s AND created_at <= %s "
+    # A rejected package has no committed revision proving that it belongs to a delegated selection.
+    package = "TRUE" if visibility.current() is None else (
+        "EXISTS (SELECT 1 FROM atom_revision ar WHERE ar.changeset_id=c.id) AND NOT EXISTS "
+        "(SELECT 1 FROM atom_revision ar WHERE ar.changeset_id=c.id AND NOT "
+        f"({visibility.record_sql('ar.atom_id')} AND {access.revision_sql('ar.id')})) AND NOT EXISTS "
+        f"(SELECT 1 FROM link l WHERE l.changeset_id=c.id AND NOT {visibility.edge_sql('l.src_atom','l.dst_atom')})")
+    states = dict(conn.execute(f"SELECT state, count(*) FROM changeset c WHERE {package} AND created_at > %s AND created_at <= %s "
                                "GROUP BY state", (since, now)).fetchall())
     codes = conn.execute(
         "SELECT i->>'code', count(*) FROM changeset c, jsonb_array_elements(c.check_report->'issues') i "
-        "WHERE c.state = 'rejected' AND c.created_at > %s AND c.created_at <= %s AND i->>'severity' = 'violation' "
+        f"WHERE {package} AND c.state = 'rejected' AND c.created_at > %s AND c.created_at <= %s AND i->>'severity' = 'violation' "
         "GROUP BY 1 ORDER BY 2 DESC, 1", (since, now)).fetchall()
 
-    counts = dict(conn.execute("SELECT status, count(*) FROM atom GROUP BY status").fetchall())
+    counts = dict(conn.execute(f"SELECT status, count(*) FROM atom a WHERE {visibility.sql('a')} GROUP BY status").fetchall())
     records_by = {"atoms": {s: counts.get(s, 0) for s in STATUSES}}
 
     verdicts = dict(conn.execute(
         "SELECT coalesce(verdict, 'unchecked'), count(*) FROM source "
-        "WHERE atom_revision_id IN (SELECT id FROM atom_current) GROUP BY 1").fetchall())
+        f"WHERE atom_revision_id IN (SELECT id FROM atom_current ac WHERE {visibility.record_sql('ac.atom_id')}) GROUP BY 1").fetchall())
 
     # автор пакета: у пунктов, поставленных вручную, нет пакета — берём пакет самой ревизии
     audit = {a: {"decided": n, "refuted": r} for a, n, r in conn.execute(
@@ -647,12 +662,13 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
         "FROM verification v JOIN review_item ri ON ri.id = v.review_item_id "
         "LEFT JOIN atom_revision ar ON ar.id = ri.atom_revision_id "
         "JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, ar.changeset_id) "
-        "WHERE ri.reason = 'audit' GROUP BY cs.agent ORDER BY cs.agent")}
+        f"WHERE {visible_item()} AND ri.reason = 'audit' GROUP BY cs.agent ORDER BY cs.agent")}
 
     # проверяющая модель (навык amemo-verify): когда решала последний раз и сколько решила за окно
     last, decided = conn.execute(
         "SELECT max(created_at), count(*) FILTER (WHERE created_at > %s AND created_at <= %s) "
-        "FROM verification WHERE method = 'llm_judge' AND created_at <= %s",
+        "FROM verification v WHERE method = 'llm_judge' AND created_at <= %s "
+        f"AND EXISTS (SELECT 1 FROM review_item ri WHERE ri.id=v.review_item_id AND {visible_item()})",
         (since, now, now)).fetchone()
 
     return {

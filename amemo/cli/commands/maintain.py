@@ -133,7 +133,7 @@ def _pass(ctx, *, scheduled: bool, vault: str | None = None) -> int:
     if vault is not None and activation.vault_id(conn) != vault:
         raise CliError("The scheduled crystal differs from this configuration.", exit=USAGE, code="vault_mismatch")
     out = runner.run_once(conn, ctx.env, amemo=amemo_command(ctx.env)[0], scheduled=scheduled,
-                          semantic_ok=ctx.provider() is not None)
+                          owner=ctx.settings.agent, semantic_ok=ctx.provider() is not None)
     ctx.emit(out, lambda o: "\n".join([o["label"], *(f"  - {runner.reason_label(r)}" for r in o["reasons"])]))
     return 0
 

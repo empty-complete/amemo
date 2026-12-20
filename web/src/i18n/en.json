@@ -1755,6 +1755,7 @@
       "cancelled": "The agent run was cancelled.",
       "spawn_failed": "The agent program could not be started.",
       "output_undecodable": "The agent's answer could not be read.",
+      "policy_changed": "The pass stopped because its authorization changed.",
       "scan_incomplete": "Not every changed note was read; the next pass continues from the same point.",
       "linker_incomplete": "The proposer did not finish; the next pass continues from the same point.",
       "runner_error": "The pass stopped on an internal error; the next pass tries again.",

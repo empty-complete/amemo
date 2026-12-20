@@ -16,6 +16,7 @@ import psycopg
 
 from . import lang, names, visibility, vocab
 from .ids import uuid7
+from .maintenance import access
 
 LIVE = ("draft", "needs_review", "auto_verified", "verified")
 ROWS_MAX = 500          # строк кандидатов из индекса на одно тело, не больше: частое имя не замедляет запись
@@ -51,6 +52,7 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
            "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
            "AND a.kind = %s AND a.status = ANY(%s) AND a.crystal = coalesce(%s, amemo_main_crystal()) "
            "AND NOT a.id = ANY(%s::uuid[]) AND " + visibility.sql("a") + " "
+           f"AND {access.references_sql('c.payload')} "
            "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
            "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) ORDER BY a.id")
     base = (kind, list(LIVE), crystal, [str(x) for x in exclude], of, of)
@@ -115,8 +117,10 @@ def queue_pair(conn: psycopg.Connection, older, newer, rule: str, *, agent: str,
     """Пункт duplicate на более новой записи пары (план, решение 8): details {pair, rule, why?, same, differs}. Вызывается
     в транзакции, где newer заблокирована, а агент записан. Ответ — пункт или None (такой открытый уже есть)."""
     from . import merges, review
-    cur_new = conn.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (newer,)).fetchone()
-    cur_old = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (older,)).fetchone()
+    cur_new = conn.execute(f"SELECT c.id, c.payload FROM atom_current c WHERE c.atom_id=%s AND "
+                           f"{visibility.record_sql('c.atom_id')} AND {access.references_sql('c.payload')}", (newer,)).fetchone()
+    cur_old = conn.execute(f"SELECT c.payload FROM atom_current c WHERE c.atom_id=%s AND "
+                           f"{visibility.record_sql('c.atom_id')} AND {access.references_sql('c.payload')}", (older,)).fetchone()
     if cur_new is None or cur_old is None:
         return None
     same, differs = merges.compare(cur_old[0], cur_new[1])
@@ -144,6 +148,9 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
     with conn.transaction():
         records._ensure_agent(conn, agent)
         last = records._lock_many(conn, [("atom", x), ("atom", y)])
+        if not conn.execute(f"SELECT 1 FROM atom a, atom b WHERE a.id=%s AND b.id=%s AND "
+                            f"{visibility.sql('a')} AND {visibility.sql('b')}", (x, y)).fetchone():
+            raise records.RecordNotFound("no such record")
         at = max(records._now(), last)
         if agent.startswith("person:"):      # решение человека заменяет утверждение модели
             conn.execute("UPDATE distinct_pair SET withdrawn_at = %s, withdrawn_by = %s WHERE a = %s AND b = %s "
@@ -152,8 +159,9 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
                      "ON CONFLICT (a, b) WHERE withdrawn_at IS NULL DO NOTHING", (uuid7(), x, y, text, agent, at))
         if review_item is not None:
             conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, "
-                         "claimed_until = NULL WHERE id = %s AND reason = 'duplicate' AND state = ANY(%s)",
-                         (at, records.as_uuid(review_item, "review_item"), list(review.OPEN)))
+                         "claimed_until = NULL WHERE id = %s AND reason = 'duplicate' AND state = ANY(%s) "
+                         "AND ((record_id=%s AND details->>'pair'=%s) OR (record_id=%s AND details->>'pair'=%s))",
+                         (at, records.as_uuid(review_item, "review_item"), list(review.OPEN), x, f"atm:{y}", y, f"atm:{x}"))
         conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
                      "WHERE reason = 'duplicate' AND state = ANY(%s) AND ((record_id = %s AND details->>'pair' = %s) "
                      "OR (record_id = %s AND details->>'pair' = %s))",
@@ -197,6 +205,9 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
         "JOIN record_name k2 ON k2.key = k1.key AND k2.record_id > k1.record_id "
         "JOIN atom a2 ON a2.id = k2.record_id AND a2.kind = a1.kind AND a2.crystal = a1.crystal "
         "WHERE a1.kind = ANY(%(kinds)s) AND a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
+        f"AND {visibility.sql('a1')} AND {visibility.sql('a2')} "
+        f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a1.id)')} "
+        f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a2.id)')} "
         "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = a1.crystal) "
         "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.a = k1.record_id AND d.b = k2.record_id "
         "  AND d.withdrawn_at IS NULL AND d.agent LIKE 'person:%%') "
@@ -207,7 +218,7 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
     ids = sorted({str(x) for row in rows for x in row})
     info = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.created_at, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        "WHERE a.id = ANY(%s::uuid[])", (ids,))} if ids else {}
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", (ids,))} if ids else {}
     out = []
     for x, y in rows:
         if x not in info or y not in info:
@@ -336,7 +347,7 @@ def _person_record_sql() -> str:
 def _citers(conn, record_id) -> set:
     """Записи человека, которые ссылаются на эту: действующей связью от себя или в «о чём» текущей ревизии."""
     rows = conn.execute(
-        "SELECT src.id FROM atom src WHERE src.id <> %(id)s AND src.status <> ALL(%(gone)s) AND ("
+        f"SELECT src.id FROM atom src WHERE {visibility.sql('src')} AND src.id <> %(id)s AND src.status <> ALL(%(gone)s) AND ("
         "  EXISTS (SELECT 1 FROM link l WHERE l.src_atom = src.id AND l.dst_atom = %(id)s AND l.retired_at IS NULL "
         "          AND l.rel <> 'merged_into')"
         "  OR EXISTS (SELECT 1 FROM atom_current c JOIN atom_about ab ON ab.revision_id = c.id "
@@ -411,7 +422,7 @@ def payload_blocker(pa: dict, pb: dict, naming: str) -> str | None:
 def _org_links(conn, record_id) -> set:
     """Куда человек входит (действующие связи part_of от него): организация, отдел, проект."""
     return {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
-                                       "AND retired_at IS NULL", (record_id,))}
+                                       f"AND retired_at IS NULL AND {visibility.record_sql('link.dst_atom')}", (record_id,))}
 
 
 def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
@@ -420,7 +431,7 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     name_words, evidence, cited, distinct, undone, contradiction:<что>."""
     rows = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        "WHERE a.id = ANY(%s::uuid[])", ([str(older), str(newer)],))}
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", ([str(older), str(newer)],))}
     if len(rows) < 2:
         return "missing"
     (_, ka, ha, pa), (_, kb, hb, pb) = rows[older], rows[newer]
@@ -581,6 +592,7 @@ def clear_group(conn: psycopg.Connection, *, lang_: str | None = None) -> list[d
     """Открытые пункты duplicate явных пар (проверено заново сейчас): [{item, survivor, retired}] — survivor и retired
     как {ref, label}; остаётся старшая (details.pair)."""
     rows = conn.execute("SELECT i.id, i.record_id, i.details->>'pair' FROM review_item i WHERE i.reason = 'duplicate' "
+                        f"AND {visibility.record_sql('i.record_id')} AND {access.references_sql('i.details')} "
                         "AND i.state IN ('queued', 'claimed') AND (i.details->>'clear')::boolean IS TRUE "
                         "ORDER BY i.created_at, i.id").fetchall()
     out = []
@@ -656,7 +668,7 @@ def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
     with conn.transaction():
         records._ensure_agent(conn, agent)
         row = conn.execute("UPDATE distinct_pair SET withdrawn_at = now(), withdrawn_by = %s WHERE id = %s "
-                           "AND withdrawn_at IS NULL RETURNING a, b", (agent, records.as_uuid(mark_id, "id"))).fetchone()
+                           f"AND withdrawn_at IS NULL AND {visibility.edge_sql('distinct_pair.a', 'distinct_pair.b')} RETURNING a, b", (agent, records.as_uuid(mark_id, "id"))).fetchone()
     if row is None:
         raise records.RecordNotFound(f"no live mark {mark_id}")
     return {"id": str(mark_id), "a": f"atm:{row[0]}", "b": f"atm:{row[1]}"}
@@ -668,7 +680,8 @@ def marks_of(conn: psycopg.Connection, record_id, *, lang_: str | None = None) -
     rid = uuid.UUID(str(record_id))
     rows = conn.execute(
         "SELECT d.id, CASE WHEN d.a = %(id)s THEN d.b ELSE d.a END, d.reason, d.agent FROM distinct_pair d "
-        "WHERE (d.a = %(id)s OR d.b = %(id)s) AND d.withdrawn_at IS NULL ORDER BY d.created_at", {"id": rid}).fetchall()
+        f"WHERE (d.a = %(id)s OR d.b = %(id)s) AND {visibility.edge_sql('d.a', 'd.b')} "
+        "AND d.withdrawn_at IS NULL ORDER BY d.created_at", {"id": rid}).fetchall()
     out = []
     for mark_id, other, reason, agent in rows:
         label = conn.execute("SELECT payload->'label' FROM atom_current WHERE atom_id = %s", (other,)).fetchone()

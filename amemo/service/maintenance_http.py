@@ -83,9 +83,10 @@ def _person_writer(request: Request, what: str) -> None:
 
 
 def _status(app) -> dict:
+    from ..catalyst import scope
     from ..maintenance import status
 
-    with app.state.pool.connection() as conn:
+    with app.state.pool.connection() as conn, scope.operation(conn, app.state.settings.agent, service=True):
         config = app.state.settings.config
         return status.status(conn, os.environ, config=str(config) if config else None)
 
@@ -190,7 +191,7 @@ def start_pass(app) -> None:
 
         env = dict(os.environ)
         with app.state.pool.connection() as conn:
-            runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=False,
+            runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=False, owner=app.state.settings.agent,
                             semantic_ok=choose_provider(app.state) is not None)
 
     threading.Thread(target=work, name="amemo-maintain", daemon=True).start()
@@ -259,9 +260,10 @@ IDLE_PROGRESS = {"running": False, "run": None, "phase": None, "total": None, "s
 
 
 def _progress(app) -> dict:
+    from ..catalyst import scope
     from ..maintenance import progress
 
-    with app.state.pool.connection() as conn:
+    with app.state.pool.connection() as conn, scope.operation(conn, app.state.settings.agent, service=True):
         return progress.progress(conn)
 
 

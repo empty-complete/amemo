@@ -38,7 +38,8 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import derived, link_review, private, records, verbatim
+from . import derived, link_review, private, records, verbatim, visibility
+from .maintenance import access, runs
 from .ids import uuid7
 
 PUBLISHER = "model:amemo-enrichment"          # agent of every changeset that applies a verified machine batch
@@ -163,7 +164,7 @@ def _head(conn, atom_id: uuid.UUID, *, lock: bool = False) -> tuple[int, dict, s
     if lock and conn.execute("SELECT 1 FROM atom WHERE id = %s FOR NO KEY UPDATE", (atom_id,)).fetchone() is None:
         raise NotFound("no_atom", f"{_ref(atom_id)}: no such atom")
     row = conn.execute("SELECT c.n, c.payload, a.kind, a.status, c.id FROM atom a JOIN atom_current c "
-                       "ON c.atom_id = a.id WHERE a.id = %s", (atom_id,)).fetchone()
+                       f"ON c.atom_id = a.id WHERE a.id = %s AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", (atom_id,)).fetchone()
     if row is None:
         raise NotFound("no_atom", f"{_ref(atom_id)}: no such atom")
     # the exact text (amemo.verbatim): split spans index it and a new revision (kind change, parts) keeps it
@@ -348,7 +349,10 @@ def _ancestor_texts(conn, payload: dict) -> list[str]:
         if not isinstance(ref, str) or not ref.startswith("atm:") or ref in seen:
             continue
         seen.add(ref)
-        row = conn.execute("SELECT payload, id FROM atom_current WHERE atom_id = %s", (ref[4:],)).fetchone()
+        row = conn.execute(f"SELECT payload, id FROM atom_current c WHERE atom_id = %s AND "
+                           f"{visibility.record_sql('c.atom_id')}", (ref[4:],)).fetchone()
+        if row is None and visibility.current() is not None:
+            raise NotFound("no_atom", "an input is unavailable")
         if row:
             texts.append(link_review.revision_text(verbatim.overlay(conn, "atom", row[1], row[0])))
             todo.extend(row[0].get("derived_from") or [])
@@ -440,87 +444,6 @@ def _kind_version(conn, code: str) -> tuple[str | None, str | None]:
     row = conn.execute("SELECT c.origin, a.version FROM concept c LEFT JOIN template_active a ON a.code = c.code "
                        "WHERE c.scheme = 'kind' AND c.code = %s", (code,)).fetchone()
     return (row[0], row[1]) if row else (None, None)
-
-
-def _kind_pin(conn, kind: str) -> str:
-    """Digest of what the kind is now: its concept and its active template version (an alias pins it)."""
-    row = conn.execute("SELECT c.data, a.version FROM concept c LEFT JOIN template_active a ON a.code = c.code "
-                       "WHERE c.scheme = 'kind' AND c.code = %s", (kind,)).fetchone()
-    return _digest([row[0], row[1]])[:16] if row else ""
-
-
-def _names(value) -> dict:
-    return {k: " ".join(v.split()).casefold() for k, v in (value or {}).items() if isinstance(v, str) and v.strip()}
-
-
-def _alias_conflict(conn, code: str, kind: str, label: dict) -> tuple[str, str] | None:
-    """(error code, message) when the alias code or name would be ambiguous, else None."""
-    taken = conn.execute("SELECT scheme FROM concept WHERE code = %s AND scheme = 'kind'",
-                         (code,)).fetchone()
-    if taken:
-        return "alias_collision", f"{code} is already a {taken[0]} code"
-    live = conn.execute("SELECT kind FROM kind_alias WHERE alias = %s AND retired_at IS NULL", (code,)).fetchone()
-    if live:
-        return "alias_collision", f"{code} is already an alias of {live[0]}"
-    names = _names(label)
-    for other, data in conn.execute("SELECT code, data->'label' FROM concept WHERE scheme = 'kind' AND code <> %s "
-                                    "UNION ALL SELECT kind, label FROM kind_alias WHERE retired_at IS NULL "
-                                    "AND kind <> %s", (kind, kind)):
-        for slot, name in _names(data).items():
-            if names.get(slot) == name:
-                return "ambiguous_alias", f"the name {label[slot]!r} already names the kind {other}"
-    return None
-
-
-def _alias_body(conn, body) -> tuple[dict, list]:
-    """Another code and name for one existing kind; nothing else in the registry changes."""
-    from . import lang, mine
-
-    code, kind, label = body.get("code"), body.get("alias_of"), body.get("label")
-    reason = _text(body.get("reason"), "reason")
-    if not isinstance(code, str) or not mine.CODE.fullmatch(code):
-        raise Invalid("bad_definition", f"code {code!r}: [a-z][a-z0-9_]{{1,63}} is expected")
-    if not isinstance(label, dict) or not label or any(k not in lang.LANGS or not isinstance(v, str) or not v.strip()
-                                                       for k, v in label.items()):
-        raise Invalid("bad_definition", f"label: an object of {', '.join(lang.LANGS)} names is required")
-    target = resolve_kind(conn, kind)
-    if target is None:
-        raise Invalid("bad_kind", f"alias_of {kind!r}: no such kind")
-    if target != kind:
-        raise Invalid("alias_of_alias", f"{kind} is itself an alias of {target}: name the kind")
-    conflict = _alias_conflict(conn, code, kind, label)
-    if conflict:
-        raise Invalid(*conflict)
-    label = {k: v.strip() for k, v in label.items()}
-    retired = conn.execute("SELECT count(*) FROM kind_alias WHERE alias = %s AND retired_at IS NOT NULL",
-                           (code,)).fetchone()[0]
-    return ({"code": code, "alias_of": kind, "label": label, "reason": reason},
-            [{"kind": kind, "alias": code, "version": _kind_pin(conn, kind), "generation": retired}])
-
-
-def _define_body(conn, body) -> tuple[dict, list]:
-    """A versioned kind definition for the owner's registry (amemo/mine.py), pinned to the version read, or an
-    alias of an existing kind (alias_of)."""
-    from . import mine
-
-    if not isinstance(body, dict):
-        raise Invalid("bad_body", "body: an object with code, draft and reason is required")
-    if "alias_of" in body:
-        if "draft" in body:
-            raise Invalid("bad_definition", "give a draft for a definition or alias_of for an alias, not both")
-        return _alias_body(conn, body)
-    code, draft = body.get("code"), body.get("draft")
-    reason = _text(body.get("reason"), "reason")
-    try:
-        concept, _template = mine.build(conn, code, draft)
-    except mine.MineError as e:
-        raise Invalid("bad_definition", str(e), issues=e.issues) from None
-    if concept.scheme != "kind":
-        raise Invalid("bad_definition", "only atom kinds are defined here")
-    origin, version = _kind_version(conn, code)
-    if origin is not None and origin != mine.NAME:
-        raise Invalid("pack_kind", f"kind {code} ships with the pack {origin}: it is not redefined here")
-    return {"code": code, "draft": draft, "reason": reason}, [{"kind": code, "version": version}]
 
 
 def _clarity_allowed(conn) -> bool:
@@ -621,23 +544,36 @@ def _clarify_body(conn, body) -> tuple[dict, list]:
             "reason": reason, "source_hash": source_hash}, [(_ref(atom_id), n)]
 
 
-_BODIES = {"classify": _classify_body, "split": _split_body, "group": _group_body, "define": _define_body,
+_BODIES = {"classify": _classify_body, "split": _split_body, "group": _group_body,
            "clarify": _clarify_body}
 
 
+def _principal(value, role):
+    try:
+        return link_review._principal(value, role)
+    except EnrichError:
+        raise
+    except link_review.LinkReviewError as e:
+        raise _translate(e) from None
+
+
+@link_review.bound("linker", _principal)
 def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
     """A linker run proposes one batch pinned to its input revisions. Identical batches are one proposal."""
-    run = _principal(principal, "linker")
+    run = principal
+    if op == "define":
+        raise Denied("owner_decides", "only the owner can change the registry")
     if op not in OPS:
         raise Invalid("bad_op", f"op: one of {', '.join(OPS)}")
     records._require_autocommit(conn)
     with conn.transaction():
         _open_run(conn, run)
         normal, inputs = _BODIES[op](conn, body)
-        pins = inputs if op == "define" else [{"atom": a, "revision": n} for a, n in inputs]
-        atoms = [] if op == "define" else [a[4:] for a, _ in inputs]
-        # a definition is pinned to the registry state it read (version, alias generation), not only its body
-        digest = _digest({"op": op, "body": normal, **({"inputs": pins} if op == "define" else {})})
+        if not access.permits_value(conn, normal):
+            raise NotFound("no_atom", "a proposal input is unavailable")
+        pins = [{"atom": a, "revision": n} for a, n in inputs]
+        atoms = [a[4:] for a, _ in inputs]
+        digest = _digest({"op": op, "body": normal})
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 19))", (digest,))
         seen = conn.execute("SELECT id FROM enrich_proposal WHERE digest = %s", (digest,)).fetchone()
         if seen:
@@ -650,15 +586,6 @@ def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
         return {**proposal(conn, proposal_id), "replayed": False}
 
 
-def _principal(value, role):
-    try:
-        return link_review._principal(value, role)
-    except EnrichError:
-        raise
-    except link_review.LinkReviewError as e:
-        raise _translate(e) from None
-
-
 def _open_run(conn, run) -> None:
     try:
         link_review._open_run(conn, run)
@@ -668,9 +595,22 @@ def _open_run(conn, run) -> None:
         raise _translate(e) from None
 
 
+def visible_proposal() -> str:
+    if visibility.current() is None:
+        return "TRUE"
+    return (f"(p.op <> 'define' AND cardinality(p.atoms)>0 AND {visibility.all_sql('p.atoms')} AND {access.references_sql('p.result')} "
+            f"AND {access.references_sql('p.body')} AND "
+            f"{runs.delegated_sql('p.proposer_run_id', 'p.atoms')} AND NOT EXISTS "
+            "(SELECT 1 FROM jsonb_array_elements(p.inputs) pin LEFT JOIN atom_revision ar "
+            "ON 'atm:' || ar.atom_id=pin->>'atom' AND ar.n=(pin->>'revision')::int "
+            f"WHERE ar.id IS NULL OR NOT ar.atom_id=ANY(p.atoms) OR NOT {visibility.revision_sql('ar')} "
+            f"OR NOT {access.references_sql('ar.payload')}))")
+
+
+@link_review.bound("reviewer", _principal)
 def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason) -> dict:
     """A reviewer run stages its verdict. It takes effect only when the runner has sealed both runs."""
-    run = _principal(principal, "reviewer")
+    run = principal
     proposal_id = _uuid(proposal_id)
     if verdict not in VERDICTS:
         raise Invalid("bad_verdict", f"verdict: one of {', '.join(VERDICTS)}")
@@ -678,10 +618,12 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
     records._require_autocommit(conn)
     with conn.transaction():
         _open_run(conn, run)
-        row = conn.execute("SELECT state, proposer_run_id, op, body FROM enrich_proposal WHERE id = %s FOR UPDATE",
+        row = conn.execute(f"SELECT state, proposer_run_id, op, body FROM enrich_proposal p WHERE id = %s AND {visible_proposal()} FOR UPDATE",
                            (proposal_id,)).fetchone()
         if row is None:
             raise NotFound("no_proposal", f"no proposal {proposal_id}")
+        if row[2] == "define":
+            raise Denied("owner_decides", "only the owner can change the registry")
         if row[2] == "clarify" and _is_title(row[3]):
             raise Denied("owner_decides", "the owner accepts or declines a proposed title")
         if row[1] == run.run_id:
@@ -695,6 +637,8 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
             raise Conflict("already_staged", "another verdict on this proposal waits for its runs to be sealed")
         if row[0] != "pending":
             raise Conflict("proposal_closed", f"the proposal is {row[0]}")
+        if not access.permits_value(conn, reason):
+            raise NotFound("no_atom", "a review input is unavailable")
         review_id = uuid7()
         conn.execute("INSERT INTO enrich_review (id, proposal_id, reviewer_run_id, reviewer_model, "
                      "reviewer_model_source, verdict, reason) VALUES (%s, %s, %s, %s, %s, %s, %s)",
@@ -703,12 +647,14 @@ def review(conn: psycopg.Connection, proposal_id, *, principal, verdict, reason)
             "replayed": False}
 
 
+@link_review.bound("reviewer", _principal)
 def queue(conn: psycopg.Connection, *, principal, limit=None) -> list[dict]:
     """Pending proposals a reviewer run may judge (no staged verdict, not its own), with the pinned texts to read."""
-    run = _principal(principal, "reviewer")
+    run = principal
     limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 100 else 20
     ids = [r[0] for r in conn.execute(
-        "SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
+        f"SELECT p.id FROM enrich_proposal p WHERE p.state = 'pending' AND p.proposer_run_id <> %s "
+        f"AND p.op <> 'define' AND {visible_proposal()} "
         "AND NOT (p.op = 'clarify' AND p.body->>'field' IS NOT DISTINCT FROM 'label') AND NOT EXISTS "
         "(SELECT 1 FROM enrich_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged') "
         "ORDER BY p.created_at, p.id LIMIT %s", (run.run_id, limit))]
@@ -732,7 +678,7 @@ def withdraw(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) 
     reason = _text(reason, "reason", required=False)
     records._require_autocommit(conn)
     with conn.transaction():
-        row = conn.execute("SELECT state, pending_reason FROM enrich_proposal WHERE id = %s FOR UPDATE",
+        row = conn.execute(f"SELECT state, pending_reason FROM enrich_proposal p WHERE id = %s AND {visible_proposal()} FOR UPDATE",
                            (proposal_id,)).fetchone()
         if row is None:
             raise NotFound("no_proposal", f"no proposal {proposal_id}")
@@ -750,7 +696,7 @@ def withdraw(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) 
 
 def _open_title(conn, proposal_id) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
-        p = cur.execute("SELECT * FROM enrich_proposal WHERE id = %s FOR UPDATE", (proposal_id,)).fetchone()
+        p = cur.execute(f"SELECT * FROM enrich_proposal p WHERE id = %s AND {visible_proposal()} FOR UPDATE", (proposal_id,)).fetchone()
     if p is None:
         raise NotFound("no_proposal", f"no proposal {proposal_id}")
     if p["op"] != "clarify" or not _is_title(p["body"]):
@@ -841,10 +787,12 @@ def _review_view(row: dict, p: dict) -> dict:
 def proposal(conn: psycopg.Connection, proposal_id) -> dict:
     proposal_id = _uuid(proposal_id)
     with conn.cursor(row_factory=dict_row) as cur:
-        p = cur.execute("SELECT * FROM enrich_proposal WHERE id = %s", (proposal_id,)).fetchone()
+        p = cur.execute(f"SELECT * FROM enrich_proposal p WHERE id = %s AND {visible_proposal()}", (proposal_id,)).fetchone()
         if p is None:
             raise NotFound("no_proposal", f"no proposal {proposal_id}")
-        reviews = cur.execute("SELECT * FROM enrich_review WHERE proposal_id = %s ORDER BY created_at, id",
+        reviews = cur.execute("SELECT r.* FROM enrich_review r JOIN enrich_proposal p ON p.id=r.proposal_id "
+                              f"WHERE p.id=%s AND {runs.delegated_sql('r.reviewer_run_id', 'p.atoms')} "
+                              f"AND {access.references_sql('r.reason')} ORDER BY r.created_at, r.id",
                               (proposal_id,)).fetchall()
     out = {"id": str(p["id"]), "op": p["op"], "state": p["state"], "pending_reason": p["pending_reason"],
            "inputs": p["inputs"], "body": p["body"], "result": p["result"],
@@ -869,7 +817,7 @@ def proposal(conn: psycopg.Connection, proposal_id) -> dict:
 
 def proposals(conn: psycopg.Connection, *, atom=None, state=None, op=None, limit=None) -> list[dict]:
     """Owner read (review and history UI): proposals touching an atom, newest first."""
-    where, params = [], []
+    where, params = [visible_proposal()], []
     if atom is not None:
         where.append("%s::uuid = ANY(atoms)")
         params.append(_atom(atom, "atom"))
@@ -884,30 +832,31 @@ def proposals(conn: psycopg.Connection, *, atom=None, state=None, op=None, limit
         where.append("op = %s")
         params.append(op)
     limit = limit if isinstance(limit, int) and not isinstance(limit, bool) and 1 <= limit <= 200 else 50
-    sql = "SELECT id FROM enrich_proposal" + (" WHERE " + " AND ".join(where) if where else "") + \
+    sql = "SELECT id FROM enrich_proposal p" + (" WHERE " + " AND ".join(where) if where else "") + \
           " ORDER BY created_at DESC, id DESC LIMIT %s"
     return [proposal(conn, r[0]) for r in conn.execute(sql, (*params, limit))]
 
 
 # --- sealing and applying ----------------------------------------------------------------------------------------
 
-def _ready(conn) -> list[uuid.UUID]:
-    return [r[0] for r in conn.execute(
-        "SELECT r.id FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
+def _ready(conn, run):
+    return conn.execute(
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM enrich_review r JOIN enrich_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
-        "WHERE r.outcome = 'staged' ORDER BY r.created_at, r.id")]
+        "WHERE r.outcome = 'staged' AND p.op <> 'define' "
+        "AND (%s::uuid IS NULL OR %s IN (p.proposer_run_id, r.reviewer_run_id)) "
+        f"AND {visible_proposal()} ORDER BY r.created_at, r.id", (run, run)).fetchall()
 
 
-def apply_ready(conn: psycopg.Connection, *, read_run=None) -> dict:
+def apply_ready(conn: psycopg.Connection, *, read_run=None, run=None) -> dict:
     """Apply or close every staged verdict whose two runs are sealed; each in its own transaction under row locks,
     so a repeated or concurrent call applies a batch once. read_run is link_review's: the runner's own record of
     each finished run (runner_evidence) unless the caller is itself the trusted runner."""
     read_run = read_run or link_review.runner_evidence
     records._require_autocommit(conn)
     counts = {"applied": 0, "rejected": 0, "deferred": 0, "stale": 0, "withdrawn": 0, "waiting": {}}
-    for review_id in _ready(conn):
-        with conn.transaction():
-            result = _apply(conn, review_id, read_run)
+    for row in _ready(conn, run):
+        result = runs.apply_review(conn, row, _apply, read_run)
         if result is None:
             continue
         if result.startswith("waiting:"):
@@ -922,7 +871,7 @@ def complete_run(conn: psycopg.Connection, evidence, *, read_run=None) -> dict:
     verdicts that the same sealed runs make ready are applied. The runner calls this through STORE."""
     read_run = read_run or link_review.runner_evidence
     out = link_review.complete_run(conn, evidence, read_run=read_run)
-    out["enrichment"] = apply_ready(conn, read_run=read_run)
+    out["enrichment"] = apply_ready(conn, read_run=read_run, run=evidence.run_id)
     return out
 
 
@@ -939,10 +888,19 @@ STORE = _Store()
 
 def _apply(conn, review_id, read_run) -> str | None:
     with conn.cursor(row_factory=dict_row) as cur:
-        pid = cur.execute("SELECT proposal_id FROM enrich_review WHERE id = %s", (review_id,)).fetchone()["proposal_id"]
-        p = cur.execute("SELECT * FROM enrich_proposal WHERE id = %s FOR UPDATE", (pid,)).fetchone()
-        r = cur.execute("SELECT * FROM enrich_review WHERE id = %s FOR UPDATE", (review_id,)).fetchone()
-    if r["outcome"] != "staged":
+        inputs = cur.execute("SELECT p.id, p.atoms FROM enrich_review r JOIN enrich_proposal p ON p.id=r.proposal_id "
+                             f"WHERE r.id=%s AND p.op<>'define' AND {visible_proposal()}", (review_id,)).fetchone()
+        if inputs is None:
+            return None
+        pid = inputs["id"]
+        link_review._lock_atoms(conn, *inputs["atoms"])
+        p = cur.execute(f"SELECT * FROM enrich_proposal p WHERE id=%s AND op <> 'define' AND {visible_proposal()} "
+                        "FOR UPDATE", (pid,)).fetchone()
+        if p is None:
+            return None
+        r = cur.execute(f"SELECT * FROM enrich_review r WHERE id=%s AND {access.references_sql('r.reason')} FOR UPDATE",
+                        (review_id,)).fetchone()
+    if r is None or r["outcome"] != "staged":
         return None
     proposer = link_review._sealed(conn, p["proposer_run_id"])
     reviewer = link_review._sealed(conn, r["reviewer_run_id"])
@@ -1069,9 +1027,12 @@ def _apply_split(conn, p, context) -> dict:
     slot = derived._slot(payload)
     why = f"split {context['proposal']} of {body['parent']} revision {n} (runs {context['proposer_run']} → " \
           f"{context['reviewer_run']})"
+    if visibility.current_atoms() is not None:
+        raise _Closed("withdrawn", "selection_excludes_new_atoms")
+    crystal = conn.execute("SELECT crystal FROM atom WHERE id=%s", (parent,)).fetchone()[0]
     try:
         written = records.commit(conn, [records.Item("atom", derived._child_payload(body["parent"], payload, x, slot))
-                                        for x in checked], agent=PUBLISHER, reason=why)
+                                        for x in checked], agent=PUBLISHER, reason=why, crystal=crystal)
     except records.RecordError as e:
         raise _Closed("rejected", "child_rejected", {"message": str(e)}) from None
     at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (written.changeset_id,)).fetchone()[0]
@@ -1142,13 +1103,6 @@ def _kind_atoms(conn, code: str) -> list:
                         "WHERE a.kind = %s ORDER BY a.id", (code,)).fetchall()
 
 
-def _registry_snapshot(conn, code: str) -> dict | None:
-    row = conn.execute("SELECT c.data, a.version, t.body FROM concept c JOIN template_active a ON a.code = c.code "
-                       "JOIN template t ON t.code = a.code AND t.version = a.version "
-                       "WHERE c.scheme = 'kind' AND c.code = %s", (code,)).fetchone()
-    return {"concept": row[0], "version": row[1], "template": row[2]} if row else None
-
-
 def _save_definition(conn, concept, template, code: str) -> str:
     """Write one version through the registry of own kinds, then require every existing record to stay valid."""
     from . import db, mine, packs
@@ -1161,47 +1115,6 @@ def _save_definition(conn, concept, template, code: str) -> str:
     if issues:
         raise _Closed("rejected", "incompatible", {"issues": issues})
     return _kind_version(conn, code)[1]
-
-
-def _apply_alias(conn, p, context) -> dict:
-    body, pinned = p["body"], p["inputs"][0]
-    if resolve_kind(conn, body["alias_of"]) != body["alias_of"] or _kind_pin(conn, body["alias_of"]) != pinned["version"]:
-        raise _Closed("stale", "stale_version")
-    retired = conn.execute("SELECT count(*) FROM kind_alias WHERE alias = %s AND retired_at IS NOT NULL",
-                           (body["code"],)).fetchone()[0]
-    if retired != pinned["generation"]:
-        raise _Closed("stale", "stale_version")
-    conflict = _alias_conflict(conn, body["code"], body["alias_of"], body["label"])
-    if conflict:
-        raise _Closed("rejected", conflict[0], {"message": conflict[1]})
-    alias_id = uuid7()
-    conn.execute("INSERT INTO kind_alias (id, alias, kind, label, proposal_id, created_at) VALUES (%s, %s, %s, %s, %s, "
-                 "%s)", (alias_id, body["code"], body["alias_of"], Jsonb(body["label"]), p["id"], _now()))
-    return {"alias": body["code"], "kind": body["alias_of"], "label": body["label"], "alias_id": str(alias_id),
-            **context}
-
-
-def _apply_define(conn, p, context) -> dict:
-    from . import db, mine
-
-    conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
-    if "alias_of" in p["body"]:
-        return _apply_alias(conn, p, context)
-    body, pinned = p["body"], p["inputs"][0]
-    code = body["code"]
-    origin, version = _kind_version(conn, code)
-    if version != pinned["version"] or (origin is not None and origin != mine.NAME):
-        raise _Closed("stale", "stale_version")
-    try:
-        concept, template = mine.build(conn, code, body["draft"])
-    except mine.MineError as e:
-        raise _Closed("rejected", "bad_definition", {"issues": e.issues}) from None
-    previous = _registry_snapshot(conn, code)
-    try:
-        new_version = _save_definition(conn, concept, template, code)
-    except mine.MineError as e:
-        raise _Closed("rejected", e.code, {"issues": e.issues, "message": str(e)}) from None
-    return {"code": code, "version": new_version, "previous": previous, **context}
 
 
 def define_rollback(conn: psycopg.Connection, proposal_id, *, agent: str, reason=None) -> dict:
@@ -1255,5 +1168,5 @@ def define_rollback(conn: psycopg.Connection, proposal_id, *, agent: str, reason
         return proposal(conn, proposal_id)
 
 
-_APPLY = {"classify": _apply_classify, "split": _apply_split, "group": _apply_group, "define": _apply_define,
+_APPLY = {"classify": _apply_classify, "split": _apply_split, "group": _apply_group,
           "clarify": _apply_clarify}

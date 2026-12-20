@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import psycopg
 import pytest
 
+from maintenance_support import run_id
+
 from amemo import db, link_review, records
 from amemo.records import Item
 
@@ -33,12 +35,12 @@ class Run:
     client: str = "claude-code"
 
 
-def linker(model="claude-opus-5-5", source="observed"):
-    return Run(uuid.uuid4(), "linker", model, source)
+def linker(kb, model="claude-opus-5-5", source="observed"):
+    return Run(run_id(kb, "linker"), "linker", model, source)
 
 
-def reviewer(model="gpt-5.5-codex", source="observed"):
-    return Run(uuid.uuid4(), "reviewer", model, source)
+def reviewer(kb, model="gpt-5.5-codex", source="observed"):
+    return Run(run_id(kb, "reviewer"), "reviewer", model, source)
 
 
 def note(kb, key, text, kind="fact", agent=OWNER):
@@ -81,7 +83,7 @@ def pair(kb):
 
 def propose(kb, pair, principal=None, rel="answers", reason="the observation closes the question"):
     q, a = pair
-    return link_review.propose(kb, principal=principal or linker(), rel=rel,
+    return link_review.propose(kb, principal=principal or linker(kb), rel=rel,
                                src=end(kb, a, "по ним нашёл нужный абзац"), dst=end(kb, q, "место, где остановился"),
                                reason=reason, rules_version="linking/1")
 
@@ -121,7 +123,7 @@ def test_revision_text_is_the_full_privacy_stripped_text():
 
 def test_linker_proposal_is_pinned_to_two_exact_revisions_with_quotes(kb, pair):
     q, a = pair
-    run = linker()
+    run = linker(kb)
     out = propose(kb, pair, run)
     assert out["state"] == "pending" and out["link_id"] is None
     row = kb.execute("SELECT rel, src_atom, src_revision, dst_atom, dst_revision, src_quote, dst_quote, state, "
@@ -134,16 +136,16 @@ def test_linker_proposal_is_pinned_to_two_exact_revisions_with_quotes(kb, pair):
 
 def test_identical_proposal_from_another_linker_is_one_decision(kb, pair):
     first = propose(kb, pair)
-    again = propose(kb, pair, linker(model="claude-sonnet-5-5"))
+    again = propose(kb, pair, linker(kb, model="claude-sonnet-5-5"))
     assert again == {**first, "state": "duplicate"}
     assert kb.execute("SELECT count(*) FROM link_proposal").fetchone()[0] == 1
 
 
 def test_symmetric_code_normalises_the_ends(kb, pair):
     q, a = pair
-    one = link_review.propose(kb, principal=linker(), rel="see_also", src=end(kb, a, "закладке"),
+    one = link_review.propose(kb, principal=linker(kb), rel="see_also", src=end(kb, a, "закладке"),
                               dst=end(kb, q, "в книге"), reason="same reading habit", rules_version="linking/1")
-    two = link_review.propose(kb, principal=linker(), rel="see_also", src=end(kb, q, "в книге"),
+    two = link_review.propose(kb, principal=linker(kb), rel="see_also", src=end(kb, q, "в книге"),
                               dst=end(kb, a, "закладке"), reason="same reading habit", rules_version="linking/1")
     assert two["proposal_id"] == one["proposal_id"] and two["state"] == "duplicate"
 
@@ -153,7 +155,7 @@ def test_quote_must_sit_at_the_stated_place_of_that_revision(kb, pair):
     src = end(kb, a, "два слова")
     src["start"] += 1
     with pytest.raises(link_review.Invalid) as e:
-        link_review.propose(kb, principal=linker(), rel="answers", src=src, dst=end(kb, q, "в книге"),
+        link_review.propose(kb, principal=linker(kb), rel="answers", src=src, dst=end(kb, q, "в книге"),
                             reason="the note answers the question", rules_version="linking/1")
     assert e.value.code == "quote_mismatch"
 
@@ -162,12 +164,12 @@ def test_quote_of_private_text_is_impossible(kb):
     a = note(kb, "secret", "Код <private>1234</private> от мастерской")
     q = note(kb, "ask", "Где ключ от мастерской?", kind="question")
     text = "Код <private>1234</private> от мастерской"
-    with pytest.raises(link_review.Invalid) as e:
-        link_review.propose(kb, principal=linker(), rel="answers",
+    with pytest.raises(link_review.NotFound) as e:
+        link_review.propose(kb, principal=linker(kb), rel="answers",
                             src={"ref": a, "revision": 1, "quote": "1234", "start": text.index("1234"),
                                  "end": text.index("1234") + 4},
                             dst=end(kb, q, "ключ"), reason="the note answers the question", rules_version="linking/1")
-    assert e.value.code == "quote_mismatch"
+    assert e.value.code == "revision_missing"
 
 
 @pytest.mark.parametrize("rel", ["same_as", "supersedes", "about", "part_of"])
@@ -182,14 +184,14 @@ def test_proposal_on_an_old_revision_is_stale(kb, pair):
     old = end(kb, a, "два слова")
     edit(kb, a, ANSWER + " Работает.")
     with pytest.raises(link_review.Conflict) as e:
-        link_review.propose(kb, principal=linker(), rel="answers", src=old, dst=end(kb, q, "в книге"),
+        link_review.propose(kb, principal=linker(kb), rel="answers", src=old, dst=end(kb, q, "в книге"),
                             reason="the note answers the question", rules_version="linking/1")
     assert e.value.code == "stale_revision"
 
 
 def test_reviewer_cannot_propose_and_labels_are_not_principals(kb, pair):
     with pytest.raises(link_review.Denied) as e:
-        propose(kb, pair, reviewer())
+        propose(kb, pair, reviewer(kb))
     assert e.value.code == "role_forbidden"
     for fake in ({"run_id": uuid.uuid4(), "role": "linker", "model": "x-1", "model_source": "observed"},
                  "model:claude-code", Run(uuid.uuid4(), "linker", "x-1", "header")):
@@ -255,9 +257,9 @@ def seal(conn, run, model, source="observed", sha=None):
     return link_review.complete_run(conn, finished(run, model, source, sha), read_run=link_review.sealed_evidence)
 
 
-def running(role="reviewer"):
+def running(kb, role="reviewer"):
     """A headless run that is still running: its exact model is known only once the client exits."""
-    return Run(uuid.uuid4(), role, None, "unknown")
+    return Run(run_id(kb, role), role, None, "unknown")
 
 
 def staged_accept(kb, pid, rev, verdict="accept", reason="the result closes the question", counter=None):
@@ -280,7 +282,7 @@ def review_rows(kb, pid):
 @pytest.fixture
 def staged_pair(kb, pair):
     """A linker run proposed answers(A → Q) and finished; a reviewer run staged accept and is still running."""
-    lnk, rev = running("linker"), running()
+    lnk, rev = running(kb, "linker"), running(kb)
     pid = propose(kb, pair, lnk)["proposal_id"]
     staged_accept(kb, pid, rev)
     return pid, lnk, rev
@@ -356,7 +358,7 @@ def test_revision_edited_before_sealing_makes_the_proposal_stale(kb, pair, stage
 
 def test_reject_and_defer_are_applied_after_sealing(kb, pair):
     q, a = pair
-    lnk, rev = running("linker"), running()
+    lnk, rev = running(kb, "linker"), running(kb)
     rejected = propose(kb, pair, lnk)["proposal_id"]
     deferred = link_review.propose(kb, principal=lnk, rel="see_also", src=end(kb, a, "закладке"),
                                    dst=end(kb, q, "в книге"), reason="the same reading habit", rules_version="linking/1")["proposal_id"]
@@ -371,7 +373,7 @@ def test_reject_and_defer_are_applied_after_sealing(kb, pair):
 
 def test_counter_opens_a_corrected_proposal_owned_by_the_reviewer_run(kb, pair):
     q, a = pair
-    lnk, rev = running("linker"), running()
+    lnk, rev = running(kb, "linker"), running(kb)
     pid = propose(kb, pair, lnk, rel="refines")["proposal_id"]
     counter = {"rel": "answers", "src": end(kb, a, "два слова"), "dst": end(kb, q, "в книге"), "reason": "it answers"}
     staged_accept(kb, pid, rev, verdict="counter", reason="the type is answers", counter=counter)
@@ -385,16 +387,17 @@ def test_counter_opens_a_corrected_proposal_owned_by_the_reviewer_run(kb, pair):
     assert row[3:] == (rev.run_id, "gpt-5.5-codex", "pending")
 
 
-def test_publication_replaces_a_legacy_machine_edge_and_keeps_a_manual_one(kb, pair):
+def test_publication_preserves_a_machine_edge_without_a_delegation(kb, pair):
     q, a = pair
     legacy = records.commit(kb, [], [{"rel": "answers", "src": a, "dst": q}], agent="model:claude-code").links[0]
-    lnk, rev = running("linker"), running()
+    lnk, rev = running(kb, "linker"), running(kb)
     pid = propose(kb, pair, lnk)["proposal_id"]
     staged_accept(kb, pid, rev)
     seal_both(kb, lnk, rev)
     [(link_id, *_)] = active_links(kb, "answers")
-    assert link_id != legacy and link_review.review_classes(kb) == {link_id: "accepted"}
-    assert kb.execute("SELECT retired_at IS NOT NULL FROM link WHERE id = %s", (legacy,)).fetchone()[0]
+    assert link_id == legacy and link_review.review_classes(kb) == {legacy: "unknown"}
+    assert proposal_state(kb, pid)[:2] == ("pending", "external_link")
+    assert review_rows(kb, pid)[0][:2] == ("void", "external_link")
 
 
 def test_manual_edge_written_meanwhile_is_kept_and_referenced(kb, pair, staged_pair):
@@ -558,7 +561,7 @@ def test_owner_withdrawal_retires_the_link_and_blocks_republishing(kb, pair, pub
         propose(kb, pair)
     assert e.value.code == "vetoed"
     with pytest.raises(link_review.Conflict):                       # nor does an association with the same basis
-        link_review.propose(kb, principal=linker(), rel="see_also", src=end(kb, a, "закладке"),
+        link_review.propose(kb, principal=linker(kb), rel="see_also", src=end(kb, a, "закладке"),
                             dst=end(kb, q, "в книге"), reason="the note answers the question", rules_version="linking/1")
     assert link_review.withdraw(kb, owner=OWNER, rel="answers", src=a, dst=q, reason="again")["veto_id"] == out["veto_id"]
     assert link_review.restore(kb, owner=OWNER, rel="answers", src=a, dst=q) is True
@@ -599,8 +602,102 @@ def test_proposal_view_is_privacy_safe_and_carries_the_review_history(kb, pair, 
 
 def test_review_operations_are_reachable_from_the_store_module(kb, pair):
     pid = propose(kb, pair)["proposal_id"]
-    rev = running()
+    rev = running(kb)
     assert [i["proposal_id"] for i in link_review.claim(kb, principal=rev)] == [pid]
     assert link_review.release(kb, pid, principal=rev)["released"] is True
     link_review.claim(kb, principal=rev)
     assert link_review.resolve(kb, pid, principal=rev, verdict="defer", reason="later")["outcome"] == "staged"
+
+
+@pytest.mark.parametrize("role", ["linker", "reviewer"])
+@pytest.mark.parametrize("verdict", ["accept", "reject", "defer"])
+def test_sealing_restored_verdict_requires_both_original_selections(kb, pair, role, verdict):
+    from amemo.catalyst import scope
+    from amemo.maintenance import runs
+
+    lnk, rev = running(kb, "linker"), running(kb)
+    pid = propose(kb, pair, lnk)["proposal_id"]
+    staged_accept(kb, pid, rev, verdict=verdict)
+    # A restored journal can point at a real run whose selection lacked the second endpoint.
+    with scope.operation(kb, runs.owner(), selection=scope.Selection(atoms=frozenset({uuid.UUID(pair[0][4:])})),
+                         service=True):
+        narrow = running(kb, role)
+    if role == "linker":
+        kb.execute("UPDATE link_proposal SET proposer_run_id=%s WHERE id=%s", (narrow.run_id, pid))
+        lnk = narrow
+    else:
+        kb.execute("UPDATE link_review SET reviewer_run_id=%s WHERE proposal_id=%s", (narrow.run_id, pid))
+        kb.execute("UPDATE link_proposal SET claimed_by=%s WHERE id=%s", (narrow.run_id, pid))
+        rev = narrow
+    for _ in range(2):
+        seal_both(kb, lnk, rev)
+        assert proposal_state(kb, pid) == ("pending", None, None, rev.run_id)
+        assert review_rows(kb, pid)[0][0] == "staged"
+        assert not active_links(kb)
+
+
+def test_revoking_after_staging_preserves_other_owner_and_manual_recovery(kb, pair, staged_pair):
+    from amemo import api
+    from amemo.catalyst import scope
+    from amemo.maintenance import runs
+
+    pid, lnk, rev = staged_pair
+    secret = runs.issue_credential(kb, rev.run_id)
+    with scope.operation(kb, "person:second", service=True):
+        other = running(kb)
+        other_secret = runs.issue_credential(kb, other.run_id)
+        assert not claims.claim(kb, principal=other)
+    seal(kb, lnk, "claude-opus-5-5")
+    scope.revoke(kb, runs.owner())
+    assert runs.principal(kb, secret) is None
+    with pytest.raises(api.Conflict):
+        seal(kb, rev, "gpt-5.5-codex")
+    with scope.operation(kb, "person:second", service=True):
+        assert runs.principal(kb, other_secret).run_id == other.run_id
+        assert not claims.claim(kb, principal=other)
+    assert not active_links(kb) and review_rows(kb, pid)[0][0] == "staged"
+    link_review.withdraw(kb, owner=OWNER, rel="answers", src=pair[1], dst=pair[0], reason="owner retired decision")
+    assert proposal_state(kb, pid)[0] == "withdrawn" and review_rows(kb, pid)[0][0] == "void"
+
+
+def test_unbound_legacy_run_cannot_publish_or_clear_staged_work_on_takeover(kb, staged_pair):
+    from amemo import api
+    from amemo.maintenance import runs
+
+    pid, lnk, rev = staged_pair
+    seal(kb, lnk, "claude-opus-5-5")
+    kb.execute("DELETE FROM catalyst_run_scope WHERE run_id=%s", (rev.run_id,))
+    with pytest.raises(api.Forbidden):
+        seal(kb, rev, "gpt-5.5-codex")
+    with runs.lease(kb, holder="replacement") as acquired:
+        assert acquired
+    assert proposal_state(kb, pid) == ("pending", None, None, rev.run_id)
+    assert review_rows(kb, pid)[0][0] == "staged" and not active_links(kb)
+
+
+@pytest.mark.parametrize("mode", ["read", "deny"])
+def test_claim_skips_inaccessible_first_candidate_before_limit(kb, pair, mode):
+    from amemo import crystals
+    from amemo.catalyst import scope
+    from amemo.maintenance import runs
+
+    other = crystals.create(kb, "Work", agent=OWNER)["id"]
+    restricted = note(kb, "restricted", ANSWER)
+    kb.execute("UPDATE atom SET crystal=%s WHERE id=%s", (other, restricted[4:]))
+    owner = runs.owner()
+    scope.update(kb, owner, {"version": scope.settings(kb, owner)["version"], "crystal": str(other),
+                             "mode": mode, "priority": "high"})
+    lnk = running(kb, "linker")
+    with pytest.raises(link_review.NotFound):
+        propose(kb, (pair[0], restricted), lnk)
+    with scope.operation(kb, "person:second", service=True):
+        foreign = propose(kb, (pair[0], restricted), running(kb, "linker"))["proposal_id"]
+    visible = propose(kb, pair, lnk)["proposal_id"]
+    rev = running(kb)
+    assert [i["proposal_id"] for i in claims.claim(kb, principal=rev, limit=1)] == [visible]
+    with pytest.raises(link_review.NotFound):
+        claims.resolve(kb, foreign, principal=rev, verdict="reject", reason="outside the grant")
+    assert proposal_state(kb, foreign) == ("pending", None, None, None)
+    with scope.operation(kb, owner, service=True):
+        assert link_review.mark_waiting(kb, reason="reviewer_unavailable") == 0
+    assert proposal_state(kb, foreign) == ("pending", None, None, None)

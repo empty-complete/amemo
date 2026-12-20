@@ -47,8 +47,9 @@ def _run_view(row: dict) -> dict:
 def _pending(conn) -> dict:
     if conn.execute("SELECT to_regclass('link_proposal')").fetchone()[0] is None:
         return {}
-    rows = conn.execute("SELECT coalesce(pending_reason, 'none'), count(*) FROM link_proposal "
-                        "WHERE state = 'pending' GROUP BY 1").fetchall()
+    from .. import link_review
+    rows = conn.execute("SELECT coalesce(pending_reason, 'none'), count(*) FROM link_proposal p "
+                        f"WHERE state='pending' AND {link_review.visible_proposal()} GROUP BY 1").fetchall()
     return {reason: n for reason, n in rows}
 
 

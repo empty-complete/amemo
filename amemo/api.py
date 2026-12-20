@@ -2414,7 +2414,9 @@ def duplicate_propose(conn: psycopg.Connection, *, principal, a, b, why) -> dict
     if getattr(run, "role", None) != "linker":
         raise Forbidden(f"this operation needs a linker run, not a {getattr(run, 'role', None)} run")
     try:
-        return duplicates.propose(conn, _atm(_str(a, "a")), _atm(_str(b, "b")), why)
+        from .maintenance import runs
+        with runs.run_operation(conn, run.run_id):
+            return duplicates.propose(conn, _atm(_str(a, "a")), _atm(_str(b, "b")), why)
     except duplicates.ProposeError as e:
         raise Conflict(str(e), code=f"duplicate_{e.code}") from None
 
@@ -2452,14 +2454,14 @@ def link_proposals(conn: psycopg.Connection, *, principal=None, atom=None, state
     limit = _int(limit, "limit", low=1, high=LINK_PROPOSALS_MAX, default=50)
     state = _enum(state, "state", LINK_PROPOSAL_STATES)
     atom_id = records.resolve(conn, _ref(atom, "atom"))[1] if atom not in (None, "") else None
-    where, params = ["true"], {}
+    where, params = [link_review.visible_proposal()], {}
     if atom_id is not None:
         where.append("(src_atom = %(atom)s OR dst_atom = %(atom)s)")
         params["atom"] = atom_id
     if state is not None:
         where.append("state = %(state)s")
         params["state"] = state
-    rows = conn.execute(f"SELECT id FROM link_proposal WHERE {' AND '.join(where)} ORDER BY id DESC",
+    rows = conn.execute(f"SELECT id FROM link_proposal p WHERE {' AND '.join(where)} ORDER BY id DESC",
                         params).fetchall()
     readable = _readable(conn, principal)
     views = [v for v in (link_review.proposal_view(conn, pid, readable=readable) for (pid,) in rows) if v is not None]

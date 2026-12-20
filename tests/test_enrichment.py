@@ -10,6 +10,8 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from maintenance_support import historical_definition, run_id
+
 from amemo import authorship, db, derived, enrichment, link_review, mine, records
 from amemo.records import Item
 
@@ -28,12 +30,12 @@ class Run:
     client: str = "claude-code"
 
 
-def linker(model="claude-opus-5-5", source="observed"):
-    return Run(uuid.uuid4(), "linker", model, source)
+def linker(kb, model="claude-opus-5-5", source="observed"):
+    return Run(run_id(kb, "linker"), "linker", model, source)
 
 
-def reviewer(model="gpt-5.5-codex", source="observed"):
-    return Run(uuid.uuid4(), "reviewer", model, source)
+def reviewer(kb, model="gpt-5.5-codex", source="observed"):
+    return Run(run_id(kb, "reviewer"), "reviewer", model, source)
 
 
 @pytest.fixture
@@ -166,7 +168,7 @@ def test_pin_and_unpin_are_recorded(kb):
 
 def test_classification_applies_only_after_both_runs_are_sealed_and_independent(kb):
     q = note(kb, "q", "Как найти вечером место в книге?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     assert p["state"] == "pending" and p["inputs"] == [{"atom": q, "revision": 1}]
     accept(kb, p, rev)
@@ -192,7 +194,7 @@ def test_classification_applies_only_after_both_runs_are_sealed_and_independent(
 ])
 def test_classification_waits_without_genuine_independent_runs(kb, lm, rm, ls, rs, reason, strict):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     accept(kb, p, rev)
     seal(kb, lnk, rev, lm=lm, rm=rm, ls=ls, rs=rs)
@@ -203,7 +205,7 @@ def test_classification_waits_without_genuine_independent_runs(kb, lm, rm, ls, r
 
 def test_one_keeper_classification_applies_and_is_recorded_as_not_independent(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     accept(kb, p, rev)
     seal(kb, lnk, rev, lm="claude-opus-5-5", rm="claude-opus-5-5")
@@ -214,7 +216,7 @@ def test_one_keeper_classification_applies_and_is_recorded_as_not_independent(kb
 
 def test_owner_pin_wins_over_automatic_classification(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     enrichment.kind_pin(kb, q, agent=OWNER, reason="it stays a note")
     accept(kb, p, rev)
@@ -223,13 +225,13 @@ def test_owner_pin_wins_over_automatic_classification(kb):
     assert view["state"] == "withdrawn" and view["pending_reason"] == "owner_pinned"
     assert head(kb, q)[2] == "note"
     with pytest.raises(enrichment.Conflict) as e:
-        classify(kb, linker(), (q, "question"))
+        classify(kb, linker(kb), (q, "question"))
     assert e.value.code == "owner_pinned"
 
 
 def test_edit_after_proposal_makes_it_stale(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     accept(kb, p, rev)
     edit(kb, q, "Нашёл место по закладке.")
@@ -241,7 +243,7 @@ def test_edit_after_proposal_makes_it_stale(kb):
 def test_unmet_template_rejects_the_classification_and_keeps_the_kind(kb):
     code = strict_kind(kb)
     q = note(kb, "q", "Съездил на объект.")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, code))
     accept(kb, p, rev)
     seal(kb, lnk, rev)
@@ -253,7 +255,7 @@ def test_unmet_template_rejects_the_classification_and_keeps_the_kind(kb):
 
 def test_batch_is_atomic(kb):
     a, b = note(kb, "a", "Как найти место?"), note(kb, "b", "Решили брать закладки.")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (a, "question"), (b, "decision"))
     accept(kb, p, rev)
     enrichment.kind_pin(kb, b, agent=OWNER)
@@ -264,14 +266,14 @@ def test_batch_is_atomic(kb):
 
 def test_identical_proposals_are_one_decision_and_retries_apply_once(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p1 = classify(kb, lnk, (q, "question"))
-    p2 = classify(kb, linker(), (q, "question"))
+    p2 = classify(kb, linker(kb), (q, "question"))
     assert p2["id"] == p1["id"] and p2["replayed"]
     accept(kb, p1, rev)
     assert accept(kb, p1, rev)["replayed"]
     with pytest.raises(enrichment.Conflict):
-        enrichment.review(kb, p1["id"], principal=reviewer(), verdict="accept", reason="me too")
+        enrichment.review(kb, p1["id"], principal=reviewer(kb), verdict="accept", reason="me too")
     seal(kb, lnk, rev)
     again = seal(kb, lnk, rev)
     assert again["enrichment"]["applied"] == 0 and head(kb, q)[0] == 2
@@ -279,11 +281,11 @@ def test_identical_proposals_are_one_decision_and_retries_apply_once(kb):
 
 def test_roles_runs_and_principals_are_enforced(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk = linker()
+    lnk = linker(kb)
     with pytest.raises(enrichment.Denied):
         enrichment.propose(kb, principal="model:claude-code", op="classify", body={"items": []})
     with pytest.raises(enrichment.Denied):
-        enrichment.propose(kb, principal=reviewer(), op="classify",
+        enrichment.propose(kb, principal=reviewer(kb), op="classify",
                            body={"items": [{"atom": q, "revision": 1, "kind": "question", "reason": "x"}]})
     p = classify(kb, lnk, (q, "question"))
     with pytest.raises(enrichment.Denied):
@@ -296,7 +298,7 @@ def test_roles_runs_and_principals_are_enforced(kb):
 
 def test_reject_and_defer(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     enrichment.review(kb, p["id"], principal=rev, verdict="reject", reason="it is a statement")
     seal(kb, lnk, rev)
@@ -321,7 +323,7 @@ def split(kb, lnk, ref):
 def test_verified_split_publishes_whole_group_as_ai_children(kb):
     parent = note(kb, "parent", TEXT, qualifiers=[{"label": {"ru": "только для фасада"}}])
     before = head(kb, parent)
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = split(kb, lnk, parent)
     assert [x["quote"] for x in p["body"]["parts"]] == ["Проверить крепление.",
                                                        "После испытания сравнить два покрытия."]
@@ -341,26 +343,26 @@ def test_verified_split_publishes_whole_group_as_ai_children(kb):
 
 def test_owner_undo_of_a_machine_split_blocks_its_return(kb):
     parent = note(kb, "parent", TEXT)
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = split(kb, lnk, parent)
     accept(kb, p, rev)
     seal(kb, lnk, rev)
     derived.split_undo(kb, enrichment.proposal(kb, p["id"])["result"]["op_id"], agent=OWNER)
     with pytest.raises(enrichment.Conflict) as e:
-        split(kb, linker(), parent)
+        split(kb, linker(kb), parent)
     assert e.value.code == "owner_undone"
 
 
 def test_machine_children_are_not_split_again(kb):
     parent = note(kb, "parent", TEXT)
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = split(kb, lnk, parent)
     accept(kb, p, rev)
     seal(kb, lnk, rev)
     child = derived.splits(kb, parent)["as_parent"][0]["children"][1]["ref"]
     text = link_review.revision_text(head(kb, child)[1])
     with pytest.raises(enrichment.Invalid) as e:
-        enrichment.propose(kb, principal=linker(), op="split", body={
+        enrichment.propose(kb, principal=linker(kb), op="split", body={
             "parent": child, "revision": 1, "reason": "smaller",
             "parts": [{"start": 0, "end": 10}, {"start": 11, "end": len(text)}]})
     assert e.value.code == "recursive_decomposition"
@@ -368,7 +370,7 @@ def test_machine_children_are_not_split_again(kb):
 
 def test_split_stale_when_owner_edits_parent_before_sealing(kb):
     parent = note(kb, "parent", TEXT)
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = split(kb, lnk, parent)
     accept(kb, p, rev)
     edit(kb, parent, TEXT + " И ещё.")
@@ -388,7 +390,7 @@ def group(kb, lnk, members, name="Закладка"):
 def test_verified_group_becomes_a_molecule_and_owner_dissolve_is_respected(kb):
     q, o = note(kb, "q", "Как найти место?"), note(kb, "o", "Нашёл по закладке.")
     link(kb, "answers", o, q)
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = group(kb, lnk, [q, o])
     accept(kb, p, rev)
     seal(kb, lnk, rev)
@@ -399,14 +401,14 @@ def test_verified_group_becomes_a_molecule_and_owner_dissolve_is_respected(kb):
     assert kb.execute("SELECT count(*) FROM link WHERE retired_at IS NULL").fetchone()[0] == 1
     derived.molecule_dissolve(kb, m["id"], agent=OWNER, version=m["version"], reason="not a group")
     with pytest.raises(enrichment.Conflict) as e:
-        group(kb, linker(), [q, o], name="Другое имя")
+        group(kb, linker(kb), [q, o], name="Другое имя")
     assert e.value.code == "owner_dissolved"
 
 
 def test_group_of_unconnected_atoms_is_refused(kb):
     q, o = note(kb, "q", "Как найти место?"), note(kb, "o", "Купил хлеб.")
     with pytest.raises(enrichment.Conflict) as e:
-        group(kb, linker(), [q, o])
+        group(kb, linker(kb), [q, o])
     assert e.value.code == "not_connected"
 
 
@@ -414,7 +416,7 @@ def test_group_of_unconnected_atoms_is_refused(kb):
 
 def test_store_adapter_seals_links_and_enrichment_together(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     accept(kb, p, rev)
     store = enrichment.STORE
@@ -426,7 +428,7 @@ def test_store_adapter_seals_links_and_enrichment_together(kb):
 
 def test_owner_withdraws_a_pending_proposal(kb):
     q = note(kb, "q", "Как найти место?")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     p = classify(kb, lnk, (q, "question"))
     enrichment.withdraw(kb, p["id"], agent=OWNER, reason="no")
     accept_err = pytest.raises(enrichment.Conflict)
@@ -446,114 +448,64 @@ def visit_draft(required=False, label="Визит"):
             "body": "wanted", "widgets": ["sources"]}
 
 
-def define(kb, lnk, draft, code="visit"):
-    return enrichment.propose(kb, principal=lnk, op="define", body={"code": code, "draft": draft,
-                                                                    "reason": "notes about site visits recur"})
-
-
-def active_version(kb, code="visit"):
-    row = kb.execute("SELECT version FROM template_active WHERE code = %s", (code,)).fetchone()
-    return row[0] if row else None
-
-
-def test_maintenance_agent_defines_a_kind_only_after_independent_review(kb):
-    lnk, rev = linker(), reviewer()
-    p = define(kb, lnk, visit_draft())
-    assert p["inputs"] == [{"kind": "visit", "version": None}]
-    accept(kb, p, rev)
-    assert active_version(kb) is None                   # staged: the registry is unchanged
+@pytest.mark.parametrize("body", [
+    {"code": "visit", "draft": visit_draft()},
+    {"code": "fact", "draft": visit_draft()},
+    {"code": "thought", "alias_of": "note", "label": {"en": "Thought"}},
+    {"code": "idea", "alias_of": "thought", "label": {"en": "Idea"}},
+])
+def test_registry_changes_and_replay_require_the_owner(kb, body):
+    lnk, rev = linker(kb), reviewer(kb)
+    before = enrichment.resolve_kind(kb, body["code"])
+    with pytest.raises(enrichment.Denied) as error:
+        enrichment.propose(kb, principal=lnk, op="define", body=body)
+    assert error.value.code == "owner_decides"
+    legacy = historical_definition(kb, body, proposer=lnk.run_id, reviewer=rev.run_id)
+    assert enrichment.queue(kb, principal=rev) == []
+    with pytest.raises(enrichment.NotFound):
+        accept(kb, legacy, rev)
     seal(kb, lnk, rev)
-    view = enrichment.proposal(kb, p["id"])
-    assert view["state"] == "applied" and view["result"]["version"] == active_version(kb) == "1.0.0"
-    origin = kb.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'visit'").fetchone()[0]
-    assert origin == "mine"
+    complete(kb, rev)
+    assert enrichment.proposal(kb, legacy["id"])["state"] == "pending"
+    assert enrichment.resolve_kind(kb, body["code"]) == before
+    assert not kb.execute("SELECT id FROM kind_alias").fetchall()
+    with pytest.raises(mine.MineError):
+        mine.put(kb, "other", visit_draft(), agent="model:claude-code")
 
 
-def test_kind_definition_change_must_keep_existing_records_valid_and_can_be_rolled_back(kb):
-    lnk, rev = linker(), reviewer()
-    p = define(kb, lnk, visit_draft())
-    accept(kb, p, rev)
-    seal(kb, lnk, rev)
-    q = note(kb, "q", "Съездил на объект.", kind="visit")
-    lnk2, rev2 = linker(), reviewer()
-    strict = define(kb, lnk2, visit_draft(required=True))
-    assert strict["inputs"] == [{"kind": "visit", "version": "1.0.0"}]
-    accept(kb, strict, rev2)
-    seal(kb, lnk2, rev2)
-    view = enrichment.proposal(kb, strict["id"])
-    assert view["state"] == "rejected" and view["pending_reason"] == "incompatible"
-    assert q in view["result"]["issues"] and active_version(kb) == "1.0.0"
-    lnk3, rev3 = linker(), reviewer()
-    renamed = define(kb, lnk3, visit_draft(label="Выезд"))
-    accept(kb, renamed, rev3)
-    seal(kb, lnk3, rev3)
-    assert enrichment.proposal(kb, renamed["id"])["state"] == "applied" and active_version(kb) == "1.0.1"
-    back = enrichment.define_rollback(kb, renamed["id"], agent=OWNER, reason="old name was better")
-    assert back["result"]["rollback"]["version"] == active_version(kb) == "1.0.2"
-    label = kb.execute("SELECT data->'label'->>'ru' FROM concept WHERE code = 'visit'").fetchone()[0]
-    assert label == "Визит"
+def test_owner_can_roll_back_a_historical_definition_change(kb):
+    historical_definition(kb, {"code": "visit", "draft": visit_draft()}, applied=True)
+    ref = note(kb, "q", "Съездил на объект.", kind="visit")
+    renamed = historical_definition(kb, {"code": "visit", "draft": visit_draft(label="Выезд")}, applied=True)
+    back = enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
+    assert back["result"]["rollback"]["version"] == "1.0.2"
+    assert kb.execute("SELECT data->'label'->>'ru' FROM concept WHERE code='visit'").fetchone() == ("Визит",)
+    assert head(kb, ref)[2] == "visit"
     with pytest.raises(enrichment.Conflict):
         enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
 
 
-def test_definition_is_pinned_to_the_version_read_and_ordinary_agents_cannot_write_the_registry(kb):
-    lnk, rev = linker(), reviewer()
-    p = define(kb, lnk, visit_draft())
-    mine.put(kb, "visit", visit_draft(label="Посещение"), agent=OWNER)     # the owner edits meanwhile
-    accept(kb, p, rev)
-    seal(kb, lnk, rev)
-    assert enrichment.proposal(kb, p["id"])["state"] == "stale"
-    with pytest.raises(mine.MineError):
-        mine.put(kb, "other", visit_draft(), agent="model:claude-code")
-    with pytest.raises(enrichment.Invalid) as e:
-        define(kb, linker(), visit_draft(), code="fact")                     # a shipped pack kind
-    assert e.value.code == "pack_kind"
-    with pytest.raises(enrichment.Invalid) as e:
-        define(kb, linker(), {"label": {"ru": "x"}}, code="broken")
-    assert e.value.code == "bad_definition" and e.value.detail["issues"]
-
-
 def test_rollback_of_a_new_kind_removes_it_unless_records_use_it(kb):
-    lnk, rev = linker(), reviewer()
-    p = define(kb, lnk, visit_draft())
-    accept(kb, p, rev)
-    seal(kb, lnk, rev)
+    p = historical_definition(kb, {"code": "visit", "draft": visit_draft()}, applied=True)
     q = note(kb, "q", "Съездил на объект.", kind="visit")
     with pytest.raises(enrichment.Conflict) as e:
         enrichment.define_rollback(kb, p["id"], agent=OWNER)
     assert e.value.code == "in_use"
     enrichment.kind_set(kb, q, "note", agent=OWNER, revision=1)
     enrichment.define_rollback(kb, p["id"], agent=OWNER)
-    assert active_version(kb) is None
+    assert enrichment.resolve_kind(kb, "visit") is None
 
 
-# --- reviewed kind aliases (the define operation, alias_of) --------------------------------------------------------
-
-def alias(kb, lnk, code="thought", of="note", label=None):
-    return enrichment.propose(kb, principal=lnk, op="define", body={
-        "code": code, "alias_of": of, "label": label or {"ru": "Мысль", "en": "Thought"},
-        "reason": "the owner calls short notes thoughts"})
+def applied_alias(kb, code="thought", of="note"):
+    return historical_definition(kb, {"code": code, "alias_of": of, "label": {"ru": "Мысль", "en": "Thought"}},
+                                 applied=True)
 
 
-def applied_alias(kb, **kw):
-    lnk, rev = linker(), reviewer()
-    p = alias(kb, lnk, **kw)
-    accept(kb, p, rev)
-    seal(kb, lnk, rev)
-    return enrichment.proposal(kb, p["id"])
-
-
-def test_reviewed_alias_is_found_where_the_kind_is_found_and_old_codes_stay(kb):
+def test_historical_alias_is_found_where_the_kind_is_found_and_old_codes_stay(kb):
     from amemo import api, vocab
 
     q = note(kb, "q", "Мысль о закладках.")
-    lnk, rev = linker(), reviewer()
-    p = alias(kb, lnk)
-    assert p["inputs"][0]["kind"] == "note" and p["inputs"][0]["alias"] == "thought"
-    accept(kb, p, rev)
-    assert enrichment.resolve_kind(kb, "thought") is None             # staged: nothing yet
-    seal(kb, lnk, rev)
-    view = enrichment.proposal(kb, p["id"])
+    view = applied_alias(kb)
     assert view["state"] == "applied" and view["result"]["alias"] == "thought"
     assert enrichment.resolve_kind(kb, "thought") == "note" and enrichment.resolve_kind(kb, "note") == "note"
     entry = next(e for e in vocab.entries(kb, "kind") if e["code"] == "note")
@@ -564,50 +516,6 @@ def test_reviewed_alias_is_found_where_the_kind_is_found_and_old_codes_stay(kb):
     f = note(kb, "f", "Крепление проверено.", kind="fact")
     enrichment.kind_set(kb, f, "thought", agent=OWNER, revision=1)
     assert head(kb, f)[2] == "note"                                   # selection by alias stores the kind
-
-
-def test_alias_collisions_and_bad_targets_are_refused(kb):
-    with pytest.raises(enrichment.Invalid) as e:
-        alias(kb, linker(), code="fact")
-    assert e.value.code == "alias_collision"
-    with pytest.raises(enrichment.Invalid) as e:
-        alias(kb, linker(), code="myfact", label={"ru": "Факт"})            # another kind's name
-    assert e.value.code == "ambiguous_alias"
-    with pytest.raises(enrichment.Invalid) as e:
-        alias(kb, linker(), of="no_such_kind")
-    assert e.value.code == "bad_kind"
-    applied_alias(kb)
-    with pytest.raises(enrichment.Invalid) as e:
-        alias(kb, linker(), code="idea", of="thought")                      # no alias of an alias
-    assert e.value.code == "alias_of_alias"
-    with pytest.raises(enrichment.Invalid) as e:
-        alias(kb, linker(), code="thought", of="question")
-    assert e.value.code == "alias_collision"
-
-
-def test_racing_aliases_apply_once_and_the_second_is_rejected(kb):
-    l1, r1, l2, r2 = linker(), reviewer(), linker(), reviewer()
-    a = alias(kb, l1, of="note")
-    b = alias(kb, l2, of="question", label={"ru": "Мысль-вопрос"})
-    accept(kb, a, r1)
-    accept(kb, b, r2)
-    seal(kb, l1, r1)
-    seal(kb, l2, r2)
-    assert enrichment.proposal(kb, a["id"])["state"] == "applied"
-    second = enrichment.proposal(kb, b["id"])
-    assert second["state"] == "rejected" and second["pending_reason"] == "alias_collision"
-    assert enrichment.resolve_kind(kb, "thought") == "note"
-
-
-def test_alias_of_a_kind_that_changed_since_reading_is_stale(kb):
-    mine.put(kb, "visit", visit_draft(), agent=OWNER)
-    lnk, rev = linker(), reviewer()
-    p = alias(kb, lnk, code="trip", of="visit", label={"ru": "Поездка"})
-    mine.put(kb, "visit", visit_draft(label="Выезд"), agent=OWNER)
-    accept(kb, p, rev)
-    seal(kb, lnk, rev)
-    assert enrichment.proposal(kb, p["id"])["state"] == "stale"
-    assert enrichment.resolve_kind(kb, "trip") is None
 
 
 def test_alias_rollback_retires_it_and_reads_back(kb):
@@ -648,19 +556,19 @@ def test_delete_custom_kind_requires_retiring_its_alias(kb):
 
 
 def test_pre_rollback_proposal_cannot_reuse_owner_retired_alias(kb):
-    lnk, rev = linker(), reviewer()
-    p = alias(kb, lnk, of="question", label={"en": "Inquiry"})
-    accept(kb, p, rev)
+    lnk, rev = linker(kb), reviewer(kb)
+    p = historical_definition(kb, {"code": "thought", "alias_of": "question", "label": {"en": "Inquiry"}},
+                              proposer=lnk.run_id, reviewer=rev.run_id)
     view = applied_alias(kb)
     enrichment.define_rollback(kb, view["id"], agent=OWNER)
     seal(kb, lnk, rev)
-    assert enrichment.proposal(kb, p["id"])["state"] == "stale"
+    assert enrichment.proposal(kb, p["id"])["state"] == "pending"
     assert enrichment.resolve_kind(kb, "thought") is None
 
 
 def test_clarify_requires_consent_at_proposal_and_publication(kb):
     ref = note(kb, "exact", "Я бы бы хотел записать 12 км.")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     body = {"atom": ref, "revision": 1, "lang": "ru", "before": "бы бы", "after": "бы",
             "reason": "Remove a repeated word."}
     with pytest.raises(enrichment.Denied, match="disabled"):
@@ -679,7 +587,7 @@ def test_clarify_publishes_one_attributed_revision_with_original_in_history(kb):
 
     ref = note(kb, "exact", "Decompose\u0301. Я бы бы хотел записать 12 км.")
     kb.execute("UPDATE maintenance_state SET allow_clarity = true")
-    lnk, rev = linker(), reviewer()
+    lnk, rev = linker(kb), reviewer(kb)
     body = {"atom": ref, "revision": 1, "lang": "ru", "before": "бы бы", "after": "бы",
             "reason": "Remove a repeated word."}
     p = enrichment.propose(kb, principal=lnk, op="clarify", body=body)
@@ -695,11 +603,11 @@ def test_clarify_publishes_one_attributed_revision_with_original_in_history(kb):
     }
     # The next scan cannot polish its own output again.
     with pytest.raises(enrichment.Conflict, match="human"):
-        enrichment.propose(kb, principal=linker(), op="clarify", body={**body, "revision": 2})
+        enrichment.propose(kb, principal=linker(kb), op="clarify", body={**body, "revision": 2})
     records.commit(kb, [Item("atom", first["payload"], record_id=uid(ref))], agent=OWNER)
     assert api.record(kb, ref)["revision"] == 3
     with pytest.raises(enrichment.Conflict) as restored:
-        enrichment.propose(kb, principal=linker(), op="clarify", body={**body, "revision": 3})
+        enrichment.propose(kb, principal=linker(kb), op="clarify", body={**body, "revision": 3})
     assert restored.value.code == "owner_restored"
 
 
@@ -711,8 +619,8 @@ def test_clarify_rejects_ambiguous_spans_numbers_private_and_stale(kb):
     for fields in ({"before": "путь", "after": "дорога"}, {"after": "24 километра"},
                    {"after": "<private>draft</private>"}):
         with pytest.raises(enrichment.Invalid):
-            enrichment.propose(kb, principal=linker(), op="clarify", body={**body, **fields})
-    lnk, rev = linker(), reviewer()
+            enrichment.propose(kb, principal=linker(kb), op="clarify", body={**body, **fields})
+    lnk, rev = linker(kb), reviewer(kb)
     p = enrichment.propose(kb, principal=lnk, op="clarify", body=body)
     accept(kb, p, rev)
     edit(kb, ref, "изменено человеком")
@@ -723,7 +631,7 @@ def test_clarify_rejects_ambiguous_spans_numbers_private_and_stale(kb):
 
 def retitle(kb, ref, *variants, lnk=None, before=None):
     n, payload, _kind, _status = head(kb, ref)
-    return enrichment.propose(kb, principal=lnk or linker(), op="clarify", body={
+    return enrichment.propose(kb, principal=lnk or linker(kb), op="clarify", body={
         "atom": ref, "revision": n, "field": "label", "lang": "ru", "before": before or payload["label"]["ru"],
         "variants": list(variants), "reason": "A thought reads best as a claim one can argue with."})
 
@@ -735,9 +643,9 @@ def test_a_proposed_title_waits_for_the_owner_and_applies_as_the_owners_edit(kb)
                label={"ru": "Привычки"}, summary_plain={"ru": "Привычки"})
     p = retitle(kb, ref, "Регулярность важнее объёма", "Малый шаг каждый день")
     assert p["state"] == "pending" and p["body"]["variants"] == ["Регулярность важнее объёма", "Малый шаг каждый день"]
-    assert enrichment.queue(kb, principal=reviewer()) == []
+    assert enrichment.queue(kb, principal=reviewer(kb)) == []
     with pytest.raises(enrichment.Denied) as refused:
-        accept(kb, p, reviewer())
+        accept(kb, p, reviewer(kb))
     assert refused.value.code == "owner_decides"
     with pytest.raises(enrichment.Conflict) as twice:
         retitle(kb, ref, "Другой заголовок")
@@ -792,5 +700,26 @@ def test_machine_titles_and_wording_edits_stay_separate(kb):
     ref = note(kb, "habits", "Я бы бы читал каждый день.", label={"ru": "Привычки"})
     assert retitle(kb, ref, "Регулярность важнее объёма")["state"] == "pending"
     with pytest.raises(enrichment.Denied, match="disabled"):
-        enrichment.propose(kb, principal=linker(), op="clarify", body={
+        enrichment.propose(kb, principal=linker(kb), op="clarify", body={
             "atom": ref, "revision": 1, "lang": "ru", "before": "бы бы", "after": "бы", "reason": "repeat"})
+
+
+def test_multi_atom_enrichment_stays_atomic_under_a_narrower_run(kb):
+    from amemo.catalyst import scope
+    from amemo.maintenance import runs
+
+    first = note(kb, "visible", "Как найти оборудование?")
+    second = note(kb, "other", "Что нужно заменить?")
+    broad, rev = linker(kb), reviewer(kb)
+    p = classify(kb, broad, (first, "question"), (second, "question"))
+    with scope.operation(kb, runs.owner(), selection=scope.Selection(atoms=frozenset({uid(first)})), service=True):
+        narrow = reviewer(kb)
+        assert enrichment.queue(kb, principal=narrow) == []
+        with pytest.raises(enrichment.NotFound):
+            accept(kb, p, narrow)
+    accept(kb, p, rev)
+    kb.execute("UPDATE enrich_review SET reviewer_run_id=%s WHERE proposal_id=%s", (narrow.run_id, p["id"]))
+    seal(kb, broad, narrow)
+    assert enrichment.proposal(kb, p["id"])["state"] == "pending"
+    assert head(kb, first)[0] == head(kb, second)[0] == 1
+    assert kb.execute("SELECT outcome FROM enrich_review WHERE proposal_id=%s", (p["id"],)).fetchone() == ("staged",)
