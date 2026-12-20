@@ -52,3 +52,19 @@ export const decideSignIn = async (
 export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }
+
+/** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
+export function detailKey(detail: string | null): string {
+  if (!detail) return "unknown";
+  if (detail.startsWith("no public address")) return "no_address";
+  if (detail.includes("not installed with this amemo")) return "not_shipped";
+  if (detail.includes("is damaged")) return "damaged";
+  if (detail.includes("does not allow public addresses")) return "funnel_off";
+  if (detail.includes("did not answer from the internet")) return "no_answer";
+  if (detail.includes("helper stopped") || detail.includes("did not start")) return "stopped";
+  if (detail.includes("AMEMO_CLOUD_PORT=off")) return "port_off";
+  if (detail.includes("not checked")) return "not_checked";
+  if (detail.includes("does not answer")) return "not_answering";
+  if (detail.includes("port")) return "port_busy";
+  return "unknown";
+}

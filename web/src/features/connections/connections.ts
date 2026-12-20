@@ -154,6 +154,23 @@ export function useCloudStart() {
   });
 }
 
-/** The tunnel helper has not landed: start answers error «no public address yet» — the step is not available yet. */
-export const notYet = (s: CloudAccess | null | undefined) =>
-  !!s && s.state === "error" && /no public address yet/i.test(s.detail ?? "");
+/** Skipping the step while the address is still being made: switch access off again (never left on without an address). */
+export function useCloudStop() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => cloudCall("POST", "/cloud-access/stop"),
+    onSuccess: (s) => qc.setQueryData(CLOUD, s),
+  });
+}
+
+/** «Подключить чат»: for ten minutes a chat's sign-in reaches the list in «Облачные чаты». */
+export function useCloudWindow() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => cloudCall("POST", "/cloud-access/window"),
+    onSuccess: (s) => qc.setQueryData(CLOUD, s),
+  });
+}
+
+/** The cloud step exists when amemo can give an address by itself, or the person has their own. */
+export const cloudStep = (s: CloudAccess | null | undefined) => !!s && (s.one_button || s.own_address);

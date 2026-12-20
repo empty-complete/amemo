@@ -338,3 +338,31 @@ test("a reviewer run is named as checking links; a running pass clears the reque
   const { bar: footer } = await bar();
   await within(footer).findByRole("button", { name: /^Catalyst: Checking links/ });
 });
+
+test("cloud access on: a cloud icon that opens Connections; off — no icon", async () => {
+  const cloud = {
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+    action_url: null,
+    detail: null,
+    grants: 0,
+    window_until: null,
+    one_button: true,
+    own_address: false,
+  };
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(cloud)));
+  const { bar: footer } = await bar();
+  const icon = await within(footer).findByRole("button", {
+    name: "Cloud chats can reach amemo. Open settings",
+  });
+  await userEvent.setup().click(icon);
+  await waitFor(() => expect(screen.getByTestId("settings")).toHaveTextContent("connections"));
+});
+
+test("cloud access off: no cloud icon", async () => {
+  await bar();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole("button", { name: /Cloud chats/ })).toBeNull();
+});

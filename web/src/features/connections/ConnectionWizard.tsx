@@ -10,14 +10,17 @@ import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
+import { detailKey } from "../cloud/api";
 import {
   type ConnectionResult,
+  cloudStep,
   markOf,
-  notYet,
   toConnect,
   toDecide,
   useCloudAccess,
   useCloudStart,
+  useCloudStop,
+  useCloudWindow,
   useConnectionActions,
   useConnections,
 } from "./connections";
@@ -33,6 +36,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const act = useConnectionActions();
   const cloud = useCloudAccess(true);
   const start = useCloudStart();
+  const stop = useCloudStop();
+  const chat = useCloudWindow();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
   const decide = toDecide(list.data?.programs ?? []);
@@ -43,7 +48,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     .sort(
       (a, b) => Number(programs.some((x) => x.id === b.id)) - Number(programs.some((x) => x.id === a.id)),
     );
-  const hasCloud = cloud.data != null;
+  const hasCloud = cloudStep(cloud.data);
   // the cloud check decides whether the cloud step exists: the buttons wait for it, so a quick press does not
   // skip the step or finish the wizard before the answer (opened by hand, the gate did not wait for it)
   const first: Step = programs.length ? "connect" : hasCloud ? "cloud" : "done";
@@ -142,13 +147,15 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
           {current === "cloud" && s && (
             <>
               <p id="connwiz-text">
-                {notYet(s)
-                  ? t("connections.wizard.cloud_not_yet")
-                  : s.state === "on"
-                    ? t("connections.wizard.cloud_on")
-                    : s.state === "needs_sign_in" || s.state === "needs_approval"
-                      ? t(`connections.wizard.cloud_${s.state}`)
-                      : t("connections.wizard.cloud")}
+                {s.state === "on"
+                  ? t("connections.wizard.cloud_on")
+                  : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval")
+                    ? t(`connections.wizard.cloud_${s.state}`)
+                    : s.enabled && s.state === "starting"
+                      ? t("connections.wizard.cloud_starting")
+                      : !s.enabled && s.detail
+                        ? t(`cloud.detail.${detailKey(s.detail)}`)
+                        : t("connections.wizard.cloud")}
               </p>
               {s.state === "on" && s.connector_url && (
                 <p className="connwiz__url">
@@ -166,19 +173,37 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   </span>
                 </p>
               )}
+              {s.state === "on" && s.window_until && <p className="muted">{t("cloud.window_hint")}</p>}
               {start.error && (
                 <p className="conn__error" role="alert">
                   {errorText(start.error, t("region.offline"))}
                 </p>
               )}
               <div className="connwiz__actions">
-                {notYet(s) || s.state === "on" ? (
-                  <Button autoFocus onPress={() => next("cloud", s.state === "on" ? "accepted" : "skipped")}>
-                    {t("connections.wizard.next")}
-                  </Button>
-                ) : s.state === "needs_sign_in" || s.state === "needs_approval" ? (
+                {s.state === "on" ? (
                   <>
-                    <Button variant="ghost" onPress={() => next("cloud", "skipped")}>
+                    <Button
+                      variant="ghost"
+                      isPending={chat.isPending}
+                      isDisabled={!!s.window_until}
+                      onPress={() => chat.mutate()}
+                    >
+                      <Icon name={s.window_until ? "check" : "plus"} />
+                      {t("cloud.connect")}
+                    </Button>
+                    <Button autoFocus onPress={() => next("cloud", "accepted")}>
+                      {t("connections.wizard.next")}
+                    </Button>
+                  </>
+                ) : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      onPress={() => {
+                        stop.mutate();
+                        next("cloud", "skipped");
+                      }}
+                    >
                       {t("connections.wizard.skip")}
                     </Button>
                     <Button
@@ -196,14 +221,17 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   <>
                     <Button
                       variant="ghost"
-                      onPress={() => next("cloud", "skipped")}
+                      onPress={() => {
+                        if (s.enabled && s.state === "starting") stop.mutate();
+                        next("cloud", "skipped");
+                      }}
                       isDisabled={start.isPending}
                     >
                       {t("connections.wizard.skip")}
                     </Button>
                     <Button
                       autoFocus
-                      isPending={start.isPending || s.state === "starting"}
+                      isPending={start.isPending || (s.enabled && s.state === "starting")}
                       onPress={() => start.mutate()}
                     >
                       {t("connections.wizard.accept")}

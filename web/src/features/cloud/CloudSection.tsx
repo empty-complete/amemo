@@ -20,6 +20,7 @@ import {
   cloudGrants,
   cloudSignIns,
   decideSignIn,
+  detailKey,
   openCloudWindow,
   revokeGrant,
   setCloudAddress,
@@ -35,7 +36,10 @@ export function CloudSection() {
   const client = useQueryClient();
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
-  const status = useQuery(cloudAccess);
+  const status = useQuery({
+    ...cloudAccess,
+    refetchInterval: (query) => (busy(query.state.data) ? POLL : false),
+  });
   const on = !!status.data?.enabled;
   const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data, refetchInterval: on ? POLL : false });
   const grants = useQuery({ ...cloudGrants, enabled: !!status.data });
@@ -49,28 +53,41 @@ export function CloudSection() {
   if (status.isError) return <p role="alert">{errorText(status.error, t("cloud.offline"))}</p>;
   if (status.data === null) return <p className="muted">{t("cloud.unavailable")}</p>;
   const s = status.data;
+  const canOpen = s.one_button || (s.own_address && !!s.address);
   return (
     <div className="cloud-set">
-      <div className="cloud-set__row">
-        <span>
-          <span className="cloud-set__name">{t("cloud.switch")}</span>
-          <small className="muted">{t("cloud.switch_hint")}</small>
-        </span>
-        <Switch
-          label={t("cloud.switch")}
-          checked={s.enabled}
-          disabled={!person || toggle.isPending}
-          onChange={(v) => toggle.mutate(v)}
+      {s.enabled ? (
+        <div className="cloud-set__row">
+          <span>
+            <span className="cloud-set__name">{t("cloud.switch")}</span>
+            <small className="muted">{t("cloud.switch_hint")}</small>
+          </span>
+          <Switch
+            label={t("cloud.close")}
+            checked
+            disabled={!person || toggle.isPending}
+            onChange={(v) => toggle.mutate(v)}
+          />
+        </div>
+      ) : (
+        <OpenAccess
+          s={s}
+          person={person}
+          canOpen={canOpen}
+          pending={toggle.isPending}
+          onOpen={() => toggle.mutate(true)}
         />
-      </div>
+      )}
       {toggle.error && <p role="alert">{errorText(toggle.error, t("cloud.offline"))}</p>}
-      {!s.enabled && s.address && <p className="muted cloud-set__note">{t("cloud.off_tunnel")}</p>}
-      {s.enabled && (
+      {!s.enabled && s.detail && <Reason detail={s.detail} />}
+      {!s.enabled && s.address && s.own_address && (
+        <p className="muted cloud-set__note">{t("cloud.off_tunnel")}</p>
+      )}
+      {s.enabled && <Progress s={s} />}
+      {s.enabled && s.state === "on" && (
         <>
-          <StateLine s={s} />
-          <ConnectWindow s={s} person={person} onDone={put} />
-          <Address s={s} person={person} onDone={put} />
           {s.connector_url && <Connector url={s.connector_url} />}
+          <ConnectWindow s={s} person={person} onDone={put} />
           <p className="muted cloud-set__note">{t("cloud.while_on")}</p>
           <SignIns
             items={signIns.data?.requests ?? []}
@@ -79,8 +96,90 @@ export function CloudSection() {
           />
         </>
       )}
+      <OwnAddress s={s} person={person} onDone={put} />
       <Grants items={grants.data ?? []} crystals={signIns.data?.crystals ?? []} person={person} />
     </div>
+  );
+}
+
+/** Помощник адреса ещё работает: состояние меняется само, раздел его опрашивает. */
+const busy = (s: CloudAccess | null | undefined) =>
+  !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
+
+/** Выключено: одна кнопка и одна фраза правды о том, кто даёт адрес. */
+function OpenAccess({
+  s,
+  person,
+  canOpen,
+  pending,
+  onOpen,
+}: {
+  s: CloudAccess;
+  person: boolean;
+  canOpen: boolean;
+  pending: boolean;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="cloud-set__open">
+      <p className="cloud-set__lead">
+        <Icon name="cloud" />
+        <span>{t("cloud.switch_hint")}</span>
+      </p>
+      {s.one_button && !s.own_address && <small className="muted">{t("cloud.third_party")}</small>}
+      <Button isDisabled={!person || !canOpen} isPending={pending} onPress={onOpen}>
+        <Icon name="cloud" />
+        {t("cloud.open")}
+      </Button>
+      {!canOpen && <small className="muted">{t("cloud.detail.not_shipped")}</small>}
+    </div>
+  );
+}
+
+/** Включено, адрес ещё не готов: что происходит и одно действие человека (вход, разрешение) в браузере. */
+function Progress({ s }: { s: CloudAccess }) {
+  const { t } = useTranslation();
+  if (s.state === "on") return <StateLine s={s} />;
+  if (s.state === "needs_sign_in" || s.state === "needs_approval") {
+    const sign = s.state === "needs_sign_in";
+    return (
+      <div className="cloud-set__row cloud-set__step" role="status">
+        <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
+        <Button
+          size="sm"
+          isDisabled={!s.action_url}
+          onPress={() => s.action_url && window.open(s.action_url, "_blank", "noopener,noreferrer")}
+        >
+          <Icon name="external" />
+          {t(sign ? "cloud.sign_in" : "cloud.approve")}
+        </Button>
+      </div>
+    );
+  }
+  if (s.state === "starting")
+    return (
+      <p className="cloud-set__state" role="status">
+        <span className="cloud-set__spin" aria-hidden="true">
+          <Icon name="refresh" />
+        </span>
+        {s.detail ? t("cloud.checking") : t("cloud.starting")}
+      </p>
+    );
+  return <StateLine s={s} />;
+}
+
+function Reason({ detail }: { detail: string }) {
+  const { t } = useTranslation();
+  const key = detailKey(detail);
+  return (
+    <p className="cloud-set__state" role="alert">
+      <Icon name="warn" />
+      <span>
+        {t(`cloud.detail.${key}`)}
+        {key === "unknown" && <small className="muted"> {detail}</small>}
+      </span>
+    </p>
   );
 }
 
@@ -95,14 +194,27 @@ function StateLine({ s }: { s: CloudAccess }) {
   );
 }
 
-/** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст. */
-function detailKey(detail: string | null): string {
-  if (!detail) return "unknown";
-  if (detail.startsWith("no public address")) return "no_address";
-  if (detail.includes("not checked")) return "not_checked";
-  if (detail.includes("does not answer")) return "not_answering";
-  if (detail.includes("port")) return "port_busy";
-  return "unknown";
+/** «Свой адрес»: для тех, у кого свой способ дать адрес; свёрнут, пока адрес не свой. */
+function OwnAddress({
+  s,
+  person,
+  onDone,
+}: {
+  s: CloudAccess;
+  person: boolean;
+  onDone: (s: CloudAccess) => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(s.own_address || !s.one_button);
+  return (
+    <div className="cloud-set__own">
+      <button type="button" className="conn__foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Icon name={open ? "down" : "chev"} size={13} />
+        {t("cloud.own")}
+      </button>
+      {open && <Address s={s} person={person} onDone={onDone} />}
+    </div>
+  );
 }
 
 function Address({
@@ -116,11 +228,12 @@ function Address({
 }) {
   const { t } = useTranslation();
   const id = useId();
-  const [value, setValue] = useState(s.address ?? "");
-  useEffect(() => setValue(s.address ?? ""), [s.address]);
+  const own = s.own_address ? (s.address ?? "") : "";
+  const [value, setValue] = useState(own);
+  useEffect(() => setValue(own), [own]);
   const save = useMutation({ mutationFn: () => setCloudAddress(value.trim() || null), onSuccess: onDone });
   const check = useMutation({ mutationFn: checkCloud, onSuccess: onDone });
-  const changed = value.trim() !== (s.address ?? "");
+  const changed = value.trim() !== own;
   return (
     <div className="cloud-set__address">
       <label htmlFor={id} className="cloud-set__name">
@@ -145,7 +258,7 @@ function Address({
           <IconButton
             icon="refresh"
             label={t("cloud.check")}
-            isDisabled={!person || !s.address || check.isPending}
+            isDisabled={!person || !own || check.isPending}
             onPress={() => check.mutate()}
           />
         )}

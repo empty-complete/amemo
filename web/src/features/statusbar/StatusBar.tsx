@@ -14,6 +14,7 @@ import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { keeperOf, useConnections } from "../chat/api";
+import { cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
@@ -350,6 +351,28 @@ function Background() {
   );
 }
 
+/** Доступ облачным чатам включён: значок облака; адрес ещё не готов или не отвечает — тот же значок с пометкой. */
+function Cloud() {
+  const { t } = useTranslation();
+  const s = useQuery({
+    ...cloudAccess,
+    staleTime: 60_000,
+    refetchInterval: (query) =>
+      query.state.data?.enabled && query.state.data.state !== "on" ? 5_000 : false,
+  }).data;
+  if (!s?.enabled) return null;
+  const ok = s.state === "on";
+  return (
+    <Item
+      label={t(ok ? "statusbar.cloud_on" : "statusbar.cloud_wait")}
+      onPress={() => settingsWindow.open("connections")}
+      attention={!ok}
+    >
+      <Icon name="cloud" />
+    </Item>
+  );
+}
+
 export function StatusBar({ onChat }: { onChat: () => void }) {
   const { owner, session, query } = useConnections();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
@@ -363,6 +386,7 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
       {owner && (
         <div className="sbar__right">
           <Background />
+          <Cloud />
           <Crystals />
           <Review />
           <Projects />

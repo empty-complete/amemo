@@ -2306,7 +2306,9 @@
     "pass_requested": "Pass requested",
     "pass_running": "Pass in progress",
     "pass_linker": "Finding links",
-    "pass_reviewer": "Checking links"
+    "pass_reviewer": "Checking links",
+    "cloud_on": "Cloud chats can reach amemo. Open settings",
+    "cloud_wait": "Access for cloud chats is not ready yet. Open settings"
   },
   "merge": {
     "menu": "Merge with…",
@@ -2573,11 +2575,10 @@
     "wizard": {
       "title": "Connect amemo",
       "connect": "amemo found these programs. Connect them to amemo?",
-      "cloud": "Open amemo to cloud chats? The address comes from the Tailscale service. You need its free account.",
+      "cloud": "Open access for cloud chats? The address comes from the third-party service Tailscale. It needs a free Tailscale account.",
       "cloud_needs_sign_in": "Sign in to Tailscale in the browser. Then come back here.",
       "cloud_needs_approval": "Approve the address in the browser. Then come back here.",
       "cloud_on": "Cloud chats can reach amemo. Paste this address into Claude or ChatGPT.",
-      "cloud_not_yet": "Access from the cloud is not available yet.",
       "open_needs_sign_in": "Sign in",
       "open_needs_approval": "Approve",
       "accept": "Accept",
@@ -2590,7 +2591,8 @@
       "will_fix": "settings will be fixed",
       "decide": "needs your decision",
       "by_hand": "add the entry yourself",
-      "will_connect": "will be connected"
+      "will_connect": "will be connected",
+      "cloud_starting": "Getting the address…"
     },
     "replace": {
       "title": "Replace the amemo entry in {{name}}?",
@@ -2602,7 +2604,8 @@
     },
     "paste_hint": "Add this entry to mcpServers yourself:",
     "no_autostart": "amemo does not start with Windows. Until amemo runs, the programs cannot reach it.",
-    "switch_note": "The plugin updates itself. It has no hint before the conversation is compacted, and installing it needs access to GitHub."
+    "switch_note": "The plugin updates itself. It has no hint before the conversation is compacted, and installing it needs access to GitHub.",
+    "cloud_ready": "Access is open. Connect amemo in the chat itself."
   },
   "cloud": {
     "title": "Cloud chats",
@@ -2618,12 +2621,18 @@
       "not_checked": "The address is not checked. Press Check.",
       "not_answering": "Another amemo answers at the address. Check the address.",
       "port_busy": "The cloud port is busy. Free it and restart amemo.",
-      "unknown": "Access does not work."
+      "unknown": "Access does not work.",
+      "not_shipped": "This installation has no address helper. Set your own address.",
+      "damaged": "The address helper file is damaged. Reinstall amemo.",
+      "funnel_off": "Your Tailscale network does not allow public addresses. Its admin can allow them.",
+      "no_answer": "The address did not answer from the internet in 10 minutes. Try again.",
+      "stopped": "The address helper stopped. Try again.",
+      "port_off": "The cloud port is off in the amemo settings (AMEMO_CLOUD_PORT=off)."
     },
     "address": "Public address",
     "save": "Save",
     "check": "Check",
-    "address_hint": "An https address without a path. The tunnel must lead to 127.0.0.1:8768.",
+    "address_hint": "An https address without a path. It must lead to 127.0.0.1:8768.",
     "connector": "Address for the chat",
     "copy": "Copy",
     "connector_hint": "Paste it into Claude or ChatGPT as your own connector.",
@@ -2644,7 +2653,7 @@
     "unknown_host": "unknown address",
     "crystals_prompt": "Crystals the chat can see",
     "team_crystal": "Team crystal: it holds other people's records.",
-    "off_tunnel": "Off. If your tunnel still leads to this computer, stop it: amemo holds the port while it runs, but after it exits another program can take the port.",
+    "off_tunnel": "Off. If your address still leads to this computer, switch it off: after amemo exits another program can take the port.",
     "connect": "Connect a chat",
     "window_hint": "Press it, then start the sign-in in the chat. Without it the chat cannot connect.",
     "window_open": "Open until {{time}}. Start the sign-in in the chat.",
@@ -2652,6 +2661,16 @@
     "too_old": "The request is older than 2 minutes. Start the sign-in in the chat again.",
     "type_code": "Type this code on the sign-in page in the chat.",
     "code_label": "Code for the sign-in page",
-    "never_share": "Never give this code to anyone."
+    "never_share": "Never give this code to anyone.",
+    "open": "Open access for cloud chats",
+    "third_party": "The address comes from the third-party service Tailscale. It needs a free Tailscale account.",
+    "sign_in": "Sign in",
+    "sign_in_hint": "Sign in to Tailscale in the browser, then come back here.",
+    "approve": "Allow",
+    "approve_hint": "Allow a public address in Tailscale, then come back here.",
+    "starting": "Getting the address…",
+    "checking": "Checking the address from the internet. This takes up to a few minutes.",
+    "close": "Close access for cloud chats",
+    "own": "Own address"
   }
 }

@@ -39,6 +39,8 @@ const LOOK: Record<ConnectionRow["state"], [IconName, "ok" | "wait" | "bad" | "q
 
 function statePhrase(row: ConnectionRow, t: (k: string) => string): string {
   if (row.state === "unavailable") return t(`connections.reason.${row.reason ?? "no_mcp"}`);
+  // cloud access is open: the chat connects on its own side with the address and «Подключить чат»
+  if (row.kind === "cloud" && row.state === "not_connected") return t("connections.cloud_ready");
   return t(`connections.state.${row.state}`);
 }
 

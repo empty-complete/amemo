@@ -2847,7 +2847,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open amemo to cloud chats and check the public address. Idempotent. Only the person signed in to the app */
+        /** Open amemo to cloud chats. With the person's own address: switch on and check it. Otherwise start the public address helper (state starting, needs_sign_in, needs_approval, then on). If it cannot start, access stays off and detail says why. Idempotent. Only the person signed in to the app */
         post: operations["startCloudAccess"];
         delete?: never;
         options?: never;
@@ -3013,6 +3013,10 @@ export interface components {
              * @description The «Connect a chat» window is open until then; null — closed
              */
             window_until: string | null;
+            /** @description This installation has the public address helper: start gives an address with no setup */
+            one_button: boolean;
+            /** @description address is the person's own (their tunnel), not one the helper gave */
+            own_address: boolean;
         };
         CloudSignIn: {
             id: string;

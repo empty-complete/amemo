@@ -1,0 +1,105 @@
+// «Облачные чаты»: одна кнопка, вход и разрешение в браузере, готовый адрес, отказ одной фразой, «Свой адрес».
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { detailKey } from "./api";
+import { CloudSection } from "./CloudSection";
+
+const off = {
+  enabled: false,
+  state: "off",
+  address: null,
+  connector_url: null,
+  action_url: null,
+  detail: null,
+  grants: 0,
+  window_until: null,
+  one_button: true,
+  own_address: false,
+};
+
+function status(body: Record<string, unknown>) {
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...off, ...body })));
+}
+
+test("выключено: одна кнопка и одна фраза о стороннем сервисе; «Свой адрес» свёрнут", async () => {
+  status({});
+  let started = false;
+  server.use(
+    http.post("/api/v1/cloud-access/start", () => {
+      started = true;
+      return HttpResponse.json({ ...off, enabled: true, state: "starting" });
+    }),
+  );
+  await renderWithApp(<CloudSection />);
+  const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+  expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
+  await waitFor(() => expect(open).toBeEnabled());
+  await userEvent.setup().click(open);
+  await waitFor(() => expect(started).toBe(true));
+  expect(await screen.findByText("Получаем адрес…")).toBeInTheDocument();
+});
+
+test("вход в Tailscale: «Войти» открывает страницу входа в браузере", async () => {
+  status({ enabled: true, state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" });
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText("Войдите в Tailscale в браузере и вернитесь сюда.")).toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Войти" }));
+  expect(opened).toHaveBeenCalledWith("https://login.tailscale.com/a/x", "_blank", "noopener,noreferrer");
+  opened.mockRestore();
+});
+
+test("разрешение публичного адреса: «Разрешить»", async () => {
+  status({ enabled: true, state: "needs_approval", action_url: "https://login.tailscale.com/f/funnel" });
+  await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Разрешите в Tailscale публичный адрес и вернитесь сюда."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Разрешить" })).toBeEnabled();
+});
+
+test("готово: адрес для чата с копированием и «Подключить чат»", async () => {
+  status({
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Скопировать" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
+  expect(screen.getByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
+});
+
+test("отказ: доступ выключен, причина одной фразой, кнопка снова доступна", async () => {
+  status({ detail: "the address did not answer from the internet in 10 minutes" });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Адрес не ответил из интернета за 10 минут.");
+  expect(screen.getByRole("button", { name: "Открыть доступ облачным чатам" })).toBeInTheDocument();
+});
+
+test("без помощника: кнопка недоступна, «Свой адрес» раскрыт", async () => {
+  status({ one_button: false });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("button", { name: "Открыть доступ облачным чатам" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByLabelText("Публичный адрес")).toHaveValue("");
+});
+
+test("причины службы переводятся по ключу; незнакомая — общий текст", () => {
+  expect(detailKey("the public address helper is damaged: reinstall amemo")).toBe("damaged");
+  expect(detailKey("the public address helper is not installed with this amemo")).toBe("not_shipped");
+  expect(detailKey("this tailnet does not allow public addresses: its admin must turn on Funnel")).toBe(
+    "funnel_off",
+  );
+  expect(detailKey("the public address helper stopped")).toBe("stopped");
+  expect(detailKey("the cloud port is off (AMEMO_CLOUD_PORT=off)")).toBe("port_off");
+  expect(detailKey("the cloud port 8768 is busy: free it and restart amemo")).toBe("port_busy");
+  expect(detailKey("cannot start: boom")).toBe("unknown");
+});

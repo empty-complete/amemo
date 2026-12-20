@@ -143,3 +143,46 @@
   flex-basis: 100%;
   margin: 0;
 }
+/* одна кнопка «Открыть доступ облачным чатам», шаги входа и разрешения, свёрнутый «Свой адрес» */
+.cloud-set__open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-xs);
+}
+.cloud-set__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.cloud-set__lead svg {
+  flex: none;
+  margin-top: 3px;
+}
+.cloud-set__step > span {
+  min-width: 0;
+}
+.cloud-set__spin {
+  display: inline-grid;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cloud-set__spin svg {
+    animation: cloud-spin 1s linear infinite;
+  }
+}
+@keyframes cloud-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cloud-set__own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+}
+@media (max-width: 40rem) {
+  .cloud-set__step {
+    flex-wrap: wrap;
+  }
+}
