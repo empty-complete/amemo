@@ -41,6 +41,127 @@ tags:
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
+  /catalyst/jobs:
+    get:
+      tags: [maintenance]
+      operationId: getCatalystDecisions
+      summary: Pending resource confirmations visible to the current owner
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags:
+      - maintenance
+      operationId: createCatalystJob
+      summary: Queue a bounded job for the signed-in owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalystCreate'
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystReceipt'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/jobs/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      tags:
+      - maintenance
+      operationId: getCatalystJob
+      summary: Read a job in its current scope
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystJob'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/jobs/{id}/actions:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      tags:
+      - maintenance
+      operationId: actOnCatalystJob
+      summary: Apply an owner decision once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalystAction'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystReceipt'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/settings:
+    get:
+      tags:
+      - maintenance
+      operationId: getCatalystSettings
+      summary: Read local job limits and assignments
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystSettings'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      tags:
+      - maintenance
+      operationId: setCatalystSettings
+      summary: Change local job limits and assignments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalystSettingsUpdate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystSettings'
+        default:
+          $ref: '#/components/responses/Problem'
   /speech:
     get:
       tags: [speech]
@@ -2046,8 +2167,8 @@ paths:
       operationId: putMaintenance
       summary: "Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access"
       description: >-
-        enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed
-        registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays
+        Automatic passes require the live desktop app. Changing enabled removes an older managed OS schedule.
+        Cleanup failures appear in schedule.error; repeating the change retries. Paused stays
         paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or
         null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy
         default until an owner explicitly configures agent connections; thereafter that role stays disconnected.
@@ -3365,6 +3486,367 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    CatalystReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - state
+      - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - waiting_user
+          - waiting_budget
+          - paused
+          - interrupted
+          - partial
+          - failed
+          - cancelled
+        version:
+          type: integer
+    CatalystConnection:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - client
+      - model
+      - effort
+      properties:
+        id:
+          type: string
+        client:
+          type: string
+        model:
+          type:
+          - string
+          - 'null'
+        effort:
+          type:
+          - string
+          - 'null'
+    CatalystProposal:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - step
+      - expires
+      - connection
+      properties:
+        id:
+          type: string
+          format: uuid
+        step:
+          type: string
+        expires:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        connection:
+          type: object
+          additionalProperties: false
+          required:
+          - id
+          - client
+          - model
+          - effort
+          - cost
+          - tokens
+          - calls
+          properties:
+            id:
+              type: string
+            client:
+              type: string
+            model:
+              type:
+              - string
+              - 'null'
+            effort:
+              type:
+              - string
+              - 'null'
+            cost:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+            tokens:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+            calls:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+        approved:
+          type: boolean
+    CatalystJob:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - state
+      - version
+      - steps
+      - proposal
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - waiting_user
+          - waiting_budget
+          - paused
+          - interrupted
+          - partial
+          - failed
+          - cancelled
+        version:
+          type: integer
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - step
+            - attempt
+            - attempt_id
+            - role
+            - state
+            - result
+            - reason
+            - connection
+            - observed_model
+            - usage
+            properties:
+              step:
+                type: string
+              role: { type: string }
+              attempt_id: { type: string, format: uuid }
+              attempt:
+                type: integer
+                minimum: 0
+                maximum: 1000000000000
+              state:
+                type: string
+                enum:
+                - running
+                - completed
+                - interrupted
+                - failed
+              reason: { type: [string, "null"] }
+              connection: { $ref: "#/components/schemas/CatalystConnection" }
+              observed_model: { type: [string, "null"] }
+              usage:
+                type: object
+                required: [cost, tokens, calls]
+                properties:
+                  cost: { type: [integer, "null"] }
+                  tokens: { type: [integer, "null"] }
+                  calls: { type: [integer, "null"] }
+              result:
+                type:
+                - object
+                - 'null'
+                additionalProperties: true
+        proposal:
+          oneOf:
+          - $ref: '#/components/schemas/CatalystProposal'
+          - type: 'null'
+    CatalystLimits:
+      type: object
+      additionalProperties: false
+      properties:
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        tokens:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        calls:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        parallel:
+          type: integer
+          minimum: 1
+          maximum: 4
+    CatalystCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - client_key
+      - intent
+      - thread
+      - context
+      - limits
+      properties:
+        client_key:
+          type: string
+        intent:
+          type: string
+        thread:
+          type: string
+        context:
+          type: object
+          additionalProperties: true
+          required:
+          - scope
+          properties:
+            scope:
+              type: object
+              additionalProperties: false
+              required: [crystals, atoms]
+              properties:
+                crystals: { type: array, maxItems: 256, items: { type: string, format: uuid } }
+                atoms: { type: [array, "null"], maxItems: 256, items: { type: string, format: uuid } }
+        limits:
+          $ref: '#/components/schemas/CatalystLimits'
+    CatalystAction:
+      type: object
+      additionalProperties: false
+      required:
+      - action_key
+      - expected_version
+      - action
+      properties:
+        action_key:
+          type: string
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        action:
+          type: string
+          enum:
+          - pause
+          - resume
+          - cancel
+          - confirm
+          - wait
+        proposal_id:
+          type: string
+          format: uuid
+    CatalystSettings:
+      type: object
+      additionalProperties: false
+      required:
+      - cost
+      - tokens
+      - calls
+      - parallel
+      - mode
+      - currency
+      - chat_reserve
+      - order
+      - roles
+      - choices
+      properties:
+        choices:
+          type: object
+          additionalProperties:
+            type: array
+            items: { $ref: "#/components/schemas/CatalystConnection" }
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        tokens:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        calls:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        parallel:
+          type: integer
+          minimum: 1
+          maximum: 4
+        mode:
+          type: string
+          enum:
+          - economy
+          - balanced
+          - quality
+        currency:
+          type: string
+          enum:
+          - USD
+        chat_reserve:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        order:
+          type: array
+          items:
+            type: string
+        roles:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CatalystConnection'
+    CatalystSettingsUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        tokens:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        calls:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        parallel:
+          type: integer
+          minimum: 1
+          maximum: 4
+        mode:
+          type: string
+          enum:
+          - economy
+          - balanced
+          - quality
+        currency:
+          type: string
+          enum:
+          - USD
+        chat_reserve:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        order:
+          type: array
+          items:
+            type: string
+        roles:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CatalystConnection'
     CloudAccess:
       type: object
       required: [enabled, state, address, connector_url, action_url, detail, grants, window_until]

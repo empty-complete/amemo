@@ -4,11 +4,12 @@ import { errorText } from "../../api/errors";
 import { useConnections } from "../chat/api";
 import { BackgroundRows } from "./BackgroundRows";
 import { ConnectionRows } from "./ConnectionRows";
+import { ResourceSettings } from "./ResourceSettings";
 import "./keeper.css";
 
 export function KeeperSettings() {
   const { t } = useTranslation();
-  const { query, owner, session } = useConnections();
+  const { query, owner, session, scope } = useConnections();
   return (
     <div className="keeper-set">
       {session.isPending ? (
@@ -18,6 +19,7 @@ export function KeeperSettings() {
       ) : (
         <p role="status">{query.error ? errorText(query.error, t("chat.offline")) : t("chat.loading")}</p>
       )}
+      {owner && <ResourceSettings scope={scope} />}
       <BackgroundRows />
     </div>
   );
