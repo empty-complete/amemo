@@ -46,12 +46,15 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import hashlib
 import importlib.resources
 import json
 import os
 import time
 import uuid
+from email.utils import formatdate
 from pathlib import Path
+from urllib.parse import quote
 
 import anyio
 import python_multipart
@@ -60,7 +63,8 @@ from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import parse_options_header
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader, RangeNotSatisfiable, Response
+from starlette.datastructures import Headers
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from .. import api, binding, bundle, drafts, journal, private
@@ -86,21 +90,76 @@ REPORT_HEADERS = {"X-Content-Type-Options": "nosniff", "Content-Disposition": "i
                   "Referrer-Policy": "no-referrer"}
 
 
+MAX_RANGES = 100              # частей Range больше — отдаётся весь файл (как у Starlette FileResponse)
+
+
+def _ranges(scope, headers, size: int) -> list[tuple[int, int]] | None:
+    """Диапазоны запроса [start, end) по правилам Starlette FileResponse (тот же разбор, что и у неё, — проверяется
+    до неё, без переопределения её закрытых методов): None — Range нет, он не для GET/HEAD или If-Range не совпал
+    (весь файл); [] — частей больше MAX_RANGES (весь файл). Неверный Range — problem+json 400, вне файла — 416."""
+    request = Headers(scope=scope)
+    http_range, if_range = request.get("range"), request.get("if-range")
+    if http_range is None or scope["type"] != "http" or scope["method"].upper() not in ("GET", "HEAD"):
+        return None
+    if if_range is not None and (if_range.startswith("W/") or if_range not in (headers.get("last-modified"),
+                                                                                headers.get("etag"))):
+        return None
+
+    def bad(why: str):
+        return problems.Problem(400, "bad_request", f"the Range header {http_range[:80]!r}: {why}",
+                                headers=FILE_HEADERS)
+
+    units, sep, spec = http_range.partition("=")
+    if not sep:
+        raise bad("Malformed range header.")
+    if units.strip().lower() != "bytes":
+        raise bad("Only support bytes range")
+    if spec.count(",") + 1 > MAX_RANGES:
+        return []
+    found: list[tuple[int, int]] = []
+    for part in spec.split(","):
+        start_s, dash, end_s = part.strip().partition("-")
+        start_s, end_s = start_s.strip(), end_s.strip()
+        if not dash or not (start_s or end_s):
+            continue                                        # пустая или без «-» часть не считается (как у Starlette)
+        try:
+            start = int(start_s) if start_s else max(size - int(end_s), 0)
+            end = int(end_s) + 1 if start_s and end_s and int(end_s) < size else size
+        except ValueError:
+            continue
+        found.append((start, end))
+    if not found:
+        raise bad("Range header: range must be requested")
+    if any(not 0 <= start < size for start, _ in found):
+        raise problems.Problem(416, "range_not_satisfiable", f"the range {http_range[:80]!r} is outside the file "
+                               f"({size} bytes)", headers={**FILE_HEADERS, "Content-Range": f"bytes */{size}"})
+    if any(start >= end for start, end in found):
+        raise bad("Range header: start must be less than end")
+    found.sort()
+    merged = [found[0]]
+    for start, end in found[1:]:
+        if start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 class FileCopy(FileResponse):
     """FileResponse, у которого неверный или невыполнимый Range — problem+json (400, 416 с Content-Range), а не
-    text/plain: разбор диапазона — Starlette, ответ-ошибка — как у всей службы."""
+    text/plain: Range проверяет _ranges до отдачи, сам файл и верные диапазоны отдаёт Starlette (только открытый API:
+    закрытые методы FileResponse меняются от версии к версии)."""
 
-    @classmethod
-    def _parse_range_header(cls, http_range: str, file_size: int) -> list[tuple[int, int]]:
-        try:
-            return super()._parse_range_header(http_range, file_size)
-        except MalformedRangeHeader as e:
-            raise problems.Problem(400, "bad_request", f"the Range header {http_range[:80]!r}: {e.content}",
-                                   headers=FILE_HEADERS) from None
-        except RangeNotSatisfiable as e:
-            raise problems.Problem(416, "range_not_satisfiable", f"the range {http_range[:80]!r} is outside the file "
-                                   f"({e.max_size} bytes)", headers={**FILE_HEADERS,
-                                                                    "Content-Range": f"bytes */{e.max_size}"}) from None
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and self.status_code == 200 and "range" in Headers(scope=scope):
+            try:
+                found = await anyio.to_thread.run_sync(os.stat, self.path)
+            except OSError:
+                found = None                                # нет файла — ответит сама FileResponse
+            if found is not None:
+                self.set_stat_headers(self.stat_result or found)
+                _ranges(scope, self.headers, (self.stat_result or found).st_size)
+        await super().__call__(scope, receive, send)
 
 
 def _q(request: Request, name: str) -> str | None:
@@ -846,24 +905,59 @@ async def export_bundle(request: Request) -> JSONResponse:
     return JSONResponse(_bundle_links(made))
 
 
-class HeldFile(FileCopy):
+class HeldFile(StreamingResponse):
     """Файл, открытый до ответа: очистка по сроку, удалившая его между проверкой и отдачей, ответ не обрывает
-    (открытый файл читается и после удаления), а удалённый до открытия — 404 (_hold), а не 500."""
+    (открытый файл читается и после удаления), а удалённый до открытия — 404 (_hold), а не 500. Отдаётся потоком из
+    того же открытого файла (StreamingResponse — открытый API Starlette): весь (200), один диапазон (206 с
+    Content-Range) или, при нескольких, весь файл (200 — RFC 9110 разрешает Range не выполнять); неверный Range —
+    problem+json, как у FileCopy. HEAD — только заголовки."""
 
-    def __init__(self, handle, **kwargs):
+    chunk_size = 64 * 1024
+
+    def __init__(self, handle, *, media_type: str, headers=None, filename: str | None = None,
+                 content_disposition_type: str = "attachment"):
         self._handle = handle
-        super().__init__(handle.name, stat_result=os.fstat(handle.fileno()), **kwargs)
+        self._stat = os.fstat(handle.fileno())
+        self._part: tuple[int, int] = (0, self._stat.st_size)
+        super().__init__(self._chunks(), media_type=media_type, headers=headers)
+        if filename is not None:
+            quoted = quote(filename)
+            self.headers.setdefault("content-disposition", f'{content_disposition_type}; filename="{filename}"'
+                                    if quoted == filename else
+                                    f"{content_disposition_type}; filename*=utf-8''{quoted}")
+        mtime, size = self._stat.st_mtime, self._stat.st_size
+        self.headers.setdefault("accept-ranges", "bytes")
+        self.headers.setdefault("last-modified", formatdate(mtime, usegmt=True))
+        self.headers.setdefault("etag", '"' + hashlib.md5(f"{mtime}-{size}".encode(), usedforsecurity=False)
+                                .hexdigest() + '"')
+
+    def _read(self, at: int, n: int) -> bytes:
+        self._handle.seek(at)
+        return self._handle.read(n)
+
+    async def _chunks(self):
+        at, end = self._part
+        while at < end:
+            chunk = await anyio.to_thread.run_sync(self._read, at, min(self.chunk_size, end - at))
+            if not chunk:
+                raise RuntimeError("the held file is shorter than expected")
+            at += len(chunk)
+            yield chunk
 
     async def __call__(self, scope, receive, send) -> None:
         try:
+            size = self._stat.st_size
+            found = _ranges(scope, self.headers, size) if scope["type"] == "http" else None
+            if found is not None and len(found) == 1:
+                start, end = self._part = found[0]
+                self.status_code = 206
+                self.headers["content-range"] = f"bytes {start}-{end - 1}/{size}"
+            self.headers["content-length"] = str(self._part[1] - self._part[0])
+            if scope["type"] == "http" and scope["method"].upper() == "HEAD":
+                self._part = (0, 0)
             await super().__call__(scope, receive, send)
         finally:
             self._handle.close()
-
-    @contextlib.asynccontextmanager
-    async def _open_file(self):
-        self._handle.seek(0)
-        yield anyio.wrap_file(self._handle)       # закрывает __call__: диапазоны читают тот же файл
 
 
 def _hold(path: Path, what: str):
