@@ -18,7 +18,8 @@ def note(kb, label, crystal=None) -> str:
 def test_crystals_lifecycle_by_the_person(start, kb):
     client = start(person=True)
     listed = contract.check(client.get(f"{V1}/crystals"), "/crystals")
-    assert [(c["name"], c["main"]) for c in listed["crystals"]] == [("Основной", True)]
+    assert [(c["name"], c["main"]) for c in listed["crystals"] if not c.get("purpose")] == [("Основной", True)]
+    assert {c.get("purpose") for c in listed["crystals"]} == {None, "inbox", "agent_inbox", "catalyst"}
     made = client.post(f"{V1}/crystals", json={"name": "Работа"})
     assert made.status_code == 201, made.text
     work = contract.check(made, "/crystals", "post")["id"]
@@ -33,7 +34,8 @@ def test_crystals_lifecycle_by_the_person(start, kb):
     merged = contract.check(client.post(f"{V1}/crystals/{work}/merge", json={"into": main}),
                             "/crystals/{id}/merge", "post")
     assert merged["atoms"] == 1 and merged["into"]["id"] == main and merged["from"] == work
-    assert [c["id"] for c in contract.check(client.get(f"{V1}/crystals"), "/crystals")["crystals"]] == [main]
+    assert [c["id"] for c in contract.check(client.get(f"{V1}/crystals"), "/crystals")["crystals"]] == [
+        c["id"] for c in listed["crystals"]]
 
 
 def test_crystal_refusals(start, kb):
@@ -118,3 +120,72 @@ def test_base_and_main_crystal_share_one_name_in_the_cli(run, kb):
     assert code == 0, err
     code, out, _ = run("base", "name")
     assert code == 0 and out.strip() == "Площадка"
+
+
+def test_owner_memory_actions_use_the_session_and_visible_revision(start, kb):
+    owner = start(person=True)
+    model = start()
+    path = f"{V1}/catalyst/memory"
+    assert model.get(path).status_code == 403
+    assert model.put(path, json={"profile": True, "epoch": 0}).status_code == 403
+    assert owner.get(path).json() == {"profile": False, "epoch": 0, "items": [], "legacy": []}
+    assert owner.put(path, json={"profile": True, "epoch": 0, "owner": "person:else"}).status_code == 400
+    assert owner.post(path, json={"text": "Schedule the weekly review on Friday"}).status_code == 200
+    state = owner.get(path).json()
+    item, = state["items"]
+    assert item["purpose"] == "agreement" and item["partition"] == "linker" and not state["profile"]
+    route = path + "/" + item["ref"][4:]
+    corrected = {"action": "correct", "revision": 1, "text": "Schedule the weekly review on Monday"}
+    assert owner.post(route, json=corrected).status_code == 200
+    assert owner.post(route, json=corrected).status_code == 409
+    updated, = owner.get(path).json()["items"]
+    assert updated["revision"] == 2 and updated["note"] == corrected["text"]
+    assert owner.post(route, json={"action": "forget", "revision": 2}).status_code == 200
+    assert not owner.get(path).json()["items"]
+
+
+def test_forget_blocks_transitive_recall_and_reextraction_without_changing_the_source(start, kb, store):
+    import uuid
+
+    import pytest
+    from amemo import api
+    from amemo.agents import memory
+    from amemo.catalyst import scope
+    from test_service_write import PERSON
+
+    client = start(person=True)
+    path = f"{V1}/catalyst/memory"
+    assert client.put(path, json={"profile": True, "epoch": 0}).status_code == 200
+    source = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": "Workshop schedule"},
+                                              "body": {"en": "Fridays at noon"}})], agent=PERSON).revisions[0]
+    with scope.operation(kb, PERSON):
+        observation = memory.write(kb, store, None, "Workshop meetings happen on Friday", owner=PERSON,
+                                   sources=[source.revision_id])
+        oid = uuid.UUID(observation["ref"][4:])
+        head, = kb.execute("SELECT id FROM atom_current WHERE atom_id=%s", (oid,)).fetchone()
+        derived = memory.write(kb, store, None, "Leave the Friday slot free", owner=PERSON, sources=[head])
+        assert len(memory.recall(kb, owner=PERSON)) == 2
+    assert client.put(path, json={"profile": False, "epoch": 1}).status_code == 200
+    managed = {item["ref"] for item in client.get(path).json()["items"]}
+    assert managed == {observation["ref"], derived["ref"]}
+    assert client.post(f"{path}/{oid}", json={"action": "forget", "revision": 1}).status_code == 200
+    assert client.put(path, json={"profile": True, "epoch": 2}).status_code == 200
+    with scope.operation(kb, PERSON):
+        assert memory.recall(kb, owner=PERSON) == []
+        with pytest.raises(api.Forbidden, match="basis unavailable"):
+            memory.write(kb, store, None, "A fresh inference about the workshop", owner=PERSON,
+                         sources=[source.revision_id])
+        with pytest.raises(api.Forbidden, match="basis unavailable"):
+            memory.write(kb, store, None, "Workshop meetings happen on Friday", owner=PERSON, sources=[])
+    assert kb.execute("SELECT id FROM atom_current WHERE atom_id=%s", (source.record_id,)).fetchone() == (source.revision_id,)
+
+
+def test_http_owner_and_external_requests_route_only_new_records(start, kb):
+    owner, external = start(person=True), start()
+    homes = {c["purpose"]: c["id"] for c in owner.get(f"{V1}/crystals").json()["crystals"] if c.get("purpose")}
+    for client, purpose, label in ((owner, "inbox", "Owner choice"), (external, "agent_inbox", "External choice")):
+        proposal = {"target": "atom", "payload": {"kind": "note", "basis": "assumed", "label": {"en": label}, "body": {"en": label}}}
+        response = client.post(f"{V1}/submit", json={"proposals": [proposal], "owner": "person:spoof"})
+        assert response.status_code == 200, response.text
+        rid = response.json()["records"][0]["record_id"]
+        assert kb.execute("SELECT crystal::text FROM atom WHERE id=%s", (rid,)).fetchone()[0] == homes[purpose]

@@ -209,10 +209,10 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
     thread = ask(pg, login="token_a", text="Ann")["thread"]
     assert chat.threads(pg, "token_b", "linker") == {"threads": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
-        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread)
+        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread, owner="person:ann")
     chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
     # the chat stays the owner's after a model change; the next answer comes from the new model
-    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread)["turns"]) == 1
+    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread, owner="person:ann")["turns"]) == 1
 
 
 def test_one_connected_codex_also_reviews_in_a_separate_run(client, pg):
@@ -288,7 +288,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
                        **args)
     assert org["statistics"] is None and org["sources"][0]["revision"] == 1
     assert stages == ["working", "statistics", "organizing"]
-    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"])["turns"] == [totals, org]
+    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"], owner="person:ann")["turns"] == [totals, org]
     with pytest.raises(chat.ChatError, match="message key"):
         chat.respond(pg, key=org["id"], question=org["question"], task="statistics", **args)
 

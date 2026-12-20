@@ -1892,6 +1892,21 @@
     "withdrawn_title_many": "{{count}} links removed by the owner",
     "withdrawn_title_other": "{{count}} links removed by the owner"
   },
+  "memory": {
+    "profile": "Personal profile",
+    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available.",
+    "intro": "Catalyst starts as your assistant. Messages and excerpts from allowed crystals may be sent to the connection you select.",
+    "notes": "Saved memory ({{count}})",
+    "legacy": "Review earlier Catalyst notes",
+    "correct": "Correct",
+    "include": "Add to memory",
+    "delete": "Delete from memory",
+    "forget": "Forget and stop extracting",
+    "forget_info": "This also blocks future extraction from these sources. The original source notes remain in your crystal.",
+    "sources": "Source revisions",
+    "agreement": "Owner agreement",
+    "observation": "Observation"
+  },
   "keeper": {
     "title": "Catalyst",
     "pick": "Agent and model",

@@ -64,6 +64,7 @@ from starlette.responses import FileResponse, JSONResponse, MalformedRangeHeader
 from starlette.routing import Route
 
 from .. import api, binding, bundle, drafts, journal, private
+from ..catalyst import destinations
 from . import access, problems, session, timing
 from .app import API, connection, provider
 
@@ -657,7 +658,10 @@ async def submit(request: Request) -> JSONResponse:
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request),
-        client_key=body.get("client_key"), crystal=body.get("crystal")))
+        client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        crystal=destinations.for_submit(
+            conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
+            external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
     return JSONResponse(result)

@@ -4,8 +4,8 @@
 поэтому облачный вызов инструмента MCP проходит здесь с двух сторон:
 
 - check_inputs — до инструмента: кристалл в аргументах (crystal) только из выданных; ссылка на запись (atm:/ent:,
-  UUID или ключ) — только на запись выданного кристалла и не скрытую (visibility: private); у amemo_submit без
-  кристалла основной кристалл должен быть выдан (иначе — назвать кристалл);
+  UUID или ключ) — только на запись выданного кристалла и не скрытую (visibility: private); у amemo_submit назначение новой
+  записи проверяет маршрутизатор до записи;
 - clean — после инструмента: из ответа снизу вверх убирается каждый элемент списка (и ключ словаря), который
   называет запись или кристалл вне выдачи или скрытую запись. Если после этого такое имя ещё осталось где-то в
   ответе (не в элементе списка), ответ не отдаётся целиком: OutsideGrant. Это и есть запрет по умолчанию: ответ,
@@ -82,8 +82,7 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
 
 def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -> None:
     """Аргументы облачного вызова. Первый рубеж — разрешение и проверки записей под visibility.using (чужое для
-    них не существует); здесь — второй: кристалл (невыданный и несуществующий отвечают одинаково), у amemo_submit
-    без кристалла основной должен быть выдан, и id записи на местах ссылок (RECORD_KEYS) — только видимой."""
+    них не существует); здесь — второй: кристалл (невыданный и несуществующий отвечают одинаково), и id записи на местах ссылок (RECORD_KEYS) — только видимой."""
     from .service import problems
 
     arguments = arguments if isinstance(arguments, dict) else {}
@@ -95,9 +94,6 @@ def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -
             chosen = None
         if chosen not in scope.crystals:
             raise problems.Problem(404, "not_found", "no such crystal")
-    elif tool == "amemo_submit" and crystals_.main_id(conn) not in scope.crystals:
-        raise problems.Problem(400, "bad_request", "name the crystal: this chat may write only to "
-                               + ", ".join(sorted(str(c) for c in scope.crystals)))
     # второй рубеж (повтор ревью NEW-1): id записи в аргументах — только видимой записи. Невидимая и
     # несуществующая отвечают одинаково, поэтому проверка не выдаёт, есть ли запись вне выдачи
     named = _record_ids(arguments)

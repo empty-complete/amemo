@@ -103,6 +103,7 @@ def flag_existing(conn) -> int:
     rows = conn.execute(
         f"SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.status = ANY(%s) "
         f"AND {authorship.origin_sql('atom', 'a.id')} = %s "
+        "AND NOT EXISTS (SELECT 1 FROM catalyst_memory_item i WHERE i.atom=a.id) "
         "AND NOT EXISTS (SELECT 1 FROM catalyst_note_flag f WHERE f.atom_id = a.id)",
         (list(ACTIVE), authorship.KEEPER_AGENT)).fetchall()
     found = 0

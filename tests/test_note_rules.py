@@ -3,6 +3,7 @@
 import pytest
 
 from amemo import api, authorship, db
+from amemo.catalyst import memory_policy, scope
 from amemo.agents import memory
 from amemo.agents import note_rules as nr
 from amemo.maintenance import runs
@@ -67,8 +68,19 @@ def test_placeholder_reasons(reason, expected):
 
 @pytest.fixture
 def kb(pg):
-    db.prepare(pg)
+    db.prepare(pg, owner="person:ann")
+    memory_policy.set_consent(pg, "person:ann", True, 0)
     return pg
+
+
+def write_memory(conn, *args, **kwargs):
+    with scope.operation(conn, "person:ann"):
+        return memory.write(conn, *args, **kwargs)
+
+
+def run_note(conn, *args, **kwargs):
+    with scope.operation(conn, "person:ann", service=True):
+        return api.keeper_note(conn, *args, **kwargs)
 
 
 def keeper_notes(conn):
@@ -77,11 +89,11 @@ def keeper_notes(conn):
 
 def test_write_refuses_a_note_that_breaks_the_rules(kb, store):
     with pytest.raises(api.Rejected) as refused:
-        memory.write(kb, store, None, "amemo_link_propose failed:\\n\\noffsets were wrong")
+        write_memory(kb, store, None, "amemo_link_propose failed:\\n\\noffsets were wrong", owner="person:ann")
     assert refused.value.code == "note_rules"
     assert str(refused.value).startswith("Refused: the note names a tool")
     assert keeper_notes(kb) == []
-    assert memory.write(kb, store, None, "Владелец считает нагрузки в килопаскалях")["ref"].startswith("atm:")
+    assert write_memory(kb, store, None, "Владелец считает нагрузки в килопаскалях", owner="person:ann")["ref"].startswith("atm:")
 
 
 def test_at_most_three_notes_per_pass(kb, store):
@@ -89,13 +101,13 @@ def test_at_most_three_notes_per_pass(kb, store):
     principal = runs.RunPrincipal(run_id=run, role="linker", agent="model:claude-code", model=None,
                                   model_source="unknown")
     for i in range(3):
-        api.keeper_note(kb, store, None, principal=principal, text=f"Наблюдение номер {i + 1} о материале владельца")
+        run_note(kb, store, None, principal=principal, owner="person:ann", text=f"Наблюдение номер {i + 1} о материале владельца")
     with pytest.raises(api.Rejected) as refused:
-        api.keeper_note(kb, store, None, principal=principal, text="Четвёртое наблюдение о материале")
+        run_note(kb, store, None, principal=principal, owner="person:ann", text="Четвёртое наблюдение о материале")
     assert refused.value.code == "note_limit"
     assert len(keeper_notes(kb)) == 3
     # в чате предела за обход нет
-    memory.write(kb, store, None, "Договорённость из разговора с владельцем")
+    write_memory(kb, store, None, "Договорённость из разговора с владельцем", owner="person:ann")
     assert len(keeper_notes(kb)) == 4
     origins = authorship.origins(kb, [n["ref"] for n in keeper_notes(kb)])
     assert set(origins.values()) == {authorship.KEEPER_AGENT}
@@ -106,7 +118,7 @@ def test_the_note_limit_counts_the_whole_pass(kb, store):
     first = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
     later = runs.start(kb, role="reviewer", client="claude-code", requested="claude-opus-5-5", interval_end=None)
     for i in range(3):
-        memory.write(kb, store, None, f"Наблюдение номер {i + 1} о материале владельца", run_id=first)
+        write_memory(kb, store, None, f"Наблюдение номер {i + 1} о материале владельца", run_id=first, owner="person:ann")
     with pytest.raises(api.Rejected) as refused:
-        memory.write(kb, store, None, "Ещё одно наблюдение о материале", run_id=later)
+        write_memory(kb, store, None, "Ещё одно наблюдение о материале", run_id=later, owner="person:ann")
     assert refused.value.code == "note_limit"

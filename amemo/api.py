@@ -1438,9 +1438,15 @@ def crystal_list(conn: psycopg.Connection) -> dict:
     (identity.current: человек службы или участник сервера команды); у подключённого — из кэша последнего обмена
     (remote.news), без сети; неизвестно — null."""
     listed = crystals.listing(conn)
+    from .catalyst import destinations
+    owner = identity.current()
+    roles = ({str(crystal): purpose for purpose, crystal in destinations.assignments(conn, owner).items()}
+             if owner and not team.initialised(conn) else {})
     synced = conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None
     reader = _reader(conn, identity.current())
     for c in listed:
+        if c["id"] in roles:
+            c["purpose"] = roles[c["id"]]
         c["unread"] = None
         if synced:
             from . import sync
@@ -2348,7 +2354,7 @@ def link_changes(conn: psycopg.Connection, *, principal, cursor=None, limit=None
     return scan.changed(conn, run, cursor=_str(cursor, "cursor"), limit=limit)
 
 
-def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title=None) -> dict:
+def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title=None, owner=None) -> dict:
     """amemo_keeper_note: the keeper (a linker run) saves one short note of its own — a conclusion, an agreement with
     the owner or an observation — as a new atom authored by the keeper (agents.memory). Refused (409
     keeper_writes_off) while the owner turned it off; it never edits a record."""
@@ -2357,7 +2363,7 @@ def keeper_note(conn: psycopg.Connection, store, docs, *, principal, text, title
         raise Forbidden("only Catalyst's own run saves Catalyst notes")
     from .agents import memory
 
-    return memory.write(conn, store, docs, text, title=title, run_id=run.run_id)
+    return memory.write(conn, store, docs, text, title=title, run_id=run.run_id, owner=owner)
 
 
 def keeper_lesson(conn: psycopg.Connection, *, principal, text) -> dict:
@@ -2665,7 +2671,7 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
-           routed: bool = False) -> dict:
+           routed: bool = False, inferred_destination: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -2721,7 +2727,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             return result
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                          activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True)
+                          activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination)
     if client_key is None:
         return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                        activity=activity, provider=provider, crystal=crystal)
@@ -2729,7 +2735,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
     # the crystal is part of the batch only when given: digests of receipts written before it stay the same
     digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason,
-                                        **({"crystal": str(crystal)} if crystal is not None else {})},
+                                        **({"crystal": str(crystal)} if crystal is not None and not inferred_destination else {})},
                                        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     rejected = None
     with conn.transaction():

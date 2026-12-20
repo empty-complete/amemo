@@ -6,7 +6,7 @@ screen while the service is stopped). Format version 1:
      "vault": null | "<base_id>", "updated": "<ISO-8601 UTC>"[, "crystal": "<crystal UUID>"]}
 
 "crystal" (optional) is the crystal chosen in the editor (amemo.crystals): the delivered note goes there; a crystal
-that is gone by then (merged or unknown) gives way to the main one. Without it — the main crystal.
+that is gone by then leaves the draft held for a new decision. An unaddressed personal draft goes to the inbox.
 
 Layout:
 - `drafts/<id>.json` — the editor's current version. Only editors write it (temporary file, fsync, rename).
@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import api, crystals, private, titles
+from .catalyst import destinations
 
 log = logging.getLogger(__name__)
 
@@ -328,6 +329,8 @@ def _drop(path: Path) -> None:
 def _hold(state: Path | str, claim: Path, draft: dict, reason: str, **extra) -> None:
     """Keep a claimed generation durably in held/ (same name: holding again is idempotent), then drop the claim."""
     data = {k: draft.get(k) for k in ("id", "text", "slot", "about", "vault", "updated")}
+    if draft.get("crystal"):
+        data["crystal"] = draft["crystal"]
     data = {"v": VERSION, **data, "held": {"reason": reason, "at": _now(), **extra}}
     _write(folder(state) / "held" / claim.name, data)
     _drop(claim)
@@ -365,12 +368,11 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
         return
     client_key = key(id_, draft["text"])
     try:
-        try:
-            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key,
-                       crystal=draft.get("crystal"))
-        except crystals.CrystalError:
-            # the chosen crystal is gone (merged or unknown): the thought still lands, in the main crystal
-            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key)
+        proposals = proposal(draft)
+        explicit = draft.get("crystal")
+        target = destinations.for_submit(conn, proposals, explicit, owner=agent, external=False)
+        api.submit(conn, store, docs, agent=agent, proposals=proposals, links=[], client_key=client_key,
+                   crystal=target, inferred_destination=explicit is None)
     except api.ReceiptConflict:
         if not _same_thought(conn, client_key, agent, draft):
             row = _receipt(conn, client_key)
@@ -379,7 +381,7 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
                   record=records[0].get("ref") if records else None)
             report["held"][id_] = "conflict"
             return
-    except (api.CheckRejected, api.BadRequest) as e:
+    except (api.CheckRejected, api.BadRequest, api.Forbidden, crystals.CrystalError) as e:
         _hold(state, claim, draft, "rejected", message=str(e)[:500])
         report["failed"][id_] = str(e)
         return

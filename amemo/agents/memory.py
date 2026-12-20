@@ -1,19 +1,11 @@
-"""The keeper's memory (spec 2026-12-10-amemo-ui-polish-design, item 15).
-
-Notes the keeper wrote itself — atoms whose original author is authorship.KEEPER_AGENT — are its memory: short
-conclusions, agreements with the owner and observations. recall() gives the keeper the most relevant ones (a search
-by the current question or batch within the keeper scope) plus the newest ones, bounded in number and size, for the
-chat (agents.chat) and the background pass (maintenance.runner).
-
-write() saves one such note as a new atom of kind note authored by the keeper, only while the owner allows it
-(maintenance_state.keeper_writes, «Хранитель может записывать своё», on by default). The keeper never edits a
-record: it only creates its own, which the owner edits or deletes like any other. A private note is not recalled.
-"""
+"""Catalyst's personal memory. Membership and access are independent of revision authorship."""
 from __future__ import annotations
 
+import re
 import uuid
 
-from .. import api, authorship, lang, private, visibility
+from .. import api, authorship, lang, private
+from ..catalyst import destinations, memory_policy, scope
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -39,43 +31,26 @@ def _item(ref, revision, payload) -> dict | None:
     return {"ref": ref, "revision": revision, "label": label[:220], "note": (text or "")[:SNIPPET]}
 
 
-def _recent(conn, limit: int) -> list[dict]:
-    conditions = [visibility.sql("a"), "a.status = ANY(%(statuses)s)", "coalesce(c.payload->'scope'->>'visibility','') <> 'private'"]
-    params: dict = {"statuses": list(ACTIVE), "limit": limit}
-    authorship.scope_condition("atom", "a.id", "keeper", None, conditions, params)
-    rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
-                        f"WHERE {' AND '.join(conditions)} ORDER BY c.recorded_at DESC, c.atom_id LIMIT %(limit)s",
-                        params).fetchall()
-    return [x for x in (_item(f"atm:{r[0]}", r[1], r[2]) for r in rows) if x]
-
-
-def _found(conn, query: str, provider) -> list[dict]:
-    hits = api.search(conn, query[:400], agent=authorship.KEEPER_AGENT, target="atom", limit=SEARCHED,
-                      provider=provider, author="keeper")["items"]
-    if not hits:
+def recall(conn, query: str | None = None, *, owner=None, partition="linker", provider=None) -> list[dict]:
+    """Rank current, eligible memory revisions. A missing operation scope yields no context."""
+    heads, _ = memory_policy.eligible(conn, owner, partition)
+    if not heads:
         return []
-    ids = [uuid.UUID(h["ref"].partition(":")[2]) for h in hits]
-    rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
-                        f"WHERE {visibility.sql('a')} AND a.id = ANY(%s::uuid[]) AND a.status = ANY(%s) "
-                        "AND coalesce(c.payload->'scope'->>'visibility','') <> 'private'",
-                        (ids, list(ACTIVE))).fetchall()
-    by_ref = {f"atm:{r[0]}": _item(f"atm:{r[0]}", r[1], r[2]) for r in rows}
-    return [by_ref[h["ref"]] for h in hits if by_ref.get(h["ref"])]
+    words = sorted(set(re.findall(r"\w+", private.strip(query or "")[:400].casefold())))
+    rows = conn.execute("SELECT c.atom_id,c.n,c.payload,i.purpose FROM atom_current c "
+                        "JOIN catalyst_memory_item i ON i.atom=c.atom_id WHERE c.id=ANY(%s::uuid[]) "
+                        "ORDER BY c.recorded_at DESC,c.atom_id", (list(heads.values()),))
+    recent = [{**item, "purpose": purpose} for atom, revision, payload, purpose in rows
+              if (item := _item(f"atm:{atom}", revision, payload))]
+    def score(item):
+        words_in_note = set(re.findall(r"\w+", (item["label"] + " " + item["note"]).casefold()))
+        return len(words_in_note.intersection(words))
+    found = sorted((item for item in recent if score(item)), key=score, reverse=True)[:SEARCHED]
+    seen = {item["ref"] for item in found}
+    return (found + [item for item in recent if item["ref"] not in seen])[:LIMIT]
 
 
-def recall(conn, query: str | None = None, *, provider=None) -> list[dict]:
-    """The keeper's own notes for one context: those matching query first, then the newest; at most LIMIT, each
-    note at most SNIPPET characters. [{ref, revision, label, note}]."""
-    if visibility.current_atoms() is not None:
-        return []
-    query = private.strip(query or "").strip()
-    found = _found(conn, query, provider) if query else []
-    seen = {x["ref"] for x in found}
-    out = found + [x for x in _recent(conn, LIMIT) if x["ref"] not in seen]
-    return out[:LIMIT]
-
-
-def _written_in_pass(conn, run_id) -> int:
+def _written_in_pass(conn, run_id, owner) -> int:
     """Сколько заметок Каталист создал с начала обхода, к которому относится запуск run_id: обход начинается
     запуском связывателя, поэтому отсчёт — от последнего такого запуска не позже этого (атомы с исходным автором
     KEEPER_AGENT). Предел — на обход, а не на один запуск."""
@@ -85,19 +60,19 @@ def _written_in_pass(conn, run_id) -> int:
         (run_id,)).fetchone()
     if row is None:
         return 0
-    return conn.execute(f"SELECT count(*) FROM atom a WHERE a.created_at >= %s "
-                        f"AND {authorship.origin_sql('atom', 'a.id')} = %s",
-                        (row[0], authorship.KEEPER_AGENT)).fetchone()[0]
+    return conn.execute("SELECT count(*) FROM atom a JOIN catalyst_memory_item i ON i.atom=a.id "
+                        "WHERE a.created_at >= %s AND i.owner=%s", (row[0], owner)).fetchone()[0]
 
 
-def write(conn, store, docs, text, *, title=None, run_id=None) -> dict:
+def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, partition="linker",
+          purpose="profile", sources=None, owner_statement=False) -> dict:
     """Save one short note of the keeper as a new atom (kind note, author KEEPER_AGENT). Refused with
     api.Conflict(keeper_writes_off) when the owner turned it off. Returns {ref, revision, label}.
 
     Правила заметок (note_rules) проверяются здесь, при записи: нарушение — api.Rejected(note_rules) с английской
     причиной, заметка не создаётся. run_id — запуск прохода, из которого пишет Каталист: за обход не больше
     note_rules.PER_PASS заметок (api.Rejected(note_limit)); в чате предела нет — там заметку просит владелец."""
-    if not allowed(conn):
+    if not owner_statement and not allowed(conn):
         raise api.Conflict("the owner turned off Catalyst's own notes (Settings → Catalyst)", code=OFF)
     if not isinstance(text, str) or private.marked(text):
         raise api.BadRequest("text: the note without private spans")
@@ -108,10 +83,8 @@ def write(conn, store, docs, text, *, title=None, run_id=None) -> dict:
                               or not 0 < len(title.strip()) <= LABEL_MAX):
         raise api.BadRequest(f"title: 1-{LABEL_MAX} characters")
     bad = note_rules.problems(text, title)
-    if bad:
+    if bad and not owner_statement:
         raise api.Rejected(note_rules.refusal(bad), code="note_rules")
-    if run_id is not None and _written_in_pass(conn, run_id) >= note_rules.PER_PASS:
-        raise api.Rejected(note_rules.LIMIT, code="note_limit")
     label = (title or text.splitlines()[0]).strip()
     if len(label) > LABEL_MAX:
         label = label[:LABEL_MAX - 1].rstrip() + "…"
@@ -119,6 +92,28 @@ def write(conn, store, docs, text, *, title=None, run_id=None) -> dict:
     # no document stands behind the keeper's own note: basis assumed (a model may not claim basis author)
     payload = {"kind": "note", "label": {code: label}, "summary_plain": {code: label}, "body": {code: text},
                "basis": "assumed"}
-    result = api.submit(conn, store, docs, agent=authorship.KEEPER_AGENT,
-                        proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
-    return {"ref": result["records"][0]["ref"], "revision": 1, "label": label}
+    if not owner or partition not in ("linker", "reviewer") or purpose not in ("profile", "agreement", "observation"):
+        raise api.Forbidden("memory unavailable")
+    with conn.transaction():
+        memory_policy.lock(conn, owner)
+        if run_id is not None and _written_in_pass(conn, run_id, owner) >= note_rules.PER_PASS:
+            raise api.Rejected(note_rules.LIMIT, code="note_limit")
+        if purpose == "profile" and not memory_policy.consent(conn, owner)["profile"]:
+            raise api.Conflict("profile consent required", code="profile_disabled")
+        if not owner_statement and conn.execute(
+                "SELECT 1 FROM catalyst_suppressed WHERE owner=%s AND fingerprint=%s",
+                (owner, memory_policy.fingerprint(text))).fetchone():
+            raise api.Forbidden("memory basis unavailable")
+        target = destinations.assignments(conn, owner).get("catalyst")
+        if (target is None or target not in memory_policy.scope(owner)
+                or (not owner_statement and scope.policy_for(conn, owner)[0].get(target) != "service")):
+            raise api.Forbidden("memory unavailable")
+        _, visible = memory_policy.eligible(conn, owner, partition, needed=sources or ())
+        if sources is not None and not set(sources).issubset(visible):
+            raise api.Forbidden("memory basis unavailable")
+        result = api.submit(conn, store, docs, agent=owner if owner_statement else authorship.KEEPER_AGENT, crystal=target,
+                            proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
+        record = result["records"][0]
+        memory_policy.register(conn, uuid.UUID(record["record_id"]), owner=owner, partition=partition,
+                               purpose=purpose, sources=sources)
+        return {"ref": record["ref"], "revision": 1, "label": label}

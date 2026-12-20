@@ -11,8 +11,7 @@ import { enqueue, type Pending } from "./submitQueue";
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
 export function useSubmit() {
   const qc = useQueryClient();
-  // new records go to the chosen crystal; with «Все кристаллы» — to the main one (no crystal in the batch)
-  const { id: crystal } = useCrystal();
+  const { writeId: crystal } = useCrystal();
   return useCallback(
     (
       body: { proposals: Proposal[]; links?: LinkProposal[]; reason?: string },

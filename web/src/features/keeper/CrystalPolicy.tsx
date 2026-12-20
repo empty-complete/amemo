@@ -17,7 +17,9 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
     mutationFn: async (body: Change) => data(await api.PUT("/catalyst/policy", { body })),
     onSuccess: (value) => {
       client.setQueryData(key, value);
-      void client.invalidateQueries({ queryKey: ["chat-starters"] });
+      void client.resetQueries({ queryKey: ["catalyst-personal-memory"] });
+      void client.resetQueries({ queryKey: ["thought-suggestions"] });
+      void client.resetQueries({ queryKey: ["chat-starters"] });
       void client.resetQueries({ queryKey: ["owner-chat", ...scope] });
     },
     onError: () => void query.refetch(),

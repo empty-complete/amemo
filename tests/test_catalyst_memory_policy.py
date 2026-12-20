@@ -1,0 +1,103 @@
+import uuid
+
+import pytest
+
+from amemo import api, authorship, crystals, db, records, search, visibility
+from amemo.agents import memory
+from amemo.maintenance import runs
+from amemo.catalyst import destinations, memory_policy as policy, scope
+
+OWNER = "person:ann"
+
+
+def note(label):
+    return {"kind": "note", "label": {"en": label}, "body": {"en": label}, "summary_plain": {"en": label}}
+
+
+def test_only_registered_current_memory_with_every_visible_basis(pg, store):
+    db.prepare(pg, owner=OWNER)
+    roles = destinations.assignments(pg, OWNER)
+    first, second = roles["inbox"], crystals.main_id(pg)
+    a = records.commit(pg, [records.Item("atom", note("Pump pressure"))], agent=OWNER, crystal=first).revisions[0]
+    b = records.commit(pg, [records.Item("atom", note("Pressure gauge"))], agent=OWNER, crystal=second).revisions[0]
+    allowed = {first, second, roles["catalyst"]}
+    with scope.operation(pg, OWNER, granted=allowed):
+        with pytest.raises(api.Conflict, match="profile consent"):
+            memory.write(pg, store, None, "Check the gauge regularly", owner=OWNER, sources=[a.revision_id])
+        policy.set_consent(pg, OWNER, True, 0)
+        obs = memory.write(pg, store, None, "Check the gauge regularly", owner=OWNER,
+                           sources=[a.revision_id, b.revision_id])
+        atom = uuid.UUID(obs["ref"][4:])
+        head = pg.execute("SELECT id FROM atom_current WHERE atom_id=%s", (atom,)).fetchone()[0]
+        conclusion = memory.write(pg, store, None, "The maintenance interval is monthly", owner=OWNER, sources=[head])
+        memory.write(pg, store, None, "No verified basis", owner=OWNER, sources=None)
+        assert {n["ref"] for n in memory.recall(pg, owner=OWNER)} == {obs["ref"], conclusion["ref"]}
+        assert not memory.recall(pg, owner="person:other") and not memory.recall(pg, owner=OWNER, partition="reviewer")
+    with scope.operation(pg, OWNER, granted=allowed - {second}):
+        assert memory.recall(pg, owner=OWNER) == []
+    with scope.operation(pg, OWNER, granted=[]):
+        assert memory.recall(pg, owner=OWNER) == []
+    assert memory.recall(pg, owner=OWNER) == []
+    with visibility.using(allowed):
+        assert memory.recall(pg, owner=OWNER) == []
+    with scope.operation(pg, OWNER, selection=scope.Selection(atoms=frozenset({atom}))):
+        assert memory.recall(pg, owner=OWNER) == []
+    policy.set_consent(pg, OWNER, False, 1)
+    with scope.operation(pg, OWNER, granted=allowed):
+        assert memory.recall(pg, owner=OWNER) == []
+    with scope.operation(pg, OWNER):
+        hits = api.search(pg, "gauge regularly", agent=OWNER)["items"]
+        assert not {obs["ref"], conclusion["ref"]}.intersection(h["ref"] for h in hits)
+        assert not {obs["ref"], conclusion["ref"]}.intersection(n["ref"] for n in api.graph(pg, limit="all")["nodes"])
+        with pytest.raises(records.RecordNotFound):
+            records.resolve(pg, obs["ref"])
+    search.rebuild_search(pg)
+    assert pg.execute("SELECT count(*) FROM search_document d JOIN catalyst_agent_excluded x "
+                      "ON x.atom=d.record_id").fetchone()[0] == 0
+    assert pg.execute("SELECT count(*) FROM atom_current WHERE atom_id=ANY(%s)", ([a.record_id, b.record_id],)).fetchone()[0] == 2
+
+
+def test_memory_membership_survives_owner_edit_and_excludes_keeper_edits_of_other_atoms(pg, store):
+    db.prepare(pg, owner=OWNER)
+    roles = destinations.assignments(pg, OWNER)
+    outside = records.commit(pg, [records.Item("atom", note("Owner note"))], agent=OWNER).revisions[0]
+    records.commit(pg, [records.Item("atom", note("Catalyst edit"), record_id=outside.record_id)],
+                   agent=authorship.KEEPER_AGENT)
+    with scope.operation(pg, OWNER, granted=roles.values()):
+        item = memory.write(pg, store, None, "Meeting on Sunday", owner=OWNER, purpose="agreement", sources=[])
+    records.commit(pg, [records.Item("atom", note("Meeting on Monday"), record_id=uuid.UUID(item["ref"][4:]))],
+                   agent=OWNER)
+    with scope.operation(pg, OWNER, granted=[*roles.values(), crystals.main_id(pg)]):
+        assert [(n["ref"], n["note"]) for n in memory.recall(pg, owner=OWNER)] == [(item["ref"], "Meeting on Monday")]
+
+
+def test_profile_requires_consent_and_every_source():
+    row = {"partition": "a", "purpose": "profile", "sources": ["x", "y"]}
+    assert policy.recallable(row, "a", {"x", "y"}, True)
+    assert not policy.recallable(row, "a", {"x"}, True)
+    assert not policy.recallable(row, "a", {"x", "y"}, False)
+    assert not policy.recallable(row, "b", {"x", "y"}, True)
+    assert not policy.recallable({**row, "sources": None}, "a", {"x", "y"}, True)
+
+
+def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store):
+    db.prepare(pg, owner=OWNER)
+    other = "person:other"
+    policy.set_consent(pg, OWNER, True, 0)
+    delegations = []
+    for owner in (OWNER, other):
+        run = runs.start(pg, role="linker", client="codex", requested="example", interval_end=None)
+        with scope.operation(pg, owner, service=True):
+            scope.bind_run(pg, run)
+        delegations.append((run, runs.issue_credential(pg, run)))
+    policy.set_consent(pg, OWNER, False, 1)
+    policy.set_consent(pg, OWNER, True, 2)
+    (old, token), (still_valid, other_token) = delegations
+    assert runs.principal(pg, token) is None
+    with pytest.raises(api.Conflict, match="delegated policy has changed"):
+        with scope.run_operation(pg, OWNER, old):
+            memory.write(pg, store, None, "Stale action", owner=OWNER, sources=[])
+    assert pg.execute("SELECT count(*) FROM catalyst_memory_item").fetchone()[0] == 0
+    assert runs.principal(pg, other_token).run_id == still_valid
+    with scope.run_operation(pg, other, still_valid):
+        assert scope.current_step().owner == other

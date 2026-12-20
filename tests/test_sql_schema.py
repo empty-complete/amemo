@@ -44,6 +44,8 @@ NOT_ENUM = {
     ("sync_known", "kind"),
     ("sync_outbox", "state"),
     ("sync_object", "origin"),
+    ("catalyst_destination", "purpose"),
+    ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено
     ("revision_verbatim", "target"),
     ("object_text", "text_source"),  # откуда взят текст страницы в кэше

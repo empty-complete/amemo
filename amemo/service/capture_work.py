@@ -54,7 +54,7 @@ class CaptureWork:
                "AMEMO_DOCS": str(settings.docs), "AMEMO_STATE": str(settings.state)}
         if settings.config:
             env["AMEMO_CONFIG"] = str(settings.config)
-        return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True,
+        return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True, owner=settings.agent,
                                semantic_ok=choose_provider(self.app.state) is not None,
                                spawn=partial(executors.spawn, cancel=self.stopping))
 

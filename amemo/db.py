@@ -310,7 +310,7 @@ def seed_ids(conn: psycopg.Connection) -> None:
         ids.seed(row[0])
 
 
-def prepare(conn: psycopg.Connection) -> list[str]:
+def prepare(conn: psycopg.Connection, *, owner: str | None = None) -> list[str]:
     applied = migrate(conn)
     load_vocab(conn)
     # идентичность базы — один раз и навсегда: дамп и экспорт несут её с собой (задел под хаб).
@@ -322,6 +322,9 @@ def prepare(conn: psycopg.Connection) -> list[str]:
         if born is not None:
             folders.seed_defaults(conn)
         crystals.ensure_main(conn)             # 0032: основной кристалл новой базы — id = base_id
+    if owner and conn.execute("SELECT to_regclass('catalyst_destination')").fetchone()[0]:
+        from .catalyst import destinations
+        destinations.ensure(conn, owner)
     search.ensure_projection(conn)
     seed_ids(conn)
     identity.upgrade(conn)                     # 0031: люди, которые уже писали, и человек их пакетов
