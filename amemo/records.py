@@ -280,8 +280,10 @@ REDIRECT_HOPS = 8          # переадресаций merged_into подряд
 def merged_into(conn: psycopg.Connection, record_id) -> uuid.UUID | None:
     """Запись, с которой объединена эта (действующая связь merged_into, amemo/merges.py); не объединена или уже не
     заменена — None."""
+    from . import visibility
+
     row = conn.execute("SELECT l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom AND a.status = 'superseded' "
-                       "WHERE l.rel = 'merged_into' AND l.src_atom = %s AND l.retired_at IS NULL "
+                       f"WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND l.rel = 'merged_into' AND l.src_atom = %s AND l.retired_at IS NULL "
                        "ORDER BY l.created_at DESC LIMIT 1", (record_id,)).fetchone()
     return None if row is None else row[0]
 
@@ -297,7 +299,7 @@ def follow(conn: psycopg.Connection, record_id: uuid.UUID) -> uuid.UUID:
 
 
 def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None, *,
-            follow_merge: bool = False) -> tuple[Target, uuid.UUID]:
+            follow_merge: bool = False, preserving: bool = False) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
     objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
     текущей ревизии (atom.key): старый ключ записи не находится.
@@ -311,7 +313,7 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     _, record_id, key = parse_ref(ref)
     from . import visibility
 
-    seen = visibility.sql("atom")             # облачный вызов: запись вне выдачи — как будто её нет
+    seen = visibility.sql("atom", preserving=preserving)             # облачный вызов: запись вне выдачи — как будто её нет
     if record_id is not None:
         row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {seen}", (record_id,)).fetchone()
     else:
@@ -339,7 +341,7 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crysta
         return ref
     # ссылки пишутся ровно как названы: переадресация объединённой записи — только при чтении (M1 рецензии), поэтому
     # отмена объединения и восстановление записи ничего в телах не оставляют переписанным
-    target, record_id = resolve(conn, ref, crystal)
+    target, record_id = resolve(conn, ref, crystal, preserving=True)
     return f"{PREFIX[target]}:{record_id}"
 
 
