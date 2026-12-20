@@ -77,7 +77,7 @@ test("список моделей: имя и точная версия в одн
     }),
   );
   expect(await screen.findByRole("button", { name: /Модель/ })).toHaveTextContent("claude-fable-5-2");
-  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Агент и модель" })).queryByRole("textbox")).toBeNull();
 });
 
 test("усилие: только уровни модели, по умолчанию клиента отмечено, выбор уходит вместе с моделью", async () => {
