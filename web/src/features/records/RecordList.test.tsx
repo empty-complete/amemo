@@ -59,6 +59,21 @@ test("фильтры складываются: два тега сразу и в�
   expect(screen.getByText("1 запись")).toBeInTheDocument();
 });
 
+test("a tag keeps its spelling in the filter: typed in lower case, #Зима still finds its records", async () => {
+  const user = userEvent.setup();
+  const first = db.records[0];
+  if (!first) throw new Error("нет образцов");
+  first.tags = ["Зима"];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText(new RegExp(`^${db.records.length} запис`));
+  const field = screen.getByRole("combobox", { name: "Теги" });
+  await user.type(field, "зима");
+  await screen.findByRole("option", { name: /#Зима/ });
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("1 запись")).toBeInTheDocument();
+  expect(screen.getByText("#Зима")).toBeVisible();
+});
+
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
   return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;

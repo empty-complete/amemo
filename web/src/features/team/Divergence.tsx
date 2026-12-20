@@ -165,6 +165,7 @@ export function DivergenceView({ view, onDone }: { view: View; onDone?: (status:
       refreshTeam(qc);
       void qc.invalidateQueries({ queryKey: ["review-item", view.item.id] });
       void qc.invalidateQueries({ queryKey: ["record"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
       onDone?.(t(`team.divergence.done_${what}`));
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));

@@ -52,6 +52,7 @@ import {
 } from "./quickDrafts";
 import { pickedFor, resolveDraft, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
+import { useTagPool } from "./tagPool";
 import { titleOf } from "./title";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
@@ -384,12 +385,12 @@ export function QuickWrite({
     ...q.pick("atom", words),
     enabled: fresh && source === "records",
   });
-  const tagHits = useQuery({ ...q.tags(words), enabled: fresh && source === "tags" });
+  const tagPool = useTagPool(words, fresh && source === "tags");
   const needle = words.toLocaleLowerCase();
   const options: Option[] = !fresh
     ? []
     : source === "tags"
-      ? (tagHits.data ?? []).map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
+      ? tagPool.map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
       : source === "kind"
         ? (ofKind.data ?? [])
             .filter((h) => h.label.toLocaleLowerCase().includes(needle))
@@ -618,6 +619,8 @@ export function QuickWrite({
     } finally {
       sending.current.delete(current.id);
       if (confirmed) void qc.invalidateQueries();
+      // an unconfirmed send may still have landed: its #tags must reach the tag pool
+      else if (submitted) void qc.invalidateQueries({ queryKey: ["tags"] });
     }
   }
   const busy = !!draft && sending.current.has(draft.id);

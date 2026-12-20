@@ -22,6 +22,7 @@ import { langOf, pickText, typedString, useText } from "../../ui/lang";
 import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
+import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
 
@@ -345,12 +346,14 @@ function TagsField({
   // подсказки — теги, которые уже стоят на записях, с частотой; новый тег — просто Enter
   const known = useQuery({ ...q.tags(query), enabled: query.length > 0 });
   const add = (raw: string) => {
-    const v = raw.trim().replace(/^#/, "").toLowerCase();
+    const typed = raw.trim().replace(/^#/, "");
+    // a tag already in the pool keeps its spelling: picking #Работа never makes a second tag «работа»
+    const v = knownSpelling(known.data ?? [], typed) ?? typed.toLowerCase();
     if (v && !value.includes(v)) onChange([...value, v]);
     setText("");
   };
   const options = (known.data ?? [])
-    .filter((x) => !value.includes(x.tag) && x.tag !== query)
+    .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
   const sug = useSuggest(query ? options : [], (o) => add(o.id));
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {

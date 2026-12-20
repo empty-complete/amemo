@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { useDebounced, useSuggest } from "../write/Suggest";
+import { knownSpelling, useTagPool } from "../write/tagPool";
 import { kindChoice, kindCode } from "./kindChoice";
 import "../palette/palette.css";
 
@@ -25,20 +26,25 @@ const STATUSES: Status[] = [
 export const hasFilter = (f: RecordFilter) =>
   !!(f.tag?.length || f.kind?.length || f.status?.length || f.about);
 
+/** Tags, all at once: typed with or without #, picked from the pool. A tag keeps its spelling: the filter is exact. */
 export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  const query = useDebounced(text.trim().replace(/^#/, "").toLowerCase());
-  const known = useQuery({ ...q.tags(query), enabled: query.length > 0 });
+  const [focused, setFocused] = useState(false);
+  const typed = text.trim().replace(/^#/, "");
+  const query = useDebounced(typed);
+  const pool = useTagPool(query, focused);
   const add = (raw: string) => {
-    const v = raw.trim().replace(/^#/, "").toLowerCase();
+    const tag = raw.trim().replace(/^#/, "");
+    const v = knownSpelling(pool, tag) ?? tag;
     if (v && !value.includes(v)) onChange([...value, v]);
     setText("");
   };
-  const options = (known.data ?? [])
+  const options = pool
     .filter((x) => !value.includes(x.tag))
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
-  const sug = useSuggest(query ? options : [], (o) => add(o.id));
+  // only a pool that answers what is typed now: Enter never picks a tag of an older query
+  const sug = useSuggest(focused && query === typed ? options : [], (o) => add(o.id));
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (sug.onKey(e)) return;
     if (e.key === "Enter") {
@@ -73,6 +79,11 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
             sug.reopen();
           }}
           onKeyDown={onKey}
+          onFocus={() => {
+            setFocused(true);
+            sug.reopen();
+          }}
+          onBlur={() => setFocused(false)}
           {...sug.fieldProps}
         />
         {sug.list}

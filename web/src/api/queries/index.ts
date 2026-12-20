@@ -295,12 +295,12 @@ export const q = {
         ),
       staleTime: 30_000,
     }),
-  /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега. */
-  tags: (text: string) =>
+  /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега; recent — сначала теги последних записей. */
+  tags: (text: string, order?: "recent") =>
     queryOptions({
-      queryKey: ["tags", text],
+      queryKey: ["tags", text, ...(order ? [order] : [])],
       queryFn: async () =>
-        data(await api.GET("/tags", { params: { query: { q: text || undefined, limit: 8 } } })),
+        data(await api.GET("/tags", { params: { query: { q: text || undefined, limit: 8, order } } })),
       staleTime: 30_000,
     }),
   objects: (text: string) =>
