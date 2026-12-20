@@ -21,7 +21,6 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .. import settings, visibility
-from ..catalyst import scope
 from ..ids import uuid7
 
 LEASE = timedelta(minutes=30)
@@ -97,6 +96,7 @@ def renew(conn, *, holder: str) -> bool:
 def _interrupt_orphans(conn) -> None:
     """Under a fresh lease every still-running run belongs to a runner that is gone."""
     from .. import enrichment, link_review
+    from ..catalyst import scope
 
     with scope.operation(conn, owner(), service=True), publication(conn):
         interrupted = [row[0] for row in conn.execute(
@@ -131,6 +131,7 @@ def state(conn) -> dict:
 
 def checkpoint(conn, saved):
     """Reuse a scan position only for an identical owner, policy and crystal selection."""
+    from ..catalyst import scope
     if saved is None or scope.current_step() is None:
         return saved
     if visibility.current_atoms() is not None:
@@ -185,12 +186,14 @@ def set_result(conn, result: str, reasons=(), *, started_at: datetime | None = N
 
 def owner() -> str:
     """Trusted service context, or the local runner configuration."""
+    from ..catalyst import scope
     step = scope.current_step()
     return step.owner if step is not None else settings.load().agent
 
 
 def delegated_sql(run_column: str, atoms: str) -> str:
     """A stored proposal belongs to this owner and every input is within its original grant."""
+    from ..catalyst import scope
     step = scope.current_step()
     if step is None:
         return "TRUE"  # manual local history
@@ -204,6 +207,7 @@ def delegated_sql(run_column: str, atoms: str) -> str:
 @contextlib.contextmanager
 def publication(conn):
     """Serialize a short maintenance batch against revocation. Never held while a client runs."""
+    from ..catalyst import scope
     with conn.transaction():
         conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner(),))
         scope.recheck(conn)
@@ -212,12 +216,14 @@ def publication(conn):
 
 
 def run_operation(conn, run):
+    from ..catalyst import scope
     return scope.run_operation(conn, owner(), run)
 
 
 def apply_review(conn, row, apply, read_run):
     """Both delegations must still authorize the decision, including defer and reject."""
     from .. import api
+    from ..catalyst import scope
 
     review, proposer, reviewer = row
     try:
@@ -231,6 +237,7 @@ def apply_review(conn, row, apply, read_run):
 
 def start(conn, *, role: str, client: str, requested: str | None, interval_end, interval_start=None,
           flags=()) -> UUID:
+    from ..catalyst import scope
     if role not in ROLES:
         raise ValueError(f"unknown run role: {role}")
     run = uuid7()
