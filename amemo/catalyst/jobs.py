@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
@@ -88,24 +89,42 @@ def receipt(row):
     return {"id": str(row["id"]), "state": row["state"], "version": row["version"]}
 
 
+def normalized(context):
+    if not isinstance(context, dict) or "scope" not in context or len(json.dumps(context)) > 64000:
+        raise Refused("explicit_scope_required")
+    scope = context["scope"]
+    if not isinstance(scope, dict) or set(scope) != {"crystals", "atoms"}:
+        raise Refused("scope_unavailable", 403)
+    result = {}
+    for key, ids in scope.items():
+        if key == "atoms" and ids is None:
+            result[key] = None
+        else:
+            if not isinstance(ids, list) or len(ids) > 256:
+                raise Refused("invalid_scope")
+            try:
+                result[key] = sorted({str(uuid.UUID(s)) for s in ids})
+            except (TypeError, ValueError, AttributeError):
+                raise Refused("invalid_scope") from None
+    return {**context, "scope": result}
+
+
 def create(conn, registry, owner, body):
     if set(body) != {"client_key", "thread", "intent", "context", "limits"}:
         raise Refused("invalid_job")
     client, thread, intent = (key(body[k]) for k in ("client_key", "thread", "intent"))
-    context, budget = body["context"], resources.limits(body["limits"])
-    if not isinstance(context, dict) or "scope" not in context or len(json.dumps(context)) > 64000:
-        raise Refused("explicit_scope_required")
-    fp = digest(body)
+    context, budget = normalized(body["context"]), resources.limits(body["limits"])
+    fp = digest({**body, "context": context})
     with conn.transaction():
         policy = resources.settings(conn, owner, lock=True)
-        prior = conn.execute("SELECT job,fingerprint FROM catalyst_request WHERE owner=%s AND client_key=%s",
+        prior = conn.execute("SELECT job,fingerprint,receipt FROM catalyst_request WHERE owner=%s AND client_key=%s",
                              (owner, client)).fetchone()
         if prior:
             if prior[1] != fp:
                 raise Refused("key_conflict", 409)
             row = _row(conn, owner, prior[0])
             verify(conn, registry, row)
-            return receipt(row)
+            return prior[2]
         snap = registry.snapshot(conn, owner, context, intent)
         plan = build(registry, intent, snap, policy)
         work = digest([thread, intent, context, snap, plan, policy, budget])
@@ -121,8 +140,10 @@ def create(conn, registry, owner, body):
             conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key) "
                          "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                          (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work))
-        conn.execute("INSERT INTO catalyst_request VALUES (%s,%s,%s,%s)", (owner, client, fp, job))
-        return receipt(_row(conn, owner, job))
+        result = receipt(_row(conn, owner, job))
+        conn.execute("INSERT INTO catalyst_request(owner,client_key,fingerprint,job,receipt) VALUES (%s,%s,%s,%s,%s)",
+                     (owner, client, fp, job, Jsonb(result)))
+        return result
 
 
 def inspect(conn, registry, owner, job):

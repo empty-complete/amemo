@@ -37,6 +37,7 @@ def test_owner_http_job_execution_and_replay(serve, pg):
     assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     done = client.get(f"{URL}/{job}").json()
     assert done["state"] == "completed" and done["steps"][0]["result"] == {"roles": []}
+    assert client.post(URL, json=BODY).json() == receipt
     with pytest.raises(jobs.Refused, match="not_found"):
         jobs.inspect(pg, state.catalyst_registry, "other", job)
 

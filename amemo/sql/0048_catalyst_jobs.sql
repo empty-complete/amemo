@@ -35,6 +35,7 @@ CREATE TABLE catalyst_request (
     client_key text NOT NULL,
     fingerprint text NOT NULL,
     job uuid NOT NULL REFERENCES catalyst_job ON DELETE CASCADE,
+    receipt jsonb NOT NULL,
     PRIMARY KEY (owner, client_key)
 );
 CREATE TABLE catalyst_step (
