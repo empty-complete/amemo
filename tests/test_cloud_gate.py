@@ -1,0 +1,295 @@
+"""Публичный адрес одной кнопкой (план 2026-12-21-amemo-cloud-address-button): помощник amemo-gate под управлением
+службы. Настоящий помощник (Go, tsnet) здесь не запускается: вместо него — поддельный, который печатает те же строки
+JSON и ждёт закрытия stdin. Проверка адреса снаружи подменена (фикстура svc из test_cloud_access)."""
+import json
+import sys
+import time
+
+import pytest
+
+from amemo import oauth
+from amemo.agents import connections
+from amemo.service import gate as gate_
+from amemo.service import http_cloud
+from amemo.service.gate import Gate
+V1 = "/api/v1"
+API = f"{V1}/cloud-access"
+PUBLIC = "https://amemo.example.ts.net"
+PERSON = {"Sec-Fetch-Site": "same-origin"}
+
+ADDRESS = "https://amemo.tail0000.ts.net"
+SIGN_IN = "https://login.tailscale.com/a/0123456789"
+APPROVE = "https://login.tailscale.com/f/funnel?node=n0123"
+
+FAKE = """#!{python}
+import json, os, sys, time
+plan_path = {plan!r}
+plan = json.load(open(plan_path))
+with open({log!r}, "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+for i, line in enumerate(plan["lines"]):
+    if plan.get("steps") and i:
+        while not os.path.exists(f"{{plan_path}}.{{i}}"):
+            time.sleep(0.02)
+    print(json.dumps(line), flush=True)
+if plan.get("exit") is not None:
+    sys.exit(plan["exit"])
+sys.stdin.read()
+print(json.dumps({{"state": "stopped"}}), flush=True)
+with open({log!r}, "a") as f:
+    f.write("stopped\\n")
+"""
+
+
+@pytest.fixture
+def svc(serve, kb, docs, tmp_path, monkeypatch):
+    """Личная служба (как в test_cloud_access): human() — cookie человека, open_() — доступ со своим адресом PUBLIC."""
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (True, "ok"))
+    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state")})
+
+    def human():
+        assert client.get(f"{V1}/session", headers=PERSON).status_code == 200
+
+    def open_():
+        human()
+        assert client.put(f"{API}/address", json={"address": PUBLIC}).status_code == 200
+        body = client.post(f"{API}/start").json()
+        assert body["state"] == "on", body
+        return body
+
+    client.human, client.open_ = human, open_
+    yield client
+    helper = client.app.state.gate
+    if helper is not None:
+        helper.stop()
+
+
+class Fake:
+    def __init__(self, tmp_path, lines, *, exit=None, steps=False):
+        self.plan = tmp_path / "plan.json"
+        self.plan.write_text(json.dumps({"lines": lines, "exit": exit, "steps": steps}))
+        self.log = tmp_path / "gate.log"
+        self.script = tmp_path / "fake-gate"
+        self.script.write_text(FAKE.format(python=sys.executable, plan=str(self.plan), log=str(self.log)))
+        self.script.chmod(0o755)
+        self.step = 0
+
+    def next(self):
+        self.step += 1
+        (self.plan.parent / f"{self.plan.name}.{self.step}").touch()
+
+    def runs(self) -> list[list[str]]:
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines() if line.startswith("[")]
+
+    def stopped(self) -> bool:
+        return self.log.exists() and "stopped" in self.log.read_text().splitlines()
+
+
+def _helper(client, tmp_path, lines, **kw) -> Fake:
+    fake = Fake(tmp_path, lines, **kw)
+    client.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate", binary=fake.script,
+                                 digest=gate_.sha256(fake.script))
+    return fake
+
+
+def _until(client, check, tries=200):
+    body = None
+    for _ in range(tries):
+        body = client.get(API).json()
+        if check(body):
+            return body
+        time.sleep(0.05)
+    raise AssertionError(body)
+
+
+def _wait(predicate, tries=200):
+    for _ in range(tries):
+        if predicate():
+            return
+        time.sleep(0.05)
+    raise AssertionError("timed out")
+
+
+def test_one_button_signs_in_approves_and_gives_a_checked_address(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN},
+                                   {"state": "needs_approval", "url": APPROVE},
+                                   {"state": "ready", "address": ADDRESS}], steps=True)
+    svc.human()
+    first = svc.post(f"{API}/start").json()
+    assert first["enabled"] is True and first["one_button"] is True and first["state"] == "starting", first
+    fake.next()
+    body = _until(svc, lambda b: b["state"] == "needs_sign_in")
+    assert body["action_url"] == SIGN_IN and body["address"] is None
+    fake.next()
+    body = _until(svc, lambda b: b["state"] == "needs_approval")
+    assert body["action_url"] == APPROVE
+    fake.next()
+    body = _until(svc, lambda b: b["state"] == "on")
+    assert body["address"] == ADDRESS and body["connector_url"] == f"{ADDRESS}/mcp" and body["own_address"] is False
+    # только облачный порт, порт службы — никогда; состояние узла — в AMEMO_STATE/gate
+    (args,) = fake.runs()
+    port = args[args.index("--port") + 1]
+    assert port == "8768" and "8767" not in args
+    assert args[args.index("--dir") + 1] == str(tmp_path / "state" / "gate" / "node")
+    assert args[args.index("--hostname") + 1] == "amemo"
+
+
+def test_the_helper_never_starts_without_the_persons_click(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}])
+    assert svc.get(API).json()["state"] == "off"
+    assert svc.post(f"{API}/start").json()["code"] == "person_required"
+    svc.human()
+    assert svc.post(f"{API}/start", headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
+    time.sleep(0.3)
+    assert fake.runs() == [] and svc.get(API).json()["enabled"] is False
+
+
+def test_a_failing_helper_rolls_back_to_off_and_says_why(svc, tmp_path):
+    reason = "this tailnet does not allow public addresses: its admin must turn on Funnel"
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "error", "detail": reason}], exit=1)
+    svc.human()
+    svc.post(f"{API}/start")
+    body = _until(svc, lambda b: not b["enabled"])
+    assert body["state"] == "off" and body["detail"] == reason and body["address"] is None
+    assert len(fake.runs()) == 1
+    # and a helper that just ends: the same, with the general sentence
+    again = tmp_path / "again"
+    again.mkdir()
+    _helper(svc, again, [{"state": "starting"}], exit=0)
+    svc.post(f"{API}/start")
+    body = _until(svc, lambda b: not b["enabled"])
+    assert body["detail"] == gate_.STOPPED
+
+
+def test_a_damaged_helper_is_refused_and_access_stays_off(svc, tmp_path):
+    fake = Fake(tmp_path, [{"state": "starting"}])
+    svc.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate", binary=fake.script, digest="0" * 64)
+    svc.human()
+    body = svc.post(f"{API}/start").json()
+    assert body["enabled"] is False and body["state"] == "off" and body["detail"] == gate_.DAMAGED
+    assert fake.runs() == []
+    # a copy changed after it was verified once is refused too: the original is the trust root
+    svc.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate", binary=fake.script,
+                              digest=gate_.sha256(fake.script))
+    copy = svc.app.state.gate.verified()
+    copy.write_text(copy.read_text() + "\n# changed\n")
+    assert svc.app.state.gate.verified().read_text() == fake.script.read_text()
+
+
+def test_without_the_helper_one_button_is_not_offered_and_nothing_is_left_on(svc, tmp_path):
+    svc.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate")
+    status = svc.get(API).json()
+    assert status["one_button"] is False
+    svc.human()
+    body = svc.post(f"{API}/start").json()
+    assert body["enabled"] is False and body["detail"] == gate_.NOT_SHIPPED
+
+
+def test_stop_ends_the_helper_cleanly(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    body = svc.post(f"{API}/stop").json()
+    assert body["enabled"] is False and body["detail"] is None
+    _wait(fake.stopped)
+    assert not svc.app.state.gate.running
+
+
+def test_own_address_replaces_the_helper(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "needs_sign_in")
+    body = svc.put(f"{API}/address", json={"address": PUBLIC}).json()
+    assert body["own_address"] is True and body["address"] == PUBLIC
+    _wait(fake.stopped)
+    body = svc.post(f"{API}/start").json()
+    assert body["state"] == "on" and body["connector_url"] == f"{PUBLIC}/mcp"
+    assert len(fake.runs()) == 1                       # the own address needs no helper
+
+
+def test_clearing_the_address_switches_access_off(svc):
+    body = svc.open_()
+    assert body["enabled"] is True
+    body = svc.put(f"{API}/address", json={"address": None}).json()
+    assert body["enabled"] is False and body["address"] is None
+
+
+def test_an_address_that_never_answers_from_outside_rolls_back(svc, tmp_path, monkeypatch):
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.2)
+    monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    checking = _until(svc, lambda b: b["address"] == ADDRESS)
+    assert checking["state"] == "starting" and checking["detail"] == "checking the address from the internet"
+    body = _until(svc, lambda b: not b["enabled"])
+    assert body["detail"] == "the address did not answer from the internet in 10 minutes"
+    _wait(fake.stopped)
+
+
+def test_restart_brings_back_only_a_helper_address(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    svc.app.state.gate.stop()
+    _wait(fake.stopped)
+    # the service starts again with access on: the helper comes back without a new click
+    svc.portal.call(http_cloud.resume, svc.app)
+    _wait(lambda: len(fake.runs()) == 2)
+    svc.post(f"{API}/stop")
+
+
+def test_restart_switches_off_access_left_on_without_an_address(svc, tmp_path):
+    svc.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate")
+    with svc.app.state.pool.connection() as conn:
+        svc.app.state.cloud = oauth.configure(conn, enabled=True)
+    svc.portal.call(http_cloud.resume, svc.app)
+    body = svc.get(API).json()
+    assert body["enabled"] is False and body["detail"] == gate_.NOT_SHIPPED
+
+
+def test_helper_never_opens_the_service_port(tmp_path):
+    fake = Fake(tmp_path, [{"state": "starting"}])
+    helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    with pytest.raises(gate_.GateError):
+        helper.start(8767, 8767)
+    assert fake.runs() == []
+
+
+def test_every_platform_has_a_pinned_checksum():
+    for key in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64", "windows-arm64"):
+        digest = gate_.pinned_digest(key)
+        assert digest and len(digest) == 64 and int(digest, 16) >= 0, key
+    assert gate_.platform_key("linux", "x86_64") == "linux-amd64"
+    assert gate_.platform_key("win32", "AMD64") == "windows-amd64"
+    assert gate_.platform_key("darwin", "arm64") == "darwin-arm64"
+    assert gate_.platform_key("linux", "armv7l") is None
+
+
+def test_cloud_chat_rows_follow_the_real_access():
+    def rows():
+        return [{"id": "chatgpt", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},
+                {"id": "claude-web", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},
+                {"id": "alice", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},
+                {"id": "kimi-chat", "state": "unavailable", "reason": "no_mcp", "way": None, "last_seen": None}]
+
+    assert connections.with_cloud(rows(), False, []) == rows()
+    grants = [{"redirect_host": "claude.ai", "last_used_at": "2026-12-20T10:00:00+00:00"},
+              {"redirect_host": "claude.ai", "last_used_at": None}]
+    by = {r["id"]: r for r in connections.with_cloud(rows(), True, grants)}
+    assert by["claude-web"]["state"] == "connected" and by["claude-web"]["last_seen"] == "2026-12-20T10:00:00+00:00"
+    assert by["chatgpt"]["state"] == "not_connected" and by["chatgpt"]["reason"] is None
+    assert by["alice"]["state"] == "not_connected"
+    assert by["kimi-chat"]["state"] == "unavailable" and by["kimi-chat"]["reason"] == "no_mcp"
+
+
+def test_connections_screen_shows_cloud_rows_on(svc):
+    svc.open_()
+    rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
+    assert rows["chatgpt"]["state"] == "not_connected" and rows["claude-web"]["state"] == "not_connected"

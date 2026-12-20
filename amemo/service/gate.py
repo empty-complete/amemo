@@ -1,0 +1,231 @@
+"""Публичный адрес для облачных чатов одной кнопкой: помощник amemo-gate (gate/main.go, Tailscale Funnel через
+tsnet) под управлением службы.
+
+Помощник ставится колесом amemo-gate (amemo[web]) и запускается только после нажатия человека (POST
+/cloud-access/start, session.person_only) — или при старте службы, если человек включил доступ раньше и адрес дал
+помощник. Перед запуском файл копируется в AMEMO_STATE/gate/bin и его SHA-256 сверяется с закреплённым в
+amemo/service/gate.sha256.json: не совпал — не запускается. Состояние узла Tailscale — в AMEMO_STATE/gate/node.
+Помощник ведёт только на облачный порт 127.0.0.1 (порт службы он отказывается открывать сам).
+
+Состояния (как в GET /cloud-access): idle — не запущен; starting; needs_sign_in и needs_approval — со ссылкой для
+человека; ready — адрес готов; failed — причина одной фразой (английская, перевод — в интерфейсе по ключу).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import threading
+from dataclasses import dataclass, field
+from importlib import resources
+from pathlib import Path
+
+log = logging.getLogger("amemo.service")
+
+HOSTNAME = "amemo"                       # имя узла в сети человека: нейтральное, без имени человека
+STOP_WAIT = 5.0                          # с на чистую остановку после закрытия stdin; затем terminate, kill
+LINE_LIMIT = 4096
+# причины отказа — короткие фразы; интерфейс переводит их по началу (CloudSection, detailKey)
+NOT_SHIPPED = "the public address helper is not installed with this amemo"
+DAMAGED = "the public address helper is damaged: reinstall amemo"
+STOPPED = "the public address helper stopped"
+
+
+class GateError(RuntimeError):
+    """Помощник нельзя запустить: нет файла под эту платформу или он не совпал с закреплённой суммой."""
+
+
+def platform_key(system: str | None = None, machine: str | None = None) -> str | None:
+    """linux-amd64, darwin-arm64, windows-amd64 …; None — платформа без помощника."""
+    system = (system or sys.platform).lower()
+    machine = (machine or platform.machine()).lower()
+    goos = {"linux": "linux", "darwin": "darwin", "win32": "windows"}.get(system)
+    goarch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine)
+    return f"{goos}-{goarch}" if goos and goarch else None
+
+
+def pinned_digest(key: str | None = None) -> str | None:
+    """Закреплённая сумма помощника этой платформы (из пакета amemo, а не из колеса помощника)."""
+    key = key or platform_key()
+    data = json.loads((resources.files("amemo.service") / "gate.sha256.json").read_text(encoding="utf-8"))
+    return data.get(key) if key else None
+
+
+def shipped_binary() -> Path | None:
+    """Файл из колеса amemo-gate; None — колеса нет (установка из исходников, неподдержанная платформа)."""
+    try:
+        import amemo_gate
+    except ImportError:
+        return None
+    return amemo_gate.binary()
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+@dataclass
+class Status:
+    state: str = "idle"                  # idle | starting | needs_sign_in | needs_approval | ready | failed
+    url: str | None = None               # ссылка для человека (вход, разрешение)
+    address: str | None = None           # https://amemo.<tailnet>.ts.net — когда ready
+    detail: str | None = None            # причина failed
+
+
+@dataclass
+class Gate:
+    """Один помощник на службу. binary и digest задаются в тестах (поддельный помощник); по умолчанию — колесо
+    amemo-gate и сумма из gate.sha256.json."""
+    state_dir: Path
+    binary: Path | None = None
+    digest: str | None = None
+    status: Status = field(default_factory=Status)
+    _proc: subprocess.Popen | None = field(default=None, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @classmethod
+    def default(cls, state_dir: Path) -> Gate:
+        return cls(state_dir=state_dir, binary=shipped_binary(), digest=pinned_digest())
+
+    @property
+    def shipped(self) -> bool:
+        """Есть ли помощник у этой установки (иначе кнопки нет — остаётся «Свой адрес»)."""
+        return self.binary is not None and self.digest is not None
+
+    @property
+    def running(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    @property
+    def known_address(self) -> str | None:
+        """Адрес, который помощник дал в прошлый раз (хранится у узла): так служба отличает его от своего адреса
+        человека."""
+        try:
+            return json.loads((self.state_dir / "address.json").read_text(encoding="utf-8")).get("address")
+        except (OSError, ValueError, AttributeError):
+            return None
+
+    def _remember(self, address: str) -> None:
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        (self.state_dir / "address.json").write_text(json.dumps({"address": address}), encoding="utf-8")
+
+    def verified(self) -> Path:
+        """Копия помощника в AMEMO_STATE/gate/bin, сверенная с закреплённой суммой; иначе GateError."""
+        if not self.shipped:
+            raise GateError(NOT_SHIPPED)
+        source = Path(self.binary)
+        if not source.is_file() or sha256(source) != self.digest:
+            raise GateError(DAMAGED)
+        target = self.state_dir / "bin" / source.name
+        if not target.is_file() or sha256(target) != self.digest:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(target.parent, 0o700)
+            part = target.with_name(target.name + ".part")
+            shutil.copyfile(source, part)
+            os.chmod(part, 0o700)
+            os.replace(part, target)
+        if sha256(target) != self.digest:            # копию сверяем ещё раз: запускается именно она
+            raise GateError(DAMAGED)
+        return target
+
+    def start(self, cloud_port: int, service_port: int) -> None:
+        """Запустить помощник на облачный порт. Уже запущен — ничего. Ошибка запуска — GateError."""
+        if cloud_port == service_port:
+            raise GateError("the cloud port must differ from the service port")
+        with self._lock:
+            if self.running:
+                return
+            binary = self.verified()
+            node = self.state_dir / "node"
+            node.mkdir(parents=True, exist_ok=True)
+            os.chmod(node, 0o700)
+            env = {**os.environ, "TS_NO_LOGS_NO_SUPPORT": "true"}
+            for key in ("TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN",
+                        "TS_AUDIENCE", "TS_CONTROL_URL", "TSNET_FORCE_LOGIN"):
+                env.pop(key, None)                  # чужие ключи и серверы из окружения узел не получает
+            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            try:
+                proc = subprocess.Popen([str(binary), "--dir", str(node), "--port", str(cloud_port),
+                                         "--hostname", HOSTNAME],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                        env=env, creationflags=flags)
+            except OSError as e:
+                raise GateError(f"the public address helper did not start: {e.strerror or e}") from None
+            self._proc = proc
+            self.status = Status(state="starting")
+        threading.Thread(target=self._read, args=(proc,), name="amemo-gate", daemon=True).start()
+
+    def _read(self, proc: subprocess.Popen) -> None:
+        """Строки JSON помощника → status. Конец вывода без ready/stopped — failed."""
+        for raw in proc.stdout:
+            try:
+                event = json.loads(raw[:LINE_LIMIT].decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            if not isinstance(event, dict):
+                continue
+            with self._lock:
+                if self._proc is not proc:
+                    return
+                self._apply(event)
+        proc.wait()
+        with self._lock:
+            if self._proc is proc and self.status.state not in ("failed", "idle"):
+                self.status = Status(state="failed", detail=STOPPED)
+                self._proc = None
+
+    def _apply(self, event: dict) -> None:
+        state = event.get("state")
+        text = lambda key: event[key][:2000] if isinstance(event.get(key), str) else None  # noqa: E731
+        if state in ("needs_sign_in", "needs_approval"):
+            url = text("url")
+            if url and url.startswith("https://"):
+                self.status = Status(state=state, url=url)
+        elif state == "ready":
+            address = text("address")
+            if address and address.startswith("https://"):
+                self.status = Status(state="ready", address=address)
+                self._remember(address)
+        elif state == "error":
+            self.status = Status(state="failed", detail=(text("detail") or STOPPED)[:300])
+        elif state == "starting":
+            self.status = Status(state="starting")
+
+    def stop(self) -> None:
+        """Остановить: закрыть stdin (помощник закрывает узел сам), подождать, затем terminate и kill."""
+        with self._lock:
+            proc, self._proc = self._proc, None
+            self.status = Status()
+        if proc is None:
+            return
+        try:
+            proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            proc.wait(STOP_WAIT)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(STOP_WAIT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        log.info("public address helper stopped")
+
+    def forget_failure(self) -> str | None:
+        """Причина последнего отказа — один раз (служба выключает доступ и показывает её человеку)."""
+        with self._lock:
+            if self.status.state != "failed":
+                return None
+            detail, self.status = self.status.detail, Status()
+            return detail

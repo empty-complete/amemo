@@ -49,6 +49,14 @@ async def get_connections(request: Request) -> JSONResponse:
     _reader(request)
     state_dir = request.app.state.settings.state
     data = await run_in_threadpool(connections.summary, connections.environment(), state_dir)
+    cloud = getattr(request.app.state, "cloud", None)
+    if cloud is not None:                       # облачные чаты — по настоящему доступу из облака и выданному доступу
+        def grants():
+            from .. import oauth
+            with request.app.state.pool.connection() as conn:
+                return oauth.grants(conn)
+        on = cloud.enabled and cloud.public_url is not None and cloud.check_ok is True
+        connections.with_cloud(data["programs"], on, await run_in_threadpool(grants) if on else [])
     return JSONResponse(data, headers=NO_STORE)
 
 

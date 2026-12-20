@@ -3171,7 +3171,7 @@ paths:
     post:
       tags: [cloud]
       operationId: startCloudAccess
-      summary: "Open amemo to cloud chats and check the public address. Idempotent. Only the person signed in to the app"
+      summary: "Open amemo to cloud chats. With the person's own address: switch on and check it. Otherwise start the public address helper (state starting, needs_sign_in, needs_approval, then on). If it cannot start, access stays off and detail says why. Idempotent. Only the person signed in to the app"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudAccess" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3367,7 +3367,7 @@ components:
   schemas:
     CloudAccess:
       type: object
-      required: [enabled, state, address, connector_url, action_url, detail, grants, window_until]
+      required: [enabled, state, address, connector_url, action_url, detail, grants, window_until, one_button, own_address]
       properties:
         enabled: { type: boolean }
         state: { type: string, enum: ["off", starting, needs_sign_in, needs_approval, "on", error] }
@@ -3377,6 +3377,8 @@ components:
         detail: { type: [string, "null"] }
         grants: { type: integer, description: "Cloud chats with access" }
         window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
+        one_button: { type: boolean, description: "This installation has the public address helper: start gives an address with no setup" }
+        own_address: { type: boolean, description: "address is the person's own (their tunnel), not one the helper gave" }
     CloudSignIn:
       type: object
       required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]

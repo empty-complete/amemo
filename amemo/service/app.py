@@ -84,6 +84,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             raise
         app.state.pool = pool
         await anyio.to_thread.run_sync(_cloud, app)
+        if app.state.cloud is not None:        # помощник публичного адреса: запускает только нажатие человека
+            from .gate import Gate
+            app.state.gate = Gate.default(settings.state / "gate")
+            app.state.gate_lock = anyio.Lock()
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
         app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
                                                  docs=settings.docs)
@@ -116,11 +120,15 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                         listener.task_group = tasks
                         if app.state.cloud.enabled:
                             await listener.ensure()
+                    await http_cloud.resume(app)
+                    tasks.start_soon(http_cloud.watch, app)
                 try:
                     yield
                 finally:
                     tasks.cancel_scope.cancel()
         finally:
+            if app.state.gate is not None:
+                await anyio.to_thread.run_sync(app.state.gate.stop)
             if capture_work.thread.is_alive():
                 await anyio.to_thread.run_sync(capture_work.close)
             await anyio.to_thread.run_sync(app.state.migrations.close)
@@ -157,6 +165,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.cloud_limits = http_cloud.limits()
     http_cloud.redact_access_log()                    # ручка страницы ожидания входа — не в журнал обращений
     app.state.cloud_listener = None                   # server.listen: облачный порт (CloudListener), в тестах — нет
+    app.state.gate = None                             # lifespan: помощник публичного адреса (gate.Gate) у личной службы
+    app.state.cloud_failure = None                    # почему доступ из облака не включился или выключился (одна фраза)
+    app.state.gate_since = None                       # когда помощник дал адрес (проверка снаружи — до CHECK_WINDOW)
+    app.state.gate_checked = 0.0
     return app
 
 
