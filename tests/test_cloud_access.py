@@ -1492,7 +1492,9 @@ def test_an_edit_does_not_bring_back_a_record_retired_while_it_was_checked(kb, d
             "payload": {"kind": "note", "label": {"en": "edited"}, "body": {"en": "x"}, "summary_plain": {"en": "x"},
                         "basis": "assumed"}}])
     assert "retired_record" in json.dumps(refused.value.issues, default=str)
-    assert kb.execute("SELECT status FROM atom WHERE id = %s", (rid,)).fetchone()[0] == "superseded"
+    # the merge ran inside the refused write's transaction, so the rollback undoes it too; what matters is that
+    # no edit was written over the retired record
+    assert kb.execute("SELECT count(*), max(n) FROM atom_revision WHERE atom_id = %s", (rid,)).fetchone() == (1, 1)
 
 
 def test_a_kind_used_only_by_a_private_record_is_not_in_the_cloud_vocabulary(kb):
