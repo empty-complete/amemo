@@ -46,7 +46,8 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_review_item_check", "amemo_verbatim_revision",
                      "amemo_changeset_person", "amemo_main_crystal", "amemo_access_log_guard",
                      "amemo_sync_note", "amemo_sync_guard", "amemo_sync_history", "amemo_sync_backfill",
-                     "amemo_seed_crystal_kinds", "amemo_record_merge_undo", "amemo_distinct_pair_withdraw"}
+                     "amemo_seed_crystal_kinds", "amemo_record_merge_undo", "amemo_distinct_pair_withdraw",
+                     "amemo_credit_sync"}
 
 
 def test_migrate_needs_utf8_database():
