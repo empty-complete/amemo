@@ -136,6 +136,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
     ("GET", f"{V}/team/log"): A,
     # выключено: Катализ и обслуживание
+    ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
+    ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
+    ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,
     ("GET", f"{V}/catalyst/consent"): CAT, ("GET", f"{V}/catalyst/memory"): CAT, ("PUT", f"{V}/catalyst/memory"): CAT, ("POST", f"{V}/catalyst/memory"): CAT,
     ("POST", f"{V}/catalyst/memory/{{atom:uuid}}"): CAT,
     ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,

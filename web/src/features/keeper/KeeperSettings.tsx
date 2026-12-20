@@ -5,6 +5,7 @@ import { useConnections } from "../chat/api";
 import { BackgroundRows } from "./BackgroundRows";
 import { ConnectionRows } from "./ConnectionRows";
 import { CrystalPolicy } from "./CrystalPolicy";
+import { ResourceSettings } from "./ResourceSettings";
 import "./keeper.css";
 
 export function KeeperSettings() {
@@ -20,6 +21,7 @@ export function KeeperSettings() {
         <p role="status">{query.error ? errorText(query.error, t("chat.offline")) : t("chat.loading")}</p>
       )}
       {owner && <CrystalPolicy scope={scope} />}
+      {owner && <ResourceSettings scope={scope} />}
       <BackgroundRows />
     </div>
   );

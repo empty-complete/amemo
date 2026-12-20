@@ -34,6 +34,8 @@ def test_checkpoint_only_reopens_for_human_writes(pg, store, docs):
 def test_http_capture_wakes_after_commit_without_waiting_for_timer(serve, pg, monkeypatch):
     from amemo.service import capture_work
 
+    from amemo.catalyst import recovery
+    monkeypatch.setattr(recovery, "live", lambda: True)
     checked, processed = Event(), Event()
     calls = []
     real_next = capture_work.next_capture

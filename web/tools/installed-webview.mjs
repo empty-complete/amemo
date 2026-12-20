@@ -47,7 +47,7 @@ async function installed(port, env, check) {
     const browser = await chromium.connectOverCDP(cdp);
     const ctx = browser.contexts()[0];
     page = ctx.pages()[0] ?? (await ctx.waitForEvent("page", { timeout: 30_000 }));
-    return await check(page);
+    return await check(page, child);
   } catch (error) {
     if (!page) await diagnose(port);
     if (page && !page.isClosed()) {
@@ -123,7 +123,7 @@ async function get(page, path) {
   return response.json();
 }
 
-const keyboard = await installed(19171, {}, async (page) => {
+const keyboard = await installed(19171, {}, async (page, child) => {
   await ready(page);
   const before = await get(page, "/base");
   await page.keyboard.press("Control+k");
@@ -163,8 +163,38 @@ const keyboard = await installed(19171, {}, async (page) => {
   assert.ok(Object.values(record.payload.body).includes(`${first}\n${last}`));
   assert.match(record.agent, /^person:/);
   assert.equal((await get(page, "/base")).counts.atoms, before.counts.atoms + 1);
+  // WM_CLOSE follows the user's close-to-tray path. Submit after the window
+  // is hidden, so an already completed foreground step cannot satisfy this check.
+  const closeToTray = `
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices;
+public static class TrayCheck {
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+}'
+$window = (Get-Process -Id ${child.pid}).MainWindowHandle
+if ($window -eq 0) { throw "missing main window" }
+if (![TrayCheck]::PostMessage($window,16,0,0)) { throw "could not close window" }
+for ($i=0; $i -lt 100 -and [TrayCheck]::IsWindowVisible($window); $i++) { Start-Sleep -Milliseconds 100 }
+if ([TrayCheck]::IsWindowVisible($window)) { throw "window did not hide" }`;
+  execFileSync("powershell", ["-NoProfile", "-Command", closeToTray], { timeout: 20_000 });
+  const queued = await page.request.post(`${api}/catalyst/jobs`, {
+    data: {
+      client_key: runId,
+      intent: "usage",
+      thread: "tray",
+      context: { scope: { atoms: [], crystals: [] } },
+      limits: {},
+    },
+  });
+  assert.equal(queued.status(), 202);
+  const { id } = await queued.json();
+  await expect.poll(async () => (await get(page, `/catalyst/jobs/${id}`)).state).toBe("completed");
   return { ref, vault: before.base_id, initialAtoms: before.counts.atoms };
 });
+
+await expect
+  .poll(async () => (await fetch("http://127.0.0.1:8767/health").catch(() => null))?.ok ?? false)
+  .toBe(false);
 
 // A copy lets us restore PostgreSQL while the failed window is open. The installed settings stay intact.
 const actualConfig =

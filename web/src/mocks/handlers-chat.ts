@@ -121,6 +121,18 @@ export function chatHandlers() {
       { type: "about:blank", title: code, status, code, detail: code },
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
+  let resourceSettings: components["schemas"]["CatalystSettings"] = {
+    parallel: 2,
+    cost: 0,
+    tokens: 0,
+    calls: 0,
+    chat_reserve: 0,
+    mode: "balanced",
+    currency: "USD",
+    order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
+    roles: {},
+    choices: {},
+  };
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
     version: 0,
@@ -148,6 +160,13 @@ export function chatHandlers() {
         crystalPolicy.version++;
       }
       return HttpResponse.json(crystalPolicy);
+    }),
+    http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [] })),
+    http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(resourceSettings)),
+    http.put("*/api/v1/catalyst/settings", async ({ request }) => {
+      const patch = (await request.json()) as components["schemas"]["CatalystSettingsUpdate"];
+      resourceSettings = { ...resourceSettings, ...patch };
+      return HttpResponse.json(resourceSettings);
     }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),

@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import logging
 import os
+from time import monotonic
 from datetime import timedelta
 from functools import partial
 from threading import Event, Thread
 
 from .. import visibility
-from ..catalyst import scope
+from ..catalyst import recovery, scope
 from ..maintenance import executors, runner, runs, scan
 
 log = logging.getLogger("amemo.service")
@@ -33,6 +34,8 @@ def next_capture(conn):
 class CaptureWork:
     def __init__(self, app):
         self.app = app
+        self.next_daily = 0.0
+        self.cleaned = False
         self.wake = Event()
         self.stopping = Event()
         self.thread = Thread(target=self._loop, name="amemo-new-thoughts", daemon=True)
@@ -44,6 +47,9 @@ class CaptureWork:
         self.stopping.set()
         self.wake.set()
         self.thread.join()
+
+    def is_set(self):
+        return self.stopping.is_set() or not recovery.live()
 
     def _pass(self, conn):
         from ..agents.install import amemo_command
@@ -59,20 +65,33 @@ class CaptureWork:
             env["AMEMO_CONFIG"] = str(settings.config)
         return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True, owner=settings.agent,
                                semantic_ok=choose_provider(self.app.state) is not None,
-                               spawn=partial(executors.spawn, cancel=self.stopping))
+                               spawn=partial(executors.spawn, cancel=self))
 
     def _step(self):
+        if self.is_set():
+            return 2
         with self.app.state.pool.connection() as conn:
+            if not self.cleaned:
+                from ..agents.install import amemo_command
+                from ..maintenance import activation
+                config = self.app.state.settings.config
+                activation.retire(conn, os.environ, amemo=amemo_command(os.environ)[0], windows=os.name == "nt",
+                                  config=str(config) if config else None)
+                self.cleaned = True
             with scope.operation(conn, self.app.state.settings.agent, service=True):
                 target = next_capture(conn)
             if target is None:
-                return IDLE_SECONDS
-            if scan.window_end(conn, lag=timedelta()) < target:
+                if monotonic() < self.next_daily or not conn.execute(
+                    "SELECT 1 FROM maintenance_state WHERE id=1 AND enabled AND NOT paused "
+                    "AND (last_run_at IS NULL OR last_run_at < now()-interval '1 day')").fetchone():
+                    return IDLE_SECONDS
+            elif scan.window_end(conn, lag=timedelta()) < target:
                 return 1
-            if self.stopping.is_set():
+            if self.is_set():
                 return IDLE_SECONDS
             run = getattr(self.app.state, "capture_pass", None) or self._pass
             result = run(conn)
+            self.next_daily = monotonic() + (86400 if result["result"] == "done" else RETRY_SECONDS)
             if result["result"] == "lease_held":
                 return 5
             return IDLE_SECONDS if result["result"] == "done" else RETRY_SECONDS

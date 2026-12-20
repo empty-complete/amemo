@@ -46,6 +46,7 @@ LABELS = {
 REASONS = {
     "agent_not_connected": "Connect Catalyst in Settings > Catalyst.",
     "disabled": "Background maintenance is turned off.",
+    "app_inactive": "The desktop app is closed.",
     "same_model": "Checking by another model is on, but both roles use the same model; choose another model.",
     "model_unattested": "Checking by another model needs both models confirmed by their runs (Claude Code or the "
                         "OpenAI API). Proposals wait.",
@@ -201,9 +202,16 @@ def _lag(env):
 def _child_env(env, role: str, secret: str, client: str = "") -> dict:
     from ..agents import accounts
 
-    out = {k: v for k, v in env.items() if k not in DROP_ENV and not k.startswith("AMEMO_FAKE_")}
+    out = {k: v for k, v in env.items() if k not in DROP_ENV and k != "AMEMO_DESKTOP_PIPE" and not k.startswith("AMEMO_FAKE_")}
     # Claude Code runs on its own login unless the owner chose an API-key account (agents.accounts)
     out = accounts.claude_env(out) if client == "claude-code" else accounts.drop_private(out)
+    if client == "claude-code":
+        out.pop("OPENAI_API_KEY", None)
+    else:
+        for name in accounts.CLAUDE_STRIP:
+            out.pop(name, None)
+        if client == "codex":
+            out.pop("OPENAI_API_KEY", None)
     for key in ("SCRIPT", "MODEL"):                      # stub agents in acceptance tests read these
         if f"AMEMO_FAKE_{key}_{role.upper()}" in env:
             out[f"AMEMO_FAKE_{key}"] = env[f"AMEMO_FAKE_{key}_{role.upper()}"]
@@ -243,7 +251,10 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                      effort=None if role.client == "opencode" else role.effort)
     state, reason, evidence = "failed", "runner_error", None
     try:
-        if role.problem:
+        from ..catalyst import recovery
+        if "desktop_session" in flags and not recovery.credential_live(conn, flags):
+            state, reason = "skipped", "app_inactive"
+        elif role.problem:
             state, reason = "skipped", role.problem
         else:
             skill = "amemo-link" if role.role == "linker" else "amemo-link-review"
@@ -291,6 +302,8 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
     finally:
         try:
             with runs.run_operation(conn, run):
+                if "desktop_session" in flags and not recovery.credential_live(conn, flags):
+                    state, reason = "failed", "app_inactive"
                 if evidence is not None:
                     runs.record_evidence(conn, run, evidence)
                 state, reason = runs.finish(conn, run, state=state, reason=reason)
@@ -416,6 +429,10 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
 def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder):
     from ..agents import accounts
 
+    from ..catalyst import recovery
+
+    if scheduled and not recovery.live():
+        return _finish(conn, {"result": "skipped", "reasons": ["app_inactive"]}, record=False)
     executors = executors or _executors()
     spawn = spawn or executors.spawn
     env = accounts.effective(conn, env)            # the owner's chosen API-key accounts, else the system login
@@ -445,6 +462,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         flags = (["backfill"] if st["checkpoint"] is None else []) + ([] if semantic_ok else ["text_only"])
         out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
                                                                            else flags)}
+        if scheduled:
+            flags.extend(("desktop_session", recovery.holder()))
         from ..agents import lessons
         from .. import link_review
         with runs.publication(conn):

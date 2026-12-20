@@ -4,6 +4,80 @@
  */
 
 export interface paths {
+    "/catalyst/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending resource confirmations visible to the current owner */
+        get: operations["getCatalystDecisions"];
+        put?: never;
+        /** Queue a bounded job for the signed-in owner */
+        post: operations["createCatalystJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read a job in its current scope */
+        get: operations["getCatalystJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/jobs/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply an owner decision once */
+        post: operations["actOnCatalystJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read local job limits and assignments */
+        get: operations["getCatalystSettings"];
+        /** Change local job limits and assignments */
+        put: operations["setCatalystSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/policy": {
         parameters: {
             query?: never;
@@ -13,7 +87,7 @@ export interface paths {
         };
         /** Read the local owner's crystal permissions for Catalyst */
         get: operations["getCatalystPolicy"];
-        /** Change one crystal permission at the expected policy epoch */
+        /** Change one crystal permission at the expected settings version */
         put: operations["setCatalystPolicy"];
         post?: never;
         delete?: never;
@@ -1705,7 +1779,7 @@ export interface paths {
         get: operations["getMaintenance"];
         /**
          * Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access
-         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
+         * @description Automatic passes require the live desktop app. Changing enabled removes an older managed OS schedule. Cleanup failures appear in schedule.error; repeating the change retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
          */
         put: operations["putMaintenance"];
         post?: never;
@@ -3066,6 +3140,124 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CatalystReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
+            version: number;
+        };
+        CatalystConnection: {
+            id: string;
+            client: string;
+            model: string | null;
+            effort: string | null;
+        };
+        CatalystProposal: {
+            /** Format: uuid */
+            id: string;
+            step: string;
+            expires: number;
+            connection: {
+                id: string;
+                client: string;
+                model: string | null;
+                effort: string | null;
+                cost: number | null;
+                tokens: number | null;
+                calls: number | null;
+            };
+            approved?: boolean;
+        };
+        CatalystJob: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
+            version: number;
+            steps: {
+                step: string;
+                role: string;
+                /** Format: uuid */
+                attempt_id: string;
+                attempt: number;
+                /** @enum {string} */
+                state: "running" | "completed" | "interrupted" | "failed";
+                reason: string | null;
+                connection: components["schemas"]["CatalystConnection"];
+                observed_model: string | null;
+                usage: {
+                    cost: number | null;
+                    tokens: number | null;
+                    calls: number | null;
+                };
+                result: {
+                    [key: string]: unknown;
+                } | null;
+            }[];
+            proposal: components["schemas"]["CatalystProposal"] | null;
+        };
+        CatalystLimits: {
+            cost?: number;
+            tokens?: number;
+            calls?: number;
+            parallel?: number;
+        };
+        CatalystCreate: {
+            client_key: string;
+            intent: string;
+            thread: string;
+            context: {
+                scope: {
+                    crystals: string[];
+                    atoms: string[] | null;
+                };
+            } & {
+                [key: string]: unknown;
+            };
+            limits: components["schemas"]["CatalystLimits"];
+        };
+        CatalystAction: {
+            action_key: string;
+            expected_version: number;
+            /** @enum {string} */
+            action: "pause" | "resume" | "cancel" | "confirm" | "wait";
+            /** Format: uuid */
+            proposal_id?: string;
+        };
+        CatalystSettings: {
+            choices: {
+                [key: string]: components["schemas"]["CatalystConnection"][];
+            };
+            cost: number;
+            tokens: number;
+            calls: number;
+            parallel: number;
+            /** @enum {string} */
+            mode: "economy" | "balanced" | "quality";
+            /** @enum {string} */
+            currency: "USD";
+            chat_reserve: number;
+            order: string[];
+            roles: {
+                [key: string]: components["schemas"]["CatalystConnection"];
+            };
+        };
+        CatalystSettingsUpdate: {
+            cost?: number;
+            tokens?: number;
+            calls?: number;
+            parallel?: number;
+            /** @enum {string} */
+            mode?: "economy" | "balanced" | "quality";
+            /** @enum {string} */
+            currency?: "USD";
+            chat_reserve?: number;
+            order?: string[];
+            roles?: {
+                [key: string]: components["schemas"]["CatalystConnection"];
+            };
+        };
         /** @enum {string} */
         CatalystPolicyMode: "deny" | "read" | "service";
         /** @enum {string} */
@@ -5720,6 +5912,150 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getCatalystDecisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        jobs: components["schemas"]["CatalystJob"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCatalystJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystReceipt"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    actOnCatalystJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystAction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystReceipt"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCatalystPolicy: {
         parameters: {
             query?: never;

@@ -39,6 +39,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "activity": (LOCAL, None),
     "catalyst_policy": (LOCAL, None), "catalyst_policy_epoch": (LOCAL, None),
     "catalyst_run_scope": (LOCAL, None),
+    "catalyst_app_lease": (LOCAL, None),
+    "catalyst_job": (LOCAL, None), "catalyst_request": (LOCAL, None), "catalyst_step": (LOCAL, None),
+    "catalyst_decision": (LOCAL, None), "catalyst_usage": (LOCAL, None), "catalyst_settings": (LOCAL, None),
     # доступ из облачных чатов (0044): вход OAuth своей службы — только это устройство
     "cloud_access": (LOCAL, None), "oauth_client": (LOCAL, None), "oauth_grant": (LOCAL, None),
     "oauth_request": (LOCAL, None), "oauth_token": (LOCAL, None),

@@ -39,6 +39,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from .. import api, db, drafts, embed, identity, lang, speech, team, updates
+from ..catalyst import dispatch as catalyst_dispatch, recovery as catalyst_recovery
 from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
@@ -58,7 +59,7 @@ log = logging.getLogger("amemo.service")
 
 def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None = None,
                updater: updates.Updater | None = None, update_loop: bool = True,
-               embed_loop: bool = True) -> Starlette:
+               embed_loop: bool = True, catalyst_registry=None) -> Starlette:
     """Служба HTTP по настройкам; provider — эмбеддинги для смыслового канала (None — по AMEMO_BACKEND); updater —
     обновления (None — по виду установки этого процесса), update_loop — фоновая проверка и перезапуск (тесты
     выключают её, чтобы звать шаги сами); embed_loop — фоновое досчитывание векторов (embed.keep)."""
@@ -82,6 +83,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         except BaseException:
             await anyio.to_thread.run_sync(pool.close)
             raise
+        app.state.catalyst_owner = f"{app.state.base_id}/{settings.agent}"
         app.state.pool = pool
         await anyio.to_thread.run_sync(_cloud, app)
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
@@ -91,6 +93,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
         updater.before_install = lambda: _snapshot_ui(app, updater)
+        catalyst_recovery.start_session()
         capture_work = CaptureWork(app)
         app.state.capture_work = capture_work
         try:
@@ -109,6 +112,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_embeddings, app)
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
+                    if app.state.tokens is None:
+                        tasks.start_soon(catalyst_recovery.watch_external, app)
+                        for _ in range(4):
+                            tasks.start_soon(catalyst_recovery.work, app)
                 if app.state.cloud is not None:
                     tasks.start_soon(_cloud_sweeper, app)
                     listener = app.state.cloud_listener
@@ -121,16 +128,18 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 finally:
                     tasks.cancel_scope.cancel()
         finally:
+            if not app.state.team and app.state.tokens is None:
+                await anyio.to_thread.run_sync(catalyst_recovery.close_session, app)
             if capture_work.thread.is_alive():
                 await anyio.to_thread.run_sync(capture_work.close)
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_catalyst_memory, http_catalyst_policy
+    from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy
     from . import http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -138,6 +147,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         exception_handlers=problems.HANDLERS,
         lifespan=lifespan,
     )
+    app.state.catalyst_registry = catalyst_registry or catalyst_dispatch.default_registry()
     app.state.settings = settings
     app.state.speech = speech.Speech(settings.state)
     app.state.provider = provider

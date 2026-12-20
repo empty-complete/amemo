@@ -1,0 +1,136 @@
+"""Owner settings and reservations. All admission decisions take the same owner row lock."""
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from psycopg.types.json import Jsonb
+
+from .dispatch import Refused
+
+DIMENSIONS = ("cost", "tokens", "calls")
+MODES = {"economy": (1, 8), "balanced": (2, 32), "quality": (4, 64)}
+CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
+DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
+PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
+DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0,
+            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}}
+
+
+def admit(remaining, reserve, upper_bound, needs_consent):
+    if reserve < 0 or (upper_bound is not None and upper_bound < 0):
+        raise ValueError("invalid_budget")
+    if needs_consent:
+        return "waiting_user"
+    if remaining is not None and (upper_bound is None or upper_bound + reserve > remaining):
+        return "waiting_budget"
+    return "ready"
+
+
+def limits(data, *, settings=False):
+    keys = {*DIMENSIONS, "parallel"} | (set(DEFAULTS) if settings else set())
+    if not isinstance(data, dict) or data.keys() - keys:
+        raise Refused("invalid_limits")
+    for key in (*DIMENSIONS, "parallel", "chat_reserve"):
+        if key in data and (type(data[key]) is not int or not 0 <= data[key] <= 10**12):
+            raise Refused("invalid_limits")
+    if not 1 <= data.get("parallel", 1) <= 4:
+        raise Refused("invalid_limits")
+    return data
+
+
+def settings(conn, owner, *, lock=False):
+    conn.execute("INSERT INTO catalyst_settings (owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+    row = conn.execute("SELECT policy FROM catalyst_settings WHERE owner=%s" + (" FOR UPDATE" if lock else ""),
+                       (owner,)).fetchone()
+    return DEFAULTS | row[0]
+
+
+def configure(conn, owner, registry, body):
+    limits(body, settings=True)
+    with conn.transaction():
+        before = settings(conn, owner, lock=True)
+        result = before | body
+        order, roles = result["order"], result["roles"]
+        if (result["mode"] not in tuple(MODES) or result["currency"] != "USD"
+                or not isinstance(order, list) or not all(isinstance(s, str) for s in order)
+                or len(order) != len(PRIORITY) or set(order) != set(PRIORITY)
+                or not isinstance(roles, dict)):
+            raise Refused("invalid_settings")
+        for role, assignment in roles.items():
+            candidates = [asdict(c) for s in registry.steps.values() if s.role == role for c in s.connections]
+            if not any(identity(c) == assignment for c in candidates):
+                raise Refused("invalid_assignment")
+        if result != before:
+            conn.execute("UPDATE catalyst_settings SET policy=%s, revision=revision+1 WHERE owner=%s", (Jsonb(result), owner))
+            conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
+        return result
+
+
+def identity(connection):
+    return {k: connection[k] for k in ("id", "client", "model", "effort")}
+
+
+def choices(registry):
+    out = {}
+    for step in registry.steps.values():
+        role = out.setdefault(step.role, [])
+        for option in step.connections:
+            item = identity(asdict(option))
+            if item not in role:
+                role.append(item)
+    return out
+
+
+def ordered(definition, policy):
+    options = list(definition.connections)
+    fixed = policy["roles"].get(definition.role)
+    if fixed is not None:
+        return [c for c in options if identity(asdict(c)) == fixed]
+    order = policy["order"]
+    return sorted(options, key=lambda c: order.index(c.client) if c.client in order else len(order))
+
+
+def available(conn, owner, job, policy, budget, conn_spec, *, background):
+    # Job ceilings last for the job. The owner's window is rolling 24h, with
+    # outstanding/uncertain reservations retained until billing is reconciled.
+    row = conn.execute(
+        """WITH ledger AS (
+             SELECT j.id=%s AS same_job, s.status='running' AS active,
+                    (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours') AS in_window,
+                    coalesce(b.cost,r.cost) AS cost, coalesce(b.tokens,r.tokens) AS tokens,
+                    coalesce(b.calls,r.calls) AS calls
+             FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
+             JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
+             LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
+             WHERE j.owner=%s AND (j.id=%s OR b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours'))
+           SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE active AND same_job),
+                  coalesce(sum(cost) FILTER (WHERE in_window),0), coalesce(sum(tokens) FILTER (WHERE in_window),0),
+                  coalesce(sum(calls) FILTER (WHERE in_window),0), coalesce(sum(cost) FILTER (WHERE same_job),0),
+                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0)
+           FROM ledger""", (job, owner, job)).fetchone()
+    if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
+        return "busy"
+    for i, key in enumerate(DIMENSIONS):
+        upper = getattr(conn_spec, key)
+        reserve = policy["chat_reserve"] if background and key == "tokens" and upper != 0 else 0
+        if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
+            return "waiting_budget"
+        if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":
+            return "waiting_budget"
+    return "ready"
+
+
+def record(conn, attempt, event, spec, amounts, observed=None):
+    if any(v is not None and (type(v) is not int or not 0 <= v <= 10**15) for v in amounts):
+        raise Refused("invalid_usage")
+    values = (spec.id, spec.client, spec.model, observed, spec.effort, *amounts)
+    row = conn.execute(
+        """INSERT INTO catalyst_usage(attempt_id,billing_event,connection_id,client,requested_model,
+                                     observed_model,effort,cost,tokens,calls)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1""",
+        (attempt, event, *values)).fetchone()
+    if not row:
+        prior = conn.execute("SELECT connection_id,client,requested_model,observed_model,effort,cost,tokens,calls "
+                             "FROM catalyst_usage WHERE attempt_id=%s AND billing_event=%s", (attempt, event)).fetchone()
+        if prior != values:
+            raise Refused("billing_conflict", 409)

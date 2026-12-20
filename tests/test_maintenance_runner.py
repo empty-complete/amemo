@@ -141,7 +141,9 @@ def test_paused_does_nothing_and_stays_paused(kb):
     assert st["paused"] and st["last_result"] == "paused"
 
 
-def test_scheduled_pass_does_nothing_while_disabled(kb):
+def test_scheduled_pass_does_nothing_while_disabled(kb, monkeypatch):
+    from amemo.catalyst import recovery
+    monkeypatch.setattr(recovery, "live", lambda: True)
     runs.set_flags(kb, enabled=False)
     out, spawn, _ = go(kb, scheduled=True)
     assert out["result"] == "skipped" and out["reasons"] == ["disabled"] and spawn.seen == []
