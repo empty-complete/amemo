@@ -115,16 +115,15 @@ def _revision_one(table: str, record: str) -> str:
             f"WHERE o_r1.{table}_id = {record} AND o_r1.n = 1")
 
 
-def classify(origin: str | None, owner: str | None) -> str:
+def classify(origin: str | None, owner: str | None, *, role: str | None = None) -> str:
     """Class of a writer relative to the owner. A missing author is unknown, never guessed."""
     if not isinstance(origin, str) or not origin:
         return "unknown"
     if owner is not None and origin == owner:
         return "owner"
-    if origin == KEEPER_AGENT:
-        return "keeper"
     if origin.startswith("model:"):
-        return "agent"
+        is_keeper = role == "catalyst" if role is not None else origin == KEEPER_AGENT
+        return "keeper" if is_keeper else "agent"
     if origin.startswith("person:"):
         return "person"
     return "unknown"
@@ -169,12 +168,18 @@ def scope_condition(conn, table: str, record: str, scope: str | None, owner: str
             return
         params["author_owner"] = owner
         conditions.append(f"{writer} = %(author_owner)s")
-    elif scope == "keeper":
+    elif scope in ("agents", "keeper"):
         params["author_keeper"] = KEEPER_AGENT
-        conditions.append(f"{writer} = %(author_keeper)s")
-    elif scope == "agents":
-        params["author_model"], params["author_keeper"] = "model:%", KEEPER_AGENT
-        conditions.append(f"coalesce({writer} LIKE %(author_model)s AND {writer} <> %(author_keeper)s, false)")
+        # A specialist can write through the keeper account. Only unsigned legacy roles use the account name.
+        keeper = (f"coalesce((SELECT cw.role = 'catalyst' FROM atom_current cr "
+                  f"JOIN catalyst_credit cw ON cw.revision = cr.id WHERE cr.atom_id = {record} "
+                  "AND left(cw.writer, 6) = 'model:'), "
+                  f"{writer} = %(author_keeper)s)")
+        if scope == "keeper":
+            conditions.append(keeper)
+        else:
+            params["author_model"] = "model:%"
+            conditions.append(f"({writer} LIKE %(author_model)s AND NOT {keeper})")
     else:
         params["author_model"] = "model:%"
         conditions.append(f"{writer} LIKE %(author_model)s")
@@ -219,4 +224,8 @@ def classes(conn: psycopg.Connection, refs, owner: str | None) -> dict[str, str]
     refs = list(refs)
     from .catalyst import credits
     found = credits.current(conn, refs)
-    return {ref: classify(found.get(ref, {}).get("writer"), owner) for ref in refs}
+    return {ref: classify_credit(found.get(ref, {}), owner) for ref in refs}
+
+
+def classify_credit(credit: dict, owner: str | None) -> str:
+    return classify(credit.get("writer"), owner, role=credit.get("role"))

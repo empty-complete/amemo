@@ -122,6 +122,11 @@ def test_relay_and_synthesis_use_the_steps_that_wrote_their_words(kb):
         with pytest.raises(ValueError, match="unsigned output"):
             credits.forward(kb, relay.revision_id, source.revision_id)
     synthesis = authored("Итог из нескольких наблюдений", "catalyst", "gpt-5.5", "medium")
+    agent_refs = {f"atm:{r.record_id}" for r in (source, relay)}
+    assert set(refs(api.record_list(kb, author="agents"))) == agent_refs
+    assert refs(api.record_list(kb, author="keeper", limit=1)) == [f"atm:{synthesis.record_id}"]
+    hits = api.search(kb, "Исходный вывод", agent=OWNER, author="agents")["items"]
+    assert {hit["ref"] for hit in hits} == agent_refs and all(hit["author"] == "agent" for hit in hits)
     for revision, role, model, effort in ((source, "researcher", "astra-6.3", "high"),
                                           (relay, "researcher", "astra-6.3", "high"),
                                           (synthesis, "catalyst", "gpt-5.5", "medium")):

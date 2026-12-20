@@ -489,7 +489,7 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
             hit["kind"] = label["kind"]
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
         hit["credit"] = signatures[revision_ids[item["ref"]]]
-        hit["author"] = authorship.classify(hit["credit"]["writer"], owner)
+        hit["author"] = authorship.classify_credit(hit["credit"], owner)
         if item["ref"] in places:
             hit["crystal"] = places[item["ref"]]
         hit["score"] = item["score"]
@@ -587,7 +587,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
                                crystal=_crystal(conn, crystal), with_credit=True)
-    return {"items": [{**item, "author": authorship.classify(item["credit"]["writer"], owner)}
+    return {"items": [{**item, "author": authorship.classify_credit(item["credit"], owner)}
                       for item in _summaries(conn, page["items"])],
             "next_cursor": page["next_cursor"], "total": page["total"]}
 
@@ -984,7 +984,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
                           **({"depth": node["depth"]} if "depth" in node else {}),
                           "pending": node["pending"], "degree": node["degree"],
                           "credit": signatures[node["ref"]],
-                          "author": authorship.classify(signatures[node["ref"]]["writer"], owner),
+                          "author": authorship.classify_credit(signatures[node["ref"]], owner),
                           **({"crystal": places[node["ref"]]} if node["ref"] in places else {})})
     edges = [{"src": edge["src"], "dst": edge["dst"], "rel": edge["rel"], "confidence": edge["confidence"]}
              for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
