@@ -1,3 +1,5 @@
+import chatEn from "../features/chat/i18n/en.json";
+import chatRu from "../features/chat/i18n/ru.json";
 import keeperEn from "../features/keeper/i18n/en.json";
 import keeperRu from "../features/keeper/i18n/ru.json";
 import en from "./en.json";
@@ -9,6 +11,7 @@ const flat = (o: object, p = ""): string[] =>
 test("ru и en имеют одинаковые ключи", () => {
   expect(flat(en).sort()).toEqual(flat(ru).sort());
   expect(flat(keeperEn).sort()).toEqual(flat(keeperRu).sort());
-  const shared = new Set(flat(en));
-  expect(flat(keeperEn).filter((key) => shared.has(key))).toEqual([]);
+  expect(flat(chatEn).sort()).toEqual(flat(chatRu).sort());
+  const keys = [en, keeperEn, chatEn].flatMap((bundle) => flat(bundle));
+  expect(new Set(keys).size).toBe(keys.length);
 });

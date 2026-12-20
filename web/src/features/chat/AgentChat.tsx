@@ -33,6 +33,7 @@ import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
 import { CatalystAvatar, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
+import "./i18n/load";
 import "./chat.css";
 
 type Ask = { id: string; text: string; task: Task; thread: string | null };
@@ -61,7 +62,7 @@ function Exchange({
   onRetry: () => void;
   canRetry: boolean;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { copy, message } = useCopy(t("chat.copy_failed"));
   const cards = useMemo(() => cardsOf(turn), [turn]);
   return (
