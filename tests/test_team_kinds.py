@@ -293,6 +293,8 @@ def test_an_admin_changes_the_kinds_from_a_copy_in_another_time_zone(two):
     # при пустом списке сервера не дают ложного 409 kinds_changed
     a, server = two["a"], two["server"]
     team.set_role(server, uuid.UUID(a.uid), "admin", actor=uuid.UUID(two["world"]["admin"]["uid"]))
+    # у сервера списка нет (свежий кристалл): засеянную строку убрать, копия получает null обменом
+    server.execute("DELETE FROM crystal_kinds WHERE crystal = %s", (uuid.UUID(team.crystal(server)["id"]),))
     a.exchange()
     a.conn.execute("SET TIME ZONE 'Asia/Yekaterinburg'")
     server.execute("SET TIME ZONE 'UTC'")
