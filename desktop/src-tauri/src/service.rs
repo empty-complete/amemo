@@ -49,6 +49,7 @@ pub struct Service {
     /// запуск или остановка идёт: второй не начинается, слежение не вмешивается
     busy: Mutex<()>,
     watching: AtomicBool,
+    reusing: AtomicBool,
     restarts: Mutex<Vec<Instant>>,
 }
 
@@ -61,6 +62,7 @@ impl Service {
             child: Mutex::new(None),
             busy: Mutex::new(()),
             watching: AtomicBool::new(false),
+            reusing: AtomicBool::new(false),
             restarts: Mutex::new(Vec::new()),
         })
     }
@@ -154,10 +156,8 @@ impl Service {
             .ok_or("комплект amemo не найден или повреждён — запустите установку заново")?;
         pg(&runtime, "start")?;
         let port = Self::port();
-        if health(port) {
-            crate::log!("служба на порту {port} уже отвечает — используется она");
-            return Ok(());
-        }
+        let reused = health(port);
+        self.reusing.store(reused, Ordering::SeqCst);
         let log_path = self.paths.logs().join("serve.log");
         crate::log::rotate(&log_path);
         let _ = fs::create_dir_all(self.paths.logs());
@@ -169,7 +169,13 @@ impl Service {
         let err = out.try_clone().map_err(|e| format!("{}: {e}", log_path.display()))?;
         let mut command = setup::amemo(&runtime);
         command.env("AMEMO_DESKTOP_PIPE", "1");
-        command.arg("serve").stdin(Stdio::piped()).stdout(out).stderr(err);
+        if reused {
+            crate::log!("служба на порту {port} уже отвечает — используется она");
+            command.args(["maintain", "desktop-session"]);
+        } else {
+            command.arg("serve");
+        }
+        command.stdin(Stdio::piped()).stdout(out).stderr(err);
         let mut child = command.spawn().map_err(|e| format!("amemo serve: {e}"))?;
         if let Some(pipe) = child.stdin.as_mut() {
             let _ = pipe.write_all(b".");
@@ -213,8 +219,11 @@ impl Service {
             if me.status() != Status::Ready {
                 continue;
             }
+            let lost_service = me.reusing.load(Ordering::SeqCst) && !health(Self::port());
             if let Some(child) = me.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                if let Some(pipe) = child.stdin.as_mut() {
+                if lost_service {
+                    drop(child.stdin.take());
+                } else if let Some(pipe) = child.stdin.as_mut() {
                     let _ = pipe.write_all(b".");
                 }
             }
@@ -265,7 +274,7 @@ impl Service {
             let _ = child.wait();
             crate::log!("служба остановлена");
         }
-        if had {
+        if had && !self.reusing.load(Ordering::SeqCst) {
             if let Some(runtime) = self.paths.current() {
                 if let Err(e) = pg(&runtime, "stop") {
                     crate::log!("{e}");

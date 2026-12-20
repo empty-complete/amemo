@@ -245,7 +245,7 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
     state, reason, evidence = "failed", "runner_error", None
     try:
         from ..catalyst import recovery
-        if "desktop_session" in flags and not recovery.live():
+        if "desktop_session" in flags and not recovery.credential_live(conn, flags):
             state, reason = "skipped", "app_inactive"
         elif role.problem:
             state, reason = "skipped", role.problem
@@ -291,7 +291,7 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             if res.state == "done" and evidence is None:
                 evidence = executors.evidence(role.client, role.model, res.stdout or "", run_id=str(run))
     finally:
-        if "desktop_session" in flags and not recovery.live():
+        if "desktop_session" in flags and not recovery.credential_live(conn, flags):
             state, reason = "failed", "app_inactive"
         if evidence is not None:
             runs.record_evidence(conn, run, evidence)
@@ -431,7 +431,7 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
                                                                            else flags)}
         if scheduled:
-            flags.extend(("desktop_session", recovery.SESSION))
+            flags.extend(("desktop_session", recovery.holder()))
         store.reconcile(conn)
         from ..agents import lessons
         out["flagged_notes"] = lessons.flag_existing(conn)    # заметки Каталиста не по правилам — владельцу решать

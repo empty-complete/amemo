@@ -224,9 +224,10 @@ def _pick(conn, row, name, definition, policy):
 
 
 def claim(conn, registry, owner, job, live):
-    from .recovery import SESSION
+    from . import recovery
     with conn.transaction():
-        if not live():
+        session_id = recovery.holder()
+        if not live() or not recovery.valid(conn, session_id):
             return None
         policy = resources.settings(conn, owner, lock=True)
         row = _row(conn, owner, job, True)
@@ -293,11 +294,11 @@ def claim(conn, registry, owner, job, live):
             conn.execute("UPDATE catalyst_job SET wait_for_reset=false WHERE id=%s", (job,))
             conn.execute("INSERT INTO catalyst_step(attempt_id,job,step,attempt,role,app_session,lease_until,status,uncertain,response) "
                          "VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp()+interval '90 seconds','running',false,%s)",
-                         (attempt, job, name, n + 1, definition.role, SESSION, Jsonb(cached) if cached else None))
+                         (attempt, job, name, n + 1, definition.role, session_id, Jsonb(cached) if cached else None))
             resources.record(conn, attempt, "reserved", candidate, (reservation.cost, reservation.tokens, reservation.calls))
             change(conn, job, "running")
             revision, = conn.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
-            return dict(row=row, policy_revision=revision, spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
+            return dict(row=row, session_id=session_id, policy_revision=revision, spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
                         parents=parents, retried=n != 0, evidence=[complete[k]["evidence"] for k in spec["independent_of"]])
         if not running and len(complete) == len(row["plan"]):
             change(conn, job, "partial" if any(r["partial"] for r in complete.values()) else "completed")
@@ -305,6 +306,7 @@ def claim(conn, registry, owner, job, live):
 
 
 def fenced(conn, registry, ticket, live):
+    from . import recovery
     prior = ticket["row"]
     revision, = conn.execute("SELECT revision FROM catalyst_settings WHERE owner=%s FOR SHARE",
                              (prior["owner"],)).fetchone()
@@ -313,7 +315,8 @@ def fenced(conn, registry, ticket, live):
     row = _row(conn, prior["owner"], prior["id"], True)
     active = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND attempt_id=%s AND status='running' "
                           "AND lease_until > clock_timestamp()", (row["id"], ticket["attempt"])).fetchone()
-    if not live() or row["state"] != "running" or not active or row["deadline"] <= datetime.now(timezone.utc):
+    if (not live() or ticket["session_id"] != recovery.holder() or not recovery.valid(conn, ticket["session_id"])
+            or row["state"] != "running" or not active or row["deadline"] <= datetime.now(timezone.utc)):
         raise Refused("attempt_expired", 409)
     return verify(conn, registry, row)
 

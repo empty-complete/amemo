@@ -1,4 +1,9 @@
 -- Local execution ledger. Credentials are attempt-local and never stored here.
+CREATE TABLE catalyst_app_lease (
+    owner text PRIMARY KEY,
+    holder uuid NOT NULL UNIQUE,
+    expires_at timestamptz NOT NULL
+);
 CREATE TABLE catalyst_settings (
     owner text PRIMARY KEY,
     revision bigint NOT NULL DEFAULT 0,

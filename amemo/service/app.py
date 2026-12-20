@@ -113,6 +113,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
                     if app.state.tokens is None:
+                        tasks.start_soon(catalyst_recovery.watch_external, app)
                         for _ in range(4):
                             tasks.start_soon(catalyst_recovery.work, app)
                 if app.state.cloud is not None:

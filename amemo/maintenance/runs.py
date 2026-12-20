@@ -220,7 +220,7 @@ def issue_credential(conn, run, *, ttl: timedelta = CREDENTIAL_TTL) -> str:
         raise RunClosed(f"run {run} is not running")
     if "desktop_session" in row[1]:
         from ..catalyst import recovery
-        if not recovery.live() or recovery.SESSION not in row[1]:
+        if not recovery.credential_live(conn, row[1]):
             raise RunClosed("the desktop session ended")
     conn.execute("INSERT INTO run_credential (hash, run_id, role, expires_at) VALUES (%s, %s, %s, now() + %s)",
                  (_hash(secret), run, row[0], ttl))
@@ -239,6 +239,6 @@ def principal(conn, secret: str | None) -> RunPrincipal | None:
         return None
     if "desktop_session" in row[5]:
         from ..catalyst import recovery
-        if not recovery.live() or recovery.SESSION not in row[5]:
+        if not recovery.credential_live(conn, row[5]):
             return None
     return RunPrincipal(run_id=row[0], role=row[1], agent=f"model:{row[2]}", model=row[3], model_source=row[4])

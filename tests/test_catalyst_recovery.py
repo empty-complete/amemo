@@ -90,3 +90,28 @@ def test_replays_verified_response_without_second_paid_request(pg, dsn):
     history = jobs.inspect(pg, reg, owner, job)
     assert history["state"] == "completed" and history["steps"][1]["result"] == {"text": "saved reply"}
     assert pg.execute("SELECT sum(calls),sum(tokens) FROM catalyst_usage WHERE billing_event='settled'").fetchone() == (1, 54)
+
+
+def test_existing_service_cannot_reuse_a_revoked_desktop_lease(pg, dsn, monkeypatch):
+    from time import monotonic
+    from amemo.ids import uuid7
+
+    db.prepare(pg)
+    owner = "base/person:ann"
+    first, second = str(uuid7()), str(uuid7())
+    assert recovery.renew(pg, owner, first)
+    assert not recovery.renew(pg, owner, second)
+    monkeypatch.setattr(recovery, "_external", (first, monotonic() + 8))
+    assert recovery.live() and recovery.credential_live(pg, ["desktop_session", first])
+    reg = dispatch.default_registry()
+    job = jobs.create(pg, reg, owner, BODY)["id"]
+    ticket = jobs.claim(pg, reg, owner, job, recovery.live)
+    assert ticket["session_id"] == first
+    recovery.release(pg, owner, first)
+    assert not recovery.credential_live(pg, ["desktop_session", first])
+    assert jobs.claim(pg, reg, owner, job, recovery.live) is None
+    with pg.transaction(), pytest.raises(jobs.Refused, match="attempt_expired"):
+        jobs.fenced(pg, reg, ticket, recovery.live)
+    assert recovery.renew(pg, owner, second)
+    recovery.release(pg, owner, first)
+    assert recovery.valid(pg, second) and not recovery.valid(pg, first)
