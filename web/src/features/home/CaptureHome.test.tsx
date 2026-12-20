@@ -102,23 +102,15 @@ describe("the crystal of a new note", () => {
   });
 
   test("with every crystal selected the composer names the assigned inbox and delegates placement to the service", async () => {
+    db.crystals.push({
+      id: WORK,
+      name: "Личный приём",
+      purpose: "inbox",
+      main: false,
+      created_at: "2026-12-01T10:00:00Z",
+    });
     const bodies: { crystal?: string }[] = [];
     server.use(
-      http.get("*/api/v1/crystals", () =>
-        HttpResponse.json({
-          crystals: [
-            ...db.crystals,
-            {
-              id: WORK,
-              name: "Личный приём",
-              purpose: "inbox",
-              main: false,
-              atoms: 0,
-              created_at: "2026-12-01T10:00:00Z",
-            },
-          ],
-        }),
-      ),
       http.post("*/api/v1/submit", async ({ request }) => {
         bodies.push((await request.clone().json()) as { crystal?: string });
       }),

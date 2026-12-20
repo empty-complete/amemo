@@ -135,12 +135,10 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   if (!writer) return t("search.authorUnknown");
   if (writer.startsWith("person:")) return credit?.person?.name || writer.slice(7);
   if (!writer.startsWith("model:")) return t("search.authorUnknown");
-  const role =
-    credit?.role === "catalyst" || (!credit?.role && writer === KEEPER_AGENT)
-      ? t("search.creditCatalyst")
-      : credit?.role === "researcher"
-        ? t("search.authorResearcher")
-        : t("search.authorAgent");
+  const id = credit?.role ?? (writer === KEEPER_AGENT ? "catalyst" : null);
+  const role = id
+    ? t(`search.writerRole.${id}`, { defaultValue: t("search.authorAgent") })
+    : t("search.authorAgent");
   return [role, credit?.observed_model, credit?.effort].filter(Boolean).join(" · ");
 }
 

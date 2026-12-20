@@ -2312,10 +2312,10 @@ const scenes = {
       visible: await write.isVisible(),
     });
   },
-  // 38. строка автора со значком провайдера: в образце у модели-автора нет провайдера (model:extractor), поэтому
-  // ответ службы о записи подменяется одним полем — автор model:claude-code; остальное — настоящая запись
+  // 38. Подпись текущей версии в свойствах и внизу записи, включая фактическую модель и усилие.
   async "38-author-mark"(page) {
     const ref = await find("Проверить крепление мачты");
+    const credit = { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" };
     await page.route(
       (url) =>
         url.pathname.endsWith(`/api/v1/records/${encodeURIComponent(ref)}`) &&
@@ -2323,15 +2323,21 @@ const scenes = {
       async (route) => {
         const response = await route.fetch();
         const body = await response.json();
-        await route.fulfill({ response, json: { ...body, agent: "model:claude-code" } });
+        await route.fulfill({ response, json: { ...body, agent: "model:claude-code", credit } });
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
-    const mark = page.locator(".props .provmark--inline").first();
+    const signature = "Каталист · Astra 6.3 · xhigh";
+    const mark = page.locator(".props").getByText(signature, { exact: true });
+    const foot = page.locator(".foot").getByText(signature);
     await mark.waitFor();
+    await foot.waitFor();
+    if (await page.locator(".props .provmark--inline, .foot .provmark--inline").count()) {
+      throw new Error("Подпись версии раскрывает провайдера");
+    }
     await shot(page, "38-author-mark", {
       mark: await box(mark),
-      foot: await box(page.locator(".foot .provmark--inline").first()),
+      foot: await box(foot),
     });
   },
   // 41. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
