@@ -143,6 +143,8 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
     if x == y:
         raise records.RecordError("a record is not a different thing from itself")
     text = (reason or "").strip() or "marked different in review"
+    if not access.permits_value(conn, text):
+        raise records.RecordNotFound("no such record")
     if not 3 <= len(text) <= REASON_MAX:
         raise records.RecordError(f"reason: from 3 to {REASON_MAX} characters")
     with conn.transaction():
@@ -158,12 +160,12 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
         conn.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s) "
                      "ON CONFLICT (a, b) WHERE withdrawn_at IS NULL DO NOTHING", (uuid7(), x, y, text, agent, at))
         if review_item is not None:
-            conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, "
-                         "claimed_until = NULL WHERE id = %s AND reason = 'duplicate' AND state = ANY(%s) "
+            conn.execute("UPDATE review_item ri SET state = 'done', closed_at = %s, claimed_by = NULL, "
+                         f"claimed_until = NULL WHERE {review.visible_item()} AND id = %s AND reason = 'duplicate' AND state = ANY(%s) "
                          "AND ((record_id=%s AND details->>'pair'=%s) OR (record_id=%s AND details->>'pair'=%s))",
                          (at, records.as_uuid(review_item, "review_item"), list(review.OPEN), x, f"atm:{y}", y, f"atm:{x}"))
-        conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
-                     "WHERE reason = 'duplicate' AND state = ANY(%s) AND ((record_id = %s AND details->>'pair' = %s) "
+        conn.execute("UPDATE review_item ri SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
+                     f"WHERE {review.visible_item()} AND reason = 'duplicate' AND state = ANY(%s) AND ((record_id = %s AND details->>'pair' = %s) "
                      "OR (record_id = %s AND details->>'pair' = %s))",
                      (at, list(review.OPEN), x, f"atm:{y}", y, f"atm:{x}"))
     return {"a": f"atm:{x}", "b": f"atm:{y}", "reason": text}
@@ -519,7 +521,7 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
             continue
         with conn.transaction():
             records._ensure_agent(conn, agent)
-            records._lock(conn, "atom", newer)
+            records._lock_many(conn, [("atom", older), ("atom", newer)])
             item = queue_pair(conn, older, newer, pair["rule"], agent=agent, claim=claim)
         if item is None:
             out["skipped"] += 1
@@ -558,6 +560,8 @@ def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) 
     if x == y:
         raise ProposeError("a record is not a duplicate of itself", code="same")
     text = why.strip() if isinstance(why, str) else ""
+    if not access.permits_value(conn, text):
+        raise ProposeError("a proposal input is unavailable", code="not_found")
     if not WHY_MIN <= len(text) <= WHY_MAX:
         raise ProposeError(f"why: one sentence of {WHY_MIN} to {WHY_MAX} characters", code="why")
     rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status, created_at FROM atom "
@@ -581,7 +585,7 @@ def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) 
     older, newer = sorted((x, y), key=lambda i: (rows[i][4], str(i)))
     with conn.transaction():
         records._ensure_agent(conn, agent)
-        records._lock(conn, "atom", newer)
+        records._lock_many(conn, [("atom", older), ("atom", newer)])
         item = queue_pair(conn, older, newer, "meaning", agent=agent, why=text)
     return {"item": str(item["id"]) if item else None, "record": f"atm:{newer}", "pair": f"atm:{older}"}
 
