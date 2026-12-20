@@ -33,13 +33,20 @@ def ask(conn, question, *, thread=None, login="ann", reply=None, seen=None):
                         question=question, env=os.environ, complete=complete, thread=thread)
 
 
+def _http_login(http):
+    agent = http.get(V1 + "/session").json()["agent"]
+    return hashlib.sha256(f"agent:{agent}".encode()).hexdigest()
+
+
 def test_legacy_exchange_is_readable_but_never_enters_a_new_prompt(connected, pg):
-    turn = ask(pg, "legacy exchange")
+    login = _http_login(connected)
+    turn = ask(pg, "legacy exchange", login=login)
     pg.execute("UPDATE agent_chat_turn SET policy_crystals=NULL WHERE client_key=%s", (turn["id"],))
-    history = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]}).json()
-    assert history["turns"] == [turn]
+    response = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]})
+    assert response.status_code == 200
+    assert response.json()["turns"] == [turn]
     seen = []
-    ask(pg, "continue", thread=turn["thread"], seen=seen)
+    ask(pg, "continue", thread=turn["thread"], login=login, seen=seen)
     assert seen == [[]]
 
 
@@ -125,9 +132,7 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
 
 
 def test_rename_and_delete_over_http(connected, pg):
-    agent = connected.get(V1 + "/session").json()["agent"]
-    login = hashlib.sha256(f"agent:{agent}".encode()).hexdigest()       # как http_chat._login в локальной службе
-    turn = ask(pg, "Привет", login=login)
+    turn = ask(pg, "Привет", login=_http_login(connected))
     url = f"{THREADS}/{turn['thread']}"
     assert connected.patch(url, json={"title": "  Насосы  "}).json()["title"] == "Насосы"
     assert connected.patch(url, json={"title": " "}).status_code == 400

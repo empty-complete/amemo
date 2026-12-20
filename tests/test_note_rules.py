@@ -97,7 +97,8 @@ def test_write_refuses_a_note_that_breaks_the_rules(kb, store):
 
 
 def test_at_most_three_notes_per_pass(kb, store):
-    run = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    with scope.operation(kb, "person:ann", service=True):
+        run = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
     principal = runs.RunPrincipal(run_id=run, role="linker", agent="model:claude-code", model=None,
                                   model_source="unknown")
     for i in range(3):
@@ -115,8 +116,9 @@ def test_at_most_three_notes_per_pass(kb, store):
 
 def test_the_note_limit_counts_the_whole_pass(kb, store):
     """L3: предел три заметки — на обход: второй запуск того же обхода продолжает счёт."""
-    first = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
-    later = runs.start(kb, role="reviewer", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    with scope.operation(kb, "person:ann", service=True):
+        first = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+        later = runs.start(kb, role="reviewer", client="claude-code", requested="claude-opus-5-5", interval_end=None)
     for i in range(3):
         write_memory(kb, store, None, f"Наблюдение номер {i + 1} о материале владельца", run_id=first, owner="person:ann")
     with pytest.raises(api.Rejected) as refused:
