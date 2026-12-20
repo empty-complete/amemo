@@ -5,7 +5,7 @@ import re
 import uuid
 
 from .. import api, authorship, lang, private
-from ..catalyst import destinations, memory_policy, scope
+from ..catalyst import credits, destinations, memory_policy, scope
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -52,8 +52,8 @@ def recall(conn, query: str | None = None, *, owner=None, partition="linker", pr
 
 def _written_in_pass(conn, run_id, owner) -> int:
     """Сколько заметок Каталист создал с начала обхода, к которому относится запуск run_id: обход начинается
-    запуском связывателя, поэтому отсчёт — от последнего такого запуска не позже этого (атомы с исходным автором
-    KEEPER_AGENT). Предел — на обход, а не на один запуск."""
+    запуском связывателя, поэтому отсчёт — от последнего такого запуска не позже этого.
+    Учитываем записи памяти владельца независимо от подписи текста. Предел — на обход, а не на один запуск."""
     row = conn.execute(
         "SELECT coalesce((SELECT max(l.started_at) FROM maintenance_run l WHERE l.role = 'linker' "
         "AND l.started_at <= r.started_at), r.started_at) FROM maintenance_run r WHERE r.id = %s",
@@ -66,7 +66,7 @@ def _written_in_pass(conn, run_id, owner) -> int:
 
 def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, partition="linker",
           purpose="profile", sources=None, owner_statement=False) -> dict:
-    """Save one short note of the keeper as a new atom (kind note, author KEEPER_AGENT). Refused with
+    """Save a memory note with the credit of its actual writer. Refused with
     api.Conflict(keeper_writes_off) when the owner turned it off. Returns {ref, revision, label}.
 
     Правила заметок (note_rules) проверяются здесь, при записи: нарушение — api.Rejected(note_rules) с английской
@@ -114,6 +114,8 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
         result = api.submit(conn, store, docs, agent=owner if owner_statement else authorship.KEEPER_AGENT, crystal=target,
                             proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
         record = result["records"][0]
+        if run_id is not None and not owner_statement:
+            credits.from_run(conn, record["revision_id"], run_id)
         memory_policy.register(conn, uuid.UUID(record["record_id"]), owner=owner, partition=partition,
                                purpose=purpose, sources=sources)
         return {"ref": record["ref"], "revision": 1, "label": label}

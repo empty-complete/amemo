@@ -38,6 +38,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .catalyst import credits
 from . import derived, link_review, private, records, verbatim
 from .ids import uuid7
 
@@ -255,6 +256,7 @@ def kind_set(conn: psycopg.Connection, ref: str, kind, *, agent: str, revision: 
                                          agent=agent, reason=reason or f"kind {current} → {kind}")
             except records.RecordError as e:
                 raise Conflict("template_unmet", str(e), kind=current, issues=[]) from e
+            credits.keep_text(conn, written.revisions[0], n)
             changeset = written.changeset_id
             n = written.revisions[0].n
             at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (changeset,)).fetchone()[0]
@@ -763,9 +765,9 @@ def _close(conn, proposal_id, state, reason, result) -> None:
                  "WHERE id = %s", (state, reason, Jsonb(result), proposal_id))
 
 
-def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, reason=None) -> dict:
+def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, reason=None, title=None) -> dict:
     """The owner accepts one variant of a proposed title: a new revision of the record with only the title changed
-    (and the summary when it repeated the old title), written as the owner's edit. A record changed since the
+    (and the summary when it repeated the old title). The owner writes any revised wording. A record changed since the
     proposal closes it as stale."""
     agent = _person(agent)
     proposal_id = _uuid(proposal_id)
@@ -774,15 +776,23 @@ def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, r
     with conn.transaction():
         p = _open_title(conn, proposal_id)
         body = p["body"]
-        if p["state"] == "applied" and (p["result"] or {}).get("choice") == choice:
+        if not isinstance(choice, int) or isinstance(choice, bool) or not 0 <= choice < len(body["variants"]):
+            raise Invalid("bad_choice", f"choice: the index of one of {len(body['variants'])} variants")
+        if _digest({"op": "clarify", "body": body}) != p["digest"]:
+            raise Conflict("stale_revision", "the stored title proposal no longer matches its fingerprint")
+        proposed_title = body["variants"][choice]
+        if title is None:
+            title = proposed_title
+        elif (not isinstance(title, str) or not title.strip() or len(title) > 80 or TITLE_FORBIDDEN.search(title)
+              or "\x00" in title or private.marked(title)):
+            raise Invalid("bad_title", "title: a nonempty title of up to 80 characters without reserved characters")
+        if p["state"] == "applied" and (p["result"] or {}).get("choice") == choice and p["result"]["label"] == title:
             return {**proposal(conn, proposal_id), "replayed": True}
         if p["state"] != "pending":
             raise Conflict("proposal_closed", f"the proposal is {p['state']}")
-        if not isinstance(choice, int) or isinstance(choice, bool) or not 0 <= choice < len(body["variants"]):
-            raise Invalid("bad_choice", f"choice: the index of one of {len(body['variants'])} variants")
         atom_id = uuid.UUID(body["atom"][4:])
         n, payload, _kind, status = _head(conn, atom_id, lock=True)
-        slot, title = body["lang"], body["variants"][choice]
+        slot = body["lang"]
         if n != body["revision"] or status in INACTIVE or (payload.get("label") or {}).get(slot) != body["before"]:
             _close(conn, proposal_id, "stale", "stale_revision", {"by": agent})
             out = proposal(conn, proposal_id)
@@ -794,6 +804,8 @@ def title_accept(conn: psycopg.Connection, proposal_id, *, agent: str, choice, r
             written = records.commit(conn, [records.Item("atom", new, record_id=atom_id)], agent=agent,
                                      reason=reason or "title proposed by Catalyst",
                                      check_report={"clarify": {"proposal": str(proposal_id), "field": "label"}})
+            if written.revisions[0].created and title == proposed_title:
+                credits.from_run(conn, written.revisions[0].revision_id, p["proposer_run_id"])
             _close(conn, proposal_id, "applied", None,
                    {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id":
                     str(written.changeset_id), "choice": choice, "label": title, "by": agent})
@@ -1014,6 +1026,8 @@ def _apply_clarify(conn, p, context) -> dict:
     model = conn.execute("SELECT model FROM link_run WHERE run_id = %s", (p["proposer_run_id"],)).fetchone()[0]
     written = records.commit(conn, [records.Item("atom", payload, record_id=atom_id)],
                              agent=f"model:{model}", reason=body["reason"], check_report={"clarify": context})
+    if written.revisions[0].created:
+        credits.from_run(conn, written.revisions[0].revision_id, p["proposer_run_id"])
     return {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id": str(written.changeset_id)}
 
 
@@ -1042,6 +1056,7 @@ def _apply_classify(conn, p, context) -> dict:
     out = []
     for item, rev in zip(items, written.revisions):
         atom_id = uuid.UUID(item["atom"][4:])
+        credits.keep_text(conn, rev, heads[atom_id][0])
         before = heads[atom_id][2]
         _event(conn, atom_id, "auto", before, item["kind"], rev.n, PUBLISHER, at, changeset=written.changeset_id,
                proposal=p["id"], reason=item["reason"])

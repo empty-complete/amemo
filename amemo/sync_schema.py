@@ -11,6 +11,7 @@ SYNCED, DERIVED, LOCAL, SERVER = "synced", "derived", "local", "server"
 
 TABLES: dict[str, tuple[str, str | None]] = {
     "atom": (SYNCED, "record"), "atom_revision": (SYNCED, "revision"), "source": (SYNCED, "revision.sources"),
+    "catalyst_credit": (SYNCED, "revision.credit"),
     "revision_verbatim": (SYNCED, "revision.verbatim"), "link": (SYNCED, "link"),
     "status_log": (SYNCED, "record.status_log"), "folder_log": (SYNCED, "record.folder_log"),
     "folder": (SYNCED, "folder"), "changeset": (SYNCED, "changeset"), "person": (SYNCED, "person"),
@@ -71,6 +72,8 @@ COLUMNS: dict[str, dict[str, str]] = {
                                           "reviewed_by", "reviewed_at")},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
+    "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
+                                           "restored_from")} | {"run_id": LOCAL},
     "revision_verbatim": {"revision_id": SYNCED, "target": SYNCED, "strings": SYNCED},
     "link": {c: SYNCED for c in ("id", "rel", "src_atom", "dst_atom", "note", "qualifiers", "confidence",
                                  "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")},

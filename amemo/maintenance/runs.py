@@ -156,23 +156,27 @@ def set_result(conn, result: str, reasons=(), *, started_at: datetime | None = N
 
 
 def start(conn, *, role: str, client: str, requested: str | None, interval_end, interval_start=None,
-          flags=()) -> UUID:
+          flags=(), effort: str | None = None, writer_role: str | None = None) -> UUID:
     if role not in ROLES:
         raise ValueError(f"unknown run role: {role}")
     run = uuid7()
-    conn.execute("INSERT INTO maintenance_run (id, role, client, requested_model, interval_start, interval_end, flags) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                 (run, role, client, requested, interval_start, interval_end, list(flags)))
+    conn.execute("INSERT INTO maintenance_run (id, role, client, requested_model, interval_start, interval_end, flags, "
+                 "execution_effort, writer_role) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (run, role, client, requested, interval_start, interval_end, list(flags), effort, writer_role))
     return run
 
 
 def record_evidence(conn, run, evidence) -> None:
     """The model the runner observed in the completed process's output (attest.ModelEvidence)."""
-    row = conn.execute("UPDATE maintenance_run SET observed_model = %s, model_source = %s, evidence_sha256 = %s "
-                       "WHERE id = %s AND state = 'running' RETURNING 1",
-                       (evidence.model, evidence.source, evidence.evidence_sha256, run)).fetchone()
-    if row is None:
-        raise RunClosed(f"run {run} is not running")
+    with conn.transaction():
+        row = conn.execute("UPDATE maintenance_run SET observed_model = %s, model_source = %s, evidence_sha256 = %s "
+                           "WHERE id = %s AND state = 'running' RETURNING 1",
+                           (evidence.model, evidence.source, evidence.evidence_sha256, run)).fetchone()
+        if row is None:
+            raise RunClosed(f"run {run} is not running")
+        conn.execute("UPDATE catalyst_credit SET observed_model = %s WHERE run_id = %s",
+                     (evidence.model.rsplit("/", 1)[-1] if evidence.model and evidence.source == "observed" else None, run))
 
 
 def finish(conn, run, *, state: str, reason: str | None = None) -> tuple[str, str | None]:

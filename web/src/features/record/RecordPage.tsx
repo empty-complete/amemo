@@ -7,10 +7,9 @@ import { api } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { agentName, formatDate } from "../../ui/format";
+import { creditName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
-import { AuthorMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { useCopy } from "../../ui/useCopy";
@@ -150,7 +149,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const team = useRecordTeam(saved.ref, saved.crystal?.id);
   const person = !!session.data?.can_write && session.data.agent.startsWith("person:") && !team.read;
   const blocked = !!team.change;
-  const own = person && session.data?.agent === view.agent;
+  const own = person && session.data?.agent === (view.credit ? view.credit.writer : view.agent);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState("");
   const [moving, setMoving] = useState(false);
@@ -350,9 +349,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         {editing && templates.data ? (
           <>
             {!own && (
-              <p className="muted note__foreign">
-                {t("edit.foreign", { who: agentName(view.agent, lang, view.person) })}
-              </p>
+              <p className="muted note__foreign">{t("edit.foreign", { who: creditName(view.credit, t) })}</p>
             )}
             {conflict ? (
               <DraftConflict
@@ -489,8 +486,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         )}
         <footer className="foot">
           <span>
-            <AuthorMark agent={view.agent} />
-            {agentName(view.agent, lang, view.person)} · {formatDate(view.recorded_at, lang)}
+            {creditName(view.credit, t)} · {formatDate(view.recorded_at, lang)}
           </span>
           <span>{t("record.foot", { revision: view.revision })}</span>
           <span className="spacer" />

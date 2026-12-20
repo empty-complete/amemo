@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 import pytest
 
 from amemo import authorship, db, derived, enrichment, link_review, mine, records
+from amemo.catalyst import credits
 from amemo.records import Item
 
 OWNER = "person:owner"
@@ -117,7 +118,8 @@ def test_owner_sets_and_pins_kind_keeping_id_text_author_links_and_history(kb):
     link_id = link(kb, "see_also", other, q)
     edit(kb, q, "Как вечером найти место, где остановился в книге?")
     n, before, _, _ = head(kb, q)
-    out = enrichment.kind_set(kb, q, "question", agent=OWNER, revision=n, reason="it is a question")
+    out = enrichment.kind_set(kb, q, "question", agent="person:second", revision=n, reason="it is a question")
+    assert credits.current_writer(kb, q) == OWNER
     n2, after, kind, _ = head(kb, q)
     assert out["kind"] == "question" and out["pin"]["kind"] == "question" and out["revision"] == n2 == n + 1
     assert kind == "question" and after["kind"] == "question"
@@ -755,7 +757,17 @@ def test_a_proposed_title_waits_for_the_owner_and_applies_as_the_owners_edit(kb)
     agent = kb.execute("SELECT cs.agent FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
                        "WHERE c.atom_id = %s", (uid(ref),)).fetchone()[0]
     assert agent == OWNER
+    assert credits.current_writer(kb, ref) == authorship.KEEPER_AGENT
     assert enrichment.title_accept(kb, p["id"], agent=OWNER, choice=1)["replayed"] is True
+
+
+def test_owner_who_rewords_a_proposed_title_is_credited(kb):
+    ref = note(kb, "habits", "Read every day.", label={"ru": "Привычки"})
+    p = retitle(kb, ref, "Один шаг каждый день")
+    done = enrichment.title_accept(kb, p["id"], agent=OWNER, choice=0, title="Десять страниц в день")
+    assert done["body"]["variants"] == ["Один шаг каждый день"]
+    assert done["result"]["label"] == "Десять страниц в день"
+    assert credits.current_writer(kb, ref) == OWNER
 
 
 def test_a_declined_title_is_not_proposed_again_and_bad_titles_are_refused(kb):

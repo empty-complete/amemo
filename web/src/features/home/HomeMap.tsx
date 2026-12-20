@@ -118,7 +118,9 @@ export function HomeMap({
     set(clean);
   };
   const graph = useQuery(
-    center ? q.graph({ ref: center, depth, project, crystal }) : q.overview({ project, ...scope, crystal }),
+    center
+      ? q.graph({ ref: center, depth, project, crystal, author: authorScope })
+      : q.overview({ project, ...scope, crystal }),
   );
 
   useLayoutEffect(

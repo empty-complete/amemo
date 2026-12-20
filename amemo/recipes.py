@@ -683,8 +683,18 @@ def _path_evidence_role(path: dict, nodes: dict, roles: dict):
     return next(role for role, rank in _GRAPH_ROLE_RANK.items() if rank == weakest)
 
 
+def _author_refs(conn, refs, author, owner):
+    if not refs or author in (None, "all"):
+        return refs
+    params = {"ids": [ref[4:] for ref in refs]}
+    where = ["a.id = ANY(%(ids)s::uuid[])"]
+    authorship.scope_condition(conn, "atom", "a.id", author, owner, where, params)
+    return {f"atm:{row[0]}" for row in conn.execute(
+        f"SELECT a.id FROM atom a WHERE {' AND '.join(where)}", params)}
+
+
 def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=None, statuses=None,
-                  limit: int | None = GRAPH_LIMIT, crystal=None) -> dict:
+                  limit: int | None = GRAPH_LIMIT, crystal=None, author=None, owner=None) -> dict:
     """Кратчайшие пути от записи (ref — atm:/ent: с UUID или ключом) по link/about/derived_from; узел посещается
     один раз.
 
@@ -707,6 +717,9 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
     nodes = _graph_node_rows(conn, [start])
     if start not in nodes:
         raise records.RecordError(f"{start}: the record has no current revision")
+    if not _author_refs(conn, {start}, author, owner):
+        return {"recipe": "around_entity", "start": start, "depth": depth, "nodes": [], "edges": [],
+                "paths": [], "truncated": False, "total": 0, "retrieval_id": None}
     nodes[start]["depth"] = 0
     paths = {start: {"nodes": [start], "edges": []}}
     result_edges = []
@@ -717,7 +730,7 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
     for level in range(1, depth + 1):
         adjacent = _graph_edges(conn, frontier, rels)
         candidate_refs = {edge[end] for edge in adjacent for end in ("src", "dst")} - visited
-        candidates_info = _graph_node_rows(conn, candidate_refs)
+        candidates_info = _graph_node_rows(conn, _author_refs(conn, candidate_refs, author, owner))
         frontier_set = set(frontier)
         candidates = []
         for edge in adjacent:
@@ -755,6 +768,7 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
             reached = level_refs
             for _ in range(level + 1, depth + 1):
                 reached = _graph_neighbours(conn, reached, rels, allowed_statuses, crystal) - seen
+                reached = _author_refs(conn, reached, author, owner)
                 seen |= reached
             total = len(seen)
             break
@@ -815,8 +829,9 @@ _OVERVIEW_NODES = {
 
 # Узлы обзора с фильтрами (карта на главной: «только тег наука и вид факт»): записи с текущей ревизией и статусом из
 # набора, у которых все теги %(tags)s, вид из %(kinds)s и папка %(folder)s (с вложенными). Пустой фильтр — без условия.
-def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool, crystal: bool = False) -> str:
-    where = ["x.status = ANY(%(statuses)s)"]
+def _overview_filtered(tags: bool, kinds: bool, folder: str | None, *, project: bool, crystal: bool = False,
+                       authors=()) -> str:
+    where = ["x.status = ANY(%(statuses)s)", *authors]
     if crystal:
         where.append("x.crystal = %(crystal)s")
     if kinds:
@@ -851,7 +866,8 @@ _OVERVIEW_PICK = (
 
 
 def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, project: str | None = None,
-             statuses=None, rels=None, tags=None, kinds=None, folder: str | None = None, crystal=None) -> dict:
+             statuses=None, rels=None, tags=None, kinds=None, folder: str | None = None, crystal=None,
+             author=None, owner=None) -> dict:
     """Обзор базы без начальной записи (карта на главной): текущие записи, не больше limit узлов (None —
     все). Отбор: хабы — limit // 4 узлов (не меньше одного) с наибольшим degree, затем их соседи по текущим рёбрам
     по degree, оставшиеся места — прочие узлы по degree; при равенстве degree — новые первыми (время создания записи,
@@ -883,9 +899,11 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     kinds = sorted({k for k in (kinds or ()) if isinstance(k, str) and k})
     folder = folder or None
     narrow = project_ref is None or limit is None                 # tag/kind/folder: проект с пределом — свой отбор
-    filtered = crystal is not None or (narrow and bool(tags or kinds or folder))
+    authors, author_params = [], {}
+    authorship.scope_condition(conn, "atom", "x.id", author, owner, authors, author_params)
+    filtered = authors or crystal is not None or (narrow and bool(tags or kinds or folder))
     nodes_sql = (_overview_filtered(narrow and bool(tags), narrow and bool(kinds), folder if narrow else None,
-                                    project=project_ref is not None, crystal=crystal is not None) if filtered
+                                    project=project_ref is not None, crystal=crystal is not None, authors=authors) if filtered
                  else _OVERVIEW_NODES[project_ref is not None])
     degree_sql = _OVERVIEW_DEGREE
     if visibility.current() is not None:
@@ -901,7 +919,7 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
         {"statuses": list(allowed_statuses),
          "project": [project_ref, "ent:" + project_ref[4:]] if project_ref else None, "limit": limit,
          "hubs": max(1, limit // 4) if limit is not None else 0, "tags": Jsonb(tags), "kinds": kinds,
-         "folder": folder, "crystal": crystal}, prepare=False).fetchall()
+         "folder": folder, "crystal": crystal, **author_params}, prepare=False).fetchall()
     rows.sort(key=lambda row: row[4])                             # выдача — по degree, как номер в ranked
     total = rows[0][3] if rows else 0
     refs = [f"{prefix}:{record_id}" for prefix, record_id, *_ in rows]
@@ -924,14 +942,14 @@ ROLE_SCOPES = authorship.SCOPES
 def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuses):
     """Nodes, counted pairs and unreviewed pairs of the scope, read in the caller's snapshot.
 
-    Nodes — every atom with a current revision and an allowed status (isolates too), filtered by original authorship
+    Nodes — every atom with a current revision and an allowed status (isolates too), filtered by current revision writer
     (amemo.authorship) before anything is counted. Pairs — active links of the five semantic rels with both ends
     among the nodes. The link-review store decides each link's class: manual and accepted count, any other class
     (an old machine link without a review record) is kept apart and never treated as verified."""
     scope = authorship.check_scope(scope)
     conditions = ["a.status = ANY(%(statuses)s)"]
     params: dict = {"statuses": list(search._channel_statuses(statuses))}
-    authorship.scope_condition("atom", "a.id", scope, owner, conditions, params)
+    authorship.scope_condition(conn, "atom", "a.id", scope, owner, conditions, params)
     from . import visibility
     conditions.append(visibility.sql("a"))     # облачный вызов: скрытые записи не входят в расчёт ролей (NEW-5)
     ids = [row[0] for row in conn.execute(

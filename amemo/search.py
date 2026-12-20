@@ -372,7 +372,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
             conditions.append("d.record_id <> %(exclude_record_id)s")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
-        authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
+        authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
@@ -549,7 +549,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
             conditions.append("d.record_id <> %(exclude_record_id)s")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
-        authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
+        authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
         selects.append(
             f"SELECT d.target, d.record_id, d.revision_id, e.vec <=> %(query_vector)s AS source_rank "

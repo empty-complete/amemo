@@ -103,7 +103,7 @@ test("Catalyst's notes are one node under the tree, not among the owner's record
   keeperNote();
   await renderWithApp(<Library />);
   const node = await link(/^Каталист 1$/);
-  expect(node).toHaveAttribute("href", expect.stringContaining("author=keeper"));
+  expect(node).toHaveAttribute("href", expect.stringContaining("author=memory"));
   // the records without a folder stand in the root; Catalyst's note is not one of them
   await within(nav()).findByRole("link", {
     name: db.records.find((r) => !r.folder && r.agent !== "model:keeper")?.label,

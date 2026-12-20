@@ -56,6 +56,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
+from .catalyst import credits
 from . import (__version__, authorship, canon, crystals, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
                records, review, verbatim, vocab)
 from .ids import uuid7
@@ -312,7 +313,9 @@ def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_hist
     # the author's exact strings beside each canonical body (amemo.verbatim): optional, older readers ignore them
     revisions = [r for item in out for r in [item["revision"], *item.get("history", [])]]
     exact = verbatim.load(conn, target, [uuid.UUID(r["id"]) for r in revisions])
+    signatures = credits.revisions(conn, [r["id"] for r in revisions])
     for r in revisions:
+        r["credit"] = signatures[r["id"]]
         if exact.get(uuid.UUID(r["id"])):
             r["verbatim"] = exact[uuid.UUID(r["id"])]
     return out
@@ -983,6 +986,11 @@ def _check_row(target: Target, row: dict, part: str) -> uuid.UUID:
         _person_ref(r.get("person"), f"{part}: {ref}: revision {r.get('n')}")
     _check_hash(rev.get("payload"), rev.get("content_hash"), f"{part}: {ref}")
     for r in [rev, *history]:
+        if "credit" in r:
+            try:
+                credits.validate(r["credit"])
+            except ValueError as exc:
+                raise BundleError(f"{part}: {ref}: {exc}") from exc
         exact = r.get("verbatim")
         if exact is not None and not (isinstance(exact, dict) and all(
                 isinstance(k, str) and isinstance(v, str) for k, v in exact.items())):
@@ -1735,7 +1743,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                 reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
                                     agent=agent, origin_base=origin_base, reason=reason, machine=machine,
-                                    crystal=crystal)
+                                    crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -1804,7 +1812,7 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
 def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID], object_rows: list[dict],
            concepts: list[dict], history: list[tuple], vmap: dict[SourceKey, SourceKey], warnings: list[str], *,
            agent: str, origin_base: str, reason: str,
-           machine: dict[str, str | None] | None = None, crystal=None) -> tuple[uuid.UUID | None, list[dict]]:
+           machine: dict[str, str | None] | None = None, crystal=None, confirmed_credit=False) -> tuple[uuid.UUID | None, list[dict]]:
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -1863,6 +1871,12 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):
             r.revision = rev
+            foreign = r.row["revision"]
+            if rev.created:
+                if confirmed_credit and "credit" in foreign:
+                    credits.save(conn, rev.revision_id, foreign["credit"])
+                elif foreign.get("n") != 1 or rev.n != 1:
+                    credits.save(conn, rev.revision_id, {"writer": None})
     elif history:
         # записи и связи совпали, а истории ещё нет: строки import_history тоже ссылаются на пакет изменений
         cs = records.new_changeset(conn, agent=agent, reason=reason)

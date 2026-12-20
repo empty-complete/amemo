@@ -247,7 +247,7 @@ paths:
     get:
       tags: [read]
       operationId: getFolders
-      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит)"
+      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит)"
       parameters:
         - { $ref: "#/components/parameters/Crystal" }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -927,6 +927,7 @@ paths:
         - { $ref: "#/components/parameters/StatusFilter" }
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Только обзор: записи со всеми этими тегами и связанные с ними объекты" }
         - { $ref: "#/components/parameters/Kind" }
+        - { $ref: "#/components/parameters/AuthorScope" }
         - { name: folder, in: query, schema: { type: string }, description: "Только обзор: папка с вложенными; «-» — без папки" }
         - { $ref: "#/components/parameters/Crystal" }
       responses:
@@ -2691,13 +2692,13 @@ paths:
     post:
       tags: [enrichment]
       operationId: acceptEnrichmentTitle
-      summary: "enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only"
+      summary: "enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), credited to the proposing agent for an exact match or to the owner for a revised title. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only"
       parameters: [{ $ref: "#/components/parameters/ItemId" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, additionalProperties: false, required: [choice], properties: { choice: { type: integer, minimum: 0, maximum: 2, description: "index of the accepted variant" }, reason: { type: string } } }
+            schema: { type: object, additionalProperties: false, required: [choice], properties: { choice: { type: integer, minimum: 0, maximum: 2, description: "index of the accepted variant" }, title: { type: string, minLength: 1, maxLength: 80, description: "Owner-edited wording" }, reason: { type: string } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3404,13 +3405,13 @@ components:
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
     Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
-    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, memory, mine, agents, keeper, ai], default: all }, description: "Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
-    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
+    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, memory, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
@@ -3612,9 +3613,10 @@ components:
     SyncDocument:
       type: object
       required: [type]
-      description: "A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a)"
+      description: "Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a)"
       properties:
         type: { type: string, enum: [person, changeset, object, folder, record, revision, link, review] }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
       additionalProperties: true
     SyncChanges:
       type: object
@@ -3791,6 +3793,7 @@ components:
         target: { type: string, enum: [atom, entity], description: "atom. Устарело (до 0.3.0): entity — переводится в атом (entity_class → kind), в отчёте замечание deprecated_target" }
         payload: { type: object, description: "Тело атома (AtomPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
         record_id: { type: [string, "null"], format: uuid, description: "Новая запись — без record_id или null; правка существующей — её UUID" }
+        restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
 
     LinkProposal:
@@ -4243,10 +4246,21 @@ components:
         into: { oneOf: [{ $ref: "#/components/schemas/MergeView" }, { type: "null" }], description: "This record was merged into that one (the bar «Merged into»)" }
         merged: { type: array, items: { $ref: "#/components/schemas/MergeView" }, description: "Records merged into this one" }
 
+    RevisionCredit:
+      type: object
+      required: [writer]
+      additionalProperties: false
+      properties:
+        writer: { type: [string, "null"], description: "Authenticated text writer. Null for unknown authorship." }
+        person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+        role: { type: [string, "null"] }
+        observed_model: { type: [string, "null"] }
+        effort: { type: [string, "null"] }
+        restored_from: { type: [string, "null"], format: uuid }
     AuthorClass:
       type: string
       enum: [owner, agent, keeper, person, unknown]
-      description: "Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)"
+      description: "Writer of the current text revision relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)"
 
     SearchHit:
       type: object
@@ -4261,6 +4275,7 @@ components:
         kind: { type: string }
         entity_class: { type: string }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
@@ -4299,8 +4314,9 @@ components:
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
         tags: { type: array, items: { type: string } }
         recorded_at: { type: string, format: date-time }
-        agent: { type: string, description: "Author of the shown revision" }
+        agent: { type: string, description: "Actor who recorded the revision" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
 
@@ -4374,6 +4390,7 @@ components:
         ref: { type: string }
         target: { type: string, enum: [atom, entity] }
         revision: { type: integer }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         payload: { type: object, description: "тело amem.atom/1 или сущности как есть" }
         status: { $ref: "#/components/schemas/Status" }
         review_state: { $ref: "#/components/schemas/ReviewState" }
@@ -4520,6 +4537,7 @@ components:
       type: object
       required: [type, id, at]
       properties:
+        credit: { $ref: "#/components/schemas/RevisionCredit", description: "Text credit on revision events. The agent field identifies the operation actor." }
         type: { type: string, enum: [revision, review, status, folder, link_created, link_retired] }
         id: { type: string }
         at: { type: string, format: date-time }
@@ -4649,6 +4667,7 @@ components:
         depth: { type: integer }
         pending: { type: boolean, description: "Есть открытый пункт проверки (queued или claimed)" }
         degree: { type: integer, description: "Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий" }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
 
@@ -4672,7 +4691,7 @@ components:
       required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, memory, mine, agents, keeper, ai] }
         snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
         rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
         totals:
@@ -4734,7 +4753,7 @@ components:
       required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, memory, mine, agents, keeper, ai] }
         snapshot: { type: string }
         ref: { type: string }
         parts_after_removal: { type: integer }
@@ -4883,7 +4902,7 @@ components:
             at: { type: string, format: date-time }
         item: { $ref: "#/components/schemas/ReviewItem" }
         record: { $ref: "#/components/schemas/RecordView" }
-        current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет" }
+        current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent, credit); null — текущей нет" }
         proposed: { type: [object, "null"], description: "для edit и imported — ревизия пункта (те же поля и changes — отличия от текущей, пути RFC 6901)" }
         versions: { type: [object, "null"], description: "для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to)" }
         pair: { oneOf: [{ $ref: "#/components/schemas/DuplicatePair" }, { type: "null" }], description: "for duplicate — the other record of the pair and the proposed merged text" }

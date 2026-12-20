@@ -54,6 +54,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
+from .catalyst import credits
 from . import attachments, canon, identity, numbering, search, verbatim
 from .ids import uuid7
 
@@ -89,6 +90,7 @@ class Item:
     status: str | None = None
     review_state: Literal["none", "pending"] = "none"
     checkpoint: bool = False
+    restore_revision: int | None = None
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -205,8 +207,10 @@ def _new_changeset(conn, *, agent, activity, reason, state, check_report, at) ->
     person = identity.for_changeset(conn, agent, activity)       # человек пакета — только здесь
     given = _PRESET.get()
     cs = _taken(conn, "changeset", given.changeset, "changeset") if given is not None else uuid7()
+    # Only the issuing transaction may bind a service step to text written by this operation.
     conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at, person) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                 "RETURNING set_config('amemo.writing_changeset', id::text, true)",
                  (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at,
                   person))
     return cs
@@ -593,6 +597,12 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
          body.get("valid_from"), body.get("valid_to"), at, item.review_state))
+    if item.restore_revision is not None:
+        source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
+                              (record_id, item.restore_revision)).fetchone()
+        if not source or source[1] != content_hash or plan.verbatim != verbatim.load(conn, target, [source[0]]).get(source[0], {}):
+            raise RecordError(f"{plan.label}: restoring requires an exact copy of the selected revision")
+        credits.copy(conn, revision_id, source[0], restored=True)
     verbatim.store(conn, target, revision_id, plan.verbatim)
     _project_atom(conn, revision_id, body)
     for position, source in enumerate(body.get("sources", [])):
@@ -905,9 +915,12 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
     revision_id = as_uuid(revision_id, "revision_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
-        row = conn.execute(f"SELECT {target}_id FROM {target}_revision WHERE id = %s", (revision_id,)).fetchone()
+        row = conn.execute(f"SELECT {target}_id, payload, content_hash FROM {target}_revision WHERE id = %s",
+                           (revision_id,)).fetchone()
         if row is None:
             raise RecordError(f"no revision {revision_id}")
+        if accept and canon.content_hash(row[1]) != row[2]:
+            raise RecordError(f"the stored proposal for revision {revision_id} differs from its content hash")
         record_id = row[0]
         # как у писателей: проекция считается после чужой записи; решение не раньше записи, даже если часы ушли назад
         last = _lock(conn, target, record_id)
@@ -994,9 +1007,10 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             else:
                 restored = verbatim.overlay(conn, t, previous[1], previous[0])   # the exact text comes back too
                 restored = legacy_entities.as_atom_payload(restored)            # тело бывшего объекта — в форме атома
-                plan = _Planned(Item(t, restored, record_id), record_id, ref, new=False)
+                plan = _Planned(Item(t, restored, record_id, checkpoint=True), record_id, ref, new=False)
                 _prepare_body(conn, plan, {})
-                _write_revision(conn, plan, new_cs, agent, why, at)
+                made = _write_revision(conn, plan, new_cs, agent, why, at)
+                credits.copy(conn, made.revision_id, previous[1], restored=True)
                 before = conn.execute(
                     "SELECT status FROM status_log WHERE record_id = %s AND changed_at < %s "
                     "ORDER BY changed_at DESC, id DESC LIMIT 1", (record_id, made_at)).fetchone()
