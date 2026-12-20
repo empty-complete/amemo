@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/catalyst/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the local owner's crystal permissions for Catalyst */
+        get: operations["getCatalystPolicy"];
+        /** Change one crystal permission at the expected policy epoch */
+        put: operations["setCatalystPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech": {
         parameters: {
             query?: never;
@@ -3048,6 +3066,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        CatalystPolicyMode: "deny" | "read" | "service";
+        /** @enum {string} */
+        CatalystPriority: "auto" | "low" | "normal" | "high";
+        CatalystPolicyChange: {
+            epoch: number;
+            /** Format: uuid */
+            crystal: string;
+            mode: components["schemas"]["CatalystPolicyMode"];
+            priority: components["schemas"]["CatalystPriority"];
+        };
+        CatalystPolicy: {
+            epoch: number;
+            crystals: {
+                /** Format: uuid */
+                crystal: string;
+                name: string;
+                mode: components["schemas"]["CatalystPolicyMode"];
+                priority: components["schemas"]["CatalystPriority"];
+                server: components["schemas"]["CatalystPolicyMode"];
+                effective: components["schemas"]["CatalystPolicyMode"];
+            }[];
+        };
         CloudAccess: {
             enabled: boolean;
             /** @enum {string} */
@@ -5657,6 +5698,52 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getCatalystPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystPolicyChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getSpeechSettings: {
         parameters: {
             query?: never;

@@ -66,7 +66,7 @@ def test_graph_roles_accept_the_new_scopes(kb):
 
 @pytest.fixture
 def scoped(kb):
-    with scope.operation(kb, OWNER):
+    with scope.operation(kb, OWNER, service=True):
         yield
 
 
@@ -121,6 +121,7 @@ def test_note_tool_needs_the_keepers_own_run(kb, store, scoped):
 
 
 def test_background_pass_gets_memory_and_the_write_permission(kb, scoped):
+    memory_policy.set_consent(kb, OWNER, True, 0)
     agreement(kb, "Keeper conclusion about bracket torque")
     write(kb, "Bracket torque measured again", OWNER)
     text = runner.keeper_memory(kb, runs.state(kb), OWNER)

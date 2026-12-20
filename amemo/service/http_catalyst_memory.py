@@ -40,7 +40,7 @@ def _state(conn, owner):
     items = []
     with operation(conn, owner, granted=visibility.current()):
         for partition in ("linker", "reviewer"):
-            heads, _ = policy.eligible(conn, owner, partition)
+            heads, _ = policy.eligible(conn, owner, partition, management=True)
             for atom, head, n, payload, purpose in conn.execute(
                     "SELECT i.atom,c.id,c.n,c.payload,i.purpose FROM catalyst_memory_item i JOIN atom_current c "
                     "ON c.atom_id=i.atom WHERE c.id=ANY(%s::uuid[]) ORDER BY c.recorded_at DESC,i.atom",
@@ -60,7 +60,7 @@ async def settings(request):
     if request.method == "GET":
         if request.url.path.endswith("/consent"):
             return JSONResponse(await _call(request, lambda c: policy.consent(c, owner)))
-        return JSONResponse(await _call(request, lambda c: _state(c, owner)))
+        return JSONResponse(await _call(request, lambda c: _state(c, owner)), headers={"Cache-Control": "no-store"})
     body = await _body(request)
     if request.method == "POST":
         if set(body) != {"text"}:
@@ -99,12 +99,16 @@ async def change(request):
                     memory.write(conn, state.store, state.settings.docs, text, title=lang.pick(payload.get("label")),
                                  owner=owner, purpose="agreement", sources=[head])
                     return {"updated": True}
-                row = conn.execute("SELECT i.partition,c.n,c.payload FROM catalyst_memory_item i "
-                                   "JOIN atom_current c ON c.atom_id=i.atom WHERE i.owner=%s AND i.atom=%s",
-                                   (owner, atom)).fetchone()
-                if not row or atom not in policy.eligible(conn, owner, row[0])[0]:
+                item = conn.execute("SELECT partition FROM catalyst_memory_item WHERE owner=%s AND atom=%s",
+                                    (owner, atom)).fetchone()
+                head = policy.eligible(conn, owner, item[0], management=True)[0].get(atom) if item else None
+                if head is None:
                     raise api.Missing("note unavailable")
-            if row[1] != body["revision"]:
+                row = conn.execute("SELECT n,payload FROM atom_current WHERE atom_id=%s AND id=%s",
+                                   (atom, head)).fetchone()
+                if not row:
+                    raise api.Conflict("refresh this note", code="stale_revision")
+            if row[0] != body["revision"]:
                 raise api.Conflict("refresh this note", code="stale_revision")
             if action == "correct":
                 text = body["text"]
@@ -112,12 +116,12 @@ async def change(request):
                     raise api.BadRequest("expected a short correction without private spans")
                 code = lang.current() or "en"
                 label = text.strip().splitlines()[0][:memory.LABEL_MAX]
-                payload = {**row[2], "body": {code: text.strip()}, "label": {code: label}, "summary_plain": {code: label}}
+                payload = {**row[1], "body": {code: text.strip()}, "label": {code: label}, "summary_plain": {code: label}}
                 api.submit(conn, state.store, state.settings.docs, agent=owner, proposals=[
-                    {"target": "atom", "record_id": str(atom), "base_revision": row[1], "payload": payload}])
+                    {"target": "atom", "record_id": str(atom), "base_revision": row[0], "payload": payload}])
             seeds = [atom]
             if action == "forget":
-                for text in (row[2].get("body") or {}).values():
+                for text in (row[1].get("body") or {}).values():
                     conn.execute("INSERT INTO catalyst_suppressed(owner,fingerprint) VALUES (%s,%s) ON CONFLICT DO NOTHING",
                                  (owner, policy.fingerprint(text)))
                 seeds += [r[0] for r in conn.execute("WITH RECURSIVE basis(atom) AS (SELECT %s::uuid UNION "

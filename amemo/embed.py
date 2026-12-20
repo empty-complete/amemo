@@ -206,11 +206,13 @@ def register_model(conn: psycopg.Connection, provider: EmbeddingProvider) -> dic
 
 
 def _documents_with_embeddings(conn: psycopg.Connection, model_id) -> list[tuple]:
+    from . import visibility
+
     return conn.execute(
         "SELECT d.target, d.record_id, d.revision_id, d.document, e.text_hash, e.dims "
         "FROM search_document d LEFT JOIN embedding e ON e.target = d.target "
         "AND e.revision_id = d.revision_id AND e.model_id = %s "
-        "ORDER BY d.target, d.record_id", (_model_id(model_id),)).fetchall()
+        f"WHERE {visibility.record_sql('d.record_id')} ORDER BY d.target, d.record_id", (_model_id(model_id),)).fetchall()
 
 
 def _current(rows: list[tuple], dims: int) -> tuple[list[tuple], list[tuple]]:

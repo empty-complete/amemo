@@ -376,3 +376,30 @@ test("«Каталист проверяет записи» выключено, �
   expect(screen.getByText("Цитату давать текстом, без смещений.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Удалить урок" })).toBeInTheDocument();
 });
+
+test("после сохранения запрет загружается заново с сервера", async () => {
+  const user = userEvent.setup();
+  serve();
+  const crystal = "0193b000-0000-7000-8000-000000000001";
+  let epoch = 0;
+  let mode = "service";
+  const policy = () => ({
+    epoch,
+    crystals: [{ crystal, name: "Личный", mode, effective: mode, server: "service", priority: "auto" }],
+  });
+  server.use(
+    http.get("/api/v1/catalyst/policy", () => HttpResponse.json(policy())),
+    http.put("/api/v1/catalyst/policy", async ({ request }) => {
+      expect(await request.json()).toEqual({ epoch: 0, crystal, mode: "deny", priority: "auto" });
+      mode = "deny";
+      epoch++;
+      return HttpResponse.json(policy());
+    }),
+  );
+  const first = await renderWithApp(<KeeperSettings />);
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Доступ" }), "deny");
+  await waitFor(() => expect(epoch).toBe(1));
+  first.unmount();
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("combobox", { name: "Доступ" })).toHaveValue("deny");
+});

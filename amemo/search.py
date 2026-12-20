@@ -22,7 +22,7 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang as lang_, names, sources
+from . import authorship, lang as lang_, names, sources, visibility
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
@@ -296,11 +296,11 @@ def object_scope(conn: psycopg.Connection, entity_id) -> list:
     о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска.
     Записи, объединённые с ним (merged_into), — тоже он: тела ревизий о них не переписываются."""
     rows = conn.execute(
-        "WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 UNION "
+        f"WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 WHERE {visibility.record_sql('%(root)s::uuid')} UNION "
         "SELECT m.src_atom, 0 FROM link m WHERE m.rel = 'merged_into' AND m.dst_atom = %(root)s "
-        "AND m.retired_at IS NULL UNION "
+        f"AND m.retired_at IS NULL AND {visibility.edge_sql('m.src_atom', 'm.dst_atom')} UNION "
         "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
-        "WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND s.depth < %(depth)s) "
+        f"WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND {visibility.record_sql('l.src_atom')} AND s.depth < %(depth)s) "
         "SELECT DISTINCT id FROM scope", {"root": entity_id, "depth": SCOPE_DEPTH}).fetchall()
     return [row[0] for row in rows]
 
@@ -649,7 +649,7 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
             f"SELECT d.target, d.record_id, d.document, r.n, r.review_state, rec.status, r.payload "
             f"FROM search_document d JOIN {target} rec ON rec.id = d.record_id "
             f"JOIN {target}_current r ON r.id = d.revision_id "
-            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[])",
+            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[]) AND {visibility.sql('rec')}",
             {"target": target, "ids": record_ids}).fetchall()
         rows.update({(row[0], str(row[1])): row for row in result})
 
@@ -660,10 +660,12 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
         target, record_id = candidate["target"], candidate["record_id"]
         row = rows.get((target, record_id))
         if row is None:
+            if visibility.current() is not None:
+                continue
             raise ValueError(f"the search projection of {candidate['ref']} is not found")
         card = {"ref": candidate["ref"], "revision": row[3], "label": row[6].get("label"),
                 "snippet": _snippet(shown_text(row[6], target, lang)), "status": row[5], "review_state": row[4]}
         if include_record:
             card["record"] = lookup.get(conn, target, record_id)
         cards.append(card)
-    return cards
+    return visibility.clean(conn, cards)

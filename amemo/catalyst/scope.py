@@ -19,6 +19,7 @@ class Step:
     epoch: int
     granted: frozenset[uuid.UUID]
     service: bool
+    revocation: visibility.Revocation
 
 
 _step: ContextVar[Step | None] = ContextVar("catalyst_step", default=None)
@@ -31,6 +32,8 @@ def current_step():
 def recheck(conn):
     step = current_step()
     if step is not None:
+        if step.revocation.closed:
+            raise api.Conflict("the delegated policy has changed", code="policy_changed")
         policy, epoch = policy_for(conn, step.owner)
         if epoch != step.epoch or effective(policy, policy.keys(), step.granted, service=step.service) != step.granted:
             raise api.Conflict("the delegated policy has changed", code="policy_changed")
@@ -63,6 +66,25 @@ def settings(conn, owner):
         for _, cid, name, mode, priority, server in rows if cid is not None]}
 
 
+def revoke(conn, owner) -> int:
+    """Advance this owner's epoch and revoke its credentials atomically with the caller's mutation.
+
+    A deliberate revocation can return its receipt. Any further agent reads in the same step see an empty scope.
+    """
+    if not isinstance(owner, str) or not owner.startswith("person:"):
+        raise api.Forbidden("a trusted owner is required")
+    with conn.transaction():
+        epoch, = conn.execute("INSERT INTO catalyst_policy_epoch(owner, epoch) VALUES (%s, 1) "
+                              "ON CONFLICT (owner) DO UPDATE SET epoch=catalyst_policy_epoch.epoch+1 "
+                              "RETURNING epoch", (owner,)).fetchone()
+        conn.execute("UPDATE run_credential c SET revoked_at=now() FROM catalyst_run_scope s "
+                     "WHERE s.owner=%s AND c.run_id=s.run_id AND c.revoked_at IS NULL", (owner,))
+        step = current_step()
+        if step is not None and step.owner == owner:
+            step.revocation.closed = True
+        return epoch
+
+
 def update(conn, owner, body):
     if (set(body) != {"epoch", "crystal", "mode", "priority"} or type(body["epoch"]) is not int
             or body["epoch"] < 0 or body["mode"] not in MODES or body["priority"] not in PRIORITIES):
@@ -84,9 +106,7 @@ def update(conn, owner, body):
             conn.execute("INSERT INTO catalyst_policy(owner, crystal, mode, priority) VALUES (%s,%s,%s,%s) "
                          "ON CONFLICT (owner, crystal) DO UPDATE SET mode=excluded.mode, priority=excluded.priority",
                          (owner, crystal, body["mode"], body["priority"]))
-            conn.execute("UPDATE catalyst_policy_epoch SET epoch=epoch+1 WHERE owner=%s", (owner,))
-            conn.execute("UPDATE run_credential c SET revoked_at=now() FROM catalyst_run_scope s "
-                         "WHERE s.owner=%s AND c.run_id=s.run_id AND c.revoked_at IS NULL", (owner,))
+            revoke(conn, owner)
         return settings(conn, owner)
 
 
@@ -106,6 +126,8 @@ def operation(conn, owner, *, granted=None, selection=Selection(), service=False
     if parent is not None:
         if parent.owner != owner:
             raise api.Forbidden("cannot change the owner of a delegated step")
+        if service and not parent.service:
+            raise api.Forbidden("read access cannot delegate a maintenance run")
         recheck(conn)
         service = service or parent.service
     # Register first use so revocation by the team server advances this owner's epoch as well.
@@ -116,11 +138,13 @@ def operation(conn, owner, *, granted=None, selection=Selection(), service=False
         raise api.Conflict("the delegated policy has changed", code="policy_changed")
     allowed = effective(policy, policy.keys() if granted is None else policy.keys() & set(granted),
                         selection.crystals, service=service)
-    with visibility.using(allowed, atoms=selection.atoms) as ceiling:
-        token = _step.set(Step(owner, current, ceiling, service))
+    barrier = parent.revocation if parent else visibility.Revocation()
+    with visibility.using(allowed, atoms=selection.atoms, revocation=barrier) as ceiling:
+        token = _step.set(Step(owner, current, ceiling, service, barrier))
         try:
             yield current
-            recheck(conn)
+            if not barrier.closed:
+                recheck(conn)
         finally:
             _step.reset(token)
 
@@ -177,3 +201,12 @@ def read_fragment(conn, owner, fragment: Fragment, *, epoch, granted=None, selec
             raise api.Missing("fragment unavailable")
         return {"atom": str(fragment.atom), "revision": str(fragment.revision),
                 "text": row[0][fragment.start:fragment.end]}
+
+
+@contextmanager
+def fragment_operation(conn, owner, fragment, *, epoch, granted=None, selection=Selection()):
+    """Delegate a verified quote while every general atom, document and graph query has an empty ceiling."""
+    with operation(conn, owner, granted=granted, selection=selection, epoch=epoch):
+        quote = read_fragment(conn, owner, fragment, epoch=epoch, granted=granted, selection=selection)
+        with visibility.using([], atoms=[]):
+            yield quote

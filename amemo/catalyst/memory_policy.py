@@ -38,7 +38,7 @@ def lock(conn, owner, *, invalidating=False):
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,46))", (owner,))
 
 
-def eligible(conn, owner, partition, *, needed=()):
+def eligible(conn, owner, partition, *, needed=(), management=False):
     """Current eligible memory heads and readable ordinary source revisions. Cycles cannot prove their basis."""
     crystals = scope(owner)
     if not crystals:
@@ -68,7 +68,8 @@ def eligible(conn, owner, partition, *, needed=()):
                 "AND NOT EXISTS (SELECT FROM catalyst_exclusion e WHERE e.owner=%s AND e.source_atom=a.id) "
                 f"AND {visibility.sql('a')}", (list(candidates), list(crystals), list(ACTIVE), owner))
             visible = {rev for rev, payload in ordinary if not private.marked_fields(payload)}
-    profile = consent(conn, owner)["profile"]
+    # Only the owner settings routes may display a disabled profile for inspection or erasure.
+    profile = management or consent(conn, owner)["profile"]
     result = {}
     while pending:
         ready = [head for head, (_, row) in pending.items() if recallable(row, partition, visible, profile)]
@@ -111,9 +112,7 @@ def invalidate(conn, owner, seeds, *, forget=False):
     atoms = impacted(conn, owner, seeds)
     # Advance the durable delegation barrier even when there are no active credentials: replaying an old
     # run binding after the owner re-enables profiling must still fail.
-    conn.execute("UPDATE catalyst_policy_epoch SET epoch=epoch+1 WHERE owner=%s", (owner,))
-    conn.execute("UPDATE run_credential c SET revoked_at=now() FROM catalyst_run_scope s "
-                 "WHERE c.run_id=s.run_id AND s.owner=%s AND c.revoked_at IS NULL", (owner,))
+    access.revoke(conn, owner)
     if not atoms:
         return
     # Retain the idempotency key so a retry cannot re-execute a revoked request.

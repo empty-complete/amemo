@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,6 +9,13 @@ import { Row, Switch } from "../settings/Row";
 
 const consentKey = ["catalyst-consent"] as const;
 const memoryKey = ["catalyst-personal-memory"] as const;
+
+function refreshMemory(client: QueryClient) {
+  for (const key of [memoryKey, ["owner-chat"], ["chat-starters"], ["thought-suggestions"]]) {
+    void client.resetQueries({ queryKey: key });
+  }
+  void client.invalidateQueries({ queryKey: ["catalyst-policy"] });
+}
 
 export function useProfileConsent(enabled = true) {
   return useQuery({
@@ -28,7 +35,7 @@ export function ProfileConsent() {
       data(await api.PUT("/catalyst/memory", { body: next })),
     onSuccess: (next) => {
       qc.setQueryData(consentKey, next);
-      void qc.invalidateQueries();
+      refreshMemory(qc);
     },
     onError: () => {
       void consent.refetch();
@@ -69,7 +76,7 @@ function MemoryEntry({ note, item }: { note: Note; item?: State["items"][number]
       ),
     onSuccess: () => {
       choose(null);
-      void qc.invalidateQueries();
+      refreshMemory(qc);
     },
   });
   return (

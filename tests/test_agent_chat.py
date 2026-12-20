@@ -193,10 +193,10 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
     thread = ask(pg, login="token_a", text="Ann")["thread"]
     assert chat.threads(pg, "token_b", "linker") == {"threads": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
-        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread)
+        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread, owner="person:ann")
     chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
     # the chat stays the owner's after a model change; the next answer comes from the new model
-    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread)["turns"]) == 1
+    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread, owner="person:ann")["turns"]) == 1
 
 
 def test_one_connected_codex_also_reviews_in_a_separate_run(client, pg):
@@ -257,7 +257,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
         payload = json.loads(prompt.split("\n", 1)[1])
         stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
         if "statistics" in payload:
-            assert payload["statistics"]["atoms"] == 2
+            assert payload["statistics"]["atoms"] == 1
             return "Counted."
         if "search_results" in payload:
             assert [s["label"] for s in payload["search_results"]] == ["Workshop"]
@@ -266,13 +266,13 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, complete=complete)
     totals = chat.respond(pg, key=uuid.uuid4(), question="How many atoms?", **args)
-    assert totals["statistics"] == {"atoms": 2, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
+    assert totals["statistics"] == {"atoms": 1, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
                                    "review_reasons": {}, "review_oldest_days": None}
     org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", thread=totals["thread"],
                        **args)
     assert org["statistics"] is None and org["sources"][0]["revision"] == 1
     assert stages == ["working", "statistics", "organizing"]
-    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"])["turns"] == [totals, org]
+    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"], owner="person:ann")["turns"] == [totals, org]
     with pytest.raises(chat.ChatError, match="message key"):
         chat.respond(pg, key=org["id"], question=org["question"], task="statistics", **args)
 
@@ -358,3 +358,23 @@ def test_a_chosen_model_that_cannot_run_answers_why_with_what_the_client_said(cl
     body = r.json()
     assert body["code"] == "agent_missing" and "PATH" in body["detail"]
     assert body["exit_code"] is None and "claude" in body["client_output"]
+
+
+def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
+    from amemo import crystals
+
+    start(client)
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "violet widget"},
+                                     "body": {"en": "violet widget"}})], agent="person:ann")
+    msg = {"client_key": str(uuid.uuid4()), "message": "Where did I write about widget?", "profile": PROFILE}
+    first = client.post(SLOT, json=msg)
+    assert first.status_code == 200 and first.json()["sources"]
+    policy_path = V1 + "/catalyst/policy"
+    epoch = client.get(policy_path).json()["epoch"]
+    main = str(crystals.main_id(pg))
+    saved = client.put(policy_path, json={"epoch": epoch, "crystal": main, "mode": "deny", "priority": "auto"})
+    assert saved.status_code == 200
+    history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
+    assert history.json()["turns"] == []
+    assert client.post(SLOT, json=msg).status_code == 409
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"

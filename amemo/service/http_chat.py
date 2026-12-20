@@ -10,6 +10,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api, derived
+from ..catalyst import scope
 from ..agents import accounts, chat, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
@@ -36,6 +37,15 @@ async def _operate(request, operation):
         raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
     except derived.DerivedError as e:
         raise problems.Problem(e.status, e.code, str(e), **e.detail) from None
+
+
+async def _scoped(request, work, *, service=False):
+    owner = _owner(request)
+
+    def step(conn):
+        with scope.operation(conn, owner, service=service):
+            return work(conn)
+    return await _operate(request, step)
 
 
 def _activity(request):
@@ -82,13 +92,13 @@ async def conversation(request: Request) -> JSONResponse:
         if not required <= body.keys() or body.keys() - required - {"task", "thread"}:
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
         activity = _activity(request)
-        return await _operate(request, lambda c: chat.respond(
+        return await _scoped(request, lambda c: chat.respond(
             c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
             docs=request.app.state.settings.docs, thread=body.get("thread")))
     thread = request.query_params.get("thread") or None
-    return await _operate(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
+    return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
                                                           os.environ, thread=thread, owner=owner))
 
 
@@ -103,7 +113,7 @@ async def thread_list(request: Request) -> JSONResponse:
     """Чаты этого человека с Каталистом, свежие первыми (только локальная база)."""
     _owner(request)
     slot, login = _slot(request), _login(request)
-    return await _operate(request, lambda c: chat.threads(c, login, slot))
+    return await _scoped(request, lambda c: chat.threads(c, login, slot))
 
 
 async def thread_item(request: Request) -> JSONResponse:
@@ -121,7 +131,7 @@ async def thread_item(request: Request) -> JSONResponse:
 async def starters(request: Request) -> JSONResponse:
     """Первые вопросы пустого чата по состоянию кристалла — без вызова модели."""
     _owner(request)
-    return await _operate(request, chat.starters)
+    return await _scoped(request, chat.starters)
 
 
 async def apply_grouping(request: Request) -> JSONResponse:
@@ -129,9 +139,9 @@ async def apply_grouping(request: Request) -> JSONResponse:
     body = await _body(request)
     if set(body) != {"profile", "proposal_id", "confirm"} or body["confirm"] is not True:
         raise problems.Problem(400, "bad_request", "confirm the proposal shown in this conversation")
-    return await _operate(request, lambda c: chat.apply_grouping(
+    return await _scoped(request, lambda c: chat.apply_grouping(
         c, login=_login(request), owner=owner, slot=request.path_params["slot"], profile=body["profile"],
-        turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ))
+        turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ), service=True)
 
 
 def _providers(conn, refresh=False):
