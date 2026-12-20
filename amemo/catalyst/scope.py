@@ -54,16 +54,17 @@ def policy_for(conn, owner) -> tuple[Mapping[uuid.UUID, str], int]:
 
 def settings(conn, owner):
     rows = conn.execute(
-        "SELECT coalesce(e.epoch, 0), c.id, c.name, coalesce(p.mode, 'service'), coalesce(p.priority, 'auto'), "
+        "SELECT coalesce(e.epoch, 0), coalesce(e.priority_edits, 0), c.id, c.name, "
+        "coalesce(p.mode, 'service'), coalesce(p.priority, 'auto'), "
         "amemo_catalyst_server_mode(r) "
         "FROM (VALUES (%s::text)) actor(owner) LEFT JOIN catalyst_policy_epoch e USING (owner) "
         "LEFT JOIN crystal c ON c.retired_at IS NULL LEFT JOIN remote r ON r.crystal=c.id "
         "LEFT JOIN catalyst_policy p ON p.crystal=c.id AND p.owner=actor.owner ORDER BY lower(c.name), c.id",
         (owner,)).fetchall()
-    return {"epoch": rows[0][0], "crystals": [
+    return {"epoch": rows[0][0], "version": rows[0][0] + rows[0][1], "crystals": [
         {"crystal": str(cid), "name": name, "mode": mode, "priority": priority, "server": server,
          "effective": min(mode, server, key=MODES.index)}
-        for _, cid, name, mode, priority, server in rows if cid is not None]}
+        for _, _, cid, name, mode, priority, server in rows if cid is not None]}
 
 
 def revoke(conn, owner) -> int:
@@ -86,17 +87,18 @@ def revoke(conn, owner) -> int:
 
 
 def update(conn, owner, body):
-    if (set(body) != {"epoch", "crystal", "mode", "priority"} or type(body["epoch"]) is not int
-            or body["epoch"] < 0 or body["mode"] not in MODES or body["priority"] not in PRIORITIES):
-        raise api.BadRequest("expected epoch, crystal, mode and priority")
+    if (set(body) != {"version", "crystal", "mode", "priority"} or type(body["version"]) is not int
+            or body["version"] < 0 or body["mode"] not in MODES or body["priority"] not in PRIORITIES):
+        raise api.BadRequest("expected version, crystal, mode and priority")
     try:
         crystal = uuid.UUID(str(body["crystal"]))
     except ValueError:
         raise api.BadRequest("expected a crystal UUID") from None
     with conn.transaction():
         conn.execute("INSERT INTO catalyst_policy_epoch(owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
-        epoch, = conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR UPDATE", (owner,)).fetchone()
-        if body["epoch"] != epoch:
+        version, = conn.execute("SELECT epoch + priority_edits FROM catalyst_policy_epoch WHERE owner=%s FOR UPDATE",
+                                (owner,)).fetchone()
+        if body["version"] != version:
             raise api.Conflict("refresh the policy before saving", code="policy_changed")
         if not conn.execute("SELECT 1 FROM crystal WHERE id=%s AND retired_at IS NULL FOR SHARE", (crystal,)).fetchone():
             raise api.Missing("no such crystal")
@@ -106,7 +108,10 @@ def update(conn, owner, body):
             conn.execute("INSERT INTO catalyst_policy(owner, crystal, mode, priority) VALUES (%s,%s,%s,%s) "
                          "ON CONFLICT (owner, crystal) DO UPDATE SET mode=excluded.mode, priority=excluded.priority",
                          (owner, crystal, body["mode"], body["priority"]))
-            revoke(conn, owner)
+            if old[0] != body["mode"]:
+                revoke(conn, owner)
+            else:
+                conn.execute("UPDATE catalyst_policy_epoch SET priority_edits=priority_edits+1 WHERE owner=%s", (owner,))
         return settings(conn, owner)
 
 

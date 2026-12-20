@@ -385,12 +385,13 @@ test("после сохранения запрет загружается зан
   let mode = "service";
   const policy = () => ({
     epoch,
+    version: epoch,
     crystals: [{ crystal, name: "Личный", mode, effective: mode, server: "service", priority: "auto" }],
   });
   server.use(
     http.get("/api/v1/catalyst/policy", () => HttpResponse.json(policy())),
     http.put("/api/v1/catalyst/policy", async ({ request }) => {
-      expect(await request.json()).toEqual({ epoch: 0, crystal, mode: "deny", priority: "auto" });
+      expect(await request.json()).toEqual({ version: 0, crystal, mode: "deny", priority: "auto" });
       mode = "deny";
       epoch++;
       return HttpResponse.json(policy());

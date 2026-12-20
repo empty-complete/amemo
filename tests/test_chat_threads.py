@@ -33,6 +33,16 @@ def ask(conn, question, *, thread=None, login="ann", reply=None, seen=None):
                         question=question, env=os.environ, complete=complete, thread=thread)
 
 
+def test_legacy_exchange_is_readable_but_never_enters_a_new_prompt(connected, pg):
+    turn = ask(pg, "legacy exchange")
+    pg.execute("UPDATE agent_chat_turn SET policy_crystals=NULL WHERE client_key=%s", (turn["id"],))
+    history = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]}).json()
+    assert history["turns"] == [turn]
+    seen = []
+    ask(pg, "continue", thread=turn["thread"], seen=seen)
+    assert seen == [[]]
+
+
 def test_followup_block_is_stripped_and_bounded():
     text, questions = chat.split_followups(
         "Нашёл две записи [1].\n\n<followups>\n- Что ещё о датчиках?\n2. Как их связать?\nКак их связать?\n"

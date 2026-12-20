@@ -1,7 +1,8 @@
 -- Local authorization settings. The owner row also serializes concurrent policy edits.
 CREATE TABLE catalyst_policy_epoch (
     owner text PRIMARY KEY CHECK (owner ~ '^person:[a-z0-9_.-]+$'),
-    epoch bigint NOT NULL DEFAULT 0 CHECK (epoch >= 0)
+    epoch bigint NOT NULL DEFAULT 0 CHECK (epoch >= 0),
+    priority_edits bigint NOT NULL DEFAULT 0 CHECK (priority_edits >= 0)
 );
 
 CREATE TABLE catalyst_policy (

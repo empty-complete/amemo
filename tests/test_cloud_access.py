@@ -1392,7 +1392,13 @@ def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
     hidden = _note(kb, "raven raven raven", crystal=other)
     token = _sign_in(svc, crystals=[main, other])["access_token"]
     sid = _open_mcp(svc, token)
-    scope.update(kb, svc.app.state.settings.agent, {"epoch": 0, "crystal": other, "mode": "deny", "priority": "auto"})
+    scope.update(kb, svc.app.state.settings.agent, {"version": 0, "crystal": other, "mode": "deny", "priority": "auto"})
     got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})
     assert [item["ref"] for item in got["structuredContent"]["items"]] == [visible]
     assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [hidden]})) == "not_found"
+    graph = _tool(svc, token, sid, "amemo_graph_roles", {})
+    assert not graph.get("isError") and hidden not in json.dumps(graph)
+    empty = _sign_in(svc, crystals=[other])["access_token"]
+    empty_sid = _open_mcp(svc, empty)
+    assert _tool(svc, empty, empty_sid, "amemo_search", {"query": "raven"})["structuredContent"]["items"] == []
+    assert _tool(svc, empty, empty_sid, "amemo_news", {})["structuredContent"]["crystals"] == []

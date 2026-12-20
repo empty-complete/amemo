@@ -43,7 +43,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
               value={mode}
               onChange={(e) =>
                 save.mutate({
-                  epoch: policy.epoch,
+                  version: policy.version,
                   crystal,
                   mode: e.target.value as Change["mode"],
                   priority,
@@ -63,7 +63,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
               value={priority}
               onChange={(e) =>
                 save.mutate({
-                  epoch: policy.epoch,
+                  version: policy.version,
                   crystal,
                   mode,
                   priority: e.target.value as Change["priority"],

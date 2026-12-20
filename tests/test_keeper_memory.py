@@ -199,11 +199,11 @@ def test_old_answer_and_new_context_drop_after_revoking_one_of_two_sources(kb, c
                                 agent=OWNER, crystal=roles[role])
         bases.append(result.revisions[0].revision_id)
     memory_policy.set_consent(kb, OWNER, True, 0)
-    with scope.operation(kb, OWNER) as epoch:
+    with scope.operation(kb, OWNER):
         memory.write(kb, store, None, "Cycling on dry Sundays", owner=OWNER, sources=bases)
         turn = ask(kb, connected, "Which days?", lambda *_: "Cycling on dry Sundays", store)
         assert chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"] == [turn]
-    scope.update(kb, OWNER, {"epoch": epoch, "crystal": str(roles["agent_inbox"]), "mode": "deny", "priority": "auto"})
+    scope.update(kb, OWNER, {"version": scope.settings(kb, OWNER)["version"], "crystal": str(roles["agent_inbox"]), "mode": "deny", "priority": "auto"})
     prompts = []
     def answer(_client, _model, prompt, _env):
         prompts.append(prompt)

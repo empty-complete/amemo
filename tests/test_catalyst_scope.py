@@ -34,8 +34,13 @@ def test_run_binding_cannot_expand_or_survive_revocation(pg):
     for rid in (run, legacy):
         pg.execute("INSERT INTO maintenance_run(id,role,client,flags,state) VALUES (%s,'linker','codex','{}','running')",
                    (rid,))
-    with scope.operation(pg, OWNER, selection=scope.Selection(atoms=frozenset()), service=True) as epoch:
+    with scope.operation(pg, OWNER, selection=scope.Selection(atoms=frozenset()), service=True):
         scope.bind_run(pg, run)
+    initial = scope.settings(pg, OWNER)
+    edited = scope.update(pg, OWNER, {"version": initial["version"], "crystal": str(main),
+                                      "mode": "service", "priority": "high"})
+    assert edited["version"] == initial["version"] + 1
+    assert edited["epoch"] == initial["epoch"]
     with scope.run_operation(pg, OWNER, run):
         assert visibility.current_atoms() == frozenset()
         assert main in visibility.current()
@@ -45,7 +50,8 @@ def test_run_binding_cannot_expand_or_survive_revocation(pg):
     with pytest.raises(api.Forbidden):
         with scope.run_operation(pg, OWNER, legacy):
             pytest.fail("unbound legacy run")
-    scope.update(pg, OWNER, {"epoch": epoch, "crystal": str(main), "mode": "read", "priority": "auto"})
+    version = scope.settings(pg, OWNER)["version"]
+    scope.update(pg, OWNER, {"version": version, "crystal": str(main), "mode": "read", "priority": "auto"})
     with pytest.raises(api.Conflict):
         with scope.run_operation(pg, OWNER, run):
             pytest.fail("stale run")
@@ -94,7 +100,7 @@ def test_only_authenticated_owner_can_change_the_policy_and_epoch_survives_resta
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     initial = contract.check(client.get(path), "/catalyst/policy", "get")
     crystal = initial["crystals"][0]["crystal"]
-    change = {"crystal": crystal, "epoch": initial["epoch"], "mode": "deny", "priority": "auto"}
+    change = {"crystal": crystal, "version": initial["version"], "mode": "deny", "priority": "auto"}
     assert client.put(path, json=change, headers={"X-Amemo-Agent": "model:local"}).status_code == 403
     saved = contract.check(client.put(path, json=change), "/catalyst/policy", "put")
     assert saved["epoch"] == initial["epoch"] + 1

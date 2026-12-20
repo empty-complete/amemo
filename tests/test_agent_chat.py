@@ -149,6 +149,22 @@ def test_grouping_is_owner_confirmed_with_exact_saved_members_and_an_idempotent_
     assert client.post(url, json=body).status_code == 403
 
 
+@pytest.mark.parametrize("already_applied", [False, True])
+def test_grouping_checks_original_grants_before_creation_or_replay(pg, proposed_group, client, already_applied):
+    from amemo.catalyst import scope
+
+    turn, url, body = proposed_group
+    if already_applied:
+        assert client.post(url, json=body).status_code == 200
+    login, = pg.execute("SELECT login FROM agent_chat_turn WHERE client_key=%s", (turn["id"],)).fetchone()
+    with scope.operation(pg, "person:ann", selection=scope.Selection(crystals=frozenset()), service=True):
+        with pytest.raises(chat.ChatError) as failure:
+            chat.apply_grouping(pg, login=login, owner="person:ann", slot="linker", profile=PROFILE,
+                                turn_id=turn["id"], proposal_id=body["proposal_id"], env=os.environ)
+        assert failure.value.code == "stale_grouping"
+    assert pg.execute("SELECT count(*) FROM molecule").fetchone()[0] == int(already_applied)
+
+
 @pytest.mark.parametrize("change", ["edit", "private", "deprecate", "unlink"])
 def test_grouping_refuses_stale_private_or_disconnected_members(client, pg, proposed_group, change):
     from test_derived import current
@@ -370,9 +386,16 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
     first = client.post(SLOT, json=msg)
     assert first.status_code == 200 and first.json()["sources"]
     policy_path = V1 + "/catalyst/policy"
-    epoch = client.get(policy_path).json()["epoch"]
+    version = client.get(policy_path).json()["version"]
     main = str(crystals.main_id(pg))
-    saved = client.put(policy_path, json={"epoch": epoch, "crystal": main, "mode": "deny", "priority": "auto"})
+    priority = {"version": version, "crystal": main, "mode": "service", "priority": "high"}
+    edit = client.put(policy_path, json=priority)
+    assert edit.status_code == 200 and edit.json()["version"] == version + 1
+    assert client.put(policy_path, json=priority).status_code == 409
+    params = {"profile": PROFILE, "thread": first.json()["thread"]}
+    assert client.get(SLOT, params=params).json()["turns"] == [first.json()]
+    assert client.post(SLOT, json=msg).json() == first.json()
+    saved = client.put(policy_path, json={"version": edit.json()["version"], "crystal": main, "mode": "deny", "priority": "auto"})
     assert saved.status_code == 200
     history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
     assert history.json()["turns"] == []
