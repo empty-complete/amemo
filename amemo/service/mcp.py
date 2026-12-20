@@ -57,7 +57,8 @@ from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
-from .. import __version__, api, crystals, identity, journal, private, tasks, updates, usefulness
+from ..catalyst import destinations
+from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool, seen
@@ -684,15 +685,15 @@ def build(runtime: Runtime) -> MCPServer:
             reason: Annotated[str | None, Field(description="причина пакета")] = None,
             crystal: Annotated[str | None, Field(description=(
                 "crystal of the new records (UUID); default: the crystal this project is bound to (.amemo.toml, "
-                "named at the start of the session), otherwise your personal crystal"))] = None) -> CallToolResult:
+                "named at the start of the session), otherwise the agent inbox on a personal base"))] = None) -> CallToolResult:
         def work(conn, caller):
-            where = crystal if crystal not in (None, "") else (
-                runtime.bound(caller.session) if caller.bindable else None)
+            where = destinations.for_submit(conn, proposals, crystal, external=True, owner=runtime.settings.agent,
+                                            bound=runtime.bound(caller.session) if caller.bindable else None)
             result = api.submit(conn, runtime.store, runtime.settings.docs, agent=caller.agent, proposals=proposals,
                                 links=links, reason=reason, activity=runtime.activity(conn, caller.session),
                                 provider=runtime.provider(), crystal=str(where) if where is not None else None)
             # куда легли новые записи — агент видит кристалл в ответе (привязка проекта или явный crystal)
-            return {**result, "crystal": str(where) if where is not None else str(crystals.main_id(conn))}
+            return {**result, **({"crystal": str(where)} if where is not None else {})}
         return await call(ctx, work, write=True)
 
     @server.tool(annotations=SETTLE, description=(
@@ -973,7 +974,8 @@ def build(runtime: Runtime) -> MCPServer:
             title: Annotated[str | None, Field(description="a short title; by default the first line")] = None
     ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.keeper_note(
-            conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title))
+            conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title,
+            owner=runtime.settings.agent))
 
     @server.tool(annotations=WRITE, description=(
         "Save one short technical lesson for your later passes: how a tool behaves or a mistake to avoid, at most "

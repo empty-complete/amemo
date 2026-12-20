@@ -16,6 +16,7 @@ from threading import Lock
 from psycopg.types.json import Jsonb
 
 from .. import api, ids, lang, private
+from ..catalyst import memory_policy
 from ..maintenance import attest, executors, runner, runs
 from . import accounts, grouping, memory, providers
 
@@ -32,7 +33,7 @@ KEEP_DAYS = 365
 TITLE_LIMIT = 60
 FOLLOWUP_LIMIT = 3
 TURN_FIELDS = ("client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule, "
-               "thread, followups")
+               "thread, followups, memory_context")
 THREAD_FIELDS = "id, title, created_at, updated_at"
 GLOSSARY = json.loads((Path(__file__).with_name("glossary.json")).read_text(encoding="utf-8"))
 NAMES = GLOSSARY["names"]
@@ -241,10 +242,26 @@ def _lock(conn, login, slot):
         raise ChatError(409, "chat_busy", "another message is being answered")
 
 
-def _thread_turns(conn, thread, limit):
+def _revision_ids(conn, sources):
+    if not sources:
+        return set()
+    atoms = [uuid.UUID(s["ref"][4:]) for s in sources]
+    numbers = [s["revision"] for s in sources]
+    return {r[0] for r in conn.execute(
+        "SELECT r.id FROM unnest(%s::uuid[],%s::int[]) AS pins(atom,n) "
+        "JOIN atom_revision r ON r.atom_id=pins.atom AND r.n=pins.n", (atoms, numbers))}
+
+
+def _permitted(conn, rows, owner, partition):
+    revisions = {rev for row in rows for rev in row[11] or ()}
+    _, visible = memory_policy.eligible(conn, owner, partition, needed=revisions) if revisions else ({}, set())
+    return [row for row in rows if row[11] is not None and set(row[11]).issubset(visible)]
+
+
+def _thread_turns(conn, thread, limit, owner, partition):
     rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s ORDER BY id DESC LIMIT %s",
                         (thread, limit)).fetchall()
-    return [_turn(row) for row in reversed(rows)]
+    return _permitted(conn, list(reversed(rows)), owner, partition)
 
 
 def _turn(row):
@@ -316,13 +333,13 @@ def delete_thread(conn, login, slot, thread):
     return threads(conn, login, slot)
 
 
-def history(conn, login, slot, profile, env, thread=None):
+def history(conn, login, slot, profile, env, thread=None, *, owner=None):
     """Обмены одного чата (последние HISTORY_LIMIT); без thread — пустой новый чат."""
     _profile(conn, slot, profile, env)
     if thread is None:
         return {"thread": None, "turns": []}
     row = _own_thread(conn, login, slot, thread)
-    return {"thread": _thread(row), "turns": _thread_turns(conn, row[0], HISTORY_LIMIT)}
+    return {"thread": _thread(row), "turns": [_turn(r) for r in _thread_turns(conn, row[0], HISTORY_LIMIT, owner, slot)]}
 
 
 def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, env):
@@ -333,7 +350,7 @@ def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, e
         row = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn "
                            "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s FOR UPDATE",
                            (login, slot, profile, turn_id)).fetchone()
-        if not row or not row[7] or row[7]["id"] != proposal_id:
+        if not row or not _permitted(conn, [row], owner, slot) or not row[7] or row[7]["id"] != proposal_id:
             raise ChatError(404, "no_grouping", "this conversation has no such proposal")
         if row[8]:
             return _turn(row)
@@ -479,6 +496,7 @@ def _recent_sources(conn):
     rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id=c.atom_id "
                         "WHERE a.status IN ('draft','needs_review','auto_verified','verified') "
                         "AND coalesce(c.payload->'scope'->>'visibility','') <> 'private' "
+                        "AND NOT EXISTS (SELECT FROM catalyst_memory_item i WHERE i.atom=a.id) "
                         "ORDER BY c.recorded_at DESC, c.atom_id LIMIT 24").fetchall()
     sources = []
     for atom_id, revision, payload in rows:
@@ -504,22 +522,23 @@ def _reply_object(reply):
         return None
 
 
-def _remember(conn, choice, writes, store, docs):
+def _remember(conn, choice, writes, store, docs, owner, partition, basis):
     """The keeper's own note from a chat reply {"remember": …, "answer": …}: saved only while the owner allows it
     (agents.memory); a refused or invalid note is not saved and the reply stays. Returns its source, or []."""
     if not writes:
         return []
     try:
         with conn.transaction():
-            note = memory.write(conn, store, docs, private.strip(choice["remember"]))
-    except (api.BadRequest, api.Conflict, api.CheckRejected):
+            note = memory.write(conn, store, docs, private.strip(choice["remember"]), owner=owner, partition=partition,
+                                purpose="profile", sources=basis)
+    except (api.BadRequest, api.Conflict, api.CheckRejected, api.Forbidden):
         return []
     return [{"ref": note["ref"], "revision": note["revision"], "label": note["label"][:220],
              "snippet": private.strip(choice["remember"]).strip()[:600]}]
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, writes=False,
-            store=None, docs=None, followups=None):
+            store=None, docs=None, followups=None, partition=None, basis=()):
     followups = [] if followups is None else followups
 
     def ask(instruction):
@@ -544,7 +563,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         choice = _reply_object(reply)
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
                 and isinstance(choice.get("answer"), str) and choice["answer"].strip()):
-            return choice["answer"], _remember(conn, choice, writes, store, docs), None, None
+            return choice["answer"], _remember(conn, choice, writes, store, docs, owner, partition, basis), None, None
         if isinstance(choice, dict) and isinstance(choice.get("search"), str) and choice["search"].strip():
             query = private.strip(choice["search"]).strip()[:400]
         elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize"):
@@ -614,6 +633,8 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
                                 "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s",
                                 (login, slot, profile, key)).fetchone()
         if previous:
+            if not _permitted(conn, [previous], owner, slot):
+                raise ChatError(404, "not_found", "this answer is unavailable")
             if previous[1] != question or previous[6] != task:
                 raise ChatError(409, "key_reused", "this message key already names another question")
             return _turn(previous)
@@ -624,17 +645,24 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
             if conn.execute("SELECT count(*) FROM agent_chat_turn WHERE thread=%s",
                             (thread,)).fetchone()[0] >= TURN_LIMIT:
                 raise ChatError(409, "thread_full", "this chat is full; start a new chat")
-            turns = _thread_turns(conn, thread, 6)
+            history_rows = _thread_turns(conn, thread, 6, owner, slot)
+            turns = [_turn(row) for row in history_rows]
         else:
-            turns = []
+            history_rows, turns = [], []
         pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
         payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in turns
                                if all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])],
                    "question": question,
                    # the keeper's own notes, by this question and the newest (agents.memory)
-                   "keeper_memory": memory.recall(conn, question,
+                   "keeper_memory": memory.recall(conn, question, owner=owner, partition=slot,
                                                   provider=search_provider() if search_provider else None)}
-        writes = memory.allowed(conn)
+        # Include every memory head and history dependency sent to the model, even when the answer cites none.
+        basis = {rev for row in history_rows for rev in row[11]}
+        if memory_policy.scope(owner):
+            basis.update(_revision_ids(conn, [s for t in turns for s in t["sources"]]))
+        basis.update(_revision_ids(conn, payload["keeper_memory"]))
+        writes = (memory.allowed(conn) and bool(memory_policy.scope(owner))
+                  and memory_policy.consent(conn, owner)["profile"])
         tracker = activity.track((login, slot, profile)) if activity else nullcontext(lambda _stage: None)
         def check_profile():
             _profile(conn, slot, profile, env)
@@ -643,7 +671,7 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
         with tracker as stage:
             answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider,
                                                         complete, stage, check_profile, writes, store, docs,
-                                                        followups)
+                                                        followups, slot, basis)
             answer = private.strip(answer).strip()
             if not answer or "\x00" in answer or any(0xD800 <= ord(c) <= 0xDFFF for c in answer):
                 raise ChatError(503, "client_error", "the agent did not return a visible answer")
@@ -655,10 +683,16 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
                                       "RETURNING id", (ids.uuid7(), login, slot, title_of(question))).fetchone()[0]
             else:
                 conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
+            if memory_policy.scope(owner):
+                basis.update(_revision_ids(conn, sources))
+            if basis:
+                _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
+                if not basis.issubset(valid):
+                    raise ChatError(409, "context_changed", "the conversation context changed")
             row = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
-                               "statistics,task,grouping,thread,followups) "
-                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
+                               "statistics,task,grouping,thread,followups,memory_context) "
+                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
                                (login, slot, profile, key, question, answer, Jsonb(sources),
                                 Jsonb(statistics) if statistics is not None else None, task,
-                                Jsonb(group) if group else None, thread, Jsonb(followups))).fetchone()
+                                Jsonb(group) if group else None, thread, Jsonb(followups), list(basis))).fetchone()
             return _turn(row)

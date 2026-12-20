@@ -115,6 +115,8 @@ function progress(): MaintenanceProgress {
 }
 
 export const handlersLinking = [
+  http.get("/api/v1/catalyst/consent", () => HttpResponse.json({profile:false, epoch:1})),
+  http.get("/api/v1/catalyst/memory", () => HttpResponse.json({profile:false, epoch:1, items:[], legacy:[]})),
   http.get("/api/v1/maintenance", () => HttpResponse.json(state)),
   // служебная память Каталиста и заметки не по правилам: в образце — по одной
   http.get("/api/v1/maintenance/lessons", () =>

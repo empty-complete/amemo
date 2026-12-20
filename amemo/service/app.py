@@ -76,7 +76,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=POOL_MIN, max_size=POOL_MAX,
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
                               name="amemo")
-        app.state.base_id = await anyio.to_thread.run_sync(_open, pool)
+        app.state.base_id = await anyio.to_thread.run_sync(_open, pool, settings.agent)
         try:
             await anyio.to_thread.run_sync(_access_mode, app, pool)
         except BaseException:
@@ -126,10 +126,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
+    from . import http_catalyst_memory, http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_catalyst_memory.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -242,12 +242,12 @@ class TeamProbe:
             return False
 
 
-def _open(pool: ConnectionPool) -> str | None:
+def _open(pool: ConnectionPool, owner: str) -> str | None:
     """Открыть пул и подготовить базу; base_id — для журнала запросов (база не меняет его, пока служба жива)."""
     pool.open(wait=True, timeout=OPEN_TIMEOUT)
     try:
         with pool.connection() as conn:
-            db.prepare(conn)
+            db.prepare(conn, owner=owner)
             row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     except BaseException:
         pool.close()

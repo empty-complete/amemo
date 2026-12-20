@@ -1,0 +1,138 @@
+"""Owner and specialist partitions. Revision dependencies are recorded only by trusted service operations."""
+from __future__ import annotations
+
+import hashlib
+import unicodedata
+
+from .. import api, private, records, search, visibility
+
+ACTIVE = ("draft", "needs_review", "auto_verified", "verified")
+
+
+def recallable(row, partition, visible, consent):
+    return (row["partition"] == partition and not row.get("forgotten", False)
+            and (row["purpose"] != "profile" or consent)
+            and row["sources"] is not None and set(row["sources"]).issubset(visible))
+
+
+def scope(owner):
+    if not owner or not owner.startswith("person:") or getattr(visibility, "current_atoms", lambda: None)() is not None:
+        return frozenset()
+    return visibility.current() or frozenset()
+
+
+def consent(conn, owner):
+    row = conn.execute("SELECT profile, epoch FROM catalyst_consent WHERE owner=%s", (owner,)).fetchone()
+    return {"profile": row[0], "epoch": row[1]} if row else {"profile": False, "epoch": 0}
+
+
+def lock(conn, owner):
+    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,46))", (owner,))
+
+
+def eligible(conn, owner, partition, *, needed=()):
+    """Current eligible memory heads and readable ordinary source revisions. Cycles cannot prove their basis."""
+    crystals = scope(owner)
+    if not crystals:
+        return {}, set()
+    rows = conn.execute(
+        "SELECT i.atom, c.id, i.purpose, i.known_basis, "
+        "ARRAY(SELECT d.source_revision FROM catalyst_dependency d WHERE d.result_id=i.atom) "
+        "FROM catalyst_memory_item i JOIN atom a ON a.id=i.atom JOIN atom_current c ON c.atom_id=i.atom "
+        "JOIN catalyst_destination t ON t.owner=i.owner AND t.purpose='catalyst' AND t.crystal=a.crystal "
+        "WHERE i.owner=%s AND i.partition=%s AND NOT i.forgotten AND a.status=ANY(%s) "
+        "AND a.crystal=ANY(%s::uuid[]) AND c.payload #>> '{scope,visibility}' IS DISTINCT FROM 'private'",
+        (owner, partition, list(ACTIVE), list(crystals))).fetchall()
+    pending = {head: (atom, {"partition": partition, "purpose": purpose, "sources": sources if known else None})
+               for atom, head, purpose, known, sources in rows}
+    candidates = set(needed)
+    for _, row in pending.values():
+        candidates.update(row["sources"] or ())
+    visible = set()
+    if candidates:
+        # Keep() is an exception for restoring cloud edit links. A memory source never inherits that exception.
+        with visibility.using(crystals):
+            ordinary = conn.execute(
+                "SELECT c.id,c.payload FROM atom_current c JOIN atom a ON a.id=c.atom_id "
+                "WHERE c.id=ANY(%s::uuid[]) AND a.crystal=ANY(%s::uuid[]) AND a.status=ANY(%s) "
+                "AND c.payload #>> '{scope,visibility}' IS DISTINCT FROM 'private' "
+                "AND NOT EXISTS (SELECT FROM catalyst_memory_item i WHERE i.atom=a.id) "
+                "AND NOT EXISTS (SELECT FROM catalyst_exclusion e WHERE e.owner=%s AND e.source_atom=a.id) "
+                f"AND {visibility.sql('a')}", (list(candidates), list(crystals), list(ACTIVE), owner))
+            visible = {rev for rev, payload in ordinary if not private.marked_fields(payload)}
+    profile = consent(conn, owner)["profile"]
+    result = {}
+    while pending:
+        ready = [head for head, (_, row) in pending.items() if recallable(row, partition, visible, profile)]
+        if not ready:
+            break
+        clean = {head for head, payload in conn.execute(
+            "SELECT id,payload FROM atom_current WHERE id=ANY(%s::uuid[])", (ready,))
+                 if not private.marked_fields(payload)}
+        for head in ready:
+            atom, _ = pending.pop(head)
+            if head in clean:
+                result[atom] = head
+        visible.update(clean)
+    return result, visible
+
+
+def fingerprint(text):
+    normalized = " ".join(unicodedata.normalize("NFC", text).casefold().split())
+    return hashlib.sha256(normalized.encode()).hexdigest()
+
+
+def register(conn, atom, *, owner, partition, purpose, sources):
+    conn.execute("INSERT INTO catalyst_memory_item(atom,owner,partition,purpose,known_basis) VALUES (%s,%s,%s,%s,%s)",
+                 (atom, owner, partition, purpose, sources is not None))
+    search.refresh_record(conn, "atom", atom)
+    for revision in set(sources or ()):
+        conn.execute("INSERT INTO catalyst_dependency(result_id,source_revision) VALUES (%s,%s)", (atom, revision))
+
+
+def impacted(conn, owner, seeds):
+    return [r[0] for r in conn.execute(
+        "WITH RECURSIVE affected(atom) AS (SELECT unnest(%s::uuid[]) UNION "
+        "SELECT d.result_id FROM affected z JOIN atom_revision r ON r.atom_id=z.atom "
+        "JOIN catalyst_dependency d ON d.source_revision=r.id JOIN catalyst_memory_item i ON i.atom=d.result_id "
+        "WHERE i.owner=%s) SELECT z.atom FROM affected z JOIN catalyst_memory_item i ON i.atom=z.atom "
+        "WHERE i.owner=%s", (list(seeds), owner, owner))]
+
+
+def invalidate(conn, owner, seeds, *, forget=False):
+    atoms = impacted(conn, owner, seeds)
+    # An active run can already hold old context. These credentials belong to this personal service.
+    conn.execute("UPDATE run_credential SET revoked_at=now() WHERE revoked_at IS NULL")
+    if not atoms:
+        return
+    conn.execute("DELETE FROM agent_chat_turn WHERE memory_context && ARRAY(SELECT id FROM atom_revision "
+                 "WHERE atom_id=ANY(%s::uuid[]))", (atoms,))
+    if forget:
+        conn.execute("UPDATE catalyst_memory_item SET forgotten=true WHERE owner=%s AND atom=ANY(%s::uuid[])",
+                     (owner, atoms))
+        for atom in atoms:
+            records.set_status(conn, "atom", atom, "deprecated", agent=owner, reason="Forgotten memory")
+    conn.execute("DELETE FROM search_document WHERE record_id=ANY(%s::uuid[])", (atoms,))
+    conn.execute("DELETE FROM search_code WHERE record_id=ANY(%s::uuid[])", (atoms,))
+    conn.execute("DELETE FROM record_name WHERE record_id=ANY(%s::uuid[])", (atoms,))
+    conn.execute("DELETE FROM embedding WHERE revision_id IN (SELECT id FROM atom_revision WHERE atom_id=ANY(%s::uuid[]))",
+                 (atoms,))
+
+
+def set_consent(conn, owner, profile, epoch):
+    if type(profile) is not bool or type(epoch) is not int:
+        raise api.BadRequest("profile and its current epoch are required")
+    with conn.transaction():
+        lock(conn, owner)
+        state = consent(conn, owner)
+        if state["epoch"] != epoch:
+            raise api.Conflict("refresh memory settings", code="stale_consent")
+        if state["profile"] != profile or state["epoch"] == 0:
+            conn.execute("INSERT INTO catalyst_consent(owner,profile,epoch) VALUES (%s,%s,1) "
+                         "ON CONFLICT(owner) DO UPDATE SET profile=EXCLUDED.profile, epoch=catalyst_consent.epoch+1",
+                         (owner, profile))
+            if state["profile"] and not profile:
+                seeds = [r[0] for r in conn.execute("SELECT atom FROM catalyst_memory_item WHERE owner=%s "
+                                                    "AND purpose='profile'", (owner,))]
+                invalidate(conn, owner, seeds)
+        return consent(conn, owner)

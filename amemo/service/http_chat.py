@@ -89,7 +89,7 @@ async def conversation(request: Request) -> JSONResponse:
             docs=request.app.state.settings.docs, thread=body.get("thread")))
     thread = request.query_params.get("thread") or None
     return await _operate(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
-                                                          os.environ, thread=thread))
+                                                          os.environ, thread=thread, owner=owner))
 
 
 def _slot(request):

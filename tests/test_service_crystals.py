@@ -18,7 +18,8 @@ def note(kb, label, crystal=None) -> str:
 def test_crystals_lifecycle_by_the_person(start, kb):
     client = start(person=True)
     listed = contract.check(client.get(f"{V1}/crystals"), "/crystals")
-    assert [(c["name"], c["main"]) for c in listed["crystals"]] == [("Основной", True)]
+    assert [(c["name"], c["main"]) for c in listed["crystals"] if not c.get("purpose")] == [("Основной", True)]
+    assert {c.get("purpose") for c in listed["crystals"]} == {None, "inbox", "agent_inbox", "catalyst"}
     made = client.post(f"{V1}/crystals", json={"name": "Работа"})
     assert made.status_code == 201, made.text
     work = contract.check(made, "/crystals", "post")["id"]
@@ -33,7 +34,8 @@ def test_crystals_lifecycle_by_the_person(start, kb):
     merged = contract.check(client.post(f"{V1}/crystals/{work}/merge", json={"into": main}),
                             "/crystals/{id}/merge", "post")
     assert merged["atoms"] == 1 and merged["into"]["id"] == main and merged["from"] == work
-    assert [c["id"] for c in contract.check(client.get(f"{V1}/crystals"), "/crystals")["crystals"]] == [main]
+    assert [c["id"] for c in contract.check(client.get(f"{V1}/crystals"), "/crystals")["crystals"]] == [
+        c["id"] for c in listed["crystals"]]
 
 
 def test_crystal_refusals(start, kb):

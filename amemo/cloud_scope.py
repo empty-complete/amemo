@@ -94,9 +94,6 @@ def check_inputs(conn: psycopg.Connection, scope: Scope, tool: str, arguments) -
             chosen = None
         if chosen not in scope.crystals:
             raise problems.Problem(404, "not_found", "no such crystal")
-    elif tool == "amemo_submit" and crystals_.main_id(conn) not in scope.crystals:
-        raise problems.Problem(400, "bad_request", "name the crystal: this chat may write only to "
-                               + ", ".join(sorted(str(c) for c in scope.crystals)))
     # второй рубеж (повтор ревью NEW-1): id записи в аргументах — только видимой записи. Невидимая и
     # несуществующая отвечают одинаково, поэтому проверка не выдаёт, есть ли запись вне выдачи
     named = _record_ids(arguments)

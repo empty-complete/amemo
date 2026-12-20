@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
+import { ProfileConsent } from "../keeper/PersonalMemory";
 import { useCopy } from "../../ui/useCopy";
 import {
   type ConnectionResult,
@@ -220,6 +221,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   ? t("connections.wizard.done")
                   : t("connections.wizard.done_none")}
               </p>
+              <p>{t("memory.intro")}</p>
+              <ProfileConsent />
               {connected.length > 0 && (
                 <ul className="connwiz__marks">
                   {connected.map((r) => (

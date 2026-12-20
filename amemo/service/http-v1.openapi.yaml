@@ -311,7 +311,7 @@ paths:
                 text: { type: string, description: "Verbatim text" }
                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
                 about: { type: [string, "null"], description: "Record the thought is about" }
-                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal" }
+                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox" }
       responses:
         "404": { $ref: "#/components/responses/Problem" }
         "200":
@@ -1645,7 +1645,7 @@ paths:
                 crystal:
                   type: [string, "null"]
                   format: uuid
-                  description: "Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired"
+                  description: "Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired"
             example:
               proposals:
                 - target: atom
@@ -2090,6 +2090,73 @@ paths:
         "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalyst/consent:
+    get:
+      operationId: catalystConsent
+      tags: [maintenance]
+      summary: Read the signed-in owner's profile choice
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystConsent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalyst/memory:
+    get:
+      operationId: catalystMemory
+      tags: [maintenance]
+      summary: Current owner consent, available memory and legacy candidates for explicit inclusion
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystMemoryState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: rememberOwnerStatement
+      tags: [maintenance]
+      summary: Save the owner's own words as an agreement without enabling profiling
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 1000 } } }
+      responses:
+        "200":
+          description: The saved agreement
+          content:
+            application/json:
+              schema: { type: object, required: [ref, revision, label], properties: { ref: { type: string }, revision: { type: integer }, label: { type: string } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: catalystProfileConsent
+      tags: [maintenance]
+      summary: Change the signed-in owner's profile consent at the displayed epoch
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CatalystConsent" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystConsent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalyst/memory/{atom}:
+    post:
+      operationId: changeCatalystMemory
+      tags: [maintenance]
+      summary: Confirm inclusion of a legacy note, correct, delete or forget a displayed memory
+      parameters:
+        - { name: atom, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, revision]
+              additionalProperties: false
+              properties:
+                action: { type: string, enum: [include, correct, delete, forget] }
+                revision: { type: integer, minimum: 1 }
+                text: { type: string, description: Required only for a correction, maxLength: 1000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [updated], properties: { updated: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /maintenance/lessons:
@@ -3420,6 +3487,44 @@ components:
         batch: { type: string, format: uuid }
         undone: { type: array, items: { type: object, required: [item, ref, reopened], properties: { item: { type: string }, ref: { type: string }, reopened: { type: array, items: { type: string } } } } }
         skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+    CatalystConsent:
+      type: object
+      required: [profile, epoch]
+      properties:
+        profile: { type: boolean }
+        epoch: { type: integer, minimum: 0 }
+    CatalystMemoryNote:
+      type: object
+      required: [ref, revision, label, note]
+      properties:
+        ref: { type: string }
+        revision: { type: integer }
+        label: { type: string }
+        note: { type: string }
+    CatalystMemoryState:
+      allOf:
+        - { $ref: "#/components/schemas/CatalystConsent" }
+        - type: object
+          required: [items, legacy]
+          properties:
+            legacy: { type: array, items: { $ref: "#/components/schemas/CatalystMemoryNote" } }
+            items:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/CatalystMemoryNote" }
+                  - type: object
+                    required: [purpose, partition, sources]
+                    properties:
+                      purpose: { type: string, enum: [profile, agreement, observation] }
+                      partition: { type: string }
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          required: [ref, revision]
+                          properties: { ref: { type: string }, revision: { type: integer } }
+
     CatalystLesson:
       type: object
       required: [id, text, origin, created_at]
@@ -3809,6 +3914,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         main: { type: boolean }
+        purpose: { type: string, enum: [inbox, agent_inbox, catalyst], description: Stable personal destination for this owner }
         atoms: { type: integer, description: "Records in the crystal" }
         created_at: { type: string, format: date-time }
         unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }

@@ -7,7 +7,8 @@ import uuid
 
 import pytest
 
-from amemo import api, authorship, db, records
+from amemo import api, authorship, db, records, visibility
+from amemo.catalyst import memory_policy
 from amemo.agents import chat, memory
 from amemo.maintenance import runner, runs
 from amemo.records import Item
@@ -17,7 +18,7 @@ OWNER, MODEL, KEEPER = "person:ann", "model:claude-code", authorship.KEEPER_AGEN
 
 @pytest.fixture
 def kb(pg):
-    db.prepare(pg)
+    db.prepare(pg, owner=OWNER)
     return pg
 
 
@@ -63,24 +64,35 @@ def test_graph_roles_accept_the_new_scopes(kb):
 
 # --- item 15: memory ---
 
-def test_recall_gives_only_keeper_notes_relevant_first_and_bounded(kb):
+@pytest.fixture
+def scoped(kb):
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        yield
+
+
+def agreement(conn, text):
+    return memory.write(conn, None, None, text, owner=OWNER, purpose="agreement", sources=())["ref"]
+
+
+def test_recall_gives_only_registered_notes_relevant_first_and_bounded(kb, scoped):
     write(kb, "Owner thinks about pumps", OWNER)
     write(kb, "Agent thinks about pumps", MODEL)
-    pump = write(kb, "Agreed with the owner: pumps are checked monthly", KEEPER)
+    pump = agreement(kb, "Agreed with the owner: pumps are checked monthly")
     for i in range(memory.LIMIT + 3):
-        write(kb, f"Keeper observation {i} about valves", KEEPER)
-    found = memory.recall(kb, "pumps checked monthly")
+        agreement(kb, f"Keeper observation {i} about valves")
+    found = memory.recall(kb, "pumps checked monthly", owner=OWNER)
     # the pump agreement is older than the newest notes, so only the search by the question brings it back
     assert pump in [n["ref"] for n in found[:memory.SEARCHED]] and len(found) == memory.LIMIT
     assert len({n["ref"] for n in found}) == len(found)
-    assert pump not in [n["ref"] for n in memory.recall(kb, None)]
+    assert pump not in [n["ref"] for n in memory.recall(kb, owner=OWNER)]
     assert all("Owner" not in n["label"] and "Agent" not in n["label"] for n in found)
     assert all(set(n) == {"ref", "revision", "label", "note"} and len(n["note"]) <= memory.SNIPPET for n in found)
 
 
-def test_keeper_writes_its_own_note_only_while_allowed(kb, store):
+def test_keeper_writes_its_own_note_only_while_allowed(kb, store, scoped):
     assert memory.allowed(kb)
-    note = memory.write(kb, store, None, "The owner prefers short titles.")
+    memory_policy.set_consent(kb, OWNER, True, 0)
+    note = memory.write(kb, store, None, "The owner prefers short titles.", owner=OWNER)
     assert authorship.classes(kb, [note["ref"]], OWNER)[note["ref"]] == "keeper"
     assert note["ref"] in refs(api.record_list(kb, author="keeper", owner=OWNER))
     runs.set_flags(kb, keeper_writes=False)
@@ -93,7 +105,8 @@ def test_keeper_writes_its_own_note_only_while_allowed(kb, store):
         memory.write(kb, store, None, "<private>pin 1234</private>")
 
 
-def test_note_tool_needs_the_keepers_own_run(kb, store):
+def test_note_tool_needs_the_keepers_own_run(kb, store, scoped):
+    memory_policy.set_consent(kb, OWNER, True, 0)
     with pytest.raises(api.RunCredentialRequired):
         api.keeper_note(kb, store, None, principal=None, text="x")
     reviewer = runs.RunPrincipal(run_id=uuid.uuid4(), role="reviewer", agent="model:codex", model=None,
@@ -102,25 +115,25 @@ def test_note_tool_needs_the_keepers_own_run(kb, store):
         api.keeper_note(kb, store, None, principal=reviewer, text="x")
     linker = runs.RunPrincipal(run_id=uuid.uuid4(), role="linker", agent="model:claude-code", model=None,
                                model_source="unknown")
-    note = api.keeper_note(kb, store, None, principal=linker, text="Observation: bracket notes cluster by site.")
+    note = api.keeper_note(kb, store, None, principal=linker, owner=OWNER, text="Observation: bracket notes cluster by site.")
     assert authorship.origins(kb, [note["ref"]])[note["ref"]] == KEEPER
 
 
-def test_background_pass_gets_memory_and_the_write_permission(kb):
-    write(kb, "Keeper conclusion about bracket torque", KEEPER)
+def test_background_pass_gets_memory_and_the_write_permission(kb, scoped):
+    agreement(kb, "Keeper conclusion about bracket torque")
     write(kb, "Bracket torque measured again", OWNER)
-    text = runner.keeper_memory(kb, runs.state(kb))
+    text = runner.keeper_memory(kb, runs.state(kb), OWNER)
     assert "Keeper conclusion about bracket torque" in text and "amemo_keeper_note" in text
     assert "do not call" not in text
     runs.set_flags(kb, keeper_writes=False)
-    assert "do not call amemo_keeper_note" in runner.keeper_memory(kb, runs.state(kb))
+    assert "do not call amemo_keeper_note" in runner.keeper_memory(kb, runs.state(kb), OWNER)
 
 
-def test_background_linker_prompt_carries_the_memory(kb):
+def test_background_linker_prompt_carries_the_memory(kb, scoped):
     from test_maintenance_runner import go
 
-    write(kb, "Keeper agreement: tag sensors by room", KEEPER)
-    _, spawn, _ = go(kb)
+    agreement(kb, "Keeper agreement: tag sensors by room")
+    _, spawn, _ = go(kb, owner=OWNER)
     linker = next(c for c in spawn.seen if c["role"] == "linker")
     assert any("Keeper agreement: tag sensors by room" in a for a in linker["argv"])
 
@@ -143,8 +156,9 @@ def ask(kb, profile, question, complete, store):
                         question=question, env=os.environ, complete=complete, store=store)
 
 
-def test_chat_context_has_the_keepers_memory_and_saves_an_agreement(kb, connected, store):
-    write(kb, "Agreed: weekly review on Fridays", KEEPER)
+def test_chat_context_has_the_keepers_memory_and_saves_an_agreement(kb, connected, store, scoped):
+    memory_policy.set_consent(kb, OWNER, True, 0)
+    agreement(kb, "Agreed: weekly review on Fridays")
     write(kb, "Owner note: Friday is busy", OWNER)
     prompts = []
 

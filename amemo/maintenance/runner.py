@@ -324,12 +324,12 @@ def _batch_query(conn, checkpoint) -> str:
     return " ".join(private.strip(lang.pick(r[0]) or "") for r in rows if r[0])[:400]
 
 
-def keeper_memory(conn, st) -> str:
+def keeper_memory(conn, st, owner=None) -> str:
     """The linker prompt's memory part (agents.memory): the keeper's own notes for this batch and whether it may
     save new ones with amemo_keeper_note (maintenance_state.keeper_writes)."""
     from ..agents import memory
 
-    notes = memory.recall(conn, _batch_query(conn, st["checkpoint"]))
+    notes = memory.recall(conn, owner=owner)
     out = ""
     if notes:
         out += (" Your memory, notes you wrote yourself earlier (conclusions, agreements with the owner, observations;"
@@ -383,7 +383,7 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
 
 
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
-             scheduled: bool = False, holder: str | None = None) -> dict:
+             scheduled: bool = False, holder: str | None = None, owner=None) -> dict:
     from ..agents import accounts
 
     executors = executors or _executors()
@@ -432,7 +432,7 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
             amemo=list(amemo), prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each "
                                       f"returned cursor, until it answers complete: true; it lists every atom changed "
                                       f"since {since}, up to {end.isoformat()}. The pass counts only if you page "
-                                      f"through all of it. rules_version={RULES_VERSION}." + keeper_memory(conn, st))
+                                      f"through all of it. rules_version={RULES_VERSION}." + keeper_memory(conn, st, owner))
         if out["linker"]["state"] != "done":
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])

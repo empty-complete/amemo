@@ -166,6 +166,11 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         row = conn.execute(
             "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
             (record_id,)).fetchone()
+        # Personal memory has its own partition-aware retrieval. Rebuilding the generic search index must
+        # never resurrect entries removed on consent withdrawal. Older schema versions have no registry.
+        if (row and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]
+                and conn.execute("SELECT 1 FROM catalyst_memory_item WHERE atom=%s", (record_id,)).fetchone()):
+            row = None
         names_ = _has_record_name(conn)
         if names_:
             conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))

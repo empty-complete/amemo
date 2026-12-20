@@ -1717,6 +1717,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the signed-in owner's profile choice */
+        get: operations["catalystConsent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current owner consent, available memory and legacy candidates for explicit inclusion */
+        get: operations["catalystMemory"];
+        /** Change the signed-in owner's profile consent at the displayed epoch */
+        put: operations["catalystProfileConsent"];
+        /** Save the owner's own words as an agreement without enabling profiling */
+        post: operations["rememberOwnerStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/memory/{atom}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm inclusion of a legacy note, correct, delete or forget a displayed memory */
+        post: operations["changeCatalystMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/maintenance/lessons": {
         parameters: {
             query?: never;
@@ -3078,6 +3131,28 @@ export interface components {
                 code: string;
             }[];
         };
+        CatalystConsent: {
+            profile: boolean;
+            epoch: number;
+        };
+        CatalystMemoryNote: {
+            ref: string;
+            revision: number;
+            label: string;
+            note: string;
+        };
+        CatalystMemoryState: components["schemas"]["CatalystConsent"] & {
+            legacy: components["schemas"]["CatalystMemoryNote"][];
+            items: (components["schemas"]["CatalystMemoryNote"] & {
+                /** @enum {string} */
+                purpose: "profile" | "agreement" | "observation";
+                partition: string;
+                sources: {
+                    ref: string;
+                    revision: number;
+                }[];
+            })[];
+        };
         CatalystLesson: {
             /** Format: uuid */
             id: string;
@@ -3483,6 +3558,11 @@ export interface components {
             id: string;
             name: string;
             main: boolean;
+            /**
+             * @description Stable personal destination for this owner
+             * @enum {string}
+             */
+            purpose?: "inbox" | "agent_inbox" | "catalyst";
             /** @description Records in the crystal */
             atoms: number;
             /** Format: date-time */
@@ -6087,7 +6167,7 @@ export interface operations {
                     about?: string | null;
                     /**
                      * Format: uuid
-                     * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal
+                     * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox
                      */
                     crystal?: string | null;
                 };
@@ -8200,7 +8280,7 @@ export interface operations {
                     client_key?: string;
                     /**
                      * Format: uuid
-                     * @description Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
+                     * @description Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
                      */
                     crystal?: string | null;
                 };
@@ -8979,6 +9059,139 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    catalystConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystConsent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    catalystMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystMemoryState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    catalystProfileConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystConsent"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystConsent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rememberOwnerStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The saved agreement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        revision: number;
+                        label: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCatalystMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                atom: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "include" | "correct" | "delete" | "forget";
+                    revision: number;
+                    /** @description Required only for a correction */
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated: boolean;
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

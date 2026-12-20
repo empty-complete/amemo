@@ -44,6 +44,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
+    "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
+    "catalyst_memory_item": (LOCAL, None), "catalyst_dependency": (LOCAL, None),
+    "catalyst_exclusion": (LOCAL, None), "catalyst_suppressed": (LOCAL, None),
     "catalyst_memory": (LOCAL, None), "catalyst_note_flag": (LOCAL, None),
     # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
     # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно

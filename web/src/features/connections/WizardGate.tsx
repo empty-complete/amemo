@@ -2,6 +2,7 @@
 // By itself the wizard opens only when it has a step to offer: a program to connect or cloud access. Otherwise it
 // stays closed and is recorded as seen for this version, so a later update that finds something opens it once more.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { useProfileConsent } from "../keeper/PersonalMemory";
 import {
   toConnect,
   useCanConnect,
@@ -23,17 +24,18 @@ export function ConnectionWizardGate() {
   const [dismissed, setDismissed] = useState(false);
   const due = !!list.data?.wizard_due && !dismissed;
   const cloud = useCloudAccess(can && due && !manual);
+  const consent = useProfileConsent(can && due && !manual);
   const act = useConnectionActions();
   const marked = useRef(false);
   const nothing =
-    due && !manual && !!list.data && toConnect(list.data.programs).length === 0 && cloud.data === null; // 404: no cloud step. A failed check is not «no step»: it marks nothing
+    due && !manual && !!list.data && toConnect(list.data.programs).length === 0 && cloud.data === null && !!consent.data && consent.data.epoch !== 0; // 404: no cloud step. A failed check is not «no step»: it marks nothing
   useEffect(() => {
     if (!nothing || marked.current) return;
     marked.current = true;
     act.finishWizard.mutate({});
   }, [nothing, act.finishWizard]);
   if (!can || !list.data) return null;
-  if (!manual && (!due || nothing || cloud.isPending || cloud.isError)) return null;
+  if (!manual && (!due || nothing || cloud.isPending || cloud.isError || consent.isPending)) return null;
   return (
     <Suspense fallback={null}>
       <ConnectionWizard

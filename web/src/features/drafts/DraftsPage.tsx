@@ -24,8 +24,8 @@ export function DraftsPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { rows, scope, ready, device } = useDrafts();
-  const { id: crystalId, crystal, crystals, main } = useCrystal();
-  const target = crystal ?? main;
+  const { writeId: crystalId, crystal, crystals, inbox, main } = useCrystal();
+  const target = crystal ?? (!crystalId ? inbox ?? main : null);
   const [markKind] = useMentionKind();
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<DraftRow[] | null>(null);

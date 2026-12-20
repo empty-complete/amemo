@@ -34,7 +34,8 @@ def visible_pins(conn, refs):
     if not ids:
         return {}
     rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id=c.atom_id "
-                        "WHERE a.id = ANY(%s::uuid[]) AND a.status IN ('draft','needs_review','auto_verified','verified') "
+                        "WHERE NOT EXISTS (SELECT FROM catalyst_memory_item i WHERE i.atom=a.id) "
+                        "AND a.id = ANY(%s::uuid[]) AND a.status IN ('draft','needs_review','auto_verified','verified') "
                         "AND coalesce(c.payload->'scope'->>'visibility','') <> 'private'", (ids,))
     return {f"atm:{aid}": n for aid, n, payload in rows if not private.marked_fields(payload)}
 

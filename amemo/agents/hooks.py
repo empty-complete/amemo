@@ -405,8 +405,8 @@ def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: s
     env_ = os.environ if env is None else env
     bound = binding_.resolve(conn, root, log=lambda why: log(env_, "SessionStart", why))
     if on_binding is not None:
-        # помнить только действующую привязку; иначе — забыть прежнюю (файл убрали, сменили, не подтвердили)
-        on_binding(bound.crystal if bound is not None and bound.state == "bound" else None)
+        # Remember unavailable targets too: a write must refuse instead of silently choosing another crystal.
+        on_binding(bound.crystal if bound is not None and bound.state in ("bound", "missing", "read_only") else None)
     if bound is not None and bound.state == "untrusted":
         # запрос подтверждения — в приложение: человек решает там, под своей сессией
         try:
